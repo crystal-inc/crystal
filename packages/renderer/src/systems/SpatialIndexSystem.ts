@@ -16,6 +16,7 @@ import {
 } from '@repo/engine/nodes';
 import {
   isComponentIndexChangeSource,
+  readStillInstances,
   visitSceneHierarchy,
   type ComponentIndexReader,
   type LocalScene,
@@ -36,7 +37,6 @@ import { projectedSceneGraph } from '../rendering/helpers/projectedSceneGraph';
 import {
   createInstanceLayoutNodeProjector,
   createInstanceTextLayoutProjection,
-  instanceLayoutNodeProjector,
 } from './sceneGeometry/instanceTextLayoutProjection';
 import { textMetricsResourceVersion } from './sceneGeometry/textIntrinsicSize';
 import {
@@ -541,24 +541,27 @@ export class SpatialIndexSystem implements EngineSystem {
     const pageId = context.state.getActivePageId();
     const components = context.state.getComponentIndex();
     const notStaged = this.notStaged();
-    reconcileSpatialIndex(
-      graph,
-      context.spatialIndex,
-      new Set([ALL_SENTINEL]),
-      instanceAwareNodeBounds(
-        {
-          pageId,
-          graph,
-          components,
-          projectLayoutNode: createInstanceLayoutNodeProjector(
-            context.getTextLayoutMetricsProvider?.(),
-            MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
-          ),
-          memo: context.instanceTrees?.pass(),
-        },
-        (id, node) => getNodeRotatedVisualBounds(graph, node ?? id),
+    const bounds = instanceAwareNodeBounds(
+      {
+        pageId,
+        graph,
+        components,
+        projectLayoutNode: createInstanceLayoutNodeProjector(
+          context.getTextLayoutMetricsProvider?.(),
+          MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
+        ),
+        memo: context.instanceTrees?.pass(),
+      },
+      (id, node) => getNodeRotatedVisualBounds(graph, node ?? id),
+    );
+    readStillInstances(context.instanceTrees, () =>
+      reconcileSpatialIndex(
+        graph,
+        context.spatialIndex,
+        new Set([ALL_SENTINEL]),
+        bounds,
+        notStaged,
       ),
-      notStaged,
     );
     reconcileInsertionIndex(
       graph,
@@ -672,7 +675,7 @@ export class SpatialIndexSystem implements EngineSystem {
           pageId,
           graph: settled,
           components,
-          projectLayoutNode: instanceLayoutNodeProjector(textProjection),
+          projectLayoutNode: textProjection?.project,
           memo: this.context.instanceTrees?.pass(),
         },
         (id, node) =>
@@ -685,13 +688,15 @@ export class SpatialIndexSystem implements EngineSystem {
         const stale = new Set<string>(previous.overlayIds);
         for (const id of overlayIds) stale.add(id);
         for (const id of dirty.nodes) if (id !== ALL_SENTINEL) stale.add(id);
-        reconcileFreshIndex(
-          settled,
-          this.context.spatialIndex,
-          expandComponentGeometryDirtyIds(graph, pageId, components, stale),
-          bounds,
-          notStaged,
-          staged,
+        readStillInstances(this.context.instanceTrees, () =>
+          reconcileFreshIndex(
+            settled,
+            this.context.spatialIndex,
+            expandComponentGeometryDirtyIds(graph, pageId, components, stale),
+            bounds,
+            notStaged,
+            staged,
+          ),
         );
         reconcileFreshIndex(
           settled,
@@ -703,19 +708,21 @@ export class SpatialIndexSystem implements EngineSystem {
         );
         this.recordFullBuild(graph, pageId, components, overlayIds);
       } else {
-        reconcileSpatialIndex(
-          settled,
-          this.context.spatialIndex,
-          expandComponentGeometryDirtyIds(
-            graph,
-            pageId,
-            components,
-            dirty.nodes,
+        readStillInstances(this.context.instanceTrees, () =>
+          reconcileSpatialIndex(
+            settled,
+            this.context.spatialIndex,
+            expandComponentGeometryDirtyIds(
+              graph,
+              pageId,
+              components,
+              dirty.nodes,
+            ),
+            bounds,
+            notStaged,
+            dirty.nodeTouches,
+            staged,
           ),
-          bounds,
-          notStaged,
-          dirty.nodeTouches,
-          staged,
         );
         reconcileInsertionIndex(
           settled,
@@ -815,16 +822,20 @@ export class SpatialIndexSystem implements EngineSystem {
           : null,
       );
     };
-    for (const id of [...prepared.stale]) {
-      if ((++checks & 15) === 0 && performance.now() >= deadline) return false;
-      prepared.stale.delete(id);
-      derive(id);
-    }
-    while (prepared.cursor < prepared.order.length) {
-      if ((++checks & 15) === 0 && performance.now() >= deadline) return false;
-      derive(prepared.order[prepared.cursor++]!);
-    }
-    return true;
+    return readStillInstances(this.context.instanceTrees, () => {
+      for (const id of [...prepared.stale]) {
+        if ((++checks & 15) === 0 && performance.now() >= deadline)
+          return false;
+        prepared.stale.delete(id);
+        derive(id);
+      }
+      while (prepared.cursor < prepared.order.length) {
+        if ((++checks & 15) === 0 && performance.now() >= deadline)
+          return false;
+        derive(prepared.order[prepared.cursor++]!);
+      }
+      return true;
+    });
   }
 
   /** The box derivations `indexRevealed` uses, over the current scene. */
@@ -839,7 +850,7 @@ export class SpatialIndexSystem implements EngineSystem {
         pageId: this.context.state.getActivePageId(),
         graph: settled,
         components: this.context.state.getComponentIndex(),
-        projectLayoutNode: instanceLayoutNodeProjector(textProjection),
+        projectLayoutNode: textProjection?.project,
         memo,
       },
       (id, node) => getNodeRotatedVisualBounds(settled, node ?? id),
@@ -913,20 +924,22 @@ export class SpatialIndexSystem implements EngineSystem {
         pageId,
         graph: settled,
         components,
-        projectLayoutNode: instanceLayoutNodeProjector(textProjection),
+        projectLayoutNode: textProjection?.project,
         memo: this.context.instanceTrees?.pass(),
       },
       (id, node) => getNodeRotatedVisualBounds(settled, node ?? id),
     );
     const roots = new Set(rootIds.filter((id) => graph.getNode(id)));
     this.fullBuild.current = null;
-    reconcileFreshIndex(
-      settled,
-      this.context.spatialIndex,
-      roots,
-      bounds,
-      notStaged,
-      staged,
+    readStillInstances(this.context.instanceTrees, () =>
+      reconcileFreshIndex(
+        settled,
+        this.context.spatialIndex,
+        roots,
+        bounds,
+        notStaged,
+        staged,
+      ),
     );
     reconcileFreshIndex(
       settled,

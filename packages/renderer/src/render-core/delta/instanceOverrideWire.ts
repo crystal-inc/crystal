@@ -3,10 +3,12 @@ import {
   materializeInstancePropertyOverrides,
   normalizedInstanceOverridesHash,
   resolveInstanceTreeResult,
+  type ComponentIndexReader,
   type ComponentLayerPath,
+  type InstanceOccurrence,
+  type InstanceOccurrenceLayer,
   type InstancePropertyOverride,
   type InstanceTreeGraph,
-  type ResolvedInstanceLayerTarget,
   type ResolveInstanceTreeResult,
 } from '@repo/engine/scene';
 import { canonicalJsonStringify, sha256 } from '@repo/shared';
@@ -34,7 +36,10 @@ import { resolvedComponentPropsSection } from './componentPropsWire';
 import { coreBlendMode } from './coreBlendWire';
 import { resolveInstanceWireDependency, variantRef } from './nodeWireIdentity';
 import { assertU16Count, carriedList } from './encodeSections';
-import type { ComponentWireResolution } from './componentWireResolution';
+import type {
+  ComponentWireResolution,
+  InstanceSwapTarget,
+} from './componentWireResolution';
 import {
   createInstanceRecordBatch,
   recordReachBelow,
@@ -43,10 +48,7 @@ import {
   type NestedRecordReach,
   type ReachedLayer,
 } from './nestedRecordReach';
-import {
-  projectInstanceLayoutNode,
-  type InstanceTextLayoutProjection,
-} from '../../systems/sceneGeometry/instanceTextLayoutProjection';
+import type { InstanceTextLayoutProjection } from '../../systems/sceneGeometry/instanceTextLayoutProjection';
 
 export type InstanceOverrideResolutionContext = ComponentWireResolution;
 
@@ -80,6 +82,8 @@ export interface FlatInstanceOverrides {
 function pathKey(path: ComponentLayerPath): string {
   return JSON.stringify(path);
 }
+
+const ROOT_PATH_KEY = pathKey([]);
 
 function coreMaskFor(properties: readonly InstancePropertyOverride[]): number {
   let mask = 0;
@@ -294,7 +298,7 @@ const NO_DOMAINS: ReadonlySet<SectionDomain> = new Set();
  * cannot apply: their records name the layers of another variant.
  */
 function undeliveredOverrides(
-  layer: ResolvedInstanceLayerTarget,
+  layer: InstanceOccurrenceLayer,
   at: NestedRecordReach,
   below: NestedRecordReach,
 ): readonly InstancePropertyOverride[] {
@@ -323,7 +327,7 @@ function undeliveredOverrides(
 
 /** Whether an inner instance's record holds this layer's whole text, so that a
  * property value changed around it would not show through. */
-function keepsBoundText(layer: ResolvedInstanceLayerTarget): boolean {
+function keepsBoundText(layer: InstanceOccurrenceLayer): boolean {
   return (
     layer.sourceNode.components.componentPropertyRefs?.characters !==
       undefined &&
@@ -374,7 +378,7 @@ function planRootRecord(
 
 function planLayerRecord(
   entry: OccurrenceWireEntry,
-  layer: ResolvedInstanceLayerTarget,
+  layer: InstanceOccurrenceLayer,
   at: NestedRecordReach,
   batch: InstanceRecordBatch,
 ): RecordPlan | undefined {
@@ -422,7 +426,7 @@ function planLayerRecord(
  * stands at another, the record says so on the variant. */
 function planVariantBoxRecord(
   entry: OccurrenceWireEntry,
-  layer: ResolvedInstanceLayerTarget,
+  layer: InstanceOccurrenceLayer,
   registry: DeltaWireRegistry,
   batch: InstanceRecordBatch,
 ): RecordPlan | undefined {
@@ -530,65 +534,59 @@ function instanceOverrideRecord(
   };
 }
 
-export function collectInstanceOverrideWire(
-  instance: BaseNode,
-  graph: InstanceTreeGraph,
-  registry: DeltaWireRegistry,
-  resolution: InstanceOverrideResolutionContext | undefined,
-  textProjection?: InstanceTextLayoutProjection,
-  resolvedOccurrence?: ResolveInstanceTreeResult,
-  recordBatch?: InstanceRecordBatch,
-): FlatInstanceOverrides | undefined {
-  if (resolution?.blockedInstanceIds?.has(instance.id)) return undefined;
-  const properties = instance.components.instanceOverrides?.properties ?? [];
-  if (!resolution) {
-    if (properties.length === 0) return undefined;
-    throw new Error(
-      'Normalized instance overrides require a component index and page id',
-    );
-  }
+/** What the records of an occurrence's layers are collected from, beside the
+ * occurrence itself and the batch. */
+interface LayerRecordsSource {
+  readonly components: ComponentIndexReader;
+  readonly graph: InstanceTreeGraph;
+  /** The page whose texts the instance was laid out with; absent where none
+   * of its texts was measured. */
+  readonly measuredPageId: string | undefined;
+}
 
-  const resolve = (nested: BaseNode, { pageId }: { readonly pageId: string }) =>
-    resolveInstanceTreeResult({
-      pageId,
-      graph,
-      components: resolution.components,
-      instanceId: nested.id,
-      memo: resolution.memo,
-      projectLayoutNode: (node, occurrenceKey, sourceNode) =>
-        projectInstanceLayoutNode(
-          textProjection,
-          nested.id,
-          node,
-          occurrenceKey,
-          sourceNode,
-        ),
-    });
-  const occurrenceResult = resolvedOccurrence ?? resolve(instance, resolution);
-  if (occurrenceResult.status === 'rejected') {
-    throw new Error(
-      `Instance ${instance.id} occurrence encoding failed; refusing a partial section`,
-    );
-  }
-  if (occurrenceResult.status === 'unavailable') return undefined;
-  const occurrence = occurrenceResult.tree;
+/**
+ * The records that every instance showing one occurrence sends for its layers.
+ * Only the record of its root depends on where the instance stands.
+ */
+export interface OccurrenceLayerRecords {
+  readonly from: LayerRecordsSource;
+  readonly rootSource: BaseNode;
+  readonly rootPageId: string;
+  /** The instance's own changes of its root. */
+  readonly rootDirect: readonly InstancePropertyOverride[];
+  /** Layers with an override in the overrides' order, then those that only
+   * the layout moved or resized. */
+  readonly records: readonly FlatInstanceOverrideRecord[];
+  /** How many of them go out before the record of the root. */
+  readonly rootAt: number;
+  readonly swapTargets: readonly InstanceSwapTarget[];
+  /** Names the overrides and the boxes of `records`. */
+  readonly digest: string;
+}
+
+function collectLayerRecords(
+  instance: BaseNode,
+  occurrence: InstanceOccurrence,
+  from: LayerRecordsSource,
+  registry: DeltaWireRegistry,
+  resolution: InstanceOverrideResolutionContext,
+  batch: InstanceRecordBatch,
+): OccurrenceLayerRecords | null {
   const component = instance.components.instance;
-  if (component === undefined) return undefined;
+  if (component === undefined) return null;
   const componentSet = resolution.components.resolveComponentSet({
     pageId: resolution.pageId,
     nodeId: component.componentSetId,
   });
-  if (componentSet === undefined) return undefined;
+  if (componentSet === undefined) return null;
   const rootSource = resolution.components.getVariant({
     pageId: componentSet.address.pageId,
     componentSetId: componentSet.address.nodeId,
     variantId: component.variantId,
   });
-  if (rootSource === undefined) return undefined;
-  const batch =
-    recordBatch ??
-    createInstanceRecordBatch({ sentTransform: () => undefined, resolve });
+  if (rootSource === undefined) return null;
 
+  const properties = instance.components.instanceOverrides?.properties ?? [];
   const requestedPathKeys = new Set<string>();
   const rootDirect: InstancePropertyOverride[] = [];
   for (const override of properties) {
@@ -596,19 +594,8 @@ export function collectInstanceOverrideWire(
     if (override.layerPath.length === 0 && appliesToInstanceBody(override))
       rootDirect.push(override);
   }
-  const rootPlan = planRootRecord(
-    rootSource,
-    occurrence.root.node,
-    rootDirect,
-    componentSet.address.pageId,
-    batch,
-  );
   const authoredPlans = new Map<string, RecordPlan>();
   const derivedPlans: RecordPlan[] = [];
-  if (rootPlan !== undefined) {
-    if (rootDirect.length > 0) authoredPlans.set(pathKey([]), rootPlan);
-    else derivedPlans.push(rootPlan);
-  }
   const entriesByKey = new Map<number, OccurrenceWireEntry>([
     [
       0,
@@ -621,9 +608,6 @@ export function collectInstanceOverrideWire(
       },
     ],
   ]);
-  const measuredPageId = textProjection?.admittedInstanceIds.has(instance.id)
-    ? resolution.pageId
-    : undefined;
   for (const layer of occurrence.layers) {
     const parent = entriesByKey.get(layer.occurrenceParentKey);
     if (parent === undefined) {
@@ -634,7 +618,7 @@ export function collectInstanceOverrideWire(
       source: layer.sourceNode,
       layer,
       parent,
-      below: recordReachBelow(at, parent, layer, batch, measuredPageId),
+      below: recordReachBelow(at, parent, layer, batch, from.measuredPageId),
       scope: scopeBelow(parent, registry),
     };
     entriesByKey.set(layer.occurrenceKey, entry);
@@ -647,62 +631,188 @@ export function collectInstanceOverrideWire(
     const variantPlan = planVariantBoxRecord(entry, layer, registry, batch);
     if (variantPlan !== undefined) derivedPlans.push(variantPlan);
   }
-  const physicalRoot = instance.components.transform;
-  const rootAfter = occurrence.root.node.components.transform;
-  const rootGeometryChanged =
-    physicalRoot.x !== rootAfter.x ||
-    physicalRoot.y !== rootAfter.y ||
-    physicalRoot.width !== rootAfter.width ||
-    physicalRoot.height !== rootAfter.height;
-  if (
-    properties.length === 0 &&
-    derivedPlans.length === 0 &&
-    !rootGeometryChanged
-  ) {
-    return undefined;
-  }
   const plans: RecordPlan[] = [];
+  let rootAt: number | undefined;
   for (const path of requestedPathKeys) {
+    if (path === ROOT_PATH_KEY && rootDirect.length > 0) rootAt = plans.length;
     const plan = authoredPlans.get(path);
     if (plan !== undefined) plans.push(plan);
   }
+  rootAt ??= plans.length;
+  const swapTargets: InstanceSwapTarget[] = [];
+  const layerResolution: InstanceOverrideResolutionContext = {
+    ...resolution,
+    onSwapTarget: (target) => swapTargets.push(target),
+  };
   const records = plans
     .concat(derivedPlans)
-    .map((plan) => instanceOverrideRecord(plan, graph, registry, resolution));
+    .map((plan) =>
+      instanceOverrideRecord(plan, from.graph, registry, layerResolution),
+    );
+  return {
+    from,
+    rootSource,
+    rootPageId: componentSet.address.pageId,
+    rootDirect,
+    records,
+    rootAt,
+    swapTargets,
+    digest: digestIn(batch, {
+      overrides: normalizedInstanceOverridesHash(properties),
+      geometry: records.map(
+        ({ sourceId, scope, coreMask, x, y, width, height }) => ({
+          sourceId,
+          scope,
+          coreMask,
+          x,
+          y,
+          width,
+          height,
+        }),
+      ),
+    }),
+  };
+}
 
-  const canonical = canonicalJsonStringify({
-    overrides: normalizedInstanceOverridesHash(properties),
-    rootGeometry: {
-      x: rootAfter.x,
-      y: rootAfter.y,
-      width: rootAfter.width,
-      height: rootAfter.height,
-    },
-    geometry: records.map(
-      ({ sourceId, scope, coreMask, x, y, width, height }) => ({
-        sourceId,
-        scope,
-        coreMask,
-        x,
-        y,
-        width,
-        height,
-      }),
-    ),
-  });
-  // The same canonical value hashes to the same digest: instances of one
-  // component in like positions share it, so a batch digests each value once.
+/** The layers' records, collected for the first instance that shows them. */
+function layerRecordsOf(
+  instance: BaseNode,
+  occurrence: InstanceOccurrence,
+  from: LayerRecordsSource,
+  registry: DeltaWireRegistry,
+  resolution: InstanceOverrideResolutionContext,
+  batch: InstanceRecordBatch,
+): OccurrenceLayerRecords | null {
+  const known = batch.layerRecords.get(occurrence);
+  const shared = known?.find(
+    ({ from: { components, graph, measuredPageId } }) =>
+      components === from.components &&
+      graph === from.graph &&
+      measuredPageId === from.measuredPageId,
+  );
+  if (shared !== undefined) return shared;
+  const collected = collectLayerRecords(
+    instance,
+    occurrence,
+    from,
+    registry,
+    resolution,
+    batch,
+  );
+  if (collected === null) return null;
+  if (known === undefined) batch.layerRecords.set(occurrence, [collected]);
+  else known.push(collected);
+  return collected;
+}
+
+/** The same canonical value hashes to the same digest: instances of one
+ * component in like positions share it, so a batch digests each value once. */
+function digestIn(batch: InstanceRecordBatch, value: unknown): string {
+  const canonical = canonicalJsonStringify(value);
   let hex = batch.digests.get(canonical);
   if (hex === undefined) {
     hex = sha256(canonical);
     batch.digests.set(canonical, hex);
   }
+  return hex;
+}
+
+export function collectInstanceOverrideWire(
+  instance: BaseNode,
+  graph: InstanceTreeGraph,
+  registry: DeltaWireRegistry,
+  resolution: InstanceOverrideResolutionContext | undefined,
+  textProjection?: InstanceTextLayoutProjection,
+  resolvedOccurrence?: ResolveInstanceTreeResult,
+  recordBatch?: InstanceRecordBatch,
+): FlatInstanceOverrides | undefined {
+  if (resolution?.blockedInstanceIds?.has(instance.id)) return undefined;
+  const hasOverrides =
+    (instance.components.instanceOverrides?.properties.length ?? 0) > 0;
+  if (!resolution) {
+    if (!hasOverrides) return undefined;
+    throw new Error(
+      'Normalized instance overrides require a component index and page id',
+    );
+  }
+
+  const resolve = (nested: BaseNode, { pageId }: { readonly pageId: string }) =>
+    resolveInstanceTreeResult({
+      pageId,
+      graph,
+      components: resolution.components,
+      instanceId: nested.id,
+      memo: resolution.memo,
+      projectLayoutNode: textProjection?.project,
+    });
+  const occurrenceResult = resolvedOccurrence ?? resolve(instance, resolution);
+  if (occurrenceResult.status === 'rejected') {
+    throw new Error(
+      `Instance ${instance.id} occurrence encoding failed; refusing a partial section`,
+    );
+  }
+  if (occurrenceResult.status === 'unavailable') return undefined;
+  const { occurrence, root } = occurrenceResult.tree;
+  const batch =
+    recordBatch ??
+    createInstanceRecordBatch({ sentTransform: () => undefined, resolve });
+  const layers = layerRecordsOf(
+    instance,
+    occurrence,
+    {
+      components: resolution.components,
+      graph,
+      measuredPageId: textProjection?.admittedInstanceIds.has(instance.id)
+        ? resolution.pageId
+        : undefined,
+    },
+    registry,
+    resolution,
+    batch,
+  );
+  if (layers === null) return undefined;
+
+  const rootPlan = planRootRecord(
+    layers.rootSource,
+    root.node,
+    layers.rootDirect,
+    layers.rootPageId,
+    batch,
+  );
+  const { transform: rootTransform, appearance: rootAppearance } =
+    root.node.components;
+  if (
+    !hasOverrides &&
+    rootPlan === undefined &&
+    layers.records.length === 0 &&
+    changedBoxFields(instance.components.transform, rootTransform) === 0
+  ) {
+    return undefined;
+  }
+  for (const target of layers.swapTargets) resolution.onSwapTarget?.(target);
+  const { rootAt } = layers;
+  const rootRecord =
+    rootPlan && instanceOverrideRecord(rootPlan, graph, registry, resolution);
+  const { x, y, width, height } = rootTransform;
+  // Instances in different places are told apart by the box of the root.
+  const hex = digestIn(batch, [
+    layers.digest,
+    rootRecord ? [rootAt, rootRecord.sourceId, rootRecord.coreMask] : null,
+    [x, y, width, height],
+  ]);
   return {
     hashHigh: Number.parseInt(hex.slice(0, 8), 16) >>> 0,
     hashLow: Number.parseInt(hex.slice(8, 16), 16) >>> 0,
-    records,
-    rootTransform: rootAfter,
-    rootAppearance: occurrence.root.node.components.appearance,
+    records:
+      rootRecord === undefined
+        ? layers.records
+        : [
+            ...layers.records.slice(0, rootAt),
+            rootRecord,
+            ...layers.records.slice(rootAt),
+          ],
+    rootTransform,
+    rootAppearance,
   };
 }
 

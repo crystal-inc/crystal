@@ -19,7 +19,6 @@ import {
   type ComponentIndexChangeSource,
   type ComponentIndexReader,
   type InstancePropertyOverride,
-  type ResolveInstanceTreeResult,
   type SceneGraph,
 } from '@repo/engine/scene';
 import {
@@ -313,7 +312,7 @@ export function nestedInstanceScene(
   const serializer = new DeltaSerializerV2(graph, new LocalScene(graph), {
     pageId: PAGE,
     components,
-    memo: new InstanceTreeMemo<ResolveInstanceTreeResult>().pass(),
+    memo: new InstanceTreeMemo().pass(),
   });
   const graphOf = (id: string) => ownerOf.get(id)!.graph;
   return {

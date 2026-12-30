@@ -28,7 +28,6 @@ import {
 
 import {
   createInstanceTextLayoutProjection,
-  instanceLayoutNodeProjector,
   type InstanceTextLayoutProjection,
 } from '../../systems/sceneGeometry/instanceTextLayoutProjection';
 import { textMetricsResourceVersion } from '../../systems/sceneGeometry/textIntrinsicSize';
@@ -151,7 +150,7 @@ export class MarqueeSceneQuery {
     const textProjection = createInstanceTextLayoutProjection(
       this.context.getTextLayoutMetricsProvider?.(),
     );
-    const projectLayoutNode = instanceLayoutNodeProjector(textProjection);
+    const projectLayoutNode = textProjection?.project;
     const textResourceVersion = this.textResourceVersion();
     const local = this.context.localScene;
     if ((!local || local.isEmpty()) && !presence?.overrides.size) {

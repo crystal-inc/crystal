@@ -18,10 +18,7 @@ import {
   resolveFlexLayout,
 } from '@repo/engine/layout';
 import type { InstanceOverrideResolutionContext } from './instanceOverrideWire';
-import {
-  projectInstanceLayoutNode,
-  type InstanceTextLayoutProjection,
-} from '../../systems/sceneGeometry/instanceTextLayoutProjection';
+import type { InstanceTextLayoutProjection } from '../../systems/sceneGeometry/instanceTextLayoutProjection';
 
 /** Resolve instance roots, then settle any enclosing physical Flex islands for
  * one wire batch without persisting derived geometry into the document. */
@@ -136,6 +133,13 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
             resolution.components,
           ),
         };
+  /** Give an instance the box the settlement decided, in this batch's view. */
+  const settleInstance = (id: string, node: BaseNode | undefined): void => {
+    if (node === undefined) settledInstances.delete(id);
+    else settledInstances.set(id, node);
+    // An instance can itself be a layer of a component.
+    effectiveResolution?.memo?.memo.changed(id);
+  };
   const resolveOccurrence = (instanceId: string) => {
     const result = resolveInstanceTreeResult({
       pageId: effectiveResolution!.pageId,
@@ -143,14 +147,7 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
       components: effectiveResolution!.components,
       instanceId,
       memo: effectiveResolution!.memo,
-      projectLayoutNode: (node, occurrenceKey, sourceNode) =>
-        projectInstanceLayoutNode(
-          textProjection,
-          instanceId,
-          node,
-          occurrenceKey,
-          sourceNode,
-        ),
+      projectLayoutNode: textProjection?.project,
     });
     occurrences.set(instanceId, result);
     if (result.status === 'rejected') {
@@ -166,7 +163,7 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
     const node = effectiveNode(instanceId);
     const transform = reflowBaseline?.(instanceId);
     if (node !== undefined && transform !== undefined)
-      settledInstances.set(instanceId, {
+      settleInstance(instanceId, {
         ...node,
         components: { ...node.components, transform: { ...transform } },
       });
@@ -268,7 +265,7 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
     const solved = nodes.get(id)!;
     const box = solved.components.transform;
     if (box.width === at.width && box.height === at.height) return;
-    settledInstances.set(id, solved);
+    settleInstance(id, solved);
     const result = resolveOccurrence(id);
     if (result.status !== 'resolved') {
       occurrenceBoxes.set(id, { width: box.width, height: box.height });
@@ -400,7 +397,7 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
       const solved = nodes.get(id)!;
       const box = solved.components.transform;
       if (box.width === at.width && box.height === at.height) continue;
-      settledInstances.set(id, solved);
+      settleInstance(id, solved);
       resolveOccurrence(id);
     }
     return {
@@ -418,7 +415,7 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
   // The batch goes out at its entered boxes: lay each refitted occurrence out
   // at that box again, so its layers match what is emitted.
   const refitted = [...settledInstances.keys()];
-  settledInstances.clear();
+  for (const id of refitted) settleInstance(id, undefined);
   for (const id of refitted) resolveOccurrence(id);
   devTrace('delta-serializer.layout-unsettled', () => ({
     passes: settlement.passes,

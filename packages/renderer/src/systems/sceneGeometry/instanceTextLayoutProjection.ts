@@ -4,7 +4,7 @@ import {
   type TextComponent,
   type TransformComponent,
 } from '@repo/engine/nodes';
-import type { ResolveInstanceTreeInput } from '@repo/engine/scene';
+import type { OccurrenceLayoutProjector } from '@repo/engine/scene';
 import { getActiveTextLayoutMetricsProvider } from '../../text-metrics';
 import {
   MAX_SYNC_TEXT_MEASUREMENT_BYTES,
@@ -38,6 +38,11 @@ export interface InstanceTextLayoutProjection {
   readonly deferredKeys: ReadonlySet<string>;
   /** Occurrences too large for the per-node canonical text contract. */
   readonly refusedKeys: ReadonlySet<string>;
+  /**
+   * The projector of this batch. One serves every instance of it: readers
+   * that share laid-out instances recognise the batch by it.
+   */
+  readonly project: OccurrenceLayoutProjector;
 }
 
 /** The ledger key one occurrence's measurement is charged under. */
@@ -75,7 +80,7 @@ export function createInstanceTextLayoutProjection(
   const chargedKeys = new Set<string>();
   const deferredKeys = new Set<string>();
   const refusedKeys = new Set<string>();
-  return {
+  const projection: InstanceTextLayoutProjection = {
     provider,
     maxBytes,
     get admittedBytes() {
@@ -121,7 +126,35 @@ export function createInstanceTextLayoutProjection(
         refusedKeys.add(nodeId);
       },
     },
+    project: Object.assign(
+      (
+        node: BaseNode,
+        occurrenceKey: number,
+        sourceNode: BaseNode,
+        instanceId: string,
+      ) =>
+        projectInstanceLayoutNode(
+          projection,
+          instanceId,
+          node,
+          occurrenceKey,
+          sourceNode,
+        ),
+      {
+        // An instance shown with another's layers has its text measured, or
+        // still to be measured, exactly as far as that one.
+        adopt: (instanceId: string, likeInstanceId: string) => {
+          for (const ids of [
+            projection.admittedInstanceIds,
+            projection.deferredInstanceIds,
+            projection.refusedInstanceIds,
+          ])
+            if (ids.has(likeInstanceId)) ids.add(instanceId);
+        },
+      },
+    ),
   };
+  return projection;
 }
 
 /**
@@ -235,18 +268,6 @@ export function projectInstanceLayoutNode(
 export function createInstanceLayoutNodeProjector(
   provider: TextLayoutMetricsProvider | null | undefined,
   maxBytes = MAX_SYNC_TEXT_MEASUREMENT_BYTES,
-): ResolveInstanceTreeInput['projectLayoutNode'] {
-  return instanceLayoutNodeProjector(
-    createInstanceTextLayoutProjection(provider, maxBytes),
-  );
-}
-
-/** Bind an owned admission batch when its caller also schedules deferred roots. */
-export function instanceLayoutNodeProjector(
-  projection: InstanceTextLayoutProjection | undefined,
-): ResolveInstanceTreeInput['projectLayoutNode'] {
-  return projection
-    ? (node, key, source, instanceId) =>
-        projectInstanceLayoutNode(projection, instanceId, node, key, source)
-    : undefined;
+): OccurrenceLayoutProjector | undefined {
+  return createInstanceTextLayoutProjection(provider, maxBytes)?.project;
 }

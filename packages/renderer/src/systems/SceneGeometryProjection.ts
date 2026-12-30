@@ -35,7 +35,6 @@ import {
   type InstanceTreeMemoPass,
   type LocalScene,
   type LocalSceneChange,
-  type ResolveInstanceTreeResult,
   type LocalSceneComponentPatch,
   type OverlayOwner,
   type OwnedLocalScene,
@@ -44,6 +43,7 @@ import {
   type SceneChangeFact,
   createInstanceTreeWorkBudget,
   isComponentIndexChangeSource,
+  readStillInstances,
 } from '@repo/engine/scene';
 import type { CanvasStateProvider, DirtyFlags } from '../types';
 import type { SharedEngineContext } from '../core/EnginePlugin';
@@ -1838,7 +1838,7 @@ function sceneGeometryReadGraph(
   projection: SceneGeometryProjection,
   instanceWorkLimit?: number,
   maxTextMeasurementBytes?: number,
-  memo?: InstanceTreeMemoPass<ResolveInstanceTreeResult>,
+  memo?: InstanceTreeMemoPass,
 ): SceneGraphLike {
   const pageId = state.getActivePageId?.();
   const components = state.getComponentIndex?.();
@@ -3560,11 +3560,13 @@ export class SceneGeometrySystem implements EngineSystem {
         this.inputLedger.consume(
           [...members].filter((id) => !retained.has(id)),
         );
-        for (const id of members) {
-          if (this.containerSizes)
-            refreshContainerSize(this.containerSizes, graph, id);
-          refreshContainerSize(this.previousContainerSizes, graph, id);
-        }
+        readStillInstances(this.context.instanceTrees, () => {
+          for (const id of members) {
+            if (this.containerSizes)
+              refreshContainerSize(this.containerSizes, graph, id);
+            refreshContainerSize(this.previousContainerSizes, graph, id);
+          }
+        });
         this.fixedFreeTranslationEpoch.current = null;
       },
       getNode: (id) => graph.getNode(id),
@@ -3864,13 +3866,15 @@ export class SceneGeometrySystem implements EngineSystem {
       source &&
       source !== graph &&
       SceneGraph.readNativeRevision(source)?.complete;
-    const nodes = direct ? source.getAllNodes() : graph.getAllNodes();
-    for (const [id, raw] of nodes) {
-      const node =
-        direct && hasComponent(raw, 'instance') ? graph.getNode(id) : raw;
-      const size = node && containerSize(node);
-      if (size) result.set(id, size);
-    }
+    readStillInstances(this.context.instanceTrees, () => {
+      const nodes = direct ? source.getAllNodes() : graph.getAllNodes();
+      for (const [id, raw] of nodes) {
+        const node =
+          direct && hasComponent(raw, 'instance') ? graph.getNode(id) : raw;
+        const size = node && containerSize(node);
+        if (size) result.set(id, size);
+      }
+    });
     return result;
   }
 
@@ -3890,8 +3894,11 @@ export class SceneGeometrySystem implements EngineSystem {
     )
       return this.captureContainerSizes(graph, source);
     const sizes = this.containerSizes;
-    for (const id of this.staleSizeIds) refreshContainerSize(sizes, graph, id);
-    for (const id of dirty.nodes) refreshContainerSize(sizes, graph, id);
+    readStillInstances(this.context.instanceTrees, () => {
+      for (const id of this.staleSizeIds)
+        refreshContainerSize(sizes, graph, id);
+      for (const id of dirty.nodes) refreshContainerSize(sizes, graph, id);
+    });
     return sizes;
   }
 

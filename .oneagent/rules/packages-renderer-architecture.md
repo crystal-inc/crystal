@@ -124,7 +124,7 @@ They participate in atomic insertion, geometry and cleanup while only primary
 roots are returned for selection. Invalid companion ordering/source space is
 rejected before mutation. Resources stay document-owned in the transfer port.
 
-Scene Geometry, the spatial index and the serializer resolve the same component instances. They share one `InstanceTreeMemo` (`SharedEngineContext.instanceTrees`, cleared when the binding rebinds its graph, disposed with the engine): each still resolves against its own view (pinned staged reads, the settled scene, the effective one) and reuses a tree only where its reads answer the same there. Each operation reads through one `instanceTrees.pass()`, so a page-wide sweep remembers only its first reads and leaves the rest of the memo to local work (see the engine README).
+Scene Geometry, the spatial index and the serializer resolve the same component instances. They share one `InstanceTreeMemo` (`SharedEngineContext.instanceTrees`, cleared when the binding rebinds its graph, disposed with the engine): each still resolves against its own view (pinned staged reads, the settled scene, the effective one) and reuses a tree only where its reads answer the same there. Instances of one component that cannot differ inside share their layers. Each operation reads through one `instanceTrees.pass()` with one text projection, and a loop over many instances runs inside `readStillInstances`, so a component is compared once per operation and not once per instance (see the engine README). `instanceOverrideWire` collects the records those layers share once per batch; an instance adds only its root's box and the hash.
 
 ## Editor chrome
 

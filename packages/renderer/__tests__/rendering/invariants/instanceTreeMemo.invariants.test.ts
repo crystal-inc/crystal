@@ -335,7 +335,7 @@ it.prop(
         role: 'derived-background',
       }),
     };
-    const memo = new InstanceTreeMemo<ResolveInstanceTreeResult>();
+    const memo = new InstanceTreeMemo();
     let hits = 0;
     const check = () => {
       const canonical = graph();
@@ -357,35 +357,42 @@ it.prop(
         .map((node) => node.id);
       for (const [view, reader] of views) {
         for (const projectLayoutNode of [undefined, tallerRects]) {
-          for (const instanceId of instances) {
-            const fresh =
-              limit === null ? undefined : createInstanceTreeWorkBudget(limit);
-            const shared =
-              limit === null ? undefined : createInstanceTreeWorkBudget(limit);
-            const input = {
-              pageId: side.pageId,
-              graph: view,
-              components: reader,
-              instanceId,
-              projectLayoutNode,
-            };
-            const expected = resolveInstanceTreeResult({
-              ...input,
-              workBudget: fresh,
-            });
-            const actual = resolveInstanceTreeResult({
-              ...input,
-              workBudget: shared,
-              memo: memo.pass(),
-            });
-            if (
-              actual ===
-              resolveInstanceTreeResult({ ...input, memo: memo.pass() })
-            )
-              hits += 1;
-            expect(describe(actual)).toEqual(describe(expected));
-            expect(shared?.remaining).toBe(fresh?.remaining);
-          }
+          // A copy may be shown with the layers of one resolved before it.
+          memo.whileStill(() => {
+            for (const instanceId of instances) {
+              const fresh =
+                limit === null
+                  ? undefined
+                  : createInstanceTreeWorkBudget(limit);
+              const shared =
+                limit === null
+                  ? undefined
+                  : createInstanceTreeWorkBudget(limit);
+              const input = {
+                pageId: side.pageId,
+                graph: view,
+                components: reader,
+                instanceId,
+                projectLayoutNode,
+              };
+              const expected = resolveInstanceTreeResult({
+                ...input,
+                workBudget: fresh,
+              });
+              const actual = resolveInstanceTreeResult({
+                ...input,
+                workBudget: shared,
+                memo: memo.pass(),
+              });
+              if (
+                actual ===
+                resolveInstanceTreeResult({ ...input, memo: memo.pass() })
+              )
+                hits += 1;
+              expect(describe(actual)).toEqual(describe(expected));
+              expect(shared?.remaining).toBe(fresh?.remaining);
+            }
+          });
         }
       }
     };

@@ -4,41 +4,76 @@ import { textBodyRevision } from '../nodes/text/textBody';
 import type { BaseNode } from '../nodes/types';
 import type { ComponentIndexReader } from './ComponentIndexReader';
 import type { SceneGraphLike } from './SceneGraphLike';
+import type {
+  InstanceOccurrence,
+  ResolveInstanceTreeResult,
+} from './resolvedInstanceTree';
 import { builtTextBody, lazyTextBodySource } from './shadow';
 
 /** All a resolution reads from the page that holds the instance. */
 export type InstanceTreeGraph = Pick<SceneGraphLike, 'getNode'>;
 
 /**
- * One instance resolution, remembered with every read it made.
+ * The layers of one kind of instance, remembered with every read that found
+ * them.
  *
- * A resolution is a pure function of what it reads: graph and component-index
- * calls, and the caller's layout projection. Replaying those reads against
- * another view and getting the same answers back proves the walk would build
- * the same tree there, whatever kind of view it is (canonical, settled,
- * effective, pinned), so the tree is reused instead of walked again.
+ * Laying them out is a pure function of the kind and of what the walk reads:
+ * component-index and source-scene calls, and the caller's layout projection.
+ * Replaying those reads against another view and getting the same answers
+ * back proves the walk would find the same layers there, whatever kind of
+ * view it is (canonical, settled, effective, pinned), so they are reused
+ * instead of laid out again.
  */
-export interface InstanceTreeMemoEntry<Result> {
-  readonly pageId: string;
+export interface InstanceTreeMemoEntry {
   readonly reads: readonly RecordedRead[];
   /** Every text body the reads returned, at the revision the walk read. */
   readonly bodies: ReadonlyMap<Y.XmlFragment, number>;
-  readonly result: Result;
+  readonly occurrence: InstanceOccurrence;
   /** Work units the walk charged, and the most it needed admitted at once. */
   readonly charged: number;
   readonly peak: number;
 }
 
-type LayoutProjector = (
-  node: BaseNode,
-  occurrenceKey: number,
-  sourceNode: BaseNode,
-  instanceId: string,
-) => BaseNode;
+/** What a tree takes from its instance beside the layers of its kind. */
+export interface InstancePlacementRead {
+  readonly pageId: string;
+  readonly root: BaseNode;
+  readonly parentLayout: unknown;
+  readonly parentWorld: unknown;
+}
+
+/** One instance's tree: its kind's layers, placed where the instance stands. */
+interface PlacedInstance {
+  readonly read: InstancePlacementRead;
+  readonly entry: InstanceTreeMemoEntry;
+  readonly result: ResolveInstanceTreeResult;
+}
+
+/** What a reader sees the canvas through. */
+export interface InstanceTreeView {
+  readonly graph: InstanceTreeGraph;
+  readonly components: ComponentIndexReader;
+  readonly projectLayoutNode?: OccurrenceLayoutProjector;
+}
+
+/** A pure intrinsic-size projection of an occurrence's layers. */
+export interface OccurrenceLayoutProjector {
+  (
+    node: BaseNode,
+    occurrenceKey: number,
+    sourceNode: BaseNode,
+    instanceId: string,
+  ): BaseNode;
+  /**
+   * `instanceId` has the layers projected for `likeInstanceId` in this view.
+   * A projector that keeps a record per instance notes the same for both.
+   */
+  adopt?(instanceId: string, likeInstanceId: string): void;
+}
 
 type RecordedRead =
   | {
-      readonly on: 'graph' | 'components';
+      readonly on: 'components';
       readonly method: PropertyKey;
       readonly args: readonly unknown[];
       readonly result: unknown;
@@ -59,20 +94,12 @@ type RecordedRead =
       readonly result: readonly unknown[];
     }
   | {
-      /** A value derived from the graph whose inputs are what counts, not
-       * the nodes it was derived from (a parent's world affine). */
-      readonly on: 'derived';
-      readonly arg: string;
-      readonly derive: (graph: InstanceTreeGraph, arg: string) => unknown;
-      readonly result: unknown;
-    }
-  | {
       readonly on: 'layout';
-      readonly args: Parameters<LayoutProjector>;
+      readonly args: Parameters<OccurrenceLayoutProjector>;
       readonly result: BaseNode;
     };
 
-const identityLayout: LayoutProjector = (node) => node;
+const identityLayout: OccurrenceLayoutProjector = (node) => node;
 
 /** What a recorded `resolveComponentSet` answer is compared by. */
 interface ResolvedSetRead {
@@ -85,20 +112,21 @@ const MISMATCH = Symbol('instance-tree-memo.mismatch');
 
 /** A walk recording more reads than this is not remembered. */
 const MAX_RECORDED_READS = 50_000;
-/** Instances remembered at once; the least recently stored goes first. */
-const MAX_INSTANCES = 512;
+/** Kinds, and placed instances, remembered at once; the least recently stored
+ * goes first. */
+const MAX_REMEMBERED = 512;
 /**
- * Resolutions one pass may remember among its first reads. Half the capacity:
- * a pass over a whole scene repeats the same first reads each time, so it can
- * claim no more than these and leaves the rest to local work.
+ * What one pass may add to each. Half the capacity: a pass over a whole scene
+ * repeats the same first reads each time, so it can claim no more than these
+ * and leaves the rest to local work.
  */
-const MAX_PASS_READS = MAX_INSTANCES / 2;
+const MAX_PASS_ADDITIONS = MAX_REMEMBERED / 2;
 /**
- * Resolutions kept per instance. Readers that see a source differently (a
- * pinned staged read beside the settled one) each find their own instead of
- * evicting the other's.
+ * Answers kept per kind and per instance, the last used ones. Readers that see
+ * a source differently each find their own: during a gesture one reads the
+ * document, which stands still, beside one that reads every new preview.
  */
-const VIEWS_PER_INSTANCE = 2;
+const VIEWS_KEPT = 2;
 
 /**
  * Node → components → component → its fields: a component a view or a layout
@@ -227,31 +255,13 @@ function recordingProxy<T extends object>(
   });
 }
 
-/** The inputs a resolution reads, each passing its answers through a record. */
+/** The inputs a walk reads, each passing its answers through a record. */
 export function recordInstanceTreeReads<
-  Input extends {
-    readonly graph: InstanceTreeGraph;
-    readonly components: ComponentIndexReader;
-    readonly projectLayoutNode?: LayoutProjector;
-  },
->(
-  input: Input,
-): {
-  readonly input: Input;
-  readonly recording: Recording;
-  /** Read `derive(graph, arg)` from the recorded graph, as one read. */
-  derive<T>(
-    arg: string,
-    derive: (graph: InstanceTreeGraph, arg: string) => T,
-  ): T;
-} {
+  Input extends Omit<InstanceTreeView, 'graph'>,
+>(input: Input): { readonly input: Input; readonly recording: Recording } {
   const recording: Recording = { reads: [], overflow: false };
   let scenes = 0;
   let factories = 0;
-  const graph = recordingProxy(input.graph, (method, args, result) => {
-    push(recording, { on: 'graph', method, args, result });
-    return result;
-  });
   const components = recordingProxy(
     input.components,
     (method, args, result) => {
@@ -304,41 +314,25 @@ export function recordInstanceTreeReads<
   // An absent projection is the identity; recorded as one, so a reader that
   // does project replays the very calls the walk makes.
   const project = input.projectLayoutNode ?? identityLayout;
-  const projectLayoutNode: LayoutProjector = (...args) => {
+  const projectLayoutNode: OccurrenceLayoutProjector = (...args) => {
     const result = project(...args);
     push(recording, { on: 'layout', args, result });
     return result;
   };
-  return {
-    input: { ...input, graph, components, projectLayoutNode },
-    recording,
-    derive: (arg, derive) => {
-      const result = derive(input.graph, arg);
-      push(recording, {
-        on: 'derived',
-        arg,
-        derive: derive as (graph: InstanceTreeGraph, arg: string) => unknown,
-        result,
-      });
-      return result;
-    },
-  };
+  return { input: { ...input, components, projectLayoutNode }, recording };
 }
 
 /**
- * Whether replaying an entry's reads against `input` gets the same answers.
- * Replays every read in its original order, layout projections included, so
- * a caller's projection sees exactly the calls the walk would have made, and
- * stops at the first that differs: everything a later read was asked with
- * follows from answers that already matched.
+ * Whether replaying an entry's reads for `instanceId` against `input` gets the
+ * same answers. Replays every read in its original order, layout projections
+ * included, so a caller's projection sees exactly the calls the walk would
+ * have made for that instance, and stops at the first that differs: everything
+ * a later read was asked with follows from answers that already matched.
  */
 function readsStand(
   reads: readonly RecordedRead[],
-  input: {
-    readonly graph: InstanceTreeGraph;
-    readonly components: ComponentIndexReader;
-    readonly projectLayoutNode?: LayoutProjector;
-  },
+  instanceId: string,
+  input: Omit<InstanceTreeView, 'graph'>,
 ): boolean {
   const scenes: SceneGraphLike[] = [];
   const factories: ((...a: unknown[]) => Iterable<unknown>)[] = [];
@@ -356,10 +350,6 @@ function readsStand(
   };
   for (const read of reads) {
     switch (read.on) {
-      case 'graph':
-        if (!sameRead(call(input.graph, read.method, read.args), read.result))
-          return false;
-        break;
       case 'components': {
         const result = call(input.components, read.method, read.args);
         if (read.sceneSlot !== undefined) {
@@ -402,91 +392,234 @@ function readsStand(
           return false;
         break;
       }
-      case 'derived':
-        if (!sameRead(read.derive(input.graph, read.arg), read.result))
-          return false;
-        break;
-      case 'layout':
+      case 'layout': {
+        const [node, occurrenceKey, sourceNode] = read.args;
+        const project = input.projectLayoutNode ?? identityLayout;
         if (
           !sameRead(
-            (input.projectLayoutNode ?? identityLayout)(...read.args),
+            project(node, occurrenceKey, sourceNode, instanceId),
             read.result,
           )
         )
           return false;
         break;
+      }
     }
   }
   return true;
 }
 
+function samePlacement(
+  a: InstancePlacementRead,
+  b: InstancePlacementRead,
+): boolean {
+  return (
+    a.pageId === b.pageId &&
+    sameRead(a.root, b.root) &&
+    sameRead(a.parentLayout, b.parentLayout) &&
+    sameRead(a.parentWorld, b.parentWorld)
+  );
+}
+
+/** Every node id a recorded read names. */
+function readNodeIds(reads: readonly RecordedRead[]): ReadonlySet<string> {
+  const ids = new Set<string>();
+  const note = (value: unknown): void => {
+    if (typeof value === 'string') ids.add(value);
+    else if (Array.isArray(value)) value.forEach(note);
+    else if (typeof value === 'object' && value !== null && 'id' in value)
+      note(value.id);
+  };
+  for (const { result } of reads) note(result);
+  return ids;
+}
+
 /**
- * Instance resolutions shared by every reader of one canvas.
+ * The view one still operation reads, with the entries already found to stand
+ * in it, each beside the instance it was checked for.
+ */
+interface StillView {
+  view: InstanceTreeView | null;
+  readonly standing: Map<InstanceTreeMemoEntry, string>;
+}
+
+function isSameView(a: InstanceTreeView | null, b: InstanceTreeView): boolean {
+  return (
+    a !== null &&
+    a.graph === b.graph &&
+    a.components === b.components &&
+    a.projectLayoutNode === b.projectLayoutNode
+  );
+}
+
+/**
+ * Instance trees shared by every reader of one canvas: the layers of each
+ * kind of instance once, and the trees placed from them for single instances.
  *
  * Owner: the canvas engine that hands it to its systems and serializer.
- * Validity: an entry stands only while replaying its reads against the asking
- * view answers the same (see {@link readsStand}); nothing is keyed on a
- * revision, so views that differ never share a tree. Capacity:
- * {@link VIEWS_PER_INSTANCE} per instance id, {@link MAX_INSTANCES} ids.
- * Cleared when the engine rebinds its graph, disposed with the engine.
+ * Validity: a kind is found by everything of the instance its layers depend
+ * on (see `InstanceKind`), and stands only while replaying its reads against
+ * the asking view answers the same (see {@link readsStand}). Nothing is keyed
+ * on a revision, so views that differ never share layers. Capacity:
+ * {@link VIEWS_KEPT} per kind and per instance, {@link MAX_REMEMBERED} of
+ * each. Cleared when the engine rebinds its graph, disposed with the engine.
  * Readers resolve through a {@link InstanceTreeMemoPass}, one per operation.
  */
-export class InstanceTreeMemo<Result = unknown> {
+export class InstanceTreeMemo {
   private readonly cacheScope = createCacheScope();
-  private readonly entries = this.cacheScope.boundedMap<
+  private readonly kinds = this.cacheScope.boundedMap<
     string,
-    readonly InstanceTreeMemoEntry<Result>[]
-  >(MAX_INSTANCES);
+    readonly InstanceTreeMemoEntry[]
+  >(MAX_REMEMBERED);
+  private readonly instances = this.cacheScope.boundedMap<
+    string,
+    readonly PlacedInstance[]
+  >(MAX_REMEMBERED);
+  /** Set only while {@link whileStill} runs, so it never outlives its view. */
+  private still: StillView | null = null;
   private missed = 0;
 
-  /** Resolutions asked for so far that no remembered one answered. */
+  /** Instances laid out so far because nothing remembered answered. */
   get misses(): number {
     return this.missed;
   }
 
   /** Begin one operation's reads: a frame's index update, a wire batch. */
-  pass(): InstanceTreeMemoPass<Result> {
+  pass(): InstanceTreeMemoPass {
     return new InstanceTreeMemoPass(this);
   }
 
-  /** The remembered resolution of `instanceId` if `input` reads it the same. */
-  lookup(
-    instanceId: string,
-    input: {
-      readonly pageId: string;
-      readonly graph: InstanceTreeGraph;
-      readonly components: ComponentIndexReader;
-      readonly projectLayoutNode?: LayoutProjector;
-    },
-  ): InstanceTreeMemoEntry<Result> | undefined {
-    for (const entry of this.entries.get(instanceId) ?? []) {
-      if (
-        entry.pageId === input.pageId &&
-        bodiesStand(entry.bodies) &&
-        readsStand(entry.reads, input)
-      )
-        return entry;
+  /**
+   * Run a synchronous read of many instances during which nothing they read
+   * changes. What was found to stand once then stands for every instance of
+   * its kind, so a component's layers are compared once instead of once per
+   * instance. {@link changed} names an exception.
+   */
+  whileStill<T>(read: () => T): T {
+    if (this.still !== null) return read();
+    this.still = { view: null, standing: new Map() };
+    try {
+      return read();
+    } finally {
+      this.still = null;
     }
-    this.missed += 1;
-    return undefined;
   }
 
-  /** Remember a resolution; the instance's older one stays for another view. */
-  store(
+  /** The still view answers differently for this node from now on. */
+  changed(nodeId: string): void {
+    const standing = this.still?.standing;
+    if (standing === undefined) return;
+    for (const entry of standing.keys())
+      if (this.nodeIdsOf(entry).has(nodeId)) standing.delete(entry);
+  }
+
+  private readonly nodeIds = new WeakMap<
+    InstanceTreeMemoEntry,
+    ReadonlySet<string>
+  >();
+
+  private nodeIdsOf(entry: InstanceTreeMemoEntry): ReadonlySet<string> {
+    let ids = this.nodeIds.get(entry);
+    if (ids === undefined) {
+      ids = readNodeIds(entry.reads);
+      this.nodeIds.set(entry, ids);
+    }
+    return ids;
+  }
+
+  private stands(
+    entry: InstanceTreeMemoEntry,
     instanceId: string,
-    entry: Omit<InstanceTreeMemoEntry<Result>, 'reads' | 'bodies'>,
+    view: InstanceTreeView,
+    components: ComponentIndexReader,
+  ): boolean {
+    const standing = this.standingIn(view);
+    const like = standing?.get(entry);
+    if (like !== undefined) {
+      if (like !== instanceId)
+        view.projectLayoutNode?.adopt?.(instanceId, like);
+      return true;
+    }
+    if (
+      !bodiesStand(entry.bodies) ||
+      !readsStand(entry.reads, instanceId, { ...view, components })
+    )
+      return false;
+    standing?.set(entry, instanceId);
+    return true;
+  }
+
+  /** What stands in `view` while nothing changes; `null` outside such a read. */
+  private standingIn(
+    view: InstanceTreeView,
+  ): Map<InstanceTreeMemoEntry, string> | null {
+    const { still } = this;
+    if (still === null) return null;
+    if (!isSameView(still.view, view)) {
+      still.view = view;
+      still.standing.clear();
+    }
+    return still.standing;
+  }
+
+  /** The tree remembered for this very instance, if `view` reads it the same. */
+  placed(
+    instanceId: string,
+    read: InstancePlacementRead,
+    view: InstanceTreeView,
+    components: ComponentIndexReader,
+  ): PlacedInstance | undefined {
+    return findKept(
+      this.instances,
+      instanceId,
+      (known) =>
+        samePlacement(known.read, read) &&
+        this.stands(known.entry, instanceId, view, components),
+    );
+  }
+
+  /** The layers remembered for this kind, if `view` reads them the same. */
+  lookup(
+    kindKey: string,
+    instanceId: string,
+    view: InstanceTreeView,
+    components: ComponentIndexReader,
+  ): InstanceTreeMemoEntry | undefined {
+    return findKept(this.kinds, kindKey, (entry) =>
+      this.stands(entry, instanceId, view, components),
+    );
+  }
+
+  /** Count one instance laid out. */
+  miss(): void {
+    this.missed += 1;
+  }
+
+  /**
+   * Remember the layers just found for `instanceId`; the kind's older ones
+   * stay for another view. Without a key they serve this instance alone.
+   */
+  store(
+    kindKey: string | null,
+    instanceId: string,
+    view: InstanceTreeView,
+    found: Omit<InstanceTreeMemoEntry, 'reads' | 'bodies'>,
     recording: Recording,
-  ): void {
-    if (this.cacheScope.disposed || recording.overflow) return;
+  ): InstanceTreeMemoEntry | undefined {
+    if (this.cacheScope.disposed || recording.overflow) return undefined;
     // Noted once the walk is done: only bodies it actually read are built.
     const bodies = new Map<Y.XmlFragment, number>();
     for (const read of recording.reads) noteBodies(bodies, read.result);
-    const kept = this.entries.get(instanceId) ?? [];
-    this.entries.delete(instanceId);
-    this.entries.set(instanceId, [
-      { ...entry, reads: recording.reads, bodies },
-      ...kept.slice(0, VIEWS_PER_INSTANCE - 1),
-    ]);
+    const entry = { ...found, reads: recording.reads, bodies };
+    if (kindKey !== null) keepNewest(this.kinds, kindKey, entry);
+    this.standingIn(view)?.set(entry, instanceId);
+    return entry;
+  }
+
+  /** Remember an instance's tree beside the layers it was placed from. */
+  place(instanceId: string, placed: PlacedInstance): void {
+    if (this.cacheScope.disposed) return;
+    keepNewest(this.instances, instanceId, placed);
   }
 
   clear(): void {
@@ -498,37 +631,72 @@ export class InstanceTreeMemo<Result = unknown> {
   }
 }
 
+/** Read many instances of a scene that does not change meanwhile. */
+export function readStillInstances<T>(
+  memo: InstanceTreeMemo | undefined,
+  read: () => T,
+): T {
+  return memo === undefined ? read() : memo.whileStill(read);
+}
+
+type KeptAnswers<Value> = Pick<
+  Map<string, readonly Value[]>,
+  'get' | 'set' | 'delete'
+>;
+
+/** The answer that fits, moved ahead of the ones not used since. */
+function findKept<Value>(
+  map: KeptAnswers<Value>,
+  key: string,
+  fits: (value: Value) => boolean,
+): Value | undefined {
+  const kept = map.get(key);
+  const found = kept?.find(fits);
+  if (kept !== undefined && found !== undefined && found !== kept[0])
+    map.set(key, [found, ...kept.filter((value) => value !== found)]);
+  return found;
+}
+
+function keepNewest<Value>(
+  map: KeptAnswers<Value>,
+  key: string,
+  value: Value,
+): void {
+  const kept = map.get(key) ?? [];
+  map.delete(key);
+  map.set(key, [value, ...kept.slice(0, VIEWS_KEPT - 1)]);
+}
+
 /**
  * The reads one operation makes through a canvas's {@link InstanceTreeMemo}.
  *
- * Remembering pays only when an instance is read again before it leaves the
+ * Remembering pays only when something is read again before it leaves the
  * memo. A few instances are; a scan of more than the memo holds would evict
- * each entry just before returning to it, and pay to record every one. So only
- * the first {@link MAX_PASS_READS} reads may remember what they resolve. Later
- * ones still reuse what is remembered and otherwise walk unrecorded. The rule
- * counts what the operation reads, never what the document holds.
+ * each entry just before returning to it, and pay to record every one. So a
+ * pass adds at most {@link MAX_PASS_ADDITIONS} kinds and as many placed
+ * instances. Later reads still reuse what is remembered and otherwise walk
+ * unrecorded. The rule counts what the operation reads, never what the
+ * document holds.
  */
-export class InstanceTreeMemoPass<Result = unknown> {
-  private readonly memo: InstanceTreeMemo<Result>;
+export class InstanceTreeMemoPass {
+  readonly memo: InstanceTreeMemo;
   private reads = 0;
+  private walks = 0;
 
-  constructor(memo: InstanceTreeMemo<Result>) {
+  constructor(memo: InstanceTreeMemo) {
     this.memo = memo;
   }
 
-  /** Whether the resolution just looked up is worth recording. */
-  get remembers(): boolean {
-    return this.reads <= MAX_PASS_READS;
-  }
-
-  lookup(
-    ...args: Parameters<InstanceTreeMemo<Result>['lookup']>
-  ): InstanceTreeMemoEntry<Result> | undefined {
+  /** Count one instance read: whether its tree is worth keeping. */
+  read(): boolean {
     this.reads += 1;
-    return this.memo.lookup(...args);
+    return this.reads <= MAX_PASS_ADDITIONS;
   }
 
-  store(...args: Parameters<InstanceTreeMemo<Result>['store']>): void {
-    this.memo.store(...args);
+  /** Count one walk: whether it is worth recording. */
+  walk(): boolean {
+    this.memo.miss();
+    this.walks += 1;
+    return this.walks <= MAX_PASS_ADDITIONS;
   }
 }

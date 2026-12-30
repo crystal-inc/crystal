@@ -22,11 +22,7 @@ import type { PresenceProvider } from '../core/PresenceProvider';
 import type { DirtyTracker } from '../core/DirtyTracker';
 import { KeyboardEmitter } from '../core/KeyboardEmitter';
 import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
-import {
-  InstanceTreeMemo,
-  LocalScene,
-  type ResolveInstanceTreeResult,
-} from '@repo/engine/scene';
+import { InstanceTreeMemo, LocalScene } from '@repo/engine/scene';
 import { FULL_DETAIL } from '../core/lod';
 import { InteractionTaskScope } from '../interactions/InteractionTaskScope';
 
@@ -115,7 +111,7 @@ export function buildEngineContext(
     cameraGesturePreview: deps.cameraGesturePreview,
     textEditing,
     worldTransformCache,
-    instanceTrees: new InstanceTreeMemo<ResolveInstanceTreeResult>(),
+    instanceTrees: new InstanceTreeMemo(),
     spatialIndex,
     insertionIndex,
     insertionIndexGraph: null,

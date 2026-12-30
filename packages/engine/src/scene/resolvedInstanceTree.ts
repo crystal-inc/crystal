@@ -9,7 +9,11 @@ import {
   type Affine2D,
 } from '../geometry';
 import { hasComponent } from '../nodes/guards';
-import type { BaseNode, ComponentPropertyDef } from '../nodes/types';
+import type {
+  BaseNode,
+  ComponentPropertyDef,
+  TransformComponent,
+} from '../nodes/types';
 import {
   resolveBoundVisibility,
   resolveComponentPropertyValue,
@@ -32,7 +36,15 @@ import {
   recordInstanceTreeReads,
   type InstanceTreeGraph,
   type InstanceTreeMemoPass,
+  type OccurrenceLayoutProjector,
 } from './instanceTreeMemo';
+import {
+  instanceKindKey,
+  instanceKindOf,
+  type InstanceKind,
+  type InstanceNode,
+  type ParentOwnedAxes,
+} from './instanceKind';
 import {
   appliesToInstanceBody,
   isConcreteInstanceSourceProperty,
@@ -52,12 +64,6 @@ import {
   nodeSceneTarget,
   type SceneTarget,
 } from './targets';
-
-type InstanceNode = BaseNode & {
-  components: BaseNode['components'] & {
-    instance: NonNullable<BaseNode['components']['instance']>;
-  };
-};
 
 export interface ResolvedClipRegion {
   /** Effective source node whose fill contour defines the hard clip. */
@@ -89,7 +95,7 @@ export interface ResolveInstanceTreeInput {
    * the operation this read belongs to. A remembered tree is reused only where
    * this input reads exactly what its walk read.
    */
-  readonly memo?: InstanceTreeMemoPass<ResolveInstanceTreeResult>;
+  readonly memo?: InstanceTreeMemoPass;
   /**
    * What a component drawn inside its own content does to the occurrence.
    * Every reader refuses the whole tree by default; `omit` keeps the layer that
@@ -103,12 +109,7 @@ export interface ResolveInstanceTreeInput {
    * measurement; renderer callers can therefore size an overridden virtual
    * text layer before its enclosing Hug container is resolved.
    */
-  readonly projectLayoutNode?: (
-    node: BaseNode,
-    occurrenceKey: number,
-    sourceNode: BaseNode,
-    instanceId: string,
-  ) => BaseNode;
+  readonly projectLayoutNode?: OccurrenceLayoutProjector;
 }
 
 export interface InstanceTreeWorkBudget {
@@ -138,8 +139,10 @@ export interface KeptLayerOverrides {
   readonly direct: readonly InstancePropertyOverride[];
 }
 
-export interface ResolvedInstanceLayerTarget extends ResolvedSceneTarget {
-  readonly clipAncestor: ResolvedClipLink | null;
+/** One laid-out layer of an occurrence, without a place in the scene. */
+export interface InstanceOccurrenceLayer {
+  readonly node: BaseNode;
+  readonly sourceNode: BaseNode;
   /** The resolved instance's own overrides at this occurrence, already matched
    * during expansion. They apply on top of {@link keptOverrides}. */
   readonly directOverrides: readonly InstancePropertyOverride[];
@@ -157,7 +160,25 @@ export interface ResolvedInstanceLayerTarget extends ResolvedSceneTarget {
   readonly occurrenceParentKey: number;
 }
 
+/** The same layer where one instance puts it. */
+export interface ResolvedInstanceLayerTarget
+  extends ResolvedSceneTarget, InstanceOccurrenceLayer {
+  readonly node: BaseNode;
+  readonly sourceNode: BaseNode;
+  readonly clipAncestor: ResolvedClipLink | null;
+}
+
+/**
+ * The laid-out layers all instances of one kind have in common. Trees that
+ * hold the same occurrence differ only in where their root stands and in the
+ * root's own paint.
+ */
+export interface InstanceOccurrence {
+  readonly layers: readonly InstanceOccurrenceLayer[];
+}
+
 export interface KeyedResolvedInstanceTree extends ResolvedInstanceTree {
+  readonly occurrence: InstanceOccurrence;
   readonly hierarchy: InstanceTreeHierarchy;
   readonly layers: readonly ResolvedInstanceLayerTarget[];
 }
@@ -171,11 +192,11 @@ interface ComponentScopeBase {
   readonly ownerInstance: InstanceNode;
   readonly source: ResolvedComponentSet;
   readonly variantId: string;
-  readonly instanceWorld: Affine2D;
   readonly visible: boolean;
 }
 
 interface ComponentScope extends ComponentScopeBase {
+  readonly instanceWorld: Affine2D;
   readonly pathPrefix: PersistentLayerPath;
 }
 
@@ -206,6 +227,15 @@ interface PersistentLayerPath {
   readonly kept: readonly KeptOverridePath[] | null;
 }
 
+/** A clip of the occurrence, found before anything has a place. */
+interface OccurrenceClip {
+  readonly parent: OccurrenceClip | null;
+  readonly node: BaseNode;
+  readonly ownerKey: number;
+  /** Set where the variant of instance `ownerKey` clips, not that layer. */
+  readonly variantAffine: Affine2D | null;
+}
+
 interface PersistentClipChain extends ResolvedClipLink {
   readonly parent: PersistentClipChain | null;
   readonly length: number;
@@ -213,14 +243,17 @@ interface PersistentClipChain extends ResolvedClipLink {
   readonly ownerKind: 'physical' | 'variant';
 }
 
-interface WalkComponentScope extends ComponentScope {
-  readonly clipChain: PersistentClipChain | null;
+interface WalkComponentScope extends ComponentScopeBase {
+  readonly pathPrefix: PersistentLayerPath;
+  readonly clipChain: OccurrenceClip | null;
 }
 
-interface ResolveContext {
-  readonly pageId: string;
-  readonly graph: InstanceTreeGraph;
-  readonly components: ComponentIndexReader;
+type ResolveContextInput = Pick<
+  ResolveInstanceTreeInput,
+  'pageId' | 'components' | 'instanceId' | 'projectLayoutNode'
+>;
+
+interface ResolveContext extends ResolveContextInput {
   readonly rootInstance: InstanceNode;
   readonly overridePaths: OverridePathNode;
   /** Indexed once per resolution: a component placed many times repeats the
@@ -229,7 +262,6 @@ interface ResolveContext {
     readonly InstancePropertyOverride[],
     OverridePathNode | null
   >;
-  readonly projectLayoutNode?: ResolveInstanceTreeInput['projectLayoutNode'];
 }
 
 function indexOverridePaths(
@@ -263,7 +295,7 @@ function indexOverridePaths(
 }
 
 function resolveContext(
-  input: ResolveInstanceTreeInput,
+  input: ResolveContextInput,
   rootInstance: InstanceNode,
   control?: InstanceTreeWalkControl,
 ): ResolveContext {
@@ -397,25 +429,6 @@ function materializePersistentPath(
   return result;
 }
 
-function appendPersistentClip(
-  chain: PersistentClipChain | null,
-  node: BaseNode,
-  worldAffine: Affine2D,
-  ownerKey: number,
-  ownerKind: PersistentClipChain['ownerKind'],
-): PersistentClipChain | null {
-  const clip = clipRegion(node, worldAffine);
-  return clip
-    ? {
-        parent: chain,
-        clip,
-        length: (chain?.length ?? 0) + 1,
-        ownerKey,
-        ownerKind,
-      }
-    : chain;
-}
-
 function materializePersistentClips(
   chain: PersistentClipChain | null,
 ): readonly ResolvedClipRegion[] {
@@ -434,43 +447,46 @@ function instanceNode(node: BaseNode | undefined): InstanceNode | undefined {
 }
 
 /**
- * What a walk reads of the instance's placement: its parent's Flex layout and
- * the parent's world affine. Nothing else of the parent or the ancestors.
+ * What the scene around an instance gives it: its parent's Flex layout, the
+ * parent's world affine and the axes the parent sizes. Nothing else of the
+ * parent or the ancestors.
  */
-interface InstancePlacementReads {
-  parentFlexLayout(parentId: string): FlexLayout | null | undefined;
-  parentWorld(parentId: string): Affine2D;
+interface InstancePlacement {
+  readonly parentLayout: FlexLayout | null;
+  readonly parentWorld: Affine2D | null;
+  readonly owned: ParentOwnedAxes;
 }
 
-function graphPlacementReads(graph: InstanceTreeGraph): InstancePlacementReads {
+const OWNS_ITS_SIZE: ParentOwnedAxes = { horizontal: false, vertical: false };
+
+function placementOf(
+  graph: InstanceTreeGraph,
+  root: InstanceNode,
+): InstancePlacement {
+  if (root.parentId === null)
+    return { parentLayout: null, parentWorld: null, owned: OWNS_ITS_SIZE };
+  const layout = graph.getNode(root.parentId)?.components.children?.flexLayout;
+  const sizing =
+    layout === undefined ? undefined : root.components.layoutChild?.sizing;
   return {
-    parentFlexLayout: (parentId) => parentFlexLayoutOf(graph, parentId),
-    parentWorld: (parentId) => nodeWorldAffine(graph, parentId),
+    parentLayout: layout ?? null,
+    parentWorld: nodeWorldAffine(graph, root.parentId),
+    owned: {
+      horizontal: sizing?.horizontal === 'fill',
+      vertical: sizing?.vertical === 'fill',
+    },
   };
 }
 
-function parentFlexLayoutOf(
-  graph: InstanceTreeGraph,
-  parentId: string,
-): FlexLayout | null | undefined {
-  return graph.getNode(parentId)?.components.children?.flexLayout;
-}
-
-function applyParentOwnedInstanceSize(
-  placement: InstancePlacementReads,
+function applyParentOwnedSize(
+  owned: ParentOwnedAxes,
   concrete: InstanceNode,
   effective: InstanceNode,
 ): InstanceNode {
-  if (concrete.parentId === null) return effective;
-  const hasLayout = placement.parentFlexLayout(concrete.parentId) !== undefined;
-  const layoutChild = concrete.components.layoutChild;
-  if (!hasLayout || !layoutChild) return effective;
-  const ownsHorizontal = layoutChild.sizing.horizontal === 'fill';
-  const ownsVertical = layoutChild.sizing.vertical === 'fill';
-  if (!ownsHorizontal && !ownsVertical) return effective;
+  if (!owned.horizontal && !owned.vertical) return effective;
   const transform = { ...effective.components.transform };
-  if (ownsHorizontal) transform.width = concrete.components.transform.width;
-  if (ownsVertical) transform.height = concrete.components.transform.height;
+  if (owned.horizontal) transform.width = concrete.components.transform.width;
+  if (owned.vertical) transform.height = concrete.components.transform.height;
   return {
     ...effective,
     components: { ...effective.components, transform },
@@ -631,6 +647,7 @@ export interface ResolveEffectiveInstanceRootInput {
 export interface EffectiveInstanceRoot {
   readonly node: InstanceNode;
   readonly source: ResolvedComponentSet | undefined;
+  readonly variant: BaseNode | undefined;
 }
 
 /** Resolve source-owned root fields, then layer canonical explicit overrides. */
@@ -686,24 +703,15 @@ export function resolveEffectiveInstanceRoot(
     [],
     overrides,
   ) as InstanceNode;
-  return { source, node };
+  return { source, variant, node };
 }
 
-export function effectiveInstanceRootWorldAffine(
-  graph: InstanceTreeGraph,
-  root: InstanceNode,
-): Affine2D {
-  return placedInstanceRootWorldAffine(graphPlacementReads(graph), root);
-}
-
-function placedInstanceRootWorldAffine(
-  placement: InstancePlacementReads,
-  root: InstanceNode,
+function rootWorldAffine(
+  parentWorld: Affine2D | null,
+  root: BaseNode,
 ): Affine2D {
   const local = nodeLocalAffine(root);
-  return root.parentId === null
-    ? local
-    : concatAffine(placement.parentWorld(root.parentId), local);
+  return parentWorld === null ? local : concatAffine(parentWorld, local);
 }
 
 function clipRegion(
@@ -900,17 +908,14 @@ export function createInstanceLayerLookup(
     components: context.components,
     rootInstance,
   });
-  const effectiveRoot = applyParentOwnedInstanceSize(
-    graphPlacementReads(input.graph),
-    sourceRoot,
-    node,
-  );
+  const placement = placementOf(input.graph, sourceRoot);
+  const effectiveRoot = applyParentOwnedSize(placement.owned, sourceRoot, node);
   if (!source) return () => undefined;
   const rootScope: ComponentScope = {
     ownerInstance: instanceNode(effectiveRoot)!,
     source,
     variantId: rootInstance.components.instance.variantId,
-    instanceWorld: effectiveInstanceRootWorldAffine(input.graph, effectiveRoot),
+    instanceWorld: rootWorldAffine(placement.parentWorld, effectiveRoot),
     pathPrefix: rootPersistentPath(context),
     visible: effectiveRoot.components.appearance.visible,
   };
@@ -1313,9 +1318,10 @@ interface PhysicalChildrenFrame {
   readonly kind: 'children';
   readonly scope: WalkComponentScope;
   readonly parentPath: PersistentLayerPath;
-  readonly parentWorld: Affine2D;
+  /** The variant's own affine while these are its direct children. */
+  readonly variantAffine: Affine2D | null;
   readonly parentVisible: boolean;
-  readonly parentClips: PersistentClipChain | null;
+  readonly parentClips: OccurrenceClip | null;
   readonly childIds: readonly string[];
   nextChild: number;
 }
@@ -1356,8 +1362,21 @@ interface WalkedInstanceLayer {
   /** Active variant selected for this instance occurrence, including swaps. */
   readonly activeVariant?: BaseNode;
   readonly componentSourcePageId?: string;
-  readonly worldAffine: Affine2D;
-  readonly clipChain: PersistentClipChain | null;
+  /** Set for a layer directly in a variant, which stands between it and the
+   * instance it belongs to. */
+  readonly variantAffine: Affine2D | null;
+  readonly clipChain: OccurrenceClip | null;
+}
+
+function appendClip(
+  parent: OccurrenceClip | null,
+  node: BaseNode,
+  ownerKey: number,
+  variantAffine: Affine2D | null,
+): OccurrenceClip | null {
+  return node.components.children?.clipContent
+    ? { parent, node, ownerKey, variantAffine }
+    : parent;
 }
 
 function walkComponentScopes(
@@ -1391,10 +1410,7 @@ function walkComponentScopes(
       const variantKey = variantSourceKey(scope);
       const variant = variantNode(context, scope);
       if (!variant) continue;
-      const world = concatAffine(
-        scope.instanceWorld,
-        instanceContentAffine(variant),
-      );
+      const variantAffine = instanceContentAffine(variant);
       const effectiveVariant = effectiveNode(
         context,
         scope.source.address.pageId,
@@ -1418,12 +1434,11 @@ function walkComponentScopes(
       control?.visit();
       activeVariants.add(variantKey);
       activePhysical.add(physicalKey);
-      const clips = appendPersistentClip(
+      const clips = appendClip(
         scope.clipChain,
         effectiveVariant,
-        world,
         scope.pathPrefix.key,
-        'variant',
+        variantAffine,
       );
       const childIds = scope.source.scene.getChildIds(variant.id);
       control?.preflight(childIds.length);
@@ -1432,7 +1447,7 @@ function walkComponentScopes(
         kind: 'children',
         scope,
         parentPath: scope.pathPrefix,
-        parentWorld: world,
+        variantAffine,
         parentVisible: visible,
         parentClips: clips,
         childIds,
@@ -1500,9 +1515,8 @@ function walkComponentScopes(
         effective,
         layerPath.key,
         source,
-        context.rootInstance.id,
+        context.instanceId,
       ) ?? effective;
-    const world = concatAffine(frame.parentWorld, nodeLocalAffine(node));
     const nested = instanceNode(node);
     const nestedSource = nested
       ? nestedComponentScope(
@@ -1528,7 +1542,7 @@ function walkComponentScopes(
       enclosingComponent: frame.scope.source.address,
       activeVariant,
       componentSourcePageId: nestedSource?.source.address.pageId,
-      worldAffine: world,
+      variantAffine: frame.variantAffine,
       clipChain: frame.parentClips,
     };
     const effectiveVisible = resolved.node.components.appearance.visible;
@@ -1540,12 +1554,11 @@ function walkComponentScopes(
     }
     control?.visit();
     layers.push(resolved);
-    const childClips = appendPersistentClip(
+    const childClips = appendClip(
       frame.parentClips,
       resolved.node,
-      world,
       layerPath.key,
-      'physical',
+      null,
     );
     if (nested) {
       if (nestedSource !== undefined) {
@@ -1555,7 +1568,6 @@ function walkComponentScopes(
             ownerInstance: nested,
             source: nestedSource.source,
             variantId: nestedSource.variantId,
-            instanceWorld: world,
             pathPrefix: nestedScopePath(context, layerPath, nested, control),
             visible: effectiveVisible,
             clipChain: childClips,
@@ -1573,7 +1585,7 @@ function walkComponentScopes(
       kind: 'children',
       scope: frame.scope,
       parentPath: layerPath,
-      parentWorld: world,
+      variantAffine: null,
       parentVisible: effectiveVisible,
       parentClips: childClips,
       childIds,
@@ -1582,30 +1594,33 @@ function walkComponentScopes(
   }
 }
 
-/** Build only the requested instance subtree; virtual nodes stay out of SceneGraph. */
-interface WalkedInstanceTree {
-  readonly sourceRoot: InstanceNode;
-  readonly rootInstance: InstanceNode;
-  readonly rootNode: InstanceNode;
-  readonly rootVariant?: BaseNode;
-  readonly rootWorld: Affine2D;
-  readonly layers: readonly WalkedInstanceLayer[];
+/** The laid-out layers of one kind, with what placing them needs. */
+interface SettledOccurrence extends InstanceOccurrence {
+  readonly layers: readonly SettledLayer[];
+  /** The box the layers give the root, `null` where they leave it as it is. */
+  readonly rootBox: TransformComponent | null;
+}
+
+interface SettledLayer extends WalkedInstanceLayer, InstanceOccurrenceLayer {
+  /** The layer before its container placed it; `node` is what it became. */
+  readonly walkedNode: BaseNode;
 }
 
 /** Resolve current Flex for a virtual occurrence without persisting derived overrides. */
-function projectWalkedInstanceLayout(
-  walked: WalkedInstanceTree,
-  control?: InstanceTreeWalkControl,
-  parentLayout: FlexLayout | null = null,
-): WalkedInstanceTree | undefined {
-  const entryCount = walked.layers.length + 1;
+function settleOccurrence(
+  root: InstanceNode,
+  walked: readonly WalkedInstanceLayer[],
+  control: InstanceTreeWalkControl | undefined,
+  parentLayout: FlexLayout | null,
+): SettledOccurrence | undefined {
+  const entryCount = walked.length + 1;
   // Nodes, adjacency, original/projected worlds, and clip lookup maps are all
   // linear in the occurrence. Charge them before constructing adapters.
   control?.preflight(entryCount * 6);
   control?.allocate(entryCount * 6);
   const entries = [
-    { key: 0, parentKey: null, node: walked.rootNode },
-    ...walked.layers.map((layer) => ({
+    { key: 0, parentKey: null, node: root as BaseNode },
+    ...walked.map((layer) => ({
       key: layer.path.key,
       parentKey: layer.path.parent?.key ?? 0,
       node: layer.node,
@@ -1624,6 +1639,7 @@ function projectWalkedInstanceLayout(
       } as BaseNode,
     ]),
   );
+  const unsettledRoot = nodes.get(0)!;
   const children = new Map<number, number[]>();
   for (const { key, parentKey } of entries) {
     if (parentKey === null) continue;
@@ -1707,195 +1723,403 @@ function projectWalkedInstanceLayout(
     return undefined;
   }
 
-  const rootProjected = nodes.get(0)! as InstanceNode;
-  const originalWorlds = new Map<number, Affine2D>([
-    [0, walked.rootWorld],
-    ...walked.layers.map(
-      (layer) => [layer.path.key, layer.worldAffine] as const,
-    ),
-  ]);
-  const rootParentWorld = concatAffine(
-    walked.rootWorld,
-    invertAffine(nodeLocalAffine(walked.rootNode)),
-  );
-  const projectedRootWorld = concatAffine(
-    rootParentWorld,
-    nodeLocalAffine(rootProjected),
-  );
-  const worlds = new Map<number, Affine2D>([[0, projectedRootWorld]]);
-  const projectedLayers = walked.layers.map((layer) => {
-    const node = withOccurrenceGeometry(
+  const layers = walked.map((layer): SettledLayer => {
+    const { path } = layer;
+    const settledNode = withOccurrenceGeometry(
       layer.sourceNode,
-      nodes.get(layer.path.key)!,
+      nodes.get(path.key)!,
       control,
     );
-    const parentKey = layer.path.parent?.key ?? 0;
-    const originalParentWorld = originalWorlds.get(parentKey)!;
-    const projectedParentWorld = worlds.get(parentKey)!;
-    // Preserve the virtual scope between a logical parent and this physical
-    // source node (the active variant transform, including nested instances).
-    // Rebuilding as only parent * nodeLocal would silently discard that scope.
-    const scopeBridge = concatAffine(
-      concatAffine(invertAffine(originalParentWorld), layer.worldAffine),
-      invertAffine(nodeLocalAffine(layer.node)),
-    );
-    const worldAffine = concatAffine(
-      concatAffine(projectedParentWorld, scopeBridge),
-      nodeLocalAffine(node),
-    );
-    worlds.set(layer.path.key, worldAffine);
     return {
       ...layer,
-      node: { ...node, id: layer.node.id, parentId: layer.node.parentId },
-      worldAffine,
+      walkedNode: layer.node,
+      node: {
+        ...settledNode,
+        id: layer.node.id,
+        parentId: layer.node.parentId,
+      },
+      directOverrides: path.overrides?.direct ?? NO_OVERRIDES,
+      keptOverrides: path.kept ?? NO_KEPT_OVERRIDES,
+      overridesBelow: (path.overrides?.children.size ?? 0) > 0,
+      occurrenceKey: path.key,
+      occurrenceParentKey: path.parent?.key ?? 0,
     };
   });
-  const projectedLayerByKey = new Map(
-    projectedLayers.map((layer) => [layer.path.key, layer]),
-  );
-  const projectClip = (link: PersistentClipChain): ResolvedClipRegion => {
-    if (link.ownerKind === 'physical') {
-      const projected = projectedLayerByKey.get(link.ownerKey);
-      return projected === undefined
-        ? link.clip
-        : { node: projected.node, worldAffine: projected.worldAffine };
-    }
-    const originalOwnerWorld = originalWorlds.get(link.ownerKey);
-    const projectedOwnerWorld = worlds.get(link.ownerKey);
-    const projectedOwnerNode = nodes.get(link.ownerKey);
-    if (
-      originalOwnerWorld === undefined ||
-      projectedOwnerWorld === undefined ||
-      projectedOwnerNode === undefined
-    ) {
-      return link.clip;
-    }
-    const projectedClipNode = {
-      ...link.clip.node,
-      components: {
-        ...link.clip.node.components,
-        transform: {
-          ...link.clip.node.components.transform,
-          width: projectedOwnerNode.components.transform.width,
-          height: projectedOwnerNode.components.transform.height,
-        },
-      },
-    };
-    const scopeBridge = concatAffine(
-      concatAffine(invertAffine(originalOwnerWorld), link.clip.worldAffine),
-      invertAffine(nodeLocalAffine(link.clip.node)),
-    );
-    return {
-      node: projectedClipNode,
-      worldAffine: concatAffine(
-        concatAffine(projectedOwnerWorld, scopeBridge),
-        nodeLocalAffine(projectedClipNode),
-      ),
-    };
-  };
-  const clipMemo = new Map<PersistentClipChain, PersistentClipChain>();
-  const projectedClipChain = (
-    chain: PersistentClipChain | null,
-  ): PersistentClipChain | null => {
-    if (chain === null) return null;
-    const pending: PersistentClipChain[] = [];
-    let current: PersistentClipChain | null = chain;
-    while (current !== null && !clipMemo.has(current)) {
-      pending.push(current);
-      current = current.parent;
-    }
-    let projected = current === null ? null : clipMemo.get(current)!;
-    while (pending.length > 0) {
-      const link = pending.pop()!;
-      control?.preflight(2);
-      control?.visit();
-      control?.allocate(1);
-      projected = {
-        parent: projected,
-        clip: projectClip(link),
-        length: (projected?.length ?? 0) + 1,
-        ownerKey: link.ownerKey,
-        ownerKind: link.ownerKind,
-      };
-      clipMemo.set(link, projected);
-    }
-    return projected;
-  };
-  const layers = projectedLayers.map((layer) => ({
-    ...layer,
-    clipChain: projectedClipChain(layer.clipChain),
-  }));
+  chargeClips(layers, control);
+  const settledRoot = nodes.get(0)!;
   return {
-    ...walked,
-    rootWorld: projectedRootWorld,
-    rootNode: {
-      ...rootProjected,
-      id: walked.rootNode.id,
-      parentId: walked.rootNode.parentId,
-    },
     layers,
+    rootBox:
+      settledRoot === unsettledRoot ? null : settledRoot.components.transform,
   };
 }
 
-function walkInstanceTreeInternal(
-  input: ResolveInstanceTreeInput,
-  control?: InstanceTreeWalkControl,
-  pruneHidden = control !== undefined,
-  placement: InstancePlacementReads = graphPlacementReads(input.graph),
-): WalkedInstanceTree | undefined {
-  const sourceRoot = instanceNode(input.graph.getNode(input.instanceId));
-  if (!sourceRoot) return undefined;
-  const rootInstance = projectInstanceRoot(sourceRoot, input.projection);
-  const context = resolveContext(input, rootInstance, control);
+/** Admit one placed clip per clip of the occurrence. */
+function chargeClips(
+  layers: readonly SettledLayer[],
+  control: InstanceTreeWalkControl | undefined,
+): void {
+  if (control === undefined) return;
+  const charged = new Set<OccurrenceClip>();
+  for (const { clipChain } of layers)
+    for (
+      let clip = clipChain;
+      clip !== null && !charged.has(clip);
+      clip = clip.parent
+    ) {
+      charged.add(clip);
+      control.preflight(2);
+      control.visit();
+      control.allocate(1);
+    }
+}
+
+/** Lay out the layers every instance of `kind` has. */
+function walkKind(
+  kind: InstanceKind,
+  input: Omit<ResolveContextInput, 'pageId'>,
+  control: InstanceTreeWalkControl | undefined,
+  pruneHidden: boolean,
+): SettledOccurrence | undefined {
+  const context = resolveContext(
+    { ...input, pageId: kind.pageId },
+    kind.root,
+    control,
+  );
   const { source, node } = resolveEffectiveInstanceRoot({
     pageId: context.pageId,
     components: context.components,
-    rootInstance,
+    rootInstance: kind.root,
   });
-  const effectiveRoot = applyParentOwnedInstanceSize(
-    placement,
-    sourceRoot,
-    node,
-  );
-  const rootVariant = source
-    ? context.components.getVariant({
-        pageId: source.address.pageId,
-        componentSetId: source.address.nodeId,
-        variantId: rootInstance.components.instance.variantId,
-      })
-    : undefined;
-  const rootWorld = placedInstanceRootWorldAffine(placement, effectiveRoot);
-  const layers: WalkedInstanceLayer[] = [];
+  const root = applyParentOwnedSize(kind.ownedByParent, kind.root, node);
+  const walked: WalkedInstanceLayer[] = [];
   if (source !== undefined) {
     walkComponentScopes(
       context,
       {
-        ownerInstance: instanceNode(effectiveRoot)!,
+        ownerInstance: root,
         source,
-        variantId: rootInstance.components.instance.variantId,
-        instanceWorld: rootWorld,
+        variantId: kind.root.components.instance.variantId,
         pathPrefix: rootPersistentPath(context),
-        visible: effectiveRoot.components.appearance.visible,
+        visible: root.components.appearance.visible,
         clipChain: null,
       },
-      layers,
+      walked,
       control,
       pruneHidden,
     );
   }
-  return projectWalkedInstanceLayout(
-    {
-      sourceRoot,
-      rootInstance,
-      rootNode: effectiveRoot,
-      rootVariant,
-      rootWorld,
-      layers,
+  return settleOccurrence(root, walked, control, kind.parentLayout);
+}
+
+/** One instance as its own tree shows it, before its layers are known. */
+interface RootedInstance {
+  readonly source: InstanceNode;
+  readonly instance: InstanceNode;
+  /** With the component's fields and its own changes, not yet laid out. */
+  readonly effective: InstanceNode;
+  readonly variant: BaseNode | undefined;
+  readonly placement: InstancePlacement;
+}
+
+function rootInstanceOf(
+  input: ResolveInstanceTreeInput,
+  source: InstanceNode,
+  placement: InstancePlacement,
+): RootedInstance {
+  const instance = projectInstanceRoot(source, input.projection);
+  const { node, variant } = resolveEffectiveInstanceRoot({
+    pageId: input.pageId,
+    components: input.components,
+    rootInstance: instance,
+  });
+  return {
+    source,
+    instance,
+    effective: applyParentOwnedSize(placement.owned, source, node),
+    variant,
+    placement,
+  };
+}
+
+function kindOfRooted(pageId: string, rooted: RootedInstance): InstanceKind {
+  return instanceKindOf({
+    pageId,
+    root: rooted.instance,
+    hasVariant: rooted.variant !== undefined,
+    ownedByParent: rooted.placement.owned,
+    parentLayout: rooted.placement.parentLayout,
+  });
+}
+
+/** An instance's root as its layers left it, and where it stands. */
+interface PlacedRoot {
+  readonly node: InstanceNode;
+  readonly world: Affine2D;
+  /** Where the root stood before its layers resized it. */
+  readonly unsettledWorld: Affine2D;
+}
+
+function placeRoot(
+  rooted: RootedInstance,
+  rootBox: TransformComponent | null,
+): PlacedRoot {
+  const { effective, placement } = rooted;
+  const own = effective.components.transform;
+  const node = {
+    ...effective,
+    components: {
+      ...effective.components,
+      transform:
+        rootBox === null
+          ? { ...own }
+          : // A layout keeps the place and prints no negative zero.
+            { ...own, ...rootBox, x: own.x + 0, y: own.y + 0 },
     },
-    control,
-    sourceRoot.parentId
-      ? placement.parentFlexLayout(sourceRoot.parentId)
-      : null,
+  };
+  const unsettledWorld = rootWorldAffine(placement.parentWorld, effective);
+  const parentWorld = concatAffine(
+    unsettledWorld,
+    invertAffine(nodeLocalAffine(effective)),
+  );
+  return {
+    node,
+    world: concatAffine(parentWorld, nodeLocalAffine(node)),
+    unsettledWorld,
+  };
+}
+
+/**
+ * Where a node stands once its parent moved from `parentBefore` to
+ * `parentAfter` and its own box changed. What stood between the two (the
+ * active variant of an instance, nested ones included) stays between them:
+ * rebuilding as only parent * local would silently discard it.
+ */
+function carriedWorld(
+  parentBefore: Affine2D,
+  parentAfter: Affine2D,
+  worldBefore: Affine2D,
+  before: BaseNode,
+  after: BaseNode,
+): Affine2D {
+  const between = concatAffine(
+    concatAffine(invertAffine(parentBefore), worldBefore),
+    invertAffine(nodeLocalAffine(before)),
+  );
+  return concatAffine(
+    concatAffine(parentAfter, between),
+    nodeLocalAffine(after),
+  );
+}
+
+/** An occurrence's nodes where one instance puts them, by occurrence key. */
+interface PlacedOccurrence {
+  world(occurrenceKey: number): Affine2D;
+  clips(clip: OccurrenceClip | null): PersistentClipChain | null;
+}
+
+function placeOccurrence(
+  occurrence: SettledOccurrence,
+  root: PlacedRoot,
+): PlacedOccurrence {
+  const worldsBefore = new Map<number, Affine2D>([[0, root.unsettledWorld]]);
+  const worlds = new Map<number, Affine2D>([[0, root.world]]);
+  const nodes = new Map<number, BaseNode>([[0, root.node]]);
+  for (const layer of occurrence.layers) {
+    const { occurrenceKey, occurrenceParentKey, walkedNode, node } = layer;
+    const parentBefore = worldsBefore.get(occurrenceParentKey)!;
+    const before = concatAffine(
+      layer.variantAffine === null
+        ? parentBefore
+        : concatAffine(parentBefore, layer.variantAffine),
+      nodeLocalAffine(walkedNode),
+    );
+    worldsBefore.set(occurrenceKey, before);
+    worlds.set(
+      occurrenceKey,
+      carriedWorld(
+        parentBefore,
+        worlds.get(occurrenceParentKey)!,
+        before,
+        walkedNode,
+        node,
+      ),
+    );
+    nodes.set(occurrenceKey, node);
+  }
+  const clipOf = (clip: OccurrenceClip): ResolvedClipRegion => {
+    const owner = nodes.get(clip.ownerKey)!;
+    const ownerWorld = worlds.get(clip.ownerKey)!;
+    if (clip.variantAffine === null)
+      return { node: owner, worldAffine: ownerWorld };
+    // The variant clips at the size its instance was laid out at.
+    const { width, height } = owner.components.transform;
+    const node = {
+      ...clip.node,
+      components: {
+        ...clip.node.components,
+        transform: { ...clip.node.components.transform, width, height },
+      },
+    };
+    const ownerBefore = worldsBefore.get(clip.ownerKey)!;
+    return {
+      node,
+      worldAffine: carriedWorld(
+        ownerBefore,
+        ownerWorld,
+        concatAffine(ownerBefore, clip.variantAffine),
+        clip.node,
+        node,
+      ),
+    };
+  };
+  const chains = new Map<OccurrenceClip, PersistentClipChain>();
+  return {
+    world: (occurrenceKey) => worlds.get(occurrenceKey)!,
+    clips(innermost) {
+      const pending: OccurrenceClip[] = [];
+      let clip = innermost;
+      while (clip !== null && !chains.has(clip)) {
+        pending.push(clip);
+        clip = clip.parent;
+      }
+      let chain = clip === null ? null : chains.get(clip)!;
+      while (pending.length > 0) {
+        const next = pending.pop()!;
+        chain = {
+          parent: chain,
+          clip: clipOf(next),
+          length: (chain?.length ?? 0) + 1,
+          ownerKey: next.ownerKey,
+          ownerKind: next.variantAffine === null ? 'physical' : 'variant',
+        };
+        chains.set(next, chain);
+      }
+      return chain;
+    },
+  };
+}
+
+/** The tree one instance shows: its kind's layers where it stands. */
+function treeOf(
+  occurrence: SettledOccurrence,
+  rooted: RootedInstance,
+): KeyedResolvedInstanceTree {
+  const { source, instance, variant } = rooted;
+  const placedRoot = placeRoot(rooted, occurrence.rootBox);
+  const root: ResolvedSceneTarget = {
+    target: nodeSceneTarget(instance.id),
+    node: placedRoot.node,
+    activeVariant: variant,
+    sourceNode: source,
+    rootInstance: instance,
+    layerPath: [],
+    parentTarget:
+      instance.parentId === null ? null : nodeSceneTarget(instance.parentId),
+    worldAffine: placedRoot.world,
+    clipChain: [],
+  };
+  // Most readers of many instances want only the root's box, or the layers of
+  // the kind. The instance's own layers are placed for the first who asks.
+  let layers: readonly ResolvedInstanceLayerTarget[] | undefined;
+  // This immutable projection owns its linear-size edge index. Paint-only
+  // consumers never request it.
+  let hierarchy: InstanceTreeHierarchy | undefined;
+  return {
+    root,
+    occurrence,
+    get layers() {
+      return (layers ??= placedLayerTargets(occurrence, root, placedRoot));
+    },
+    get hierarchy() {
+      return (hierarchy ??= new InstanceTreeHierarchy(root, this.layers));
+    },
+  };
+}
+
+function placedLayerTargets(
+  occurrence: SettledOccurrence,
+  root: ResolvedSceneTarget,
+  placedRoot: PlacedRoot,
+): readonly ResolvedInstanceLayerTarget[] {
+  const placed = placeOccurrence(occurrence, placedRoot);
+  // Selection paths and clip chains are persistent during the walk. Materialize
+  // only those arrays a consumer reads. Each immutable link owns one result.
+  const paths = new WeakMap<PersistentLayerPath, ComponentLayerPath>();
+  const clips = new WeakMap<
+    PersistentClipChain,
+    readonly ResolvedClipRegion[]
+  >();
+  const emptyClips: readonly ResolvedClipRegion[] = [];
+  const readPath = (path: PersistentLayerPath): ComponentLayerPath => {
+    const prior = paths.get(path);
+    if (prior) return prior;
+    const value = materializePersistentPath(path);
+    paths.set(path, value);
+    return value;
+  };
+  const readClips = (
+    chain: PersistentClipChain | null,
+  ): readonly ResolvedClipRegion[] => {
+    if (!chain) return emptyClips;
+    const prior = clips.get(chain);
+    if (prior) return prior;
+    const value = materializePersistentClips(chain);
+    clips.set(chain, value);
+    return value;
+  };
+  const instanceId = root.rootInstance!.id;
+  const targetFor = (path: PersistentLayerPath) => ({
+    kind: 'instance-layer' as const,
+    instanceId,
+    get layerPath() {
+      return readPath(path);
+    },
+  });
+  return occurrence.layers.map(
+    ({
+      path,
+      clipChain,
+      node,
+      sourceNode,
+      inheritedNode,
+      activeVariant,
+      componentSourcePageId,
+      enclosingComponent,
+      directOverrides,
+      keptOverrides,
+      overridesBelow,
+      occurrenceKey,
+      occurrenceParentKey,
+    }) => {
+      const clipAncestor = placed.clips(clipChain);
+      return {
+        target: targetFor(path),
+        node,
+        sourceNode,
+        inheritedNode,
+        rootInstance: root.rootInstance,
+        get layerPath() {
+          return readPath(path);
+        },
+        parentTarget: path.parent?.length
+          ? targetFor(path.parent)
+          : root.target,
+        worldAffine: placed.world(occurrenceKey),
+        clipAncestor,
+        get clipChain() {
+          return readClips(clipAncestor);
+        },
+        activeVariant,
+        componentSourcePageId,
+        directOverrides,
+        keptOverrides,
+        overridesBelow,
+        enclosingComponent,
+        occurrenceKey,
+        occurrenceParentKey,
+      };
+    },
   );
 }
 
@@ -1903,50 +2127,86 @@ function walkInstanceTreeInternal(
 export function resolveInstanceTreeResult(
   input: ResolveInstanceTreeInput,
 ): ResolveInstanceTreeResult {
+  const source = instanceNode(input.graph.getNode(input.instanceId));
+  if (source === undefined) return { status: 'unavailable' };
+  try {
+    return resolveRememberedTree(input, source);
+  } catch (error) {
+    if (error instanceof InstanceTreeProjectionRejected)
+      return { status: 'rejected' };
+    throw error;
+  }
+}
+
+function resolveRememberedTree(
+  input: ResolveInstanceTreeInput,
+  source: InstanceNode,
+): ResolveInstanceTreeResult {
+  const { pageId, instanceId, graph } = input;
+  const read = { ...input, components: walkComponentReader(input.components) };
+  const placement = placementOf(graph, source);
+  const omitsRepeated = input.repeatedComponents === 'omit';
   // A projected switch is a question about a state no view holds, and a tree
   // with repeated components left out is not the one the other readers share.
-  const memo =
-    input.projection === undefined && input.repeatedComponents !== 'omit'
-      ? input.memo
-      : undefined;
-  if (memo === undefined) return resolveUnmemoized(input);
-  if (instanceNode(input.graph.getNode(input.instanceId)) === undefined) {
-    return { status: 'unavailable' };
-  }
-  const read = { ...input, components: walkComponentReader(input.components) };
-  const entry = memo.lookup(input.instanceId, read);
-  if (entry !== undefined) {
-    // The walk would charge the same work: admit it exactly as the walk would.
+  const pass =
+    input.projection === undefined && !omitsRepeated ? input.memo : undefined;
+  const keepsPlaced = pass?.read() ?? false;
+  const ownRead = {
+    pageId,
+    root: source,
+    parentLayout: placement.parentLayout,
+    parentWorld: placement.parentWorld,
+  };
+  // Reused layers charge the work their walk would, and are admitted as it
+  // would be.
+  const admit = ({ peak, charged }: { peak: number; charged: number }) => {
     const control = defaultInstanceTreeWalkControl(input.workBudget);
-    try {
-      control.preflight(entry.peak);
-      control.allocate(entry.charged);
-    } catch (error) {
-      if (error instanceof InstanceTreeProjectionRejected)
-        return { status: 'rejected' };
-      throw error;
-    }
-    return entry.result;
+    control.preflight(peak);
+    control.allocate(charged);
+  };
+  const placed = pass?.memo.placed(instanceId, ownRead, input, read.components);
+  if (placed !== undefined) {
+    admit(placed.entry);
+    return placed.result;
   }
-  if (!memo.remembers) return resolveWalk(read);
-  const recorded = recordInstanceTreeReads(read);
-  const meter = { charged: 0, peak: 0 };
-  const result = resolveWalk(recorded.input, meter, {
-    parentFlexLayout: (parentId) =>
-      recorded.derive(parentId, parentFlexLayoutOf),
-    parentWorld: (parentId) => recorded.derive(parentId, nodeWorldAffine),
-  });
-  if (result.status === 'resolved')
-    memo.store(
-      input.instanceId,
-      {
-        pageId: input.pageId,
-        result,
-        charged: meter.charged,
-        peak: meter.peak,
-      },
-      recorded.recording,
+
+  const rooted = rootInstanceOf(read, source, placement);
+  const kind = kindOfRooted(pageId, rooted);
+  const key = pass === undefined ? null : instanceKindKey(kind);
+  let entry =
+    key === null
+      ? undefined
+      : pass?.memo.lookup(key, instanceId, input, read.components);
+  let occurrence: SettledOccurrence | undefined;
+  if (entry !== undefined) {
+    admit(entry);
+    occurrence = entry.occurrence as SettledOccurrence;
+  } else {
+    const recorded = pass?.walk() ? recordInstanceTreeReads(read) : undefined;
+    const meter = { charged: 0, peak: 0 };
+    const walkControl = defaultInstanceTreeWalkControl(input.workBudget);
+    const control = meteredControl(
+      omitsRepeated ? { ...walkControl, cycle: () => {} } : walkControl,
+      meter,
     );
+    occurrence = walkKind(kind, recorded?.input ?? read, control, false);
+    if (occurrence === undefined) return { status: 'rejected' };
+    control.allocate(occurrence.layers.length * 2 + 1);
+    if (recorded !== undefined)
+      entry = pass!.memo.store(
+        key,
+        instanceId,
+        input,
+        { occurrence, ...meter },
+        recorded.recording,
+      );
+  }
+  const result: ResolveInstanceTreeResult = {
+    status: 'resolved',
+    tree: treeOf(occurrence, rooted),
+  };
+  if (keepsPlaced && entry !== undefined)
+    pass!.memo.place(instanceId, { read: ownRead, entry, result });
   return result;
 }
 
@@ -1957,9 +2217,8 @@ interface InstanceTreeWorkMeter {
 
 function meteredControl(
   control: InstanceTreeWalkControl,
-  meter: InstanceTreeWorkMeter | undefined,
+  meter: InstanceTreeWorkMeter,
 ): InstanceTreeWalkControl {
-  if (meter === undefined) return control;
   const need = (units: number) => {
     meter.peak = Math.max(meter.peak, meter.charged + units);
   };
@@ -2022,142 +2281,6 @@ function walkComponentReader(
   return reader;
 }
 
-function resolveUnmemoized(
-  input: ResolveInstanceTreeInput,
-): ResolveInstanceTreeResult {
-  return resolveWalk({
-    ...input,
-    components: walkComponentReader(input.components),
-  });
-}
-
-/** The walk itself, over a reader that already narrowed set nodes. */
-function resolveWalk(
-  input: ResolveInstanceTreeInput,
-  meter?: InstanceTreeWorkMeter,
-  placement?: InstancePlacementReads,
-): ResolveInstanceTreeResult {
-  if (instanceNode(input.graph.getNode(input.instanceId)) === undefined) {
-    return { status: 'unavailable' };
-  }
-  const walkControl = defaultInstanceTreeWalkControl(input.workBudget);
-  const control = meteredControl(
-    input.repeatedComponents === 'omit'
-      ? { ...walkControl, cycle: () => {} }
-      : walkControl,
-    meter,
-  );
-  try {
-    const walked = walkInstanceTreeInternal(input, control, false, placement);
-    if (walked === undefined) return { status: 'rejected' };
-    control.allocate(walked.layers.length * 2 + 1);
-
-    // Selection paths and clip chains are persistent during the walk. Materialize
-    // only those arrays a consumer reads. Each immutable link owns one result.
-    const paths = new WeakMap<PersistentLayerPath, ComponentLayerPath>();
-    const clips = new WeakMap<
-      PersistentClipChain,
-      readonly ResolvedClipRegion[]
-    >();
-    const emptyClips: readonly ResolvedClipRegion[] = [];
-    const readPath = (path: PersistentLayerPath): ComponentLayerPath => {
-      const prior = paths.get(path);
-      if (prior) return prior;
-      const value = materializePersistentPath(path);
-      paths.set(path, value);
-      return value;
-    };
-    const readClips = (
-      chain: PersistentClipChain | null,
-    ): readonly ResolvedClipRegion[] => {
-      if (!chain) return emptyClips;
-      const prior = clips.get(chain);
-      if (prior) return prior;
-      const value = materializePersistentClips(chain);
-      clips.set(chain, value);
-      return value;
-    };
-    const root: ResolvedSceneTarget = {
-      target: nodeSceneTarget(walked.rootInstance.id),
-      node: walked.rootNode,
-      activeVariant: walked.rootVariant,
-      sourceNode: walked.sourceRoot,
-      rootInstance: walked.rootInstance,
-      layerPath: [],
-      parentTarget:
-        walked.rootInstance.parentId === null
-          ? null
-          : nodeSceneTarget(walked.rootInstance.parentId),
-      worldAffine: walked.rootWorld,
-      clipChain: [],
-    };
-    const instanceId = walked.rootInstance.id;
-    const targetFor = (path: PersistentLayerPath) => ({
-      kind: 'instance-layer' as const,
-      instanceId,
-      get layerPath() {
-        return readPath(path);
-      },
-    });
-    const layers = walked.layers.map(
-      ({
-        path,
-        clipChain,
-        node,
-        sourceNode,
-        inheritedNode,
-        worldAffine,
-        activeVariant,
-        componentSourcePageId,
-        enclosingComponent,
-      }) => ({
-        target: targetFor(path),
-        node,
-        sourceNode,
-        inheritedNode,
-        rootInstance: walked.rootInstance,
-        get layerPath() {
-          return readPath(path);
-        },
-        parentTarget: path.parent?.length
-          ? targetFor(path.parent)
-          : root.target,
-        worldAffine,
-        clipAncestor: clipChain,
-        get clipChain() {
-          return readClips(clipChain);
-        },
-        activeVariant,
-        componentSourcePageId,
-        directOverrides: path.overrides?.direct ?? NO_OVERRIDES,
-        keptOverrides: path.kept ?? NO_KEPT_OVERRIDES,
-        overridesBelow: (path.overrides?.children.size ?? 0) > 0,
-        enclosingComponent,
-        occurrenceKey: path.key,
-        occurrenceParentKey: path.parent?.key ?? 0,
-      }),
-    );
-    // This immutable projection owns its linear-size edge index. Paint-only
-    // consumers never request it.
-    let hierarchy: InstanceTreeHierarchy | undefined;
-    return {
-      status: 'resolved',
-      tree: {
-        root,
-        layers,
-        get hierarchy() {
-          return (hierarchy ??= new InstanceTreeHierarchy(root, layers));
-        },
-      },
-    };
-  } catch (error) {
-    if (error instanceof InstanceTreeProjectionRejected) {
-      return { status: 'rejected' };
-    }
-    throw error;
-  }
-}
-
 /** Compatibility adapter for ordinary interactive consumers. */
 export function resolveInstanceTree(
   input: ResolveInstanceTreeInput,
@@ -2186,28 +2309,36 @@ export function resolveInstanceTreeWithWalkControl(
   input: ResolveInstanceTreeInput,
   control: InstanceTreeWalkControl,
 ): ResolvedInstanceWalkTree | undefined {
-  const walked = walkInstanceTreeInternal(
-    { ...input, components: walkComponentReader(input.components) },
+  const source = instanceNode(input.graph.getNode(input.instanceId));
+  if (source === undefined) return undefined;
+  const read = { ...input, components: walkComponentReader(input.components) };
+  const rooted = rootInstanceOf(read, source, placementOf(input.graph, source));
+  const occurrence = walkKind(
+    kindOfRooted(input.pageId, rooted),
+    read,
     control,
+    true,
   );
-  if (!walked) return undefined;
-  control.allocate(walked.layers.length + 1);
+  if (occurrence === undefined) return undefined;
+  control.allocate(occurrence.layers.length + 1);
+  const root = placeRoot(rooted, occurrence.rootBox);
+  const placed = placeOccurrence(occurrence, root);
   return {
     root: {
       key: 0,
       parentKey: null,
-      node: walked.rootNode,
-      sourceNode: walked.sourceRoot,
-      activeVariant: walked.rootVariant,
-      worldAffine: walked.rootWorld,
+      node: root.node,
+      sourceNode: source,
+      activeVariant: rooted.variant,
+      worldAffine: root.world,
     },
-    layers: walked.layers.map((layer) => ({
-      key: layer.path.key,
-      parentKey: layer.path.parent?.key ?? 0,
+    layers: occurrence.layers.map((layer) => ({
+      key: layer.occurrenceKey,
+      parentKey: layer.occurrenceParentKey,
       node: layer.node,
       sourceNode: layer.sourceNode,
       activeVariant: layer.activeVariant,
-      worldAffine: layer.worldAffine,
+      worldAffine: placed.world(layer.occurrenceKey),
     })),
   };
 }
