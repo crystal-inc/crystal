@@ -2708,7 +2708,7 @@ function applyDragPlacementPlan(
     return;
   }
   // Reparent all eligible roots before converting their world positions.
-  // Siblings go back to front, so they stay stacked as they were.
+  // Back to front, so they stay stacked as they were.
   if (!duplicating) {
     const moving: BaseNode[] = [];
     for (const [id, parentId] of plan.parentTargets) {

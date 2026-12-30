@@ -3587,6 +3587,51 @@ describe('CanvasNodeDragSession: Move', () => {
     },
   );
 
+  it.each([
+    { mode: 'moved', roots: ['back', 'front', 'inner'] },
+    { mode: 'moved', roots: ['inner', 'front', 'back'] },
+    { mode: 'copied', roots: ['front', 'back', 'inner'] },
+  ])(
+    'keeps layers of several parents stacked as they lay: $roots $mode',
+    async ({ mode, roots }) => {
+      const s = setup({ select: roots });
+      const box = (id: string, x: number, size: number, parent?: string) =>
+        s.graph.addNode(
+          {
+            ...createNode(size > 100 ? 'frame' : 'rect', {
+              transform: { x, y: 0, width: size, height: size, rotation: 0 },
+            }),
+            id,
+            name: id,
+          },
+          parent,
+        );
+      box('card', 3000, 600);
+      box('back', 1000, 80);
+      box('holder', 1010, 200);
+      box('inner', 10, 80, 'holder');
+      box('front', 1040, 80);
+      const to = {
+        ...at(3130, 40),
+        modifiers: mode === 'copied' ? DUPLICATE_MODIFIERS : MOVE_MODIFIERS,
+      };
+      const session = startSession(s, 'back', { x: 1005, y: 5 }, roots);
+      session.sample({ ...to, pointerWorld: { x: 1015, y: 5 } });
+      await vi.waitFor(() => {
+        session.sample(to);
+        expect(s.localScene.getEffectiveChildIds('card')).toHaveLength(3);
+      });
+      const names = (ids: readonly string[]) =>
+        ids.map((id) =>
+          (s.localScene.getEffectiveNode(id)?.name ?? '').replace(/ .*/, ''),
+        );
+      const stack = ['back', 'inner', 'front'];
+      expect(names(s.localScene.getEffectiveChildIds('card'))).toEqual(stack);
+      await session.finish();
+      expect(names(s.graph.getChildIds('card'))).toEqual(stack);
+    },
+  );
+
   it('commits the final sample in one Move and releases the projection', async () => {
     const s = setup({ select: ['r1'] });
     const session = startSession(s, 'r1', { x: 50, y: 50 });
