@@ -2574,3 +2574,66 @@ it('confirms a cloud file moved to trash the way a local one is', async () => {
     ),
   );
 });
+
+it('asks what may be done with a file only once its card is in view', async () => {
+  const cards = new Map<Element, IntersectionObserverCallback>();
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      readonly callback: IntersectionObserverCallback;
+      constructor(callback: IntersectionObserverCallback) {
+        this.callback = callback;
+      }
+      observe = (card: Element) => cards.set(card, this.callback);
+      disconnect = () => {};
+    },
+  );
+  const { WorkspaceActionsMenu } =
+    await import('@/features/workspace-dashboard/workspace-actions/WorkspaceActionsMenu');
+  const file = (name: string): WorkspaceSummary => ({
+    id: name as WorkspaceId,
+    name,
+    location: { kind: 'draft', userId: fakeUserId },
+    sortKey: 'a',
+    createdBy: fakeUserId,
+    updatedBy: fakeUserId,
+    createdAt: 1,
+    updatedAt: 1,
+    trashedAt: null,
+    lastOpenedAt: null,
+    thumbnail: null,
+  });
+  const f = fixture(
+    <RouterProvider>
+      {['first', 'second'].map((name) => (
+        <WorkspaceActionsMenu
+          key={name}
+          workspace={file(name)}
+          surface={{ kind: 'drafts' }}
+        >
+          <div>{name}</div>
+        </WorkspaceActionsMenu>
+      ))}
+    </RouterProvider>,
+  );
+  f.handlers.set('catalog/workspaces/get', ({ workspaceId }) => ({
+    ...file(String(workspaceId)),
+    capabilities,
+  }));
+  const asked = () =>
+    f.calls
+      .filter((call) => call.path === 'catalog/workspaces/get')
+      .map((call) => call.input.workspaceId);
+  expect(cards.size).toBe(2);
+  await act(async () => {});
+  expect(asked()).toEqual([]);
+
+  const [card, callback] = [...cards][1]!;
+  act(() =>
+    callback(
+      [{ isIntersecting: true, target: card } as IntersectionObserverEntry],
+      {} as IntersectionObserver,
+    ),
+  );
+  await waitFor(() => expect(asked()).toEqual(['second']));
+});

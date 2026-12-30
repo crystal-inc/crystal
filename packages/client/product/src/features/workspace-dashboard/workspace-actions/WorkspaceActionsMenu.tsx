@@ -1,6 +1,7 @@
-import { type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { type WorkspaceSummary } from '@repo/workspace';
+import { useSeen } from '@/shared/hooks/useSeen';
 import { WorkspaceActionButtonMenu } from './components/WorkspaceActionButtonMenu';
 import { WorkspaceActionDialogs } from './components/WorkspaceActionDialogs';
 import { WorkspaceActionItems } from './components/WorkspaceActionItems';
@@ -20,11 +21,14 @@ export function WorkspaceActionsMenu({
   surface,
   children,
 }: WorkspaceActionsMenuProps) {
+  const cardRef = useRef<HTMLDivElement>(null);
+  const [seen, setSeen] = useState(false);
+  useSeen(cardRef, () => setSeen(true));
   const { actionItems, closeDialog, confirmation, openDialog } =
-    useWorkspaceActions(workspace, surface);
+    useWorkspaceActions(workspace, surface, seen);
 
   return (
-    <div className='relative'>
+    <div ref={cardRef} className='relative'>
       <ContextMenu>
         <ContextMenu.Trigger>{children}</ContextMenu.Trigger>
         <ContextMenu.Content>
