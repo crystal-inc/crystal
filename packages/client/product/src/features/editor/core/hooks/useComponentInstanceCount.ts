@@ -5,17 +5,24 @@ import { useSceneGraph } from './useSelectedScene';
 
 /**
  * How many instances draw the component `nodeId` belongs to, on any page, kept
- * current while mounted: 0 when the layer is no component.
+ * current while mounted. `null` stands for a layer that is no component: it has
+ * none, and the changes of the file are not followed for it.
  */
-export function useComponentInstanceCount(nodeId: string): number {
+export function useComponentInstanceCount(nodeId: string | null): number {
   const doc = useWorkspaceDoc();
   const graph = useSceneGraph();
+  const follows = nodeId !== null;
   return useSyncExternalStore(
     useCallback(
       (changed: () => void) =>
-        doc.componentRegistry.subscribeComponentIndex(changed),
-      [doc],
+        follows
+          ? doc.componentRegistry.subscribeComponentIndex(changed)
+          : () => {},
+      [doc, follows],
     ),
-    () => (graph ? (componentInstanceCount(doc, graph, nodeId) ?? 0) : 0),
+    () =>
+      nodeId !== null && graph
+        ? (componentInstanceCount(doc, graph, nodeId) ?? 0)
+        : 0,
   );
 }

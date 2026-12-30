@@ -124,7 +124,7 @@ function ComponentToggle({
   const sceneSelection = useSceneSelection();
   const ports = useCanvasPorts();
   const canvas = useOptionalCanvasSession();
-  const instances = useComponentInstanceCount(nodeId);
+  const instances = useComponentInstanceCount(isComponent ? nodeId : null);
   return (
     <PanelToggleButton
       active={isComponent}
