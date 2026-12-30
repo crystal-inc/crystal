@@ -34,12 +34,13 @@ import {
 export function useWorkspaceActions(
   workspace: WorkspaceSummary,
   surface: WorkspaceActionSurface,
+  seen: boolean,
 ) {
   const context = useWorkspaceCatalog();
   const { hosted, catalog, identity } = context;
   const documents = useOptionalWorkspaceDocumentService();
   const client = useWorkspaceCatalogResourceCache();
-  const { details, active } = useWorkspaceActionData(workspace.id);
+  const { details, active } = useWorkspaceActionData(workspace.id, seen);
   const caps =
     active && !details.isFetching && !details.isError
       ? details.data?.capabilities

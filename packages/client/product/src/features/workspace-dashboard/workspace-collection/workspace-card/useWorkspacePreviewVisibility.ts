@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import type { WorkspaceId } from '@repo/workspace';
-import { useMountEffect } from '@repo/shared/react';
+import { useSeen } from '@/shared/hooks/useSeen';
 import { useAppThemeStore } from '@/shared/stores/theme';
 import type { Theme } from '@/shared/types/theme';
 import {
@@ -36,29 +36,10 @@ export function useWorkspacePreviewVisibility(workspaceId: WorkspaceId) {
     onPreview: requestRepair,
   });
 
-  useMountEffect(() => {
-    const target = targetRef.current;
-    if (!target || !('IntersectionObserver' in globalThis)) {
-      debugWorkspacePreview('visibility.visible', {
-        workspaceId,
-        source: target ? 'observer-unavailable' : 'missing-target',
-      });
-      setIsVisible(true);
-      requestCachedRepair();
-      return;
-    }
-    const observer = new IntersectionObserver((entries) => {
-      if (!entries.some((entry) => entry.isIntersecting)) return;
-      debugWorkspacePreview('visibility.visible', {
-        workspaceId,
-        source: 'intersection-observer',
-      });
-      setIsVisible(true);
-      requestCachedRepair();
-      observer.disconnect();
-    });
-    observer.observe(target);
-    return () => observer.disconnect();
+  useSeen(targetRef, (source) => {
+    debugWorkspacePreview('visibility.visible', { workspaceId, source });
+    setIsVisible(true);
+    requestCachedRepair();
   });
 
   return {
