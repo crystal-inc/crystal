@@ -43,11 +43,12 @@ export function PaperImportDialog({
   const link = LINK.test(search.trim()) ? search.trim() : null;
   const files: readonly PaperFileChoice[] = !connected
     ? []
-    : link
-      ? [{ file: link, name: 'Paper import' }]
-      : connection.files
-          .filter(({ id }) => chosen.has(id))
-          .map(({ id, name }) => ({ file: id, name }));
+    : [
+        ...(link ? [{ file: link, name: null }] : []),
+        ...connection.files
+          .filter(({ id }) => chosen.has(id) && !link?.includes(id))
+          .map(({ id, name }) => ({ file: id, name })),
+      ];
 
   const submit = async () => {
     if (busy || !(design || files.length)) return;
@@ -143,9 +144,9 @@ export function PaperImportDialog({
           />
           {link ? null : connection.loading ? (
             <LoadingStatus label='Loading Paper files' />
-          ) : connection.filesFailed ? (
+          ) : connection.filesProblem ? (
             <InlineNotice appearance='surface' severity='error'>
-              Could not load your Paper files.{' '}
+              {connection.filesProblem}{' '}
               <button
                 type='button'
                 className='underline'

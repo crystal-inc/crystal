@@ -6,6 +6,10 @@ import { connectDesignTool } from '@/features/design-connections/connectDesignTo
 import { apiClient } from '@/shared/api/client';
 import { orpc } from '@/shared/api/orpc';
 import { orpcErrorCode } from '@/shared/api/orpcError';
+import { HtmlImportError } from '../HtmlImportError';
+
+const isLimit = (error: unknown) =>
+  orpcErrorCode(error) === 'DESIGN_TOOL_LIMIT_REACHED';
 
 /** The signed-in account's connection to Paper, and the files it can open there. */
 export function usePaperConnection() {
@@ -25,6 +29,7 @@ export function usePaperConnection() {
     ...orpc.designConnections.paper.files.queryOptions(),
     enabled: paper?.available === true && paper.connected,
     staleTime: 0,
+    retry: (tries, error) => tries < 1 && !isLimit(error),
   });
   // Ended in Paper since the last import.
   const ended = orpcErrorCode(files.error) === 'DESIGN_TOOL_NOT_CONNECTED';
@@ -33,6 +38,8 @@ export function usePaperConnection() {
     client.invalidateQueries({ queryKey: orpc.designConnections.key() });
 
   const connecting = useMutation({
+    // Never kept for later: a window opens only for the click, and the dialog may be gone.
+    networkMode: 'always',
     mutationFn: async () => {
       // Asked again: the last window was closed or never opened.
       attempt.current?.abort();
@@ -54,6 +61,7 @@ export function usePaperConnection() {
     onError: () => setProblem('Could not connect Paper. Please try again.'),
   });
   const disconnecting = useMutation({
+    networkMode: 'always',
     mutationFn: () => apiClient.designConnections.disconnect({ tool: 'paper' }),
     onSuccess: refresh,
     onError: () => setProblem('Could not disconnect Paper. Please try again.'),
@@ -69,7 +77,12 @@ export function usePaperConnection() {
     /** Paper has files it did not list. */
     more: files.data?.more ?? false,
     loading: files.isLoading,
-    filesFailed: files.isError && !ended,
+    filesProblem:
+      !files.isError || ended
+        ? null
+        : isLimit(files.error)
+          ? new HtmlImportError('paper-limit', 'files').userMessage
+          : 'Could not load your Paper files.',
     retryFiles: () => void files.refetch(),
     waiting: connecting.isPending,
     problem,

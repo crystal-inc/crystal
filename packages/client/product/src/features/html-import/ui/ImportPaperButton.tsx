@@ -48,23 +48,18 @@ export function ImportPaperButton({
           onImportDesign={async (design) =>
             (await importer.importFile(design)) !== null
           }
-          onImportFiles={async (files) => {
-            // Each becomes a file of its own; the last one started opens, so the first goes last.
-            const opened = await Promise.all(
-              files
-                .toReversed()
-                .map((file) =>
-                  importer.importWith((options) =>
-                    importPaperFile(
-                      file,
-                      apiClient.designConnections.paper,
-                      options,
-                    ),
+          onImportFiles={(files) =>
+            importer.importAll(
+              files.map(
+                (file) => (options) =>
+                  importPaperFile(
+                    file,
+                    apiClient.designConnections.paper,
+                    options,
                   ),
-                ),
-            );
-            return opened.some((id) => id !== null);
-          }}
+              ),
+            )
+          }
         />
       ) : null}
     </>

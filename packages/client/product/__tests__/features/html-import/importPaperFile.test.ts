@@ -65,8 +65,8 @@ beforeEach(() => {
 });
 
 it('reads every page and puts each frame where it stood', async () => {
-  const { ir, missing } = await read();
-  expect(missing).toBe(0);
+  const { ir, limited, imported } = await read();
+  expect([limited, imported]).toEqual([false, 3]);
   expect(
     ir.pages.map(({ meta, nodes }) => [
       meta.name,
@@ -89,8 +89,8 @@ it("keeps what was read when the account's limit ends, and names the rest", asyn
     if (nodeId !== 'a') throw failure('DESIGN_TOOL_LIMIT_REACHED');
     return { jsx };
   });
-  const { ir, missing, total } = await read();
-  expect([missing, total]).toEqual([2, 3]);
+  const { ir, limited, imported } = await read();
+  expect([limited, imported]).toEqual([true, 1]);
   expect(ir.pages[0]!.nodes.map(({ name }) => name)).toEqual(['Frame a']);
   expect(ir.warnings.map(({ reason }) => reason).join()).toContain('Frame b');
 });
@@ -113,8 +113,8 @@ it('leaves out a frame deleted meanwhile, not the file', async () => {
     if (nodeId === 'b') throw failure('DESIGN_FILE_NO_ACCESS');
     return { jsx };
   });
-  const { ir, missing } = await read();
-  expect(missing).toBe(0);
+  const { ir, limited } = await read();
+  expect(limited).toBe(false);
   expect(ir.pages[0]!.nodes).toHaveLength(1);
   expect(ir.warnings).toHaveLength(1);
 });
@@ -139,3 +139,43 @@ it('asks again while Paper is out of reach', async () => {
     code: 'paper-unavailable',
   });
 });
+
+const many = Array.from({ length: 40 }, (_, at) => frame(`f${at}`));
+const openMany = () =>
+  api.open.mockResolvedValue({
+    id: 'F',
+    name: 'Trips',
+    tokens: [],
+    pages: [{ id: 'P1', name: 'One', frames: many }],
+  });
+
+it('asks for nothing more once the limit ended, however many frames wait', async () => {
+  openMany();
+  api.frame.mockImplementation(async ({ nodeId }) => {
+    if (nodeId !== 'f0') throw failure('DESIGN_TOOL_LIMIT_REACHED');
+    return { jsx };
+  });
+  expect(await read()).toMatchObject({ limited: true, imported: 1 });
+  expect(api.frame.mock.calls.length).toBeLessThan(15);
+});
+
+it.each(['DESIGN_FILE_EDIT_ACCESS_REQUIRED', 'DESIGN_TOOL_NOT_CONNECTED'])(
+  'stops every read with the file, and keeps the frames it has: %s',
+  async (code) => {
+    openMany();
+    const state = reading();
+    api.frame.mockImplementation(async ({ nodeId }) => {
+      if (nodeId !== 'f0') throw failure(code);
+      return { jsx };
+    });
+    await expect(read(state)).rejects.toBeInstanceOf(Error);
+    const asked = api.frame.mock.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(api.frame.mock.calls.length).toBe(asked);
+    expect(asked).toBeLessThan(15);
+    api.frame.mockClear();
+    api.frame.mockImplementation(async () => ({ jsx }));
+    await read(state);
+    expect(api.frame).toHaveBeenCalledTimes(39);
+  },
+);

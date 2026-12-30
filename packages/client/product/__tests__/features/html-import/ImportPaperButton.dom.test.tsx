@@ -1,3 +1,4 @@
+import { ORPCError } from '@orpc/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   act,
@@ -316,7 +317,10 @@ it('searches files, takes a link, and takes a design pasted there', async () => 
   await user.paste(link);
   await user.click(screen.getByRole('button', { name: 'Import' }));
   await waitFor(() => expect(mocks.startFile).toHaveBeenCalled());
-  expect(mocks.startFile.mock.calls[0]![0]).toMatchObject({ file: link });
+  expect(mocks.startFile.mock.calls[0]![0]).toEqual({
+    file: link,
+    name: null,
+  });
 
   fireEvent.paste(screen.getByLabelText('Search Paper files or paste a link'), {
     clipboardData: {
@@ -327,4 +331,33 @@ it('searches files, takes a link, and takes a design pasted there', async () => 
     'value',
     'Home, About',
   );
+});
+
+it('opens the file it could make when another could not be, and is done', async () => {
+  paperIs({ available: true, connected: true });
+  mocks.startFile.mockImplementation(async ({ file }: { file: string }) => {
+    if (file === 'f1') throw new Error('offline');
+    return { workspaceId: `made-${file}`, warnings: [], dispose: () => {} };
+  });
+  const { user, onImported } = renderButton();
+  await user.click(screen.getByRole('button', { name: 'Import Paper' }));
+  await user.click(
+    await screen.findByRole('checkbox', { name: /Landing page/ }),
+  );
+  await user.click(screen.getByRole('checkbox', { name: /Mobile app/ }));
+  await user.click(screen.getByRole('button', { name: 'Import 2 files' }));
+  await waitFor(() => expect(onImported.mock.calls).toEqual([['made-f2']]));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(mocks.startFile).toHaveBeenCalledTimes(2);
+});
+
+it('says when the list cannot be read for the limit, asking once', async () => {
+  paperIs({ available: true, connected: true });
+  mocks.api.paper.files.mockRejectedValue(
+    new ORPCError('DESIGN_TOOL_LIMIT_REACHED'),
+  );
+  const { user } = renderButton();
+  await user.click(screen.getByRole('button', { name: 'Import Paper' }));
+  await screen.findByText(/usage limit is used up/);
+  expect(mocks.api.paper.files).toHaveBeenCalledTimes(1);
 });

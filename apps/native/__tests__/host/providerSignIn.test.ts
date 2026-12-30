@@ -63,6 +63,22 @@ describe('provider sign-in through the system browser', () => {
     expect(os.listening()).toBe(0);
   });
 
+  it('takes only the code of the attempt it started, where the start names one', async () => {
+    const os = system();
+    const signIn = createProviderSignIn(os.ports);
+    const pending = signIn(
+      'https://api.test/design-connections/paper/start?attempt=second',
+      new AbortController().signal,
+    );
+    await settle();
+    os.deliver(
+      'crystal-auth://callback?code=late&attempt=first',
+      'crystal-auth://callback?code=sign-in',
+      'crystal-auth://callback?code=real&attempt=second',
+    );
+    await expect(pending).resolves.toEqual({ code: 'real' });
+  });
+
   it('stops waiting when the product gives up', async () => {
     const os = system();
     const signIn = createProviderSignIn(os.ports);

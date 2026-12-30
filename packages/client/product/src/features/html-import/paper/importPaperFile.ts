@@ -26,7 +26,8 @@ type PaperFrame = NonNullable<PaperFile['pages'][number]['frames']>[number];
 export interface PaperFileChoice {
   /** The file's id, or a link copied in Paper. */
   readonly file: string;
-  readonly name: string;
+  /** Unknown for a link: Paper is asked before the new file is made. */
+  readonly name: string | null;
 }
 
 /** Paper takes seconds to answer; more at a time the server refuses. */
@@ -47,6 +48,13 @@ const ERRORS: Readonly<Record<string, HtmlImportErrorCode>> = {
   DESIGN_IMPORT_BUSY: 'paper-unavailable',
 };
 
+/** What no other frame of the file would get past either. */
+const ENDS_FILE: ReadonlySet<HtmlImportErrorCode> = new Set([
+  'paper-disconnected',
+  'paper-unavailable',
+  'paper-edit-access',
+]);
+
 /** One answer of Paper's, asked again while it is only out of reach. */
 export async function askPaper<T>(
   ask: () => Promise<T>,
@@ -58,6 +66,7 @@ export async function askPaper<T>(
       return await readLimit(ask, signal);
     } catch (error) {
       signal.throwIfAborted();
+      if (error instanceof HtmlImportError) throw error;
       const known = orpcErrorCode(error);
       // A lost connection carries no code of the feature's.
       const code =
@@ -92,24 +101,31 @@ interface Reading {
   readonly code: Map<string, string>;
 }
 
-export function importPaperFile(
+export async function importPaperFile(
   { file, name }: PaperFileChoice,
   api: PaperApi,
   options: ImportIntoNewFileDeps,
 ): Promise<NewFileImportResult> {
   const reading: Reading = { pages: new Map(), code: new Map() };
-  let left = { frames: 0, of: 0 };
+  let left = { limited: false, frames: 0 };
+  const workspaceName =
+    name ??
+    (reading.file = await askPaper(
+      () => api.open({ file }),
+      options.hosted?.runtime.scope.signal ?? new AbortController().signal,
+      [],
+    )).name;
   const spec = convertedFileImport({
     source: 'paper',
-    workspaceName: name,
+    workspaceName,
     convert: async (signal) => {
-      const { ir, missing, total } = await readPaperFile(
+      const { ir, limited, imported } = await readPaperFile(
         file,
         api,
         reading,
         signal,
       );
-      left = { frames: missing, of: total };
+      left = { limited, frames: imported };
       return ir;
     },
     label: 'Import Paper',
@@ -126,9 +142,9 @@ export function importPaperFile(
           : spec.prepareFailure(error),
       write: async (...args) => {
         const warnings = await spec.write(...args);
-        if (left.frames > 0)
+        if (left.limited)
           notify(
-            `Paper's usage limit ran out: ${left.of - left.frames} of ${left.of} frames were imported.`,
+            `Paper's usage limit ran out, so only part of this file was imported (${left.frames} ${left.frames === 1 ? 'frame' : 'frames'}).`,
             { severity: 'warning', durationMs: 20_000, dismissible: true },
           );
         return warnings;
@@ -142,29 +158,59 @@ export async function readPaperFile(
   link: string,
   api: PaperApi,
   reading: Reading,
+  given: AbortSignal,
+) {
+  // What ends the import ends every read still waiting, so a retry never runs beside them.
+  const stop = new AbortController();
+  const signal = AbortSignal.any([given, stop.signal]);
+  try {
+    return await readPages(link, api, reading, signal);
+  } catch (error) {
+    stop.abort(error);
+    throw error;
+  }
+}
+
+async function readPages(
+  link: string,
+  api: PaperApi,
+  reading: Reading,
   signal: AbortSignal,
 ) {
-  const ask = <T>(call: () => Promise<T>) => askPaper(call, signal);
+  /** Why nothing more is asked: the account's limit, or what stands in the way of the whole file. */
+  let ended: HtmlImportError | null = null;
+  const ask = async <T>(call: () => Promise<T>): Promise<T> => {
+    try {
+      return await askPaper(() => {
+        // Asked again once its turn comes: it may have ended meanwhile.
+        if (ended) throw ended;
+        return call();
+      }, signal);
+    } catch (error) {
+      if (
+        error instanceof HtmlImportError &&
+        (error.code === 'paper-limit' || ENDS_FILE.has(error.code))
+      )
+        ended ??= error;
+      throw error;
+    }
+  };
   const file = (reading.file ??= await ask(() =>
     api.open({ file: link }, { signal }),
   ));
   const tokens = paperFileTokens(file.tokens);
   const warnings: ImportWarning[] = [];
-  let limit: HtmlImportError | null = null;
   let firstFailure: unknown = null;
-  let total = 0;
-  let missing = 0;
+  let imported = 0;
 
   /** The answer, or null once the account's limit ended: what was read by then is enough. */
   const withinLimit = async <T>(call: () => Promise<T>): Promise<T | null> => {
-    if (limit) return null;
     try {
-      return await call();
+      return await ask(call);
     } catch (error) {
-      if (!(error instanceof HtmlImportError) || error.code !== 'paper-limit')
-        throw error;
-      limit = error;
-      return null;
+      if (error instanceof HtmlImportError && error.code === 'paper-limit')
+        return null;
+      throw error;
     }
   };
 
@@ -184,12 +230,9 @@ export async function readPaperFile(
       const jsx =
         reading.code.get(frame.id) ??
         (await withinLimit(() =>
-          ask(() => api.frame({ id: file.id, nodeId: frame.id }, { signal })),
+          api.frame({ id: file.id, nodeId: frame.id }, { signal }),
         ).then((answer) => answer?.jsx));
-      if (jsx === undefined) {
-        missing += 1;
-        return lost(limit);
-      }
+      if (jsx === undefined) return lost(ended);
       reading.code.set(frame.id, jsx);
       const drawShader = /paper(?:-design\/|:)shaders/.test(jsx)
         ? (await import('./paperShaders')).paperShaderProgram
@@ -203,14 +246,12 @@ export async function readPaperFile(
           ),
         signal,
       );
+      imported += 1;
       return [{ ir, x: frame.x, y: frame.y }];
     } catch (error) {
       signal.throwIfAborted();
       // One frame that cannot be read, or is gone since, never costs the others.
-      if (
-        error instanceof HtmlImportError &&
-        !['paper-disconnected', 'paper-unavailable'].includes(error.code)
-      )
+      if (error instanceof HtmlImportError && !ENDS_FILE.has(error.code))
         return lost(error);
       throw error;
     }
@@ -223,7 +264,7 @@ export async function readPaperFile(
         (page.frames
           ? { frames: page.frames, unlisted: 0 }
           : await withinLimit(() =>
-              ask(() => api.page({ id: file.id, pageId: page.id }, { signal })),
+              api.page({ id: file.id, pageId: page.id }, { signal }),
             ));
       if (!listed) {
         warnings.push({
@@ -233,7 +274,6 @@ export async function readPaperFile(
         return { name: page.name, designs: [] };
       }
       reading.pages.set(page.id, listed);
-      total += listed.frames.length + listed.unlisted;
       if (listed.unlisted > 0)
         warnings.push({
           feature: 'Frame',
@@ -247,14 +287,15 @@ export async function readPaperFile(
   );
   if (pages.every(({ designs }) => designs.length === 0))
     throw (
-      limit ??
+      ended ??
       firstFailure ??
       new HtmlImportError('paper-empty', 'no frame in the file')
     );
   const ir = joinDesigns(pages);
   return {
     ir: { ...ir, warnings: [...warnings, ...ir.warnings] },
-    missing,
-    total,
+    /** Paper stopped answering before everything was read. */
+    limited: ended !== null,
+    imported,
   };
 }

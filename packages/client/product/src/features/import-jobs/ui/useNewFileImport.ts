@@ -27,10 +27,10 @@ export interface NewFileImporter {
   /** Answers the id of the file it opened, or null when none opened. */
   importFile(file: File): Promise<string | null>;
   /**
-   * Starts an import that reads no file of this device. Several started at once all fill their
-   * files, and the last one started opens.
+   * Starts imports that read no file of this device, each into a file of its own, and opens the
+   * first that got one. Answers whether any did.
    */
-  importWith(start: StartFileImport): Promise<string | null>;
+  importAll(starts: readonly StartFileImport[]): Promise<boolean>;
 }
 
 /**
@@ -125,19 +125,13 @@ export function useNewFileImport({
     console.error('Import failed:', error);
     notifyFailure(error, 'Import failed');
   };
-  const run = async (
+  /** Opens the new file, unless the user went on to something else. */
+  const show = (
+    result: NewFileImportResult,
     attempt: number,
-    startImport: StartFileImport,
     options: ImportIntoNewFileDeps,
     navigate: ReturnType<typeof captureNavigation> | null,
-    started: () => void,
-  ): Promise<string | null> => {
-    assertLive();
-    const result = await mutation.mutateAsync({
-      start: startImport,
-      options,
-    });
-    started();
+  ): string | null => {
     if (!live()) {
       result.dispose();
       return null;
@@ -176,16 +170,48 @@ export function useNewFileImport({
       const options = capture();
       const chosen = await choose();
       if (!chosen || !live()) return null;
-      return await run(attempt, chosen, options, navigate, () => {
-        jobStarted = true;
-      });
+      assertLive();
+      const result = await mutation.mutateAsync({ start: chosen, options });
+      jobStarted = true;
+      return show(result, attempt, options, navigate);
     } catch (error) {
       failed(error, jobStarted);
       return null;
     }
   };
+  const importAll = async (starts: readonly StartFileImport[]) => {
+    const attempt = begin();
+    if (attempt === null) return false;
+    let options: ImportIntoNewFileDeps;
+    let navigate: ReturnType<typeof captureNavigation> | null;
+    try {
+      navigate = hosted?.version === 2 ? captureNavigation() : null;
+      options = capture();
+    } catch (error) {
+      failed(error, false);
+      return false;
+    }
+    const outcomes = await Promise.allSettled(
+      starts.map((importing) =>
+        mutation.mutateAsync({ start: importing, options }),
+      ),
+    );
+    const made: NewFileImportResult[] = [];
+    for (const outcome of outcomes)
+      if (outcome.status === 'fulfilled') made.push(outcome.value);
+      else failed(outcome.reason, false);
+    const [first, ...others] = made;
+    for (const result of others) result.dispose();
+    if (!first) return false;
+    try {
+      show(first, attempt, options, navigate);
+    } catch (error) {
+      failed(error, true);
+    }
+    return true;
+  };
   return {
-    importWith: (importing) => start(async () => importing),
+    importAll,
     importFile: (file) =>
       start(async () => (options) => importer(file, options)),
     pick: async () => {
