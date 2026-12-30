@@ -1,13 +1,16 @@
 import { visitSceneHierarchy } from '../scene/visitSceneHierarchy';
 import * as Y from 'yjs';
-import type { NodeType } from '../nodes/types';
+import type { BaseNode, NodeComponents, NodeType } from '../nodes/types';
 import {
   createStandaloneTextFragment,
   textFragmentToPmJson,
   type TextDocJson,
 } from '../nodes/text/textDocFragment';
+import { getVariantsOf } from '../scene/componentHelpers';
+import { variantValuesFor } from '../scene/componentProperties';
 import { SceneGraph } from '../scene/SceneGraph';
 import { portableTextFillSources } from '../scene/textFillSourceHydration';
+import { readVariantProperties } from '../scene/variantProperties';
 import {
   nativeInstanceTextRangeMapper,
   reanchorNativeInstanceTextRanges,
@@ -626,14 +629,16 @@ function encodeSnapshotInput(
       if (emitted.has(id) || omitted.has(id)) return;
       emitted.add(id);
       const properties = portableInstanceRanges(runtime, false);
+      const identity = variantIdentityOf(graph, runtime);
       nodes.push(
         runtimeNodeToSnapshot(
-          properties
+          properties || identity
             ? {
                 ...runtime,
                 components: {
                   ...runtime.components,
-                  instanceOverrides: { properties },
+                  ...identity,
+                  ...(properties && { instanceOverrides: { properties } }),
                 },
               }
             : runtime,
@@ -650,6 +655,33 @@ function encodeSnapshotInput(
   for (const id of dependencies) emit(id, null);
 
   return { schemaVersion: 4, nodes, rootIds: [...rootIds] };
+}
+
+/**
+ * What a set or a variant says of its variant properties, as the variants have
+ * them. The document may hold the two apart after a merge; the snapshot
+ * contract refuses that, and with it the whole scene.
+ */
+function variantIdentityOf(
+  graph: SceneGraph,
+  node: BaseNode,
+): Pick<NodeComponents, 'componentSet' | 'componentVariant'> | undefined {
+  const { componentSet, componentVariant } = node.components;
+  if (componentSet) {
+    const { axes } = readVariantProperties(
+      componentSet.variantAxes,
+      getVariantsOf(node.id, (id) => graph.getChildren(id)),
+      componentSet.defaultVariantId,
+    );
+    return { componentSet: { ...componentSet, variantAxes: [...axes] } };
+  }
+  const axes =
+    componentVariant && node.parentId !== null
+      ? graph.getNode(node.parentId)?.components.componentSet?.variantAxes
+      : undefined;
+  return axes
+    ? { componentVariant: { coordinates: variantValuesFor(node, axes) } }
+    : undefined;
 }
 
 function runtimeNodeToSnapshot(

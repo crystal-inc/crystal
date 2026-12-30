@@ -1,16 +1,17 @@
 import type { OperationResult } from '@repo/workspace/operations';
+import { hasComponent, type BaseNode, type NodeId } from '@repo/engine/nodes';
+import { writeVariantProperties } from '@repo/engine/operations';
 import {
-  hasComponent,
-  type BaseNode,
-  type ComponentSetComponent,
-  type NodeId,
-} from '@repo/engine/nodes';
-import {
+  establishVariantIdentityFromNames,
   generateVariantAxisId,
+  getVariantsOf,
+  isVariantNamedAfterValues,
+  readVariantProperties,
   variantNameFromValues,
   type SceneGraph,
   type VariantAxis,
   type VariantAxisId,
+  type VariantValues,
 } from '@repo/engine/scene';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
@@ -20,63 +21,83 @@ import type { WorkspaceSceneContext } from '../../workspace/workspaceSceneContex
 /** The value every variant starts with on a property added beside others. */
 const INITIAL_VALUE = 'Default';
 
-type VariantValues = Readonly<Record<VariantAxisId, string>>;
-
 interface Variant {
   readonly id: string;
   readonly name: string;
-  /** One value per axis: a missing coordinate reads as the axis default. */
   readonly values: VariantValues;
 }
 
-function readVariants(
+/** A component set as an edit of its variant properties finds it. */
+interface EditedSet {
+  readonly id: string;
+  readonly defaultVariantId: string;
+  readonly axes: readonly VariantAxis[];
+  readonly variants: readonly Variant[];
+}
+
+function readSet(
   graph: SceneGraph,
-  setId: string,
-  axes: readonly VariantAxis[],
-): Variant[] {
-  return graph.getChildIds(setId).flatMap((id) => {
-    const node = graph.getNode(id);
-    if (!node || !hasComponent(node, 'componentVariant')) return [];
-    const { coordinates } = node.components.componentVariant;
-    return [
-      {
-        id,
-        name: node.name,
-        values: Object.fromEntries(
-          axes.map((axis) => [
-            axis.id,
-            coordinates[axis.id] ?? axis.defaultValue,
-          ]),
-        ) as VariantValues,
-      },
-    ];
-  });
+  set: BaseNode | null | undefined,
+): EditedSet | null {
+  if (!set || !hasComponent(set, 'componentSet')) return null;
+  const { defaultVariantId, variantAxes } = set.components.componentSet;
+  const variants = getVariantsOf(set.id, (id) => graph.getChildren(id));
+  const { axes, valuesOf } = readVariantProperties(
+    variantAxes,
+    variants,
+    defaultVariantId,
+  );
+  return {
+    id: set.id,
+    defaultVariantId,
+    axes,
+    variants: variants.map(({ id, name }) => ({
+      id,
+      name,
+      values: valuesOf(id)!,
+    })),
+  };
 }
 
 /**
- * Write a set's axes together with its variants' values, so that neither ever
- * names something the other lacks. A variant named after its values keeps
- * spelling them out; a name the designer chose stays.
+ * A set without properties as its variants' names spell it (`Size=Large,
+ * State=Hover`), or as it is when they spell none.
  */
-function writeVariantProperties(
+function withPropertiesFromNames(set: EditedSet): EditedSet {
+  if (set.axes.length > 0) return set;
+  const { axes, coordinatesByVariantId } = establishVariantIdentityFromNames(
+    set.variants,
+    set.defaultVariantId,
+  );
+  return {
+    ...set,
+    axes,
+    variants: set.variants.map((variant) => ({
+      ...variant,
+      values: coordinatesByVariantId[variant.id]!,
+    })),
+  };
+}
+
+/**
+ * Give a set new axes and its variants new values. A variant named after its
+ * values keeps spelling them out; a name the designer chose stays.
+ */
+function applyVariantProperties(
   graph: SceneGraph,
-  set: { readonly id: string; readonly axes: readonly VariantAxis[] },
+  set: EditedSet,
   axes: readonly VariantAxis[],
   valuesOf: (variant: Variant) => VariantValues,
 ): void {
-  const variants = readVariants(graph, set.id, set.axes);
-  graph.updateComponent(set.id, 'componentSet', { variantAxes: [...axes] });
-  for (const variant of variants) {
-    const values = valuesOf(variant);
-    graph.updateComponent(variant.id, 'componentVariant', {
-      coordinates: values,
-    });
-    const named =
-      set.axes.length > 0 &&
-      variant.name === variantNameFromValues(set.axes, variant.values);
-    if (!named || axes.length === 0) continue;
-    const name = variantNameFromValues(axes, values);
-    if (name !== variant.name) graph.updateNode(variant.id, { name });
+  const next = new Map(
+    set.variants.map((variant) => [variant.id, valuesOf(variant)]),
+  );
+  const written = writeVariantProperties(graph, set.id, axes, next);
+  if (written.length === 0) return;
+  for (const { id, name, values } of set.variants) {
+    if (!isVariantNamedAfterValues(name, set.axes, values)) continue;
+    const spelled = variantNameFromValues(written, next.get(id)!);
+    if (spelled !== name) graph.updateNode(id, { name: spelled });
   }
 }
 
@@ -88,41 +109,42 @@ function writeVariantProperties(
  */
 export function identityForAddedVariant(
   graph: SceneGraph,
-  setId: string,
-  sourceVariantId: string,
+  input: {
+    readonly setId: string;
+    readonly sourceVariantId: string;
+    /** What the new variant is called where variants have names of their own. */
+    readonly name: string;
+  },
 ): {
   readonly axes: readonly VariantAxis[];
   readonly coordinates: VariantValues;
-  /** `null` when the source has a name of its own rather than its values. */
-  readonly name: string | null;
+  readonly name: string;
 } | null {
-  const axes = graph.getNode(setId)?.components.componentSet?.variantAxes ?? [];
-  const last = axes[axes.length - 1];
-  const variants = readVariants(graph, setId, axes);
-  const source = variants.find(({ id }) => id === sourceVariantId);
-  if (!last || !source) return null;
+  const set = readSet(graph, graph.getNode(input.setId));
+  const last = set?.axes[set.axes.length - 1];
+  const source = set?.variants.find(({ id }) => id === input.sourceVariantId);
+  if (!set || !last || !source) return null;
 
-  let number = variants.length + 1;
-  while (last.values.includes(`Variant ${number}`)) number += 1;
-  const value = `Variant ${number}`;
-  const nextAxes = axes.map((axis) =>
-    axis.id === last.id ? { ...axis, values: [...axis.values, value] } : axis,
+  const spelled = isVariantNamedAfterValues(
+    source.name,
+    set.axes,
+    source.values,
+  );
+  let number = set.variants.length + 1;
+  let value = spelled ? `Variant ${number}` : input.name;
+  while (last.values.includes(value)) {
+    value = `Variant ${number}`;
+    number += 1;
+  }
+  const axes = set.axes.map((axis) =>
+    axis === last ? { ...axis, values: [...axis.values, value] } : axis,
   );
   const coordinates = { ...source.values, [last.id]: value };
   return {
-    axes: nextAxes,
+    axes,
     coordinates,
-    name:
-      source.name === variantNameFromValues(axes, source.values)
-        ? variantNameFromValues(nextAxes, coordinates)
-        : null,
+    name: spelled ? variantNameFromValues(axes, coordinates) : input.name,
   };
-}
-
-interface EditedSet {
-  readonly id: string;
-  readonly axes: readonly VariantAxis[];
-  readonly component: ComponentSetComponent;
 }
 
 function failure(code: string, message: string): OperationResult<never> {
@@ -138,35 +160,32 @@ async function editVariantProperties<T>(
 ): Promise<OperationResult<T>> {
   const doc = context?.doc ?? getCurrentDoc();
   if (!doc) return failure('no-doc', 'No active workspace document');
-  return executeOperationAction(
-    doc,
-    label,
-    async () => {
-      try {
+  try {
+    // An error leaves through the action, which takes back what was written.
+    return await executeOperationAction(
+      doc,
+      label,
+      () => {
         const graph = context?.graph ?? requireGraph();
-        const set = findSet(graph);
-        if (!set || !hasComponent(set, 'componentSet'))
-          return failure('not-component-set', 'node is not a component set');
-        const component = set.components.componentSet;
-        return edit(graph, {
-          id: set.id,
-          axes: component.variantAxes,
-          component,
-        });
-      } catch (error) {
-        return failure(
-          'edit-variant-properties-failed',
-          error instanceof Error ? error.message : String(error),
-        );
-      }
-    },
-    context,
-  );
+        const set = readSet(graph, findSet(graph));
+        return set
+          ? edit(graph, set)
+          : failure('not-component-set', 'node is not a component set');
+      },
+      context,
+    );
+  } catch (error) {
+    return failure(
+      'edit-variant-properties-failed',
+      error instanceof Error ? error.message : String(error),
+    );
+  }
 }
 
 /**
  * Give one variant a value on one property. A value the property lacks is added
- * to it, and the one the variant leaves goes when no other variant has it.
+ * to it, in the place of the one the variant leaves when no other variant has
+ * that one.
  */
 export async function setVariantPropertyValue(
   input: { variantId: NodeId; axisId: VariantAxisId; value: string },
@@ -179,35 +198,28 @@ export async function setVariantPropertyValue(
     (graph) => graph.getParent(input.variantId),
     (graph, set) => {
       if (value === '') return failure('empty-value', 'a value needs a name');
-      const variants = readVariants(graph, set.id, set.axes);
-      const previous = variants.find(({ id }) => id === input.variantId)
+      const previous = set.variants.find(({ id }) => id === input.variantId)
         ?.values[input.axisId];
       if (previous === undefined)
         return failure('property-not-found', 'variant property not found');
-      if (previous === value) return { ok: true };
 
-      const stillUsed = variants.some(
+      const replaced = set.variants.every(
         ({ id, values }) =>
-          id !== input.variantId && values[input.axisId] === previous,
+          id === input.variantId || values[input.axisId] !== previous,
       );
-      const isDefault = set.component.defaultVariantId === input.variantId;
-      writeVariantProperties(
+      applyVariantProperties(
         graph,
         set,
-        set.axes.map((axis) => {
-          if (axis.id !== input.axisId) return axis;
-          const kept = axis.values.filter(
-            (known) => known !== previous || stillUsed,
-          );
-          return {
-            ...axis,
-            values: kept.includes(value) ? kept : [...kept, value],
-            defaultValue:
-              isDefault || (axis.defaultValue === previous && !stillUsed)
-                ? value
-                : axis.defaultValue,
-          };
-        }),
+        set.axes.map((axis) =>
+          axis.id === input.axisId && replaced && !axis.values.includes(value)
+            ? {
+                ...axis,
+                values: axis.values.map((known) =>
+                  known === previous ? value : known,
+                ),
+              }
+            : axis,
+        ),
         (variant) =>
           variant.id === input.variantId
             ? { ...variant.values, [input.axisId]: value }
@@ -219,8 +231,9 @@ export async function setVariantPropertyValue(
 }
 
 /**
- * Add a variant property. The first one takes its values from the variants'
- * names, so each stays reachable; a later one starts the same on all of them.
+ * Add a variant property. Beside others it starts the same on every variant.
+ * The first one takes its values from the variants' names, so each stays
+ * reachable, unless the names spell out properties: then those come first.
  */
 export async function addVariantProperty(
   input: { setId: NodeId; name: string },
@@ -230,29 +243,23 @@ export async function addVariantProperty(
     'Add variant property',
     context,
     (graph) => graph.getNode(input.setId),
-    (graph, set) => {
-      const axisId = generateVariantAxisId();
-      const valueOf = (variant: Variant) =>
-        set.axes.length === 0 ? variant.name : INITIAL_VALUE;
-      const variants = readVariants(graph, set.id, set.axes);
-      const defaultVariant =
-        variants.find(({ id }) => id === set.component.defaultVariantId) ??
-        variants[0];
-      if (!defaultVariant)
+    (graph, stored) => {
+      if (stored.variants.length === 0)
         return failure('no-variants', 'component set has no variants');
-      writeVariantProperties(
+      const set = withPropertiesFromNames(stored);
+      const axisId = generateVariantAxisId();
+      applyVariantProperties(
         graph,
         set,
         [
           ...set.axes,
-          {
-            id: axisId,
-            name: input.name,
-            values: [...new Set(variants.map(valueOf))],
-            defaultValue: valueOf(defaultVariant),
-          },
+          { id: axisId, name: input.name, values: [], defaultValue: '' },
         ],
-        (variant) => ({ ...variant.values, [axisId]: valueOf(variant) }),
+        (variant) => ({
+          ...variant.values,
+          [axisId]:
+            (set.axes.length === 0 && variant.name.trim()) || INITIAL_VALUE,
+        }),
       );
       return { ok: true, data: { axisId } };
     },
@@ -271,7 +278,7 @@ export async function renameVariantProperty(
     (graph) => graph.getNode(input.setId),
     (graph, set) => {
       if (name === '') return failure('empty-name', 'a property needs a name');
-      writeVariantProperties(
+      applyVariantProperties(
         graph,
         set,
         set.axes.map((axis) =>
@@ -294,7 +301,7 @@ export async function removeVariantProperty(
     context,
     (graph) => graph.getNode(input.setId),
     (graph, set) => {
-      writeVariantProperties(
+      applyVariantProperties(
         graph,
         set,
         set.axes.filter(({ id }) => id !== input.axisId),

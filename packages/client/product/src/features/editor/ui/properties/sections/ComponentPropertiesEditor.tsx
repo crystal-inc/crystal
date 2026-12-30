@@ -12,7 +12,7 @@ import type {
   ComponentPropertyDef,
   ComponentPropertyType,
 } from '@repo/engine/nodes';
-import { useComponentProperties } from '../hooks/useComponentProperties';
+import type { ComponentProperties } from '../hooks/useComponentProperties';
 import { Properties } from '../index';
 
 const TYPE_ICON: Record<ComponentPropertyType, typeof Eye> = {
@@ -54,14 +54,8 @@ function DraftInput({
 /** A line of a property's field, on the field's own surface. */
 const LINE_CLASS = 'min-w-0 bg-transparent shadow-none';
 
-/** What a property is: its value or its default, after a quiet caption. */
-function ValueLine({
-  caption,
-  children,
-}: {
-  caption: 'Value' | 'Default';
-  children: ReactNode;
-}) {
+/** What a property is: its value or its default. */
+function ValueLine({ children }: { children: ReactNode }) {
   return (
     <InputRow
       className={cn(
@@ -70,16 +64,20 @@ function ValueLine({
         'relative before:absolute before:inset-x-px before:top-0 before:h-px before:bg-[var(--panel-separator)]',
       )}
     >
-      <span className='shrink-0 text-app-label-muted'>{caption}</span>
       {children}
     </InputRow>
   );
 }
 
+/** The quiet word before a typed value: what the value is. */
+function Caption({ children }: { children: string }) {
+  return <span className='shrink-0 text-app-label-muted'>{children}</span>;
+}
+
 /**
  * One property as one field: its kind and (renamable) name, and under a thin
- * line what it is; each line full width, so neither is ever truncated. Remove
- * sits in the gutter, as on a Fill row.
+ * line what it is. Each has a line of its own, as side by side both would be
+ * cut short. Remove sits in the gutter, as on a Fill row.
  */
 function PropertyRow({
   icon: Icon,
@@ -118,6 +116,9 @@ function PropertyRow({
         <InputRow className={LINE_CLASS}>
           <Icon size={14} className='shrink-0 text-app-label-muted' />
           <DraftInput
+            // The row is there before it is known to be the new one, and an
+            // input takes focus only as it mounts.
+            key={focusName ? 'new' : 'known'}
             ariaLabel={`${name} name`}
             value={name}
             autoFocus={focusName}
@@ -146,14 +147,18 @@ function DefaultValueLine({
   const ariaLabel = `${def.name} default`;
   const text = typeof def.defaultValue === 'string' ? def.defaultValue : '';
   return (
-    <ValueLine caption='Default'>
+    <ValueLine>
       {def.type === 'text' ? (
-        <DraftInput ariaLabel={ariaLabel} value={text} onCommit={onChange} />
+        <>
+          <Caption>Default</Caption>
+          <DraftInput ariaLabel={ariaLabel} value={text} onCommit={onChange} />
+        </>
       ) : (
         <PropertySelect
           aria-label={ariaLabel}
           appearance='plain'
-          className='min-w-0 flex-1 text-foreground'
+          leadingIcon='Default'
+          className='min-w-0 flex-1 rounded-sm text-foreground focus-visible:-outline-offset-2'
           {...(def.type === 'boolean'
             ? {
                 value: def.defaultValue === true ? 'true' : 'false',
@@ -204,14 +209,15 @@ function VariantValueLine({
     if (trimmed && trimmed !== value) onChange(trimmed);
   };
   return (
-    <ValueLine caption='Value'>
+    <ValueLine>
+      <Caption>Value</Caption>
       <DraftInput
         ariaLabel={`${axis.name} value`}
         value={value}
         onCommit={change}
       />
       <PropertySelect
-        aria-label={`${axis.name} values`}
+        aria-label={`${axis.name} value options`}
         appearance='plain'
         className='w-4 shrink-0 [&>span]:sr-only'
         value={value}
@@ -232,26 +238,25 @@ function VariantValueLine({
  * dangling refs + instance values) in the op layer.
  */
 export function ComponentPropertiesEditor({
-  setId,
+  properties: data,
+  variantAxes,
   selectedVariant,
   focusDefId,
 }: {
-  setId: string;
+  properties: ComponentProperties;
+  variantAxes: readonly VariantAxis[];
   /** Absent while the set itself is selected. */
   selectedVariant?: SelectedVariant;
   /** The property just created: its name is focused for typing over. */
   focusDefId: string | null;
 }) {
-  const data = useComponentProperties(setId);
-  if (!data) return null;
-  if (data.variantAxes.length === 0 && data.properties.length === 0)
-    return null;
+  if (variantAxes.length === 0 && data.properties.length === 0) return null;
 
   return (
     <div className='flex flex-col gap-1'>
       <Properties.Label>Properties</Properties.Label>
       <Properties.Stack>
-        {data.variantAxes.map((axis) => (
+        {variantAxes.map((axis) => (
           <PropertyRow
             key={axis.id}
             icon={Component}

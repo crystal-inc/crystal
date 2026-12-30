@@ -61,12 +61,16 @@ async function _addVariant(
     const clonedVariant = clones[0]!;
     clonedVariant.name = 'Variant';
     assignNumberedNodeNames(graph, clones);
-    const identity = identityForAddedVariant(graph, input.setId, lastVariantId);
+    const identity = identityForAddedVariant(graph, {
+      setId: input.setId,
+      sourceVariantId: lastVariantId,
+      name: clonedVariant.name,
+    });
     if (identity) {
       clonedVariant.components.componentVariant = {
         coordinates: identity.coordinates,
       };
-      if (identity.name !== null) clonedVariant.name = identity.name;
+      clonedVariant.name = identity.name;
       scene.updateComponent(input.setId, 'componentSet', {
         variantAxes: [...identity.axes],
       });

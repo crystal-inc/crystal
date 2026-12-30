@@ -14,6 +14,7 @@ import {
 } from '@repo/engine/testing';
 import {
   SceneGraph,
+  variantAxisId,
   type ComponentIndexReader,
   type SceneGraphLike,
 } from '@repo/engine/scene';
@@ -292,6 +293,67 @@ describe('removeNodesPreservingComponentInstances', () => {
     const preserved = graph.getNode(instance.id)!;
     expect(hasComponent(preserved, 'instance')).toBe(false);
     expect(graph.getChildren(instance.id)).toHaveLength(1);
+  });
+
+  describe('the variant properties of a set that loses variants', () => {
+    const STATE = variantAxisId('state');
+
+    function setWithStates(values: readonly string[]) {
+      const graph = createStandaloneSceneGraph();
+      const { set, variants } = addSet(graph, values.length);
+      graph.updateComponent(set.id, 'componentSet', {
+        variantAxes: [
+          {
+            id: STATE,
+            name: 'State',
+            values: [...new Set(values)],
+            defaultValue: values[0]!,
+          },
+        ],
+      });
+      variants.forEach(({ id }, index) =>
+        graph.updateComponent(id, 'componentVariant', {
+          coordinates: { [STATE]: values[index]! },
+        }),
+      );
+      return {
+        graph,
+        variants,
+        state: () =>
+          graph.getNode(set.id)!.components.componentSet!.variantAxes[0],
+      };
+    }
+
+    it('lose the values only the deleted variants had', () => {
+      const { graph, variants, state } = setWithStates([
+        'Default',
+        'Hover',
+        'Focus',
+        'Hover',
+      ]);
+
+      removeNodes(graph, [variants[1]!.id, variants[2]!.id]);
+
+      expect(state()).toMatchObject({
+        values: ['Default', 'Hover'],
+        defaultValue: 'Default',
+      });
+    });
+
+    it('default to the variant that takes over from a deleted default', () => {
+      const { graph, variants, state } = setWithStates([
+        'Default',
+        'Hover',
+        'Default',
+      ]);
+
+      removeNodes(graph, [variants[0]!.id]);
+
+      expect(state()).toMatchObject({
+        values: ['Default', 'Hover'],
+        defaultValue: 'Hover',
+      });
+    });
   });
 
   it('detaches every external instance before deleting its whole ComponentSet', () => {

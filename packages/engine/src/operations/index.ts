@@ -140,3 +140,4 @@ export {
   type ComponentPatchIntentFailure,
   type ComponentPatchIntentResult,
 } from './componentPatchIntents';
+export { writeVariantProperties } from './writeVariantProperties';

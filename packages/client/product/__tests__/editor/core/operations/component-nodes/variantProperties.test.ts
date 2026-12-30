@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
 import { createTestNode } from '@repo/engine/testing';
+import { encodeNativeSceneSnapshot } from '@repo/engine/serialization';
+import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { NodeId } from '@repo/engine/nodes';
 import type { VariantAxis } from '@repo/engine/scene';
 import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant';
@@ -30,7 +33,10 @@ afterEach(() => {
 });
 
 /** A component whose variants carry `names`, with properties read from them. */
-async function componentWithVariants(names: readonly string[]) {
+async function componentWithVariants(
+  names: readonly string[],
+  createProperties = true,
+) {
   const { doc, graph, cleanup } = await openEditorDoc('variant-properties');
   cleanups.push(cleanup);
   const frame = createTestNode('frame');
@@ -41,7 +47,8 @@ async function componentWithVariants(names: readonly string[]) {
   const variantIds = [...graph.getChildIds(setId)] as NodeId[];
   for (const [index, nodeId] of variantIds.entries())
     await renameComponentNode({ nodeId, name: names[index]! });
-  await createVariantProperties({ pageId: doc.getPages()[0]!.id, setId });
+  if (createProperties)
+    await createVariantProperties({ pageId: doc.getPages()[0]!.id, setId });
 
   const axes = (): readonly VariantAxis[] =>
     graph.getNode(setId)!.components.componentSet!.variantAxes;
@@ -102,6 +109,39 @@ describe('addVariant: a component that already has variant properties', () => {
     );
   });
 
+  it('makes it reachable from an instance that differs on another property too', async () => {
+    const c = await componentWithVariants([
+      'Size=Small, State=Default',
+      'Size=Large, State=Default',
+    ]);
+    const { variantId } = (await addVariant({ setId: c.setId })).data!;
+    const { instanceId } = (
+      await createInstance({
+        componentSetId: c.setId,
+        position: { x: 900, y: 900 },
+      })
+    ).data!;
+
+    await setInstanceProperty({
+      instanceId,
+      defId: c.axis('State').id,
+      value: 'Variant 3',
+    });
+
+    expect(c.graph.getNode(instanceId)!.components.instance!.variantId).toBe(
+      variantId,
+    );
+  });
+
+  it('calls the value what it calls the variant, when variants have names of their own', async () => {
+    const c = await componentWithVariants(['Default', 'Hover'], false);
+    await addVariantProperty({ setId: c.setId, name: 'State' });
+
+    const { variantId } = (await addVariant({ setId: c.setId })).data!;
+
+    expect(c.valuesOf(variantId)).toEqual({ State: c.nameOf(variantId) });
+  });
+
   it('never repeats a value that is already taken', async () => {
     const c = await componentWithVariants(['State=Default', 'State=Variant 3']);
 
@@ -155,6 +195,68 @@ describe('setVariantPropertyValue', () => {
     expect(c.nameOf(second!)).toBe('State=Focus');
   });
 
+  it.each([
+    ['without spaces', 'Size=Small,State=Hover'],
+    ['in another order', 'State=Hover, Size=Small'],
+  ])('renames a variant whose name spells its values %s', async (_, name) => {
+    const c = await componentWithVariants(['Size=Small, State=Default', name]);
+
+    await setVariantPropertyValue({
+      variantId: c.variantIds[1]!,
+      axisId: c.axis('State').id,
+      value: 'Pressed',
+    });
+
+    expect(c.nameOf(c.variantIds[1]!)).toBe('Size=Small, State=Pressed');
+  });
+
+  it('puts a new value where the one it replaces was', async () => {
+    const c = await componentWithVariants(['Size=S', 'Size=M', 'Size=L']);
+
+    await setVariantPropertyValue({
+      variantId: c.variantIds[1]!,
+      axisId: c.axis('Size').id,
+      value: 'Medium',
+    });
+
+    expect(c.axis('Size').values).toEqual(['S', 'Medium', 'L']);
+  });
+
+  it('writes a value the variant only showed as the default', async () => {
+    const c = await componentWithVariants(['State=Default', 'State=Hover']);
+    const [, second] = c.variantIds;
+    await c.doc.atomic('Write a variant without its value', () => {
+      c.graph.updateComponent(second!, 'componentVariant', { coordinates: {} });
+    });
+
+    await setVariantPropertyValue({
+      variantId: second!,
+      axisId: c.axis('State').id,
+      value: 'Default',
+    });
+
+    expect(c.valuesOf(second!)).toEqual({ State: 'Default' });
+  });
+
+  it('leaves nothing half written when the edit fails', async () => {
+    const c = await componentWithVariants(['State=Default', 'State=Hover']);
+    const before = c.axes();
+    const { updateComponent } = c.graph;
+    c.graph.updateComponent = function (id, key, partial) {
+      if (key === 'componentVariant') throw new Error('refused');
+      updateComponent.call(this, id, key, partial);
+    };
+
+    const result = await setVariantPropertyValue({
+      variantId: c.variantIds[1]!,
+      axisId: c.axis('State').id,
+      value: 'Pressed',
+    });
+
+    expect(result.ok).toBe(false);
+    expect(c.axes()).toEqual(before);
+  });
+
   it('keeps the default value on the default variant', async () => {
     const c = await componentWithVariants(['State=Default', 'State=Hover']);
 
@@ -165,7 +267,7 @@ describe('setVariantPropertyValue', () => {
     });
 
     expect(c.axis('State')).toMatchObject({
-      values: ['Hover', 'Idle'],
+      values: ['Idle', 'Hover'],
       defaultValue: 'Idle',
     });
   });
@@ -226,6 +328,31 @@ describe('variant properties of a component', () => {
     ]);
   });
 
+  it('starts from the properties the variant names already spell out', async () => {
+    const c = await componentWithVariants(
+      ['Style=Primary, Size=Small', 'Style=Ghost, Size=Small'],
+      false,
+    );
+
+    await addVariantProperty({ setId: c.setId, name: 'State' });
+
+    expect(c.variantIds.map(c.valuesOf)).toEqual([
+      { Style: 'Primary', Size: 'Small', State: 'Default' },
+      { Style: 'Ghost', Size: 'Small', State: 'Default' },
+    ]);
+    expect(c.nameOf(c.variantIds[1]!)).toBe(
+      'Style=Ghost, Size=Small, State=Default',
+    );
+  });
+
+  it('gives a variant without a name a value all the same', async () => {
+    const c = await componentWithVariants(['Default', ' '], false);
+
+    await addVariantProperty({ setId: c.setId, name: 'State' });
+
+    expect(c.valuesOf(c.variantIds[1]!)).toEqual({ State: 'Default' });
+  });
+
   it('renames a property without touching its identity', async () => {
     const c = await componentWithVariants(['State=Default', 'State=Hover']);
     const { id } = c.axis('State');
@@ -255,5 +382,68 @@ describe('variant properties of a component', () => {
       ),
     ).toEqual([c.axis('Size').id]);
     expect(c.nameOf(c.variantIds[1]!)).toBe('Size=Large');
+  });
+});
+
+describe('two people editing the same component', () => {
+  /** The same component open twice; `sync` brings each what the other did. */
+  async function twoEditors(names: readonly string[]) {
+    const a = await componentWithVariants(names);
+    const doc = await WorkspaceTesting.openFromUpdate(
+      { workspaceId: `peer-${Math.random().toString(36).slice(2)}` },
+      Y.encodeStateAsUpdate(a.doc.ydoc),
+    );
+    const page = doc.getPages()[0]!;
+    const peer = { doc, page, graph: page.sceneGraph };
+    const sync = () => {
+      const ours = Y.encodeStateAsUpdate(a.doc.ydoc);
+      Y.applyUpdate(a.doc.ydoc, Y.encodeStateAsUpdate(doc.ydoc), 'remote');
+      Y.applyUpdate(doc.ydoc, ours, 'remote');
+    };
+    return { a, peer, sync };
+  }
+
+  it('keeps both values when each gives a different variant one', async () => {
+    const { a, peer, sync } = await twoEditors([
+      'State=Default',
+      'State=Hover',
+      'State=Focus',
+    ]);
+    const axisId = a.axis('State').id;
+    const [, second, third] = a.variantIds;
+
+    await setVariantPropertyValue({ variantId: second!, axisId, value: 'A' });
+    await setVariantPropertyValue(
+      { variantId: third!, axisId, value: 'B' },
+      peer,
+    );
+    sync();
+
+    expect(a.valuesOf(second!)).toEqual({ State: 'A' });
+    expect(a.valuesOf(third!)).toEqual({ State: 'B' });
+  });
+
+  it('still draws, and still lists every value, after one of them undoes', async () => {
+    const { a, peer, sync } = await twoEditors([
+      'State=Default',
+      'State=Hover',
+      'State=Focus',
+    ]);
+    const axisId = a.axis('State').id;
+    const [first, second, third] = a.variantIds;
+
+    await setVariantPropertyValue({ variantId: second!, axisId, value: 'A' });
+    sync();
+    await setVariantPropertyValue(
+      { variantId: third!, axisId, value: 'B' },
+      peer,
+    );
+    sync();
+    a.doc.undo.undo();
+
+    expect(() => encodeNativeSceneSnapshot(a.graph, [a.setId])).not.toThrow();
+    // The next edit of the property puts what is stored right again.
+    await setVariantPropertyValue({ variantId: first!, axisId, value: 'Idle' });
+    expect([...a.axis('State').values].sort()).toEqual(['B', 'Hover', 'Idle']);
   });
 });

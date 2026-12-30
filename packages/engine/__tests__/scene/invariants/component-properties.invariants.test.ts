@@ -7,6 +7,8 @@
  *  - I-CP2: boundary-established coordinates round-trip through
  *    `variantValuesFor` without consulting names at runtime.
  *  - I-CP3: every exact explicit coordinate combo resolves to its variant.
+ *  - I-CP4: whatever variant an instance shows, choosing any value a variant has
+ *    lands on a variant with that value: no menu entry leads nowhere.
  */
 import { describe, expect } from 'vitest';
 import { it, fc } from '@fast-check/vitest';
@@ -19,6 +21,10 @@ import {
   establishVariantIdentityFromNames,
   variantAxisId,
 } from '../../../src/scene/componentIdentity';
+import {
+  readVariantProperties,
+  resolveVariantForValue,
+} from '../../../src/scene/variantProperties';
 
 const AXIS_POOL = ['Size', 'State', 'Type', 'Theme', 'Kind'] as const;
 const VALUE_POOL = [
@@ -179,6 +185,28 @@ describe('component-properties invariants', () => {
           variants[i]!.id,
         );
       });
+    },
+  );
+
+  it.prop([arbSet])(
+    'I-CP4: every value the properties offer can be chosen from every variant',
+    ({ axisSpec, combos }) => {
+      const { variants, axes } = buildVariants(combos, axisSpec);
+      const defaultVariantId = variants[0]!.id;
+      const read = readVariantProperties(axes, variants, defaultVariantId);
+
+      for (const shown of variants)
+        for (const axis of read.axes)
+          for (const value of axis.values) {
+            const id = resolveVariantForValue(
+              read.axes,
+              read.valuesOf(shown.id)!,
+              { axisId: axis.id, value },
+              variants,
+              defaultVariantId,
+            );
+            expect(read.valuesOf(id)![axis.id]).toBe(value);
+          }
     },
   );
 });

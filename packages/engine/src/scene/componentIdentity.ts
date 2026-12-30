@@ -91,6 +91,28 @@ export function variantNameFromValues(
 }
 
 /**
+ * Whether a variant is named after its values, however its name was typed: the
+ * order of the properties and the spaces around them do not matter. Any other
+ * name is one the designer chose.
+ */
+export function isVariantNamedAfterValues(
+  name: string,
+  axes: readonly VariantAxis[],
+  coordinates: Readonly<Record<VariantAxisId, string>>,
+): boolean {
+  if (axes.length === 0) return false;
+  if (name === variantNameFromValues(axes, coordinates)) return true;
+  const spelled = parseBoundaryVariantName(name);
+  return (
+    name.split(',').length === axes.length &&
+    axes.every(
+      (axis) =>
+        spelled[axis.name] === (coordinates[axis.id] ?? axis.defaultValue),
+    )
+  );
+}
+
+/**
  * Establish explicit identity once at an import/create boundary. Runtime code
  * consumes only the returned axes and coordinates and never reparses names.
  */

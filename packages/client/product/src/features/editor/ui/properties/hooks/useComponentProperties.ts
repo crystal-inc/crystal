@@ -61,9 +61,9 @@ function useSwapTargets(setId: string): readonly ComponentSetOption[] {
 }
 
 /**
- * Reactive read + write surface for a component set's properties: its TYPED
- * property defs (boolean, text, instance swap) and, apart from them, its
- * variant axes, which have their own explicit component-set model.
+ * Reactive read + write surface for a component set's TYPED property defs
+ * (boolean, text, instance swap), and the writes to its variant axes. Those are
+ * read with the variants that hold their values, in `useComponentSection`.
  *
  * `useSceneNode(setId)` fires on the set's own changes (the defs blob lives on
  * the set), so the editor re-renders on add/edit/delete without extra wiring.
@@ -89,7 +89,6 @@ export function useComponentProperties(setId: string) {
 
   return {
     properties,
-    variantAxes: node.components.componentSet.variantAxes,
     componentSets,
     addVariantAxis: (name: string) => addVariantProperty({ setId, name }),
     renameVariantAxis: (axisId: VariantAxisId, name: string) =>
@@ -117,3 +116,7 @@ export function useComponentProperties(setId: string) {
       deleteComponentProperty({ setId, defId }),
   };
 }
+
+export type ComponentProperties = NonNullable<
+  ReturnType<typeof useComponentProperties>
+>;

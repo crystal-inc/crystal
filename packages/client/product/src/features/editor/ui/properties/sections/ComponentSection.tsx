@@ -23,7 +23,7 @@ import {
 } from './ComponentPropertiesEditor';
 import type { ComponentPropertyType } from '@repo/engine/nodes';
 import { useComponentProperties } from '../hooks/useComponentProperties';
-import { nodeSceneTarget } from '@repo/engine/scene';
+import { nodeSceneTarget, type VariantAxis } from '@repo/engine/scene';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 import { PropertyDecisionBoundary } from '../PropertyDecisionBoundary';
 import { PROPERTY_TARGET } from '../propertyTargets';
@@ -191,7 +191,7 @@ function ComponentAddMenu({
 /** The first `Property N` the set does not already use. */
 function nextPropertyName(taken: readonly { name: string }[]): string {
   const names = new Set(taken.map(({ name }) => name));
-  let n = taken.length + 1;
+  let n = 1;
   while (names.has(`Property ${n}`)) n += 1;
   return `Property ${n}`;
 }
@@ -207,6 +207,7 @@ function ComponentAuthoringSection({
   variants,
   onSelectVariant,
   onAddVariant,
+  variantAxes,
   selectedVariant,
   footer,
 }: {
@@ -214,6 +215,7 @@ function ComponentAuthoringSection({
   variants: readonly { id: string; name: string }[];
   onSelectVariant: (id: string) => void;
   onAddVariant: () => void;
+  variantAxes: readonly VariantAxis[];
   /** Absent while the set itself is selected. */
   selectedVariant?: SelectedVariant;
   footer?: React.ReactNode;
@@ -223,10 +225,7 @@ function ComponentAuthoringSection({
   const swapTarget = properties?.componentSets[0];
 
   const nextName = () =>
-    nextPropertyName([
-      ...(properties?.variantAxes ?? []),
-      ...(properties?.properties ?? []),
-    ]);
+    nextPropertyName([...variantAxes, ...(properties?.properties ?? [])]);
   const addVariantProperty = async () => {
     const result = await properties?.addVariantAxis(nextName());
     if (result?.ok && result.data) setFocusDefId(result.data.axisId);
@@ -267,11 +266,14 @@ function ComponentAuthoringSection({
           />
           {footer}
         </div>
-        <ComponentPropertiesEditor
-          setId={setId}
-          selectedVariant={selectedVariant}
-          focusDefId={focusDefId}
-        />
+        {properties && (
+          <ComponentPropertiesEditor
+            properties={properties}
+            variantAxes={variantAxes}
+            selectedVariant={selectedVariant}
+            focusDefId={focusDefId}
+          />
+        )}
       </Properties.Stack>
     </Properties.Section>
   );
@@ -464,8 +466,9 @@ export function ComponentSection({
         variants={data.variants}
         onSelectVariant={(id) => select(nodeSceneTarget(id))}
         onAddVariant={data.addVariant}
+        variantAxes={data.variantAxes}
         footer={
-          !data.hasVariantProperties && (
+          data.variantAxes.length === 0 && (
             <button
               type='button'
               onClick={() => void data.createVariantProperties()}
@@ -535,6 +538,7 @@ export function ComponentSection({
       variants={data.variants}
       onSelectVariant={(id) => select(nodeSceneTarget(id))}
       onAddVariant={data.addVariant}
+      variantAxes={data.variantAxes}
       selectedVariant={{
         id: data.variantId,
         values: data.values,

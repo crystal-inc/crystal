@@ -8,7 +8,11 @@ import {
   createSwitchVariantIntent,
   type EditIntent,
 } from '@repo/engine/operations';
-import { resolveVariantId, type SceneGraphLike } from '@repo/engine/scene';
+import {
+  resolveVariantForValue,
+  variantValuesFor,
+  type SceneGraphLike,
+} from '@repo/engine/scene';
 import type { SetInstancePropertyInput } from './types';
 import type { ComponentRegistry } from '../indexes/ComponentRegistry';
 
@@ -62,10 +66,11 @@ export function resolveSetInstancePropertyIntent(
       componentSetId: source.address.nodeId,
       variantId: instance.components.instance.variantId,
     });
-    const coordinates = active?.components.componentVariant?.coordinates ?? {};
-    const variantId = resolveVariantId(
-      set.components.componentSet.variantAxes,
-      { ...coordinates, [axis.id]: input.value },
+    const axes = set.components.componentSet.variantAxes;
+    const variantId = resolveVariantForValue(
+      axes,
+      active ? variantValuesFor(active, axes) : {},
+      { axisId: axis.id, value: input.value },
       components.getVariants(source.address),
       set.components.componentSet.defaultVariantId,
     );
