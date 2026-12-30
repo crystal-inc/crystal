@@ -1438,6 +1438,9 @@ importers:
         specifier: workspace:*
         version: link:../workspace
     devDependencies:
+      '@fast-check/vitest':
+        specifier: catalog:testing
+        version: 0.6.2(vitest@5.1.2)
       '@repo/eslint-config':
         specifier: workspace:*
         version: link:../tooling/eslint-config
