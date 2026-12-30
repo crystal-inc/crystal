@@ -80,7 +80,6 @@ struct RegisteredFace {
     alias: String,
     bytes: Arc<[u8]>,
     typeface: Typeface,
-    table_bytes: usize,
     /// This face's `opsz` axis range, `None` when it has no such axis.
     optical_size: Option<(f32, f32)>,
 }
@@ -242,16 +241,6 @@ impl FontStore {
             let Some(typeface) = self.decoder.new_from_bytes(bytes, None) else {
                 return false;
             };
-            let table_bytes = typeface
-                .read_table_tags()
-                .and_then(|tags| {
-                    let directory = 12usize.checked_add(tags.len().checked_mul(16)?)?;
-                    tags.iter().try_fold(directory, |total, &tag| {
-                        let size = typeface.get_table_size(tag)?;
-                        total.checked_add(size.checked_add(3)? & !3)
-                    })
-                })
-                .unwrap_or(0);
             // Consecutive slots for one physical font (the bundled Inter styles)
             // share their byte witness. This checks one resource, never scans fonts.
             let bytes = self
@@ -265,7 +254,6 @@ impl FontStore {
                 alias: face_alias.to_string(),
                 bytes,
                 typeface,
-                table_bytes,
                 optical_size,
             };
             if let Some(index) = previous {
@@ -410,108 +398,6 @@ impl FontStore {
 
     pub fn emoji_alias(&self) -> Option<&str> {
         self.emoji_alias.as_deref()
-    }
-
-    /// Exact sfnt-table bytes reachable by the supplied authored families,
-    /// including registered subset faces and the global fallback chain. Each
-    /// physical face is counted once per export.
-    #[cfg(test)]
-    pub(crate) fn layout_font_table_bytes<'a>(
-        &'a self,
-        aliases: impl IntoIterator<Item = &'a str>,
-    ) -> Option<usize> {
-        let mut physical = HashSet::new();
-        for alias in aliases {
-            physical.insert(alias);
-            if let Some(family) = self.family_faces.get(alias) {
-                if let Some(canonical) = family.canonical.as_deref() {
-                    physical.insert(canonical);
-                }
-                physical.extend(family.secondary.iter().map(String::as_str));
-            }
-        }
-        for alias in self
-            .text_fallback
-            .iter()
-            .flat_map(|fallback| fallback.styles.values().map(String::as_str))
-        {
-            physical.insert(alias);
-            if let Some(family) = self.family_faces.get(alias) {
-                if let Some(canonical) = family.canonical.as_deref() {
-                    physical.insert(canonical);
-                }
-                physical.extend(family.secondary.iter().map(String::as_str));
-            }
-        }
-        if let Some(emoji) = self.emoji_alias.as_deref() {
-            physical.insert(emoji);
-        }
-        physical.into_iter().try_fold(0usize, |total, alias| {
-            total.checked_add(self.registered_table_bytes(alias))
-        })
-    }
-
-    pub(crate) fn layout_font_alias_slots(&self, alias: &str) -> Option<usize> {
-        let family = self.family_faces.get(alias);
-        1usize
-            .checked_add(usize::from(
-                family.and_then(|faces| faces.canonical.as_ref()).is_some(),
-            ))?
-            .checked_add(family.map(|faces| faces.secondary.len()).unwrap_or(0))
-    }
-
-    pub(crate) fn layout_global_font_alias_slots(&self) -> Option<usize> {
-        let fallback_slots = match self.text_fallback.as_ref() {
-            Some(fallback) => fallback.styles.values().try_fold(0usize, |total, alias| {
-                total.checked_add(self.layout_font_alias_slots(alias).unwrap_or(1))
-            })?,
-            None => 0,
-        };
-        fallback_slots.checked_add(usize::from(self.emoji_alias.is_some()))
-    }
-
-    pub(crate) fn layout_font_table_bytes_bounded<'a>(
-        &'a self,
-        aliases: impl IntoIterator<Item = &'a str>,
-        max_slots: usize,
-    ) -> Option<usize> {
-        let mut physical = HashSet::new();
-        physical.try_reserve(max_slots).ok()?;
-        for alias in aliases {
-            physical.insert(alias);
-            if let Some(family) = self.family_faces.get(alias) {
-                if let Some(canonical) = family.canonical.as_deref() {
-                    physical.insert(canonical);
-                }
-                physical.extend(family.secondary.iter().map(String::as_str));
-            }
-        }
-        for alias in self
-            .text_fallback
-            .iter()
-            .flat_map(|fallback| fallback.styles.values().map(String::as_str))
-        {
-            physical.insert(alias);
-            if let Some(family) = self.family_faces.get(alias) {
-                if let Some(canonical) = family.canonical.as_deref() {
-                    physical.insert(canonical);
-                }
-                physical.extend(family.secondary.iter().map(String::as_str));
-            }
-        }
-        if let Some(emoji) = self.emoji_alias.as_deref() {
-            physical.insert(emoji);
-        }
-        physical.into_iter().try_fold(0usize, |total, alias| {
-            total.checked_add(self.registered_table_bytes(alias))
-        })
-    }
-
-    fn registered_table_bytes(&self, alias: &str) -> usize {
-        self.face_index
-            .get(alias)
-            .map(|&index| self.faces[index].table_bytes)
-            .unwrap_or(0)
     }
 
     /// The collection ParagraphBuilder is constructed against.
@@ -1062,27 +948,6 @@ mod tests {
         assert_eq!(store.fallback_for(700, true), None);
         assert!(!store.is_active_fallback_alias("10-700-italic"));
         assert!(store.text_fallback.is_none());
-    }
-
-    #[test]
-    fn pdf_layout_admission_uses_exact_registered_sfnt_table_sizes() {
-        let store = FontStore::with_bundled();
-        let typeface = store.inter_typeface().expect("bundled face");
-        let tags = typeface.read_table_tags().expect("sfnt table directory");
-        let expected = tags.iter().fold(12 + tags.len() * 16, |total, &tag| {
-            let size = typeface.get_table_size(tag).expect("registered table");
-            total + ((size + 3) & !3)
-        });
-
-        assert_eq!(
-            store.layout_font_table_bytes(["inter-400-normal"]),
-            Some(expected)
-        );
-        assert_eq!(
-            store.layout_font_table_bytes(["inter-400-normal", "inter-700-normal"]),
-            Some(expected * 2),
-            "the aliases are distinct registered physical faces"
-        );
     }
 
     #[test]

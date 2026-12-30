@@ -13,6 +13,17 @@ pub fn golden_update_requested() -> bool {
     matches!(std::env::var("UPDATE_GOLDEN").as_deref(), Ok(v) if !v.is_empty() && v != "0")
 }
 
+/// `jpeg` with an EXIF header that says its pixels are stored turned: shown, the
+/// picture is rotated by a quarter clockwise.
+pub fn turned_jpeg(jpeg: &[u8]) -> Vec<u8> {
+    let exif = b"Exif\0\0MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+    let mut out = vec![0xFF, 0xD8, 0xFF, 0xE1];
+    out.extend_from_slice(&(exif.len() as u16 + 2).to_be_bytes());
+    out.extend_from_slice(exif);
+    out.extend_from_slice(&jpeg[2..]);
+    out
+}
+
 /// The four world corners of an upright-or-rotated chrome box, as the hover
 /// CONTOUR the wire now carries.
 ///

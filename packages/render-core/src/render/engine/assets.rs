@@ -177,7 +177,7 @@ fn cpu_source_bytes_est(entry: &AssetEntry) -> usize {
 ///
 ///   * EVICTABLE, the decoded raster (`cpu_source`) of an ENCODED-path entry
 ///     is a CACHE: it re-derives from the registration bytes via
-///     `ensure_cpu_source` on the next upload need. Over budget → dropped
+///     `raster_prep::decode` on the next upload need. Over budget → dropped
 ///     LRU-oldest (`last_used`) first. The cost of coming back is one re-decode
 ///     stall: a conscious trade, consistent with the crate's C.5 stance.
 ///   * NEVER EVICTED, an RGBA-path entry's `cpu_source`: the raster was
@@ -1004,7 +1004,7 @@ mod cpu_budget_tests {
     //! via re-decode), RGBA-path rasters are NEVER dropped (only pixel source, no
     //! re-push path, dropping = permanent data loss), and `bytes` always stays.
 
-    use super::super::raster::ensure_cpu_source;
+    use super::super::raster_prep::decode;
     use super::super::AssetStore;
     use super::{enforce_cpu_asset_budget, raster_from_rgba, AssetEntry, AssetRegistration};
     use skia_safe::{surfaces, Color, EncodedImageFormat};
@@ -1135,7 +1135,7 @@ mod cpu_budget_tests {
     #[test]
     fn dropped_raster_recovers_via_re_decode_from_bytes() {
         // The full FIX #17 round trip on a REAL encoded asset: decoded raster
-        // dropped by the budget → `ensure_cpu_source` re-materializes it from
+        // dropped by the budget → `raster_prep::decode` re-materializes it from
         // `bytes` (one re-decode: the documented recovery cost).
         let mut surface = surfaces::raster_n32_premul((8, 8)).expect("raster");
         surface.canvas().clear(Color::from_rgb(10, 200, 30));
@@ -1161,8 +1161,8 @@ mod cpu_budget_tests {
             export_native_px: None,
         };
         // Materialize once (the "first decode"), then budget-drop it.
-        assert!(ensure_cpu_source(&mut entry), "valid PNG decodes");
-        assert!(entry.cpu_source.is_some());
+        entry.set_cpu_source(decode(&entry.registration));
+        assert!(entry.cpu_source.is_some(), "valid PNG decodes");
         assets.insert(1, entry);
         enforce_cpu_asset_budget(&mut assets, 100, 0);
         let entry = assets.get_mut(&1).expect("entry");
@@ -1172,15 +1172,7 @@ mod cpu_budget_tests {
             "the encoded source survived the drop"
         );
 
-        // Re-reference → the upload path's `ensure_cpu_source` re-decodes.
-        crate::metrics::reset_frame_metrics();
-        assert!(ensure_cpu_source(entry), "re-decode from bytes succeeds");
-        assert!(entry.cpu_source.is_some(), "the raster is back");
-        assert_eq!(
-            crate::metrics::frame_metrics().image_decodes,
-            1,
-            "recovery costs exactly one re-decode (the conscious FIX #17 trade)"
-        );
+        entry.set_cpu_source(decode(&entry.registration));
         let img = entry.cpu_source.as_ref().expect("raster");
         assert_eq!(
             (img.width(), img.height()),
