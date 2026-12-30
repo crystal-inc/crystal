@@ -735,7 +735,17 @@ export interface ClientHost {
     ): Promise<{
       eventId: string;
       timestamp: number;
-      memoryLimit: boolean;
+      /** Codes of `webContentLoss.ts`, which drops any other before a report is kept. */
+      reason: string;
+      platform: string;
+      windowState: string | null;
+      memoryPressure: string | null;
+      recovery: string | null;
+      appAgeMs: number;
+      pageAgeMs: number | null;
+      pageMemoryMb: number | null;
+      losses: number;
+      recoveredAfterMs: number;
     } | null>;
     setIdentity(authorization: string | null): Promise<void>;
     setPrivacyPolicy(policy: {

@@ -26,6 +26,11 @@ export interface WorkspacePreviewRuntime {
   repository: WorkspacePreviewRepository;
   origin?: WorkspaceOrigin;
   policy?: 'hosted-passive';
+  /**
+   * Names this runtime's views in the query cache, and no other runtime's. A view holds object
+   * URLs of `urlRegistry`, which die with the runtime while the cache lives on: a reopened catalog
+   * that shared the name would hand its cards dead URLs, and nothing would refetch them.
+   */
   scopeKey?: string;
   assertActive?: () => void;
   /** `null` when this host cannot bake previews; see `previewRenderer.ts`. */

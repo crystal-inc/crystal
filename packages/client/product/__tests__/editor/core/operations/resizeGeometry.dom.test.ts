@@ -28,6 +28,7 @@ import { setActiveTextLayoutMetricsProvider } from '@repo/renderer/text-metrics'
 import { addComponentProperty } from '@/features/editor/core/operations/component-nodes/componentPropertyDefs';
 import { setComponentPropertyRef } from '@/features/editor/core/operations/component-nodes/setComponentPropertyRef';
 import { setInstanceProperty } from '@/features/editor/core/operations/component-nodes/setInstanceProperty';
+import { createAutoLayoutEditIntents } from '@/features/editor/core/operations/createAutoLayoutEditIntents';
 import { createLayoutChildSizingIntent } from '@/features/editor/core/operations/createLayoutChildEditIntents';
 import { LocalPresenceProvider } from '@/features/editor/core/engine/localPresence';
 import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdits';
@@ -114,28 +115,31 @@ async function fixture() {
   const system = new SceneGeometrySystem();
   system.init(engineContext);
   const unsubscribe = localScene.subscribe(() => pending.add('__all__'));
+  /** Run one frame; `false` when the canvas would have slept instead. */
+  const frame = () => {
+    const { nodes: changed, nodeTouches } = drainNodeChanges(graph);
+    const nodes = new Set([...pending, ...changed]);
+    pending.clear();
+    if (nodes.size === 0) return false;
+    measuredBytes = 0;
+    system.update({
+      nodes,
+      nodeTouches,
+      isEmpty: false,
+      viewport: false,
+      selection: false,
+      background: false,
+      cursor: false,
+      editing: false,
+      tokens: false,
+      presence: false,
+    });
+    expect(measuredBytes).toBeLessThanOrEqual(4096);
+    return true;
+  };
   const settle = () => {
     let frames = 0;
-    for (; frames < 40; frames++) {
-      const { nodes: changed, nodeTouches } = drainNodeChanges(graph);
-      const nodes = new Set([...pending, ...changed]);
-      pending.clear();
-      if (nodes.size === 0) break;
-      measuredBytes = 0;
-      system.update({
-        nodes,
-        nodeTouches,
-        isEmpty: false,
-        viewport: false,
-        selection: false,
-        background: false,
-        cursor: false,
-        editing: false,
-        tokens: false,
-        presence: false,
-      });
-      expect(measuredBytes).toBeLessThanOrEqual(4096);
-    }
+    while (frames < 40 && frame()) frames++;
     expect(frames).toBeLessThan(40);
     expect(system.getDiagnostics()).toEqual([]);
   };
@@ -175,6 +179,7 @@ async function fixture() {
     graph,
     state,
     localScene,
+    frame,
     settle,
     resize,
     markDirty: (id: string) => pending.add(id),
@@ -470,6 +475,119 @@ it('commits a resize with a deferred text tail, resumes within 4KiB per frame an
     await f.destroy();
   }
 });
+
+it.each([
+  { framesBeforeUndo: Infinity, when: 'once every text has settled' },
+  { framesBeforeUndo: 0, when: 'before any later frame' },
+  { framesBeforeUndo: 2, when: 'while text is still owed' },
+])(
+  'undoes and redoes a layout edit with deferred text as one step, $when',
+  async ({ framesBeforeUndo }) => {
+    const f = await fixture();
+    try {
+      const column = createNode('frame', {
+        transform: { width: 800, height: 80 * 20.25 },
+        children: {
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            direction: 'vertical',
+            sizing: { horizontal: 'fixed', vertical: 'hug' },
+            padding: { top: 0, right: 0, bottom: 0, left: 0 },
+            distribution: { mode: 'packed', gap: 0 },
+          },
+        },
+      });
+      f.graph.addNode(column);
+      const ids = [column.id];
+      for (let index = 0; index < 80; index++) {
+        const text = createNode('text', {
+          transform: { y: index * 20.25, width: 800, height: 20.25 },
+          layoutChild: {
+            ...DEFAULT_FLEX_ITEM_LAYOUT,
+            sizing: { horizontal: 'fill', vertical: 'fixed' },
+          },
+        });
+        text.components.text!.autoResize = 'auto-height';
+        text.components.text!.doc = buildTextDocFragment([
+          { runs: [{ text: 'A wrapping paragraph. '.repeat(6), marks: [] }] },
+        ]);
+        f.graph.addNode(text, column.id);
+        ids.push(text.id);
+      }
+      setActiveTextLayoutMetricsProvider({
+        internFont: () => 0,
+        measureText: f.measureText,
+      });
+      f.settle();
+      f.doc.undo.clear();
+      const padding = () =>
+        f.graph.getNode(column.id)!.components.children!.flexLayout!.padding
+          .left;
+      const boxes = () =>
+        ids.map((id) => {
+          const { x, y, width, height } =
+            f.localScene.getEffectiveNode(id)!.components.transform;
+          return { x, y, width, height };
+        });
+      const steps = () => [f.doc.undo.undoStackLength, f.doc.undo.canRedo()];
+      const before = boxes();
+      const edited = [
+        { x: 0, y: 0, width: 800, height: 8000 },
+        ...ids.slice(1).map((_, index) => ({
+          x: 100,
+          y: index * 100,
+          width: 700,
+          height: 100,
+        })),
+      ];
+
+      const session = new LayoutLiveEditSession(f);
+      session.begin();
+      session.preview(
+        createAutoLayoutEditIntents(
+          [
+            resolveSceneTarget({
+              graph: f.graph,
+              pageId: f.page.id,
+              components: f.doc.componentIndex,
+              target: { kind: 'node', nodeId: column.id },
+            })!,
+          ],
+          { padding: { left: 100 } },
+          () => f.graph.getChildren(column.id),
+        ),
+      );
+      await session.commit('Edit padding');
+      expect(padding()).toBe(100);
+      expect(steps()).toEqual([1, false]);
+      if (framesBeforeUndo === Infinity) {
+        f.settle();
+        expect(boxes()).toEqual(edited);
+      } else {
+        for (let index = 0; index < framesBeforeUndo; index++)
+          expect(f.frame()).toBe(true);
+        // The case under test: some text has not been measured yet.
+        expect(boxes()).not.toEqual(edited);
+      }
+      expect(steps()).toEqual([1, false]);
+
+      await f.doc.undo.undoAsync();
+      expect(padding()).toBe(0);
+      f.settle();
+      expect(boxes()).toEqual(before);
+      expect(steps()).toEqual([0, true]);
+
+      await f.doc.undo.redoAsync();
+      expect(padding()).toBe(100);
+      f.settle();
+      expect(boxes()).toEqual(edited);
+      expect(steps()).toEqual([1, false]);
+    } finally {
+      setActiveTextLayoutMetricsProvider(null);
+      await f.destroy();
+    }
+  },
+);
 
 it('preserves canonical and effective Right Bottom through settled Undo and Redo', async () => {
   const f = await constraintSequenceFixture();

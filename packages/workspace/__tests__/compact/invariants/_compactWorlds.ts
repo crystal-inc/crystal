@@ -187,6 +187,7 @@ function observe(
         JSON.stringify({
           dirty: [...dirty].sort(),
           transformOnly: batch.transformOnly,
+          parentsAffected: [...batch.parentsAffected].map(String).sort(),
           source: batch.source.kind,
         }),
       );

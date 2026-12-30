@@ -1,8 +1,8 @@
 /**
  * The site's languages. English is the default and has no prefix in its
  * URLs (`/pricing`); every other language lives under its own
- * (`/ja/pricing`). A visitor's first page is chosen by the country they
- * browse from (proxy.ts), never by the browser's language; the footer's
+ * (`/ja/pricing`). A visitor's first page is in their browser's language
+ * (proxy.ts), never the one of the country they browse from; the footer's
  * switcher overrides it for good (the `LOCALE_COOKIE`).
  */
 export const LOCALES = ['en', 'zh', 'hi', 'ja', 'es', 'pt'] as const;
@@ -11,8 +11,14 @@ export type Locale = (typeof LOCALES)[number];
 
 export const DEFAULT_LOCALE: Locale = 'en';
 
-/** The visitor's own choice, from the footer's switcher. */
+/** The visitor's own choice, from the footer's switcher or the prompt. */
 export const LOCALE_COOKIE = 'crystal-locale';
+
+/** The language the visitor's browser chose, for this visit (proxy.ts). */
+export const AUTO_LOCALE_COOKIE = 'crystal-auto-locale';
+
+/** The language of the pages the visitor closed the prompt on (language-prompt.tsx). */
+export const PROMPT_CLOSED_COOKIE = 'crystal-language-prompt-closed';
 
 type LocaleInfo = {
   /** The language's name in itself, as the switcher lists it. */
@@ -32,55 +38,45 @@ export const LOCALE_INFO: Readonly<Record<Locale, LocaleInfo>> = {
   pt: { name: 'Português', tag: 'pt-BR', ogLocale: 'pt_BR' },
 };
 
-/**
- * Where each language is the one people read: ISO 3166-1 alpha-2 codes, as
- * Cloudflare reports a visitor's country. Every other country reads English.
- * Chinese is Simplified, so only the countries that write it: Taiwan, Hong
- * Kong and Macau write Traditional and read English here.
- */
-const COUNTRY_LOCALES: Readonly<Partial<Record<Locale, readonly string[]>>> = {
-  zh: ['CN', 'SG'],
-  hi: ['IN'],
-  ja: ['JP'],
-  es: [
-    'AR',
-    'BO',
-    'CL',
-    'CO',
-    'CR',
-    'CU',
-    'DO',
-    'EC',
-    'ES',
-    'GQ',
-    'GT',
-    'HN',
-    'MX',
-    'NI',
-    'PA',
-    'PE',
-    'PR',
-    'PY',
-    'SV',
-    'UY',
-    'VE',
-  ],
-  pt: ['AO', 'BR', 'CV', 'GW', 'MZ', 'PT', 'ST', 'TL'],
-};
-
-const LOCALE_BY_COUNTRY: ReadonlyMap<string, Locale> = new Map(
-  Object.entries(COUNTRY_LOCALES).flatMap(([locale, countries]) =>
-    countries.map((country) => [country, locale as Locale] as const),
-  ),
-);
-
 export function isLocale(value: unknown): value is Locale {
   return (LOCALES as readonly unknown[]).includes(value);
 }
 
-/** The language read in a country, English where none of ours is. */
-export function localeForCountry(country: string | null | undefined): Locale {
-  return LOCALE_BY_COUNTRY.get(country?.toUpperCase() ?? '') ?? DEFAULT_LOCALE;
+/** Chinese as Taiwan, Hong Kong and Macau write it; ours is Simplified. */
+const TRADITIONAL_CHINESE = /^zh-(hant|tw|hk|mo)\b/;
+
+/**
+ * The first of our languages a browser asks for (its `Accept-Language`), in
+ * its reader's order; English where none of ours is on the list.
+ *
+ * Traditional Chinese is not ours, and a browser set to it also lists a plain
+ * `zh` after it, which then means the same: both are passed over.
+ */
+export function localeForLanguages(
+  acceptLanguage: string | null | undefined,
+): Locale {
+  const tags = (acceptLanguage ?? '')
+    .toLowerCase()
+    .split(',')
+    .map((entry) => {
+      const [tag = '', ...parameters] = entry
+        .split(';')
+        .map((part) => part.trim());
+      const quality = parameters.find((part) => part.startsWith('q='));
+      return { tag, quality: quality ? Number(quality.slice(2)) : 1 };
+    })
+    .filter(({ quality }) => quality > 0)
+    .sort((a, b) => b.quality - a.quality)
+    .map(({ tag }) => tag);
+  const readsTraditional = tags.some((tag) => TRADITIONAL_CHINESE.test(tag));
+
+  for (const tag of tags) {
+    if (TRADITIONAL_CHINESE.test(tag)) continue;
+    if (tag === 'zh' && readsTraditional) continue;
+    const [language] = tag.split('-', 1);
+    if (isLocale(language)) return language;
+  }
+  return DEFAULT_LOCALE;
 }
 
 /**

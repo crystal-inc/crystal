@@ -4,6 +4,7 @@
 // enum-drift guard.
 
 use super::error::DeltaError;
+use crate::delta::generated_layout_v2::LONG_COUNT;
 use crate::scene::paint_data::BlendMode;
 
 /// Bounds-checked sequential reader over one record body. Every primitive read
@@ -58,6 +59,16 @@ impl<'a> Cursor<'a> {
 
     pub(crate) fn skip(&mut self, n: usize) -> Result<(), DeltaError> {
         self.take(n).map(|_| ())
+    }
+
+    /// The length of a list whose u16 count field said `field`: itself, or the u32
+    /// after the header, where the cursor stands, when the field is `LONG_COUNT`.
+    pub(super) fn list_len(&mut self, field: u16) -> Result<usize, DeltaError> {
+        if field < LONG_COUNT {
+            Ok(field as usize)
+        } else {
+            Ok(self.u32()? as usize)
+        }
     }
 
     pub(crate) fn remaining(&self) -> usize {

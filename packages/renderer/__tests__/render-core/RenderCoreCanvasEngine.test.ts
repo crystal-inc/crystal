@@ -1399,6 +1399,56 @@ describe('RenderCoreCanvasEngine', () => {
     engine.destroy();
   });
 
+  it('opens and pans a page with a large layout grid and draws no grid', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(
+      createNode('frame', {
+        transform: { x: 0, y: 0, width: 1440, height: 3000, rotation: 0 },
+        layoutGrids: {
+          grids: [
+            {
+              pattern: 'grid',
+              visible: true,
+              color: { r: 1, g: 0, b: 0, a: 0.1 },
+              count: 0,
+              size: 8,
+              gutter: 0,
+              margin: 0,
+              alignment: 'stretch',
+            },
+          ],
+        },
+      }),
+    );
+    const { core, calls } = recordingCore();
+    const setChrome = core.setChrome;
+    const drawnGrids: number[] = [];
+    core.setChrome = (bytes) => {
+      const view = new DataView(
+        bytes.buffer,
+        bytes.byteOffset,
+        bytes.byteLength,
+      );
+      drawnGrids.push(
+        view.getUint16(CHROME_HEADER_OFFSETS.layoutGridCount, true),
+      );
+      setChrome(bytes);
+    };
+    const state = makeStateProvider(graph);
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.init(document.createElement('div'), state.provider, makePresence());
+    flushFrames(2);
+    state.provider.setViewport({ x: 40 });
+    state.fire();
+    flushFrames(2);
+    const kinds = calls.map(({ kind }) => kind);
+    expect(kinds).toEqual(
+      expect.arrayContaining(['applyDeltas', 'setViewport', 'render']),
+    );
+    expect(new Set(drawnGrids)).toEqual(new Set([0]));
+    engine.destroy();
+  });
+
   it('renders with what the live frame left of its budget', () => {
     let clock = 1_000;
     const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);

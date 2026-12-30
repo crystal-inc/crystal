@@ -176,6 +176,10 @@ updates:
       cargo-minor-and-patch:
         patterns: ["*"]
         update-types: [minor, patch]
+    ignore:
+      # Must match the version webview2-com is built on: move it by hand with webview2-com.
+      - dependency-name: "windows-core"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /
