@@ -54,10 +54,6 @@ import {
   resolvedTargetCornerHandlesChrome,
 } from './collectResolvedTargetChrome';
 import { collectCornerHandlesChrome } from './collectCornerHandlesChrome';
-import {
-  collectLayoutGridsChrome,
-  type LayoutGridsChromeCollection,
-} from './collectLayoutGridsChrome';
 import { collectPathEditChrome } from './collectPathEditChrome';
 import { collectPenCreationChrome } from './collectPenCreationChrome';
 import {
@@ -165,30 +161,6 @@ function needsLabelPreparationInvalidation(dirty: DirtyFlags): boolean {
 }
 
 /**
- * Components whose change can move, reshape, recolor, or add/remove a layout-grid
- * overlay band. The band geometry reads a frame's world box (`transform`) and its
- * grid config (`layoutGrids`); nothing else feeds it. A `nodeTouches` set limited
- * to OTHER keys (`fills` / `strokes` / `effects` / `appearance` / …) is NOT
- * grid-relevant: the same DENY-list discipline the label gate uses.
- */
-const GRID_RELEVANT_KEYS: ReadonlySet<keyof NodeComponents> = new Set([
-  'transform',
-  'layoutGrids',
-]);
-/** A grid-free scene can gain a visible source only through config or structure. */
-const GRID_SOURCE_RELEVANT_KEYS: ReadonlySet<keyof NodeComponents> = new Set([
-  'layoutGrids',
-]);
-
-/**
- * Does this frame's node-dirty set touch anything the layout-grid overlay depends
- * on? A STRUCTURAL change (add / remove / recreate: absent or empty `nodeTouches`)
- * is always relevant (a grid frame may have appeared / vanished). A component edit
- * is relevant only when it touched `transform` (the world box the bands ride) or
- * `layoutGrids` (the grid config / visibility). Grids carry NO scale-dependent
- * layout, so, unlike the labels, a scale change is NOT a grid input.
- */
-/**
  * Gathers the per-frame chrome from a render-AGNOSTIC engine context and encodes
  * it for the render-core chrome channel (`set_chrome`). `RenderCoreCanvasEngine`
  * drives this production chrome producer each frame.
@@ -207,17 +179,12 @@ const GRID_SOURCE_RELEVANT_KEYS: ReadonlySet<keyof NodeComponents> = new Set([
  *     through `collectPenCreationChrome`.
  *
  * PERFORMANCE (#6). Every collector here is bounded by its gesture / selection
- * EXCEPT the TWO O(scene) collectors: `collectContainerLabelsChrome`
- * (`getAllNodes()` + per-label `measureText`) and `collectLayoutGridsChrome`
- * (a `getAllNodes()` walk plus a per-node component check). Re-running them on
- * every awake frame, including every Partial-settle drain frame, is a fixed
- * O(scene) tax so both follow the same dirty-flag invalidation boundary as the scene delta.
- * Their results are CACHED and recomputed only on a relevant `DirtyFlags` change:
- * labels on a label-relevant change (transform / appearance / structure / scale /
- * selection), grids on a grid-relevant change (transform / layoutGrids / structure:
- * plus presence, but only when the scene actually HAS grids, since grids are pan-
- * AND zoom-invariant world rects so a pure pan / zoom / non-grid edit reuses the
- * cache). The bounded chrome stays per-frame (the marquee / pen rubber-band wakes
+ * EXCEPT the O(scene) `collectContainerLabelsChrome` (`getAllNodes()` + per-label
+ * `measureText`). Re-running it on every awake frame, including every
+ * Partial-settle drain frame, is a fixed O(scene) tax, so it follows the same
+ * dirty-flag invalidation boundary as the scene delta: its result is CACHED and
+ * recomputed only on a label-relevant change (transform / appearance / structure /
+ * scale / selection). The bounded chrome stays per-frame (the marquee / pen rubber-band wakes
  * the loop with an EMPTY dirty, so it must not be gated off).
  */
 function createSelectionWorldSummaryReader(
@@ -298,7 +265,7 @@ export class ChromeProducer {
   private readonly context: SharedEngineContext;
   private readonly measure: (text: string, fontSize: number) => LabelMeasure;
   /**
-   * Cached output of the first O(scene) collector (`collectContainerLabelsChrome`).
+   * Cached output of the O(scene) collector (`collectContainerLabelsChrome`).
    * Recomputed only when a label-relevant input changed (see `build`); reused by
    * reference otherwise, so a drain / pure-pan frame pays O(1) for it instead of a
    * full `getAllNodes()` walk + per-label `measureText`.
@@ -351,17 +318,6 @@ export class ChromeProducer {
    * boxes that render-core re-projects to the live pan at blit time.
    */
   private lastScale = Number.NaN;
-  /**
-   * Cached output of the SECOND O(scene) collector (`collectLayoutGridsChrome`).
-   * Recomputed only when a grid-relevant input changed (see `build`); reused by
-   * reference otherwise, so a pan / zoom / non-grid edit, and any drag in a
-   * grid-free doc, pays O(1) for it instead of a full `getAllNodes()` walk.
-   * Owner: this producer; capacity: one latest collection, no node references.
-   * Validity: source config/structure always; presence/transform when a visible
-   * source can emit bands after geometry changes. Degenerate metadata stays
-   * geometry-independent. The existing cacheScope.own reset clears it on disposal.
-   */
-  private cachedGrids: LayoutGridsChromeCollection | null = null;
   /** Tear-down for the DOM font-load listener (FOUT invalidation); null off-DOM. */
   private disposeFontListener: (() => void) | null = null;
 
@@ -395,7 +351,6 @@ export class ChromeProducer {
       this.laidOutLabels.current = [];
       this.cachedLabelSource = null;
       this.lastScale = Number.NaN;
-      this.cachedGrids = null;
     });
     // The base measurer: an injected one (tests), else canvas-backed when a DOM is
     // available (production), else a font-size box (headless) so collision AABBs
@@ -641,49 +596,6 @@ export class ChromeProducer {
           worldTransformCache: wtc,
         });
 
-    // Layout-grid overlay bands (L2b): the SECOND O(scene) collector (#6). EVERY
-    // frame-with-grids in the scene, not just the selection (the reference tool
-    // shows grids on unselected frames too). CACHED like the container labels:
-    // recompute only on a grid-relevant change; grids are pan- AND zoom-invariant
-    // world rects (no scale-dependent layout), so a pure pan / zoom / non-grid edit
-    // reuses the cache. Presence/transform invalidate when visible source metadata
-    // can emit bands after a geometry change, even if a collapsed frame emits none.
-    // Missing/hidden grids and metadata-only empty definitions (count/size <= 0)
-    // ignore those inputs. Config/structural changes still rebuild conservatively.
-    const cachedGrids = this.cachedGrids;
-    let rebuildGrids = cachedGrids === null || dirty === undefined;
-    if (!rebuildGrids && cachedGrids !== null && dirty !== undefined) {
-      rebuildGrids =
-        (cachedGrids.hasGeometrySensitiveSources && dirty.presence) ||
-        (nodeChangeTouches(
-          dirty,
-          cachedGrids.hasGeometrySensitiveSources
-            ? GRID_RELEVANT_KEYS
-            : GRID_SOURCE_RELEVANT_KEYS,
-        ) &&
-          // A page with no grid gains one only from a node that carries it:
-          // walking the whole page to find none again made every structural
-          // edit of a large page (a paste) pay for the page.
-          (cachedGrids.sourceCount > 0 ||
-            dirty.nodes.has(ALL_SENTINEL) ||
-            [...dirty.nodes].some(
-              (id) =>
-                (resolvedGraph.getNode(id)?.components.layoutGrids?.grids
-                  .length ?? 0) > 0,
-            )));
-    }
-    if (rebuildGrids) {
-      this.cachedGrids = collectLayoutGridsChrome(
-        {
-          graph: resolvedGraph,
-          presence: EVALUATED_SCENE_PRESENCE,
-          worldTransformCache: chromeTransformCache,
-        },
-        { includeSourceSummary: true },
-      );
-    }
-    const layoutGrids = this.cachedGrids?.bands ?? [];
-
     // ── Gesture-transient chrome (9b.13) ──────────────────────────────────────
     // Sourced from the shared backend-neutral plugins (see class doc). Each is
     // absent (null / empty) when its gesture isn't in flight.
@@ -863,7 +775,6 @@ export class ChromeProducer {
       cornerHandles: cornerHandle ? [cornerHandle] : [],
       pathVertices,
       penGuides: penChrome.penGuides,
-      layoutGrids,
       containerLabels: this.cachedLabels ?? [],
       marquee,
       snapLines,

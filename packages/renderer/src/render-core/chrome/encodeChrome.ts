@@ -426,11 +426,8 @@ export interface FlatPenGuide {
 
 /**
  * One layout-grid overlay band (L2b): an axis-aligned WORLD-space band rect
- * (x/y top-left, w/h) plus its fill color. The producer
- * (`collectLayoutGridsChrome`) projects the engine's frame-local
- * `computeGridLines` bands to world by the frame's world offset (rotation is not
- * applied: bands are axis-aligned, the documented v1 limitation), so this rides
- * the wire as a plain world rect. The render-core chrome pass fills each rect at
+ * (x/y top-left, w/h) plus its fill color. The canvas sends none (see
+ * `buildChromeState`). The render-core chrome pass fills each rect at
  * `world_to_device` (zoom-crisp, scales with content). `color` is the grid's own
  * RGBA packed straight (`0xRRGGBBAA`): its own (usually low) alpha carries the
  * translucent overlay look, no extra alpha applied render-side.
@@ -488,7 +485,7 @@ export interface FlatChromeState {
   remoteSelections: FlatRemoteSelection[];
   /** Pen-creation affordances for the active pen gesture (empty otherwise). */
   penGuides: FlatPenGuide[];
-  /** Layout-grid overlay bands for every frame-with-grids (empty otherwise). */
+  /** Layout-grid overlay bands; the canvas sends none. */
   layoutGrids: FlatLayoutGrid[];
   /** Persistent dashed wrappers for Component Sets with at least two variants. */
   componentSetOutlines: FlatChromeRect[];

@@ -6,7 +6,6 @@ import type {
   FlatChromeLabel,
   FlatChromeState,
   FlatCornerHandles,
-  FlatLayoutGrid,
   FlatMeasureLine,
   FlatPathVertex,
   FlatPenGuide,
@@ -79,13 +78,6 @@ export interface ChromeStateInputs {
    * connect cross. Empty when no pen gesture is in progress.
    */
   penGuides?: readonly FlatPenGuide[];
-  /**
-   * Precomputed layout-grid overlay bands from `collectLayoutGridsChrome`, which
-   * walks EVERY frame-with-grids in the scene (not just the selection: the
-   * reference tool shows grids on unselected frames too). Empty when no frame carries a
-   * visible layout grid.
-   */
-  layoutGrids?: readonly FlatLayoutGrid[];
   /**
    * Precomputed container labels from `collectContainerLabelsChrome`, which owns
    * the full layout (eligibility + anchor + ellipsis + collision + LOD gate).
@@ -168,7 +160,8 @@ export function buildChromeState(inputs: ChromeStateInputs): FlatChromeState {
       ? [...inputs.remoteSelections]
       : [],
     penGuides: inputs.penGuides ? [...inputs.penGuides] : [],
-    layoutGrids: inputs.layoutGrids ? [...inputs.layoutGrids] : [],
+    // An unfinished feature: a file keeps its grids, the canvas leaves them out.
+    layoutGrids: [],
     // Retired record group: render-core paints set wrappers with content.
     componentSetOutlines: [],
     selectionColor: inputs.selectionColor >>> 0,

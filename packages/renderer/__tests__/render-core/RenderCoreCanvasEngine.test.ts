@@ -1386,55 +1386,53 @@ describe('RenderCoreCanvasEngine', () => {
     engine.destroy();
   });
 
-  it.each([
-    ['one tall page', [{ x: 0, y: 0, width: 1440, height: 3000 }]],
-    [
-      '13 phone screens',
-      Array.from({ length: 13 }, (_, i) => ({
-        x: i * 430,
-        y: 0,
-        width: 390,
-        height: 844,
-      })),
-    ],
-  ])('opens and pans a page with 8 px layout grids: %s', (_, frames) => {
+  it('opens and pans a page with a large layout grid and draws no grid', () => {
     const graph = createStandaloneSceneGraph();
-    for (const box of frames)
-      graph.addNode(
-        createNode('frame', {
-          transform: { ...box, rotation: 0 },
-          layoutGrids: {
-            grids: [
-              {
-                pattern: 'grid',
-                visible: true,
-                color: { r: 1, g: 0, b: 0, a: 0.1 },
-                count: 0,
-                size: 8,
-                gutter: 0,
-                margin: 0,
-                alignment: 'stretch',
-              },
-            ],
-          },
-        }),
-      );
+    graph.addNode(
+      createNode('frame', {
+        transform: { x: 0, y: 0, width: 1440, height: 3000, rotation: 0 },
+        layoutGrids: {
+          grids: [
+            {
+              pattern: 'grid',
+              visible: true,
+              color: { r: 1, g: 0, b: 0, a: 0.1 },
+              count: 0,
+              size: 8,
+              gutter: 0,
+              margin: 0,
+              alignment: 'stretch',
+            },
+          ],
+        },
+      }),
+    );
     const { core, calls } = recordingCore();
+    const setChrome = core.setChrome;
+    const drawnGrids: number[] = [];
+    core.setChrome = (bytes) => {
+      const view = new DataView(
+        bytes.buffer,
+        bytes.byteOffset,
+        bytes.byteLength,
+      );
+      drawnGrids.push(
+        view.getUint16(CHROME_HEADER_OFFSETS.layoutGridCount, true),
+      );
+      setChrome(bytes);
+    };
     const state = makeStateProvider(graph);
     const engine = new RenderCoreCanvasEngine(core, makeCanvas());
     engine.init(document.createElement('div'), state.provider, makePresence());
-    expect(() => flushFrames(2)).not.toThrow();
-    expect(calls.map(({ kind }) => kind)).toEqual(
-      expect.arrayContaining(['applyDeltas', 'setChrome', 'render']),
-    );
-
-    calls.length = 0;
+    flushFrames(2);
     state.provider.setViewport({ x: 40 });
     state.fire();
-    expect(() => flushFrames(2)).not.toThrow();
-    expect(calls.map(({ kind }) => kind)).toEqual(
-      expect.arrayContaining(['setViewport', 'render']),
+    flushFrames(2);
+    const kinds = calls.map(({ kind }) => kind);
+    expect(kinds).toEqual(
+      expect.arrayContaining(['applyDeltas', 'setViewport', 'render']),
     );
+    expect(new Set(drawnGrids)).toEqual(new Set([0]));
     engine.destroy();
   });
 
