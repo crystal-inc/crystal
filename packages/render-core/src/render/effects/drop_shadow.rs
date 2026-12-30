@@ -6,7 +6,7 @@
 use crate::render::strokes::stroke_outline;
 use crate::scene::paint_data::PointsData;
 
-use skia_safe::{image_filters, Canvas, Paint, PaintStyle, Path, PathOp, RRect, Rect};
+use skia_safe::{image_filters, Canvas, Contains, Paint, PaintStyle, Path, PathOp, RRect, Rect};
 
 use crate::render::geometry::{
     body_is_stroke_only, budgeted_corner_radii, ellipse_path, rounded_rect_path, silhouette,
@@ -165,6 +165,15 @@ fn stroke_fill_path(path: &Path, width: f32, endpoints: Option<&PointsData>) -> 
     stroke_outline(path, &paint, endpoints)
 }
 
+/// The pixels a clip leaves whole. `None` when it may cut any of them: only a plain
+/// rectangle is certain to cover no more than the outermost ones in part.
+fn whole_pixels(canvas: &Canvas) -> Option<Rect> {
+    let clip = canvas
+        .device_clip_bounds()
+        .filter(|_| canvas.is_clip_rect())?;
+    Some(Rect::from(clip).with_inset((1.0, 1.0))).filter(|whole| !whole.is_empty())
+}
+
 /// The part of a box that its own body covers completely, so that no shadow under it is
 /// ever seen. Empty unless the body is certain to be opaque there.
 fn hidden_by_body(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, opacity: f32) -> Rect {
@@ -181,7 +190,9 @@ fn hidden_by_body(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, opacity:
         && shape.fills.iter().any(opaque)
         // Any other effect may read or move what lies under the body.
         && shape.effects.iter().all(|effect| !effect.visible || shadow(effect.kind));
-    let Some(inverse) = canvas.local_to_device_as_3x3().invert().filter(|_| covers) else {
+    let to_device = canvas.local_to_device_as_3x3();
+    let (true, Some(inverse), Some(whole)) = (covers, to_device.invert(), whole_pixels(canvas))
+    else {
         return Rect::default();
     };
     // The square inside the largest corner, and a pixel and a half for soft edges.
@@ -194,7 +205,18 @@ fn hidden_by_body(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, opacity:
     if 2.0 * x >= eff.w || 2.0 * y >= eff.h {
         return Rect::default();
     }
-    Rect::new(x, y, eff.w - x, eff.h - y)
+    let mut hidden = Rect::new(x, y, eff.w - x, eff.h - y);
+    // Where a clip cuts a pixel it cuts the body too, and the shadow is seen beside it.
+    let kept = if to_device.rect_stays_rect() {
+        hidden.intersect(inverse.map_rect(whole).0)
+    } else {
+        whole.contains(to_device.map_rect(hidden).0)
+    };
+    if kept {
+        hidden
+    } else {
+        Rect::default()
+    }
 }
 
 /// Draw every VISIBLE dropShadow of `shape` into `canvas` (whose matrix
@@ -230,11 +252,16 @@ pub fn draw_drop_shadows(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, w
                 apply_user_blend(&mut paint, effect.blend_mode);
                 paint.set_alpha_f(paint.alpha_f() * world_opacity);
                 let sigma = shadow_sigma(effect.radius);
-                let hidden = hidden_by_body(canvas, shape, eff, world_opacity)
-                    .with_offset((-effect.offset.0, -effect.offset.1));
+                let on_cpu = canvas.recording_context().is_none();
+                // A recording knows neither the scale nor the clip it is drawn with.
+                let hidden = if on_cpu {
+                    Rect::default()
+                } else {
+                    hidden_by_body(canvas, shape, eff, world_opacity)
+                        .with_offset((-effect.offset.0, -effect.offset.1))
+                };
                 canvas.save();
                 canvas.translate(effect.offset);
-                let on_cpu = canvas.recording_context().is_none();
                 if (on_cpu && mask_holds_sigma(canvas, sigma))
                     || !draw_wide_shadow(canvas, rrect, sigma, &paint, hidden)
                 {
@@ -327,8 +354,9 @@ mod tests {
 
     #[test]
     fn only_an_opaque_body_hides_its_shadow() {
-        let mut surface = skia_safe::surfaces::raster_n32_premul((8, 8)).unwrap();
+        let mut surface = skia_safe::surfaces::raster_n32_premul((400, 300)).unwrap();
         let canvas = surface.canvas();
+        canvas.translate((20., 20.));
         canvas.scale((2., 2.));
         let hidden = |canvas: &Canvas, change: &dyn Fn(&mut Shape), opacity: f32| {
             let (mut shape, eff) = card([10., 0., 0., 0.]);
@@ -361,53 +389,77 @@ mod tests {
         let Some((mut ctx, mut screen)) = crate::platform::metal::offscreen_pair(SIDE, SIDE) else {
             return;
         };
-        let mut picture =
-            |angle: f32, scale: f32, shape: &Shape, eff: &EffectiveLocal, body, all| {
-                let canvas = screen.canvas();
-                canvas.clear(skia_safe::Color::from_rgb(200, 210, 190));
-                canvas.save();
-                canvas.translate((SIDE as f32 / 2. + 0.3, SIDE as f32 / 2. - 0.2));
-                canvas.rotate(angle, None);
-                canvas.scale((scale, scale));
-                canvas.translate((-eff.w / 2., -eff.h / 2.));
-                if all {
-                    // A body that is a hair from opaque hides nothing.
-                    let mut seen = shape.clone();
-                    seen.fills[0].opacity = 0.9999;
-                    draw_drop_shadows(canvas, &seen, eff, 1.);
-                } else {
-                    draw_drop_shadows(canvas, shape, eff, 1.);
-                }
-                if body {
-                    let mut paint = Paint::new(unpack_color4f(0xF4E8D0FF), None);
-                    paint.set_anti_alias(true);
-                    let radii = eff.corner_radius;
-                    canvas.draw_path(&rounded_rect_path(eff.w, eff.h, radii, 0.), &paint);
-                }
-                canvas.restore();
-                let _ = ctx.flush_and_submit();
-                let info = skia_safe::ImageInfo::new(
-                    (SIDE, SIDE),
-                    skia_safe::ColorType::RGBA8888,
-                    skia_safe::AlphaType::Premul,
-                    None,
-                );
-                let mut bytes = vec![0u8; (SIDE * SIDE * 4) as usize];
-                assert!(screen.read_pixels(&info, &mut bytes, SIDE as usize * 4, (0, 0)));
-                bytes
-            };
+        // Between two pixels on every side, and across the box unless it is small.
+        let soft = Rect::new(150.4, 180.7, 330.6, 300.3);
+        let mut picture = |(clip, angle, scale): (Option<f32>, f32, f32),
+                           (shape, eff): &(Shape, EffectiveLocal),
+                           body,
+                           all| {
+            let canvas = screen.canvas();
+            canvas.clear(skia_safe::Color::from_rgb(200, 210, 190));
+            canvas.save();
+            if let Some(radius) = clip {
+                let clip = RRect::new_rect_xy(soft, radius, radius);
+                canvas.clip_rrect(clip, None, true);
+            }
+            canvas.translate((SIDE as f32 / 2. + 0.3, SIDE as f32 / 2. - 0.2));
+            canvas.rotate(angle, None);
+            canvas.scale((scale, scale));
+            canvas.translate((-eff.w / 2., -eff.h / 2.));
+            if all {
+                // A body that is a hair from opaque hides nothing.
+                let mut seen = shape.clone();
+                seen.fills[0].opacity = 0.9999;
+                draw_drop_shadows(canvas, &seen, eff, 1.);
+            } else {
+                draw_drop_shadows(canvas, shape, eff, 1.);
+            }
+            if body {
+                let mut paint = Paint::new(unpack_color4f(0xF4E8D0FF), None);
+                paint.set_anti_alias(true);
+                let radii = eff.corner_radius;
+                canvas.draw_path(&rounded_rect_path(eff.w, eff.h, radii, 0.), &paint);
+            }
+            canvas.restore();
+            let _ = ctx.flush_and_submit();
+            let info = skia_safe::ImageInfo::new(
+                (SIDE, SIDE),
+                skia_safe::ColorType::RGBA8888,
+                skia_safe::AlphaType::Premul,
+                None,
+            );
+            let mut bytes = vec![0u8; (SIDE * SIDE * 4) as usize];
+            assert!(screen.read_pixels(&info, &mut bytes, SIDE as usize * 4, (0, 0)));
+            bytes
+        };
         for radii in [[0.; 4], [12.; 4], [48.; 4], [30., 0., 4., 9.]] {
-            let (shape, eff) = card(radii);
-            for (angle, scale) in [(0., 1.), (0., 0.37), (0., 2.9), (23., 1.4)] {
-                let mut draw = |body, all| picture(angle, scale, &shape, &eff, body, all);
-                assert_ne!(
-                    draw(false, false),
-                    draw(false, true),
-                    "nothing was left out"
+            let card = card(radii);
+            for view in [
+                (None, 0., 1.),
+                (None, 0., 0.37),
+                (None, 0., 2.9),
+                (None, 23., 1.4),
+                (Some(0.), 0., 1.),
+                (Some(0.), 0., 0.37),
+                (Some(0.), 0., 2.9),
+                (Some(0.), 23., 1.4),
+                (Some(40.), 0., 1.),
+                (Some(40.), 0., 2.9),
+                (Some(40.), 23., 1.4),
+            ] {
+                let mut draw = |body, all| picture(view, &card, body, all);
+                let left_out = match view {
+                    (None, ..) => true,
+                    (Some(radius), angle, _) => radius == 0. && angle == 0.,
+                };
+                assert_eq!(
+                    draw(false, false) != draw(false, true),
+                    left_out,
+                    "corners {radii:?}, clip, angle and scale {view:?}: a part left out"
                 );
                 assert!(
                     draw(true, false) == draw(true, true),
-                    "corners {radii:?}, {angle} degrees, scale {scale}"
+                    "corners {radii:?}, clip, angle and scale {view:?}"
                 );
             }
         }
