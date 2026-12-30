@@ -197,6 +197,7 @@ class LayerReader {
         ...(index > 0 ? [element('br', 'br', {})] : []),
         ...(Array.isArray(runs) ? runs : []).map((run: unknown) => {
           this.budget.visit();
+          this.budget.copy(String(Array.isArray(run) ? run[0] : run).length);
           return Array.isArray(run)
             ? element('span', 'span', {
                 style: this.styles.style(isProps(run[1]) ? run[1] : {}, true),

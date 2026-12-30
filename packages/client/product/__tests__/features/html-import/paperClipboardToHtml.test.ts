@@ -429,3 +429,13 @@ it('draws a layer that holds itself once', async () => {
   );
   expect(html.match(/<div/g)).toHaveLength(2);
 });
+
+it('reads a design of 100 000 layers', async () => {
+  const ids = Array.from({ length: 100_000 }, (_, index) => `n${index}`);
+  const { html } = await read({
+    topLevelNodeIds: ['f'],
+    nodes: Object.fromEntries(['f', ...ids].map((id) => [id, frame()])),
+    parentToChildrenIndex: { f: ids },
+  });
+  expect(html.match(/<div/g)).toHaveLength(100_001);
+});

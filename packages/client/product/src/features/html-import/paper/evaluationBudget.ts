@@ -1,13 +1,18 @@
 /** The code asked for more work than any copied design needs. */
 export class EvaluationLimitError extends Error {}
 
-/** Longest list or text one operation may make. */
-export const MAX_LENGTH = 1_000_000;
-const MAX_STEPS = 10_000_000;
-const MAX_VISITS = 5_000_000;
-const MAX_COPIED = 20_000_000;
-/** Far above any design's text, with room for the pictures written into it. */
-const MAX_WRITTEN = 200_000_000;
+/*
+ * These only stop work without end, which they do within a few seconds. A design of 100 000
+ * layers takes about 1 200 000 visits and 14 000 000 written characters; one with 10 000
+ * component instances 800 000 steps.
+ */
+
+/** Longest list or text one operation may make; a picture can be written into the code. */
+export const MAX_LENGTH = 50_000_000;
+const MAX_STEPS = 50_000_000;
+const MAX_VISITS = 20_000_000;
+const MAX_COPIED = 500_000_000;
+const MAX_WRITTEN = 500_000_000;
 
 /**
  * What one import may spend in all, however its work is spread over components, values and

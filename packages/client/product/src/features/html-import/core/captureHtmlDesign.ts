@@ -5,6 +5,8 @@
  */
 import {
   capturePage,
+  DEFAULT_CAPTURE_LIMITS,
+  type CaptureLimits,
   CaptureLimitError,
   createFontNormalizer,
 } from '@repo/web-capture';
@@ -15,6 +17,26 @@ import type { CapturedPageSource } from '@/features/web-import/background/conver
 import { HtmlImportError } from '../HtmlImportError';
 import type { HtmlDesign } from './htmlDesignFormat';
 import { loadCatalogFonts } from './loadCatalogFonts';
+
+/**
+ * A design is measured on the user's own machine, so these only stop work without end: far more
+ * than the largest design holds. 100 000 layers take about ten seconds and 60 MB. A font keeps
+ * the size the layer-tree contract takes.
+ */
+const DESIGN_LIMITS: CaptureLimits = {
+  ...DEFAULT_CAPTURE_LIMITS,
+  maxCaptureMs: 15 * 60_000,
+  maxEvaluateMs: 2 * 60_000,
+  maxSourceFontCaptureMs: 60_000,
+  maxPageHeight: 10_000_000,
+  maxLayerNodes: 2_000_000,
+  // The longest text a browser holds is little over this.
+  maxSnapshotBytes: 500_000_000,
+  maxImageBytes: 100_000_000,
+  maxRetainedResourceBytes: 1_000_000_000,
+  maxImageAssetCharacters: 1_500_000_000,
+  maxTotalAssetCharacters: 2_000_000_000,
+};
 
 /**
  * Embedded fonts are decoded here. One that needs an axis other than its weight pinned has no
@@ -33,6 +55,7 @@ export async function captureHtmlDesign(
   const { host, dispose } = await openHtmlCaptureFrame(html, {
     viewport: INSERT_PAGE_VIEWPORT,
     normalizeFont,
+    limits: DESIGN_LIMITS,
     signal,
   });
   try {
@@ -49,6 +72,7 @@ export async function captureHtmlDesign(
         : { root: { selector: rootSelector } }),
       // Nothing of the document runs, so its controls lead nowhere.
       probeControls: false,
+      limits: DESIGN_LIMITS,
       signal,
     });
     const { root } = layerTree;

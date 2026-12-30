@@ -32,6 +32,9 @@ export interface HtmlCaptureFrame {
 /** How long a frame may take to load before it is captured as it stands. */
 const LOAD_MS = 10_000;
 
+/** How long one picture, style sheet or font may take to arrive. */
+const ASSET_MS = 20_000;
+
 /** An address nothing answers: a file's own relative references have no folder to resolve in. */
 const NOWHERE = 'https://imported-file.invalid/';
 
@@ -250,7 +253,7 @@ export async function openHtmlCaptureFrame(
       : evaluate(fetchAssetInPage, {
           url,
           cap: capturedResourceByteLimit(limits, kind),
-          timeout: Math.max(1, Math.floor(limits.maxEvaluateMs / 2)),
+          timeout: Math.min(ASSET_MS, Math.floor(limits.maxEvaluateMs / 2)),
         }).catch(() => null);
 
   let keys = 0;

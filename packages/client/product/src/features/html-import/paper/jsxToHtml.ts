@@ -48,8 +48,8 @@ export type DrawShader = (
 
 /** Deepest nesting of components: one that draws itself without end is refused. */
 const MAX_COMPONENT_DEPTH = 100;
-/** Most elements written: more than the capture takes. */
-const MAX_ELEMENTS = 200_000;
+/** Most elements written; only a drawing without end has more. */
+const MAX_ELEMENTS = 1_000_000;
 
 /**
  * Writes what `draw` answers, both within one budget. `css` declares the values of the design's `tokens`; without them

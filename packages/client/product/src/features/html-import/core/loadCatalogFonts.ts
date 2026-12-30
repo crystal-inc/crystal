@@ -22,7 +22,7 @@ const SUBSETS = [
 ] as const;
 
 /** Most families one design measures with. */
-const MAX_FAMILIES = 32;
+const MAX_FAMILIES = 500;
 /** A slow or absent network costs accuracy, not the import. */
 const LOAD_MS = 6_000;
 

@@ -18,8 +18,8 @@ import type { HtmlDesignFormat } from './htmlDesignFormat';
 import { withDesignPrograms } from './withDesignPrograms';
 import { withDesignTokens } from './withDesignTokens';
 
-/** The capture refuses a page long before this; a larger file is not worth reading. */
-export const MAX_HTML_BYTES = 50_000_000;
+/** Near the longest text a browser can hold. */
+export const MAX_HTML_BYTES = 500_000_000;
 
 export function importHtmlDesign(
   format: HtmlDesignFormat,
