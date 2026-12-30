@@ -39,6 +39,8 @@ export async function holdImportPlace(target: {
   readonly pageId: string;
   readonly label: string;
   readonly frame: PlaceholderFrame;
+  /** The content's middle goes where the frame's was. */
+  readonly centered?: boolean;
   /** The canvas preparing the content; the current one by default. */
   readonly engine?: CanvasEngineResetPort | null;
 }): Promise<HeldImportPlace> {
@@ -46,6 +48,7 @@ export async function holdImportPlace(target: {
     label: target.label,
     pageId: target.pageId,
     frame: target.frame,
+    centered: target.centered,
   });
   const tracking = trackPendingImport();
   const graph = target.doc.getPage(target.pageId)!.sceneGraph;

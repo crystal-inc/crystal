@@ -465,6 +465,12 @@ see the content, hidden or staged, before it shows. One undo then takes the page
 neither ever shows a frame again. A reveal that cannot show the content takes
 it back as a cancel does, so hidden content never lands in history.
 
+An import brings its shader definitions and tokens (`ir.programs`, `ir.tokens`) with its
+content: the same undo step, taken back with it when the import is given up. Tokens go in
+the set named after their source (`writeSourceTokens`). One the document already has with
+the same value is used as it is; one whose name stands for another value there comes in
+beside it (`ink-2`), and nothing the document holds is overwritten.
+
 ## Captured web pages
 
 Captured layout is verified against native geometry before being applied.

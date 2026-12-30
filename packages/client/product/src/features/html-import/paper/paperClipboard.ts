@@ -4,6 +4,7 @@
  * undocumented, so every part is read as optional and only what is recognised is used.
  */
 import { z } from 'zod';
+import { getOptionalClientHost } from '@/platform/clientHostRegistry';
 import { HtmlImportError } from '../HtmlImportError';
 
 const MARKER = '<paper-paste-start';
@@ -96,6 +97,27 @@ export function parsePaperClipboard(html: string): PaperClipboard {
       cause: error,
     });
   }
+}
+
+/**
+ * The layers a paste from Paper carries, or null for any other paste. Ask while the paste event
+ * is handled: WebKit drops the layers from it and leaves only their ids, and the Mac app then
+ * reads them from the system's clipboard.
+ */
+export function readPaperClipboard({
+  html,
+  plain,
+}: {
+  readonly html: string;
+  readonly plain: string;
+}): string | Promise<string | null> | null {
+  if (isPaperClipboard(html)) return html;
+  const readHtml = getOptionalClientHost()?.files.readClipboardHtml;
+  if (!plain.startsWith('Node IDs:') || !readHtml) return null;
+  return readHtml().then(
+    (native) => (native && isPaperClipboard(native) ? native : null),
+    () => null,
+  );
 }
 
 /** The names of the copied frames, as Paper's layer list shows them. */

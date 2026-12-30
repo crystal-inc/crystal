@@ -24,6 +24,8 @@ import { stageRasterImage } from '@/features/editor/core/images/stageImage';
 import { ImageConversionError } from '@/shared/images/convertImage';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { getCurrentDoc } from './currentDoc';
+import { recognizeDesign } from '@/features/html-import/core/recognizeDesign';
+import { pasteDesign } from '../operations/pasteDesign';
 import { createWorkspaceClipboardTransfer } from '../clipboard/createWorkspaceClipboardTransfer';
 
 /**
@@ -101,6 +103,14 @@ export function createRenderCoreEngine(
           throw new Error('Cannot paste an image without an active workspace');
         }
         return stageRasterImage(doc, file);
+      },
+      readDesign: (pasted) => {
+        const doc = document ?? getCurrentDoc();
+        const design = doc && recognizeDesign(pasted);
+        if (!design) return null;
+        return design.then(
+          (found) => found && ((at) => pasteDesign(doc, found, at)),
+        );
       },
       onExternalError: (error, action) => {
         if (error instanceof ImageConversionError)

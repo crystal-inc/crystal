@@ -79,6 +79,68 @@ it('writes the tokens an import brings and binds its nodes to them, in one step'
   await doc.destroy();
 });
 
+it('uses the tokens it finds, and adds beside those that stand for another value', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: 'finalize-again' });
+  const store = doc.tokenStore;
+  const bring = (node: string, source: string) =>
+    finalizeSourceImport(
+      doc,
+      {
+        ...ir(node, `lib-${node}`),
+        tokens: {
+          set: 'Paper',
+          tokens: [{ path: 'card', type: 'sizing', source }],
+          bindings: [
+            {
+              nodeId: node,
+              target: { kind: 'transform', field: 'width' },
+              path: 'card',
+            },
+          ],
+        },
+      },
+      { label: 'Import' },
+    );
+  const tokens = () =>
+    [...store.getSets().values()].map(({ name, tokens: held }) => [
+      name,
+      [...held.values()].map(({ path, value }) => [path, value]),
+    ]);
+  const boundTo = (node: string) =>
+    doc.getPages().flatMap((page) => {
+      const sources =
+        page.sceneGraph.getNode(node)?.components.valueSources?.sources;
+      return Object.values(sources ?? {}).map(({ source }) => source);
+    });
+  const sized = (source: string) => ({ type: 'sizing', source });
+
+  await bring('a', '50px');
+  await bring('b', '50px');
+  expect(tokens()).toEqual([['Paper', [['card', sized('50px')]]]]);
+  expect(boundTo('b')).toEqual(['{card}']);
+
+  await bring('c', '60px');
+  await bring('d', '60px');
+  expect(tokens()).toEqual([
+    [
+      'Paper',
+      [
+        ['card', sized('50px')],
+        ['card-2', sized('60px')],
+      ],
+    ],
+  ]);
+  expect([boundTo('a'), boundTo('c'), boundTo('d')]).toEqual([
+    ['{card}'],
+    ['{card-2}'],
+    ['{card-2}'],
+  ]);
+  doc.undo.undo();
+  doc.undo.undo();
+  expect(tokens()).toEqual([['Paper', [['card', sized('50px')]]]]);
+  await doc.destroy();
+});
+
 describe('finalizeSourceImport library pages', () => {
   it("writes a library IR page to the document's library page and never onto a user page", async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'finalize-lib' });

@@ -1,6 +1,8 @@
 import { useRef, useState, type ClipboardEvent } from 'react';
-import { getOptionalClientHost } from '@/platform/clientHostRegistry';
-import { isPaperClipboard, paperClipboardNames } from '../paper/paperClipboard';
+import {
+  paperClipboardNames,
+  readPaperClipboard,
+} from '../paper/paperClipboard';
 
 /** A design pasted from Paper: its layers, shown by name, or its code. */
 export function usePaperPaste() {
@@ -20,25 +22,22 @@ export function usePaperPaste() {
 
   /** Takes the paste when it is a Paper design; answers whether it did. */
   const paste = (event: ClipboardEvent): boolean => {
-    const html = event.clipboardData.getData('text/html');
-    if (isPaperClipboard(html)) {
-      event.preventDefault();
+    const plain = event.clipboardData.getData('text/plain');
+    const html = readPaperClipboard({
+      html: event.clipboardData.getData('text/html'),
+      plain,
+    });
+    if (html === null) return false;
+    event.preventDefault();
+    if (typeof html === 'string') {
       showLayers(html);
       return true;
     }
-    // WebKit drops the layers from a page's paste and leaves only their ids.
-    const plain = event.clipboardData.getData('text/plain');
-    const readHtml = getOptionalClientHost()?.files.readClipboardHtml;
-    if (!plain.startsWith('Node IDs:') || !readHtml) return false;
-    event.preventDefault();
     write(plain);
     const asked = change.current;
-    void readHtml()
-      .catch(() => null)
-      .then((native) => {
-        if (native && isPaperClipboard(native) && change.current === asked)
-          showLayers(native);
-      });
+    void html.then((native) => {
+      if (native && change.current === asked) showLayers(native);
+    });
     return true;
   };
 

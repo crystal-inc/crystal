@@ -189,7 +189,7 @@ export async function finalizeSourceImport(
     );
 
     for (const program of ir.programs ?? []) doc.programs.upsert(program);
-    if (ir.tokens) writeSourceTokens(mutation, ir.tokens);
+    const tokens = ir.tokens && writeSourceTokens(mutation.tokens(), ir.tokens);
 
     // 3. Insert each page's nodes (parents-first is a validated invariant → no
     //    re-sort) and name the page after its IR meta.
@@ -215,13 +215,13 @@ export async function finalizeSourceImport(
       rootIdsByPage.set(pageId, irPage.rootIds);
     }
 
-    if (ir.tokens) {
+    if (ir.tokens && tokens) {
       const pageOf = new Map(
         ir.pages.flatMap(({ nodes }, index) =>
           nodes.map(({ id }): [string, string] => [id, pageIds[index]!]),
         ),
       );
-      const steps = bindSourceTokens(doc, mutation, ir.tokens, pageOf);
+      const steps = bindSourceTokens(doc, mutation, ir.tokens, tokens, pageOf);
       if (options.slices) await runStepsInSlices(steps, options.slices);
       else for (const _ of steps);
     }

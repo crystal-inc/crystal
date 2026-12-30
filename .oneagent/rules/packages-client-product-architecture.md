@@ -912,8 +912,8 @@ in a sandboxed frame (`@repo/web-capture/hosts/iframe`), and converts it with
 the task a captured web page uses. A tool brings only an `HtmlDesignFormat`: its
 analytics source and `read(text)`, which answers HTML, the one element that is
 the design (or none for a page) and what it had to drop. Nothing of the input
-ever runs. Paper has no file, so its row asks for what Paper copies, in either
-of two forms. Copy (⌘C) carries the layers themselves, with their names, their
+ever runs. Paper has no file, so its row takes whole files of a connected account (below)
+or what Paper copies, in either of two forms. Copy (⌘C) carries the layers themselves, with their names, their
 tokens' values and their components' source (`paperClipboard`, an undocumented
 format: whatever is not recognised is left out, never refused).
 `paperClipboardToHtml` writes each layer as the element Paper exports for it.
@@ -937,6 +937,24 @@ token's value, so what Crystal draws another way stays a plain value. Text whose
 catalog family Crystal then draws it in (`loadCatalogFonts`), or its boxes would
 come out the wrong width. A picture on a relative path, or whose server allows no other
 origin, cannot be read and is imported without its pixels.
+
+**A connected Paper account** (`paper/importPaperFile`, `features/design-connections`).
+The user signs in at Paper in their browser; the server keeps the tokens and reads
+the files (`designConnections` in `@repo/api-contracts`), and the client only
+ever holds the one-time code of the attempt it started. A server without
+connections, or one out of reach, leaves the row with pasting alone. Paper counts what an
+account reads, so a file is read frame by frame and what was read is kept for
+a retry. The account's limit ends the reading, and the part read by then is
+imported with a notice; a file the account may not edit, or an ended
+connection, fails the import. Each frame is converted on its own
+(`paperFrameToHtml`) and stands where it stood (`joinDesigns`).
+
+**Pasting a design onto the canvas.** `core/recognizeDesign` knows layers copied
+in Paper and HTML written as code; everything else (words of a web page, SVG,
+React code) stays an ordinary paste. `editor/core/operations/pasteDesign` holds
+the place with a frame around the middle of the view (`holdImportPlace`) and
+lands the design there with its shaders and tokens, as one undo step. Deleting
+the frame, or leaving the file, gives it up.
 
 Known gaps. FONTS: `restoreAssets` registers a bundle's fonts, but the editor
 loads fonts by family from its cache / CDN and the product never calls

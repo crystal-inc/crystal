@@ -7,6 +7,7 @@ import {
 } from '@repo/engine/nodes';
 import { moveNodePreservingWorldPosition } from '@repo/engine/operations';
 import type { SourceImportIR } from '@repo/engine/import';
+import type { ProgramDefinition } from '@repo/paint';
 import { computeImageHash } from '@repo/shared';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import {
@@ -725,6 +726,79 @@ describe('placeholder import', () => {
     expect(graph.getAllNodes().size).toBe(0);
     expect(doc.undo.history.undoDepth).toBe(0);
     expect(doc.outboundHeld).toBe(false);
+    await doc.destroy();
+  });
+
+  const width = { kind: 'transform', field: 'width' } as const;
+  const program: ProgramDefinition = {
+    id: 'shader-1',
+    name: 'Shader',
+    role: 'fill',
+    source: 'half4 main(float2 p) { return half4(1); }',
+    inputs: [],
+  };
+  const shared = (): SourceImportIR => ({
+    ...ir(),
+    programs: [program],
+    tokens: {
+      set: 'Paper',
+      tokens: [{ path: 'card', type: 'sizing', source: '80px' }],
+      bindings: [{ nodeId: 'rect-0-0', target: width, path: 'card' }],
+    },
+  });
+
+  it('brings shaders and tokens with the content, all one undo step', async () => {
+    const { doc, page, graph } = await open();
+    const job = await begin(doc, page.id);
+    await job.place(shared(), slices());
+    await job.write(slices(), { hidden: true });
+    job.reveal();
+    const isThere = () => ({
+      node: graph.getNode('rect-0-0')?.components.valueSources?.sources,
+      sets: [...doc.tokenStore.getSets().values()].map(({ name }) => name),
+      program: doc.programs.has('shader-1'),
+    });
+    const all = {
+      node: { 'transform:width': { source: '{card}' } },
+      sets: ['Paper'],
+      program: true,
+    };
+    expect(isThere()).toEqual(all);
+    doc.undo.undo();
+    expect(isThere()).toEqual({ node: undefined, sets: [], program: false });
+    doc.undo.redo();
+    expect(isThere()).toEqual(all);
+    expect(doc.undo.undoStackLength).toBe(1);
+    await doc.destroy();
+  });
+
+  it('puts the middle of all its roots where the middle of its frame was', async () => {
+    const { doc, page, graph } = await open();
+    const job = await beginPlaceholderImport(doc, {
+      label: 'Paste design',
+      pageId: page.id,
+      frame: { x: 100, y: 100, width: 400, height: 300, name: 'Design' },
+      centered: true,
+    });
+    await place(job, slices());
+    job.reveal();
+    const box = (id: string) => graph.getNode(id)!.components.transform;
+    // 1440 wide and a second root 1540 to its right, 400 wide: 1940 in all.
+    expect(box('page')).toMatchObject({ x: 300 - 970, y: 250 - 1000 });
+    expect(box('set')).toMatchObject({ x: 300 - 970 + 1540, y: 250 - 1000 });
+    await doc.destroy();
+  });
+
+  it('leaves no shader or token of an import taken away', async () => {
+    const { doc, page, graph } = await open();
+    const job = await begin(doc, page.id);
+    await job.place(shared(), slices());
+    await job.write(slices(), { hidden: true });
+    job.cancel();
+    expect(graph.getNode('page')).toBeUndefined();
+    expect(doc.tokenStore.getSets().size).toBe(0);
+    expect(doc.programs.has('shader-1')).toBe(false);
+    expect(doc.undo.undoStackLength).toBe(0);
     await doc.destroy();
   });
 });

@@ -109,6 +109,13 @@ rejected before mutation. Resources stay document-owned in the transfer port.
 
 Scene Geometry, the spatial index and the serializer resolve the same component instances. They share one `InstanceTreeMemo` (`SharedEngineContext.instanceTrees`, cleared when the binding rebinds its graph, disposed with the engine): each still resolves against its own view (pinned staged reads, the settled scene, the effective one) and reuses a tree only where its reads answer the same there. Each operation reads through one `instanceTrees.pass()`, so a page-wide sweep remembers only its first reads and leaves the rest of the memo to local work (see the engine README).
 
+A design another tool copied is the product's to recognise and place:
+`ClipboardHandlerOptions.readDesign` is asked while the paste event is handled,
+before anything else in the clipboard is considered, and answers how to place it
+or `null`. Placing takes seconds, so it runs outside the command queue and holds
+up no later command. The handler then selects the design if the selection is
+still the one at the paste, and brings it into view if the view has not moved.
+
 ## Editor chrome
 
 `ChromeProducer` builds a flat, binary chrome state from engine context and transient gesture state. Dedicated collectors cover:

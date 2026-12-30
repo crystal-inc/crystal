@@ -48,15 +48,16 @@ const DEFAULT_IMAGE_SIZE_PX = 400;
 /** Normalised drop / paste payload: produced by detection, consumed by placement. */
 type Payload =
   | { kind: 'internal'; snapshot: InternalClipboardSnapshot }
+  | { kind: 'design'; place: PlaceDesign }
   | { kind: 'svg-text'; text: string }
   | { kind: 'text'; text: string }
   | { kind: 'svg-file'; file: File }
   | { kind: 'image-file'; file: File };
 
-type ExternalPayload = Exclude<Payload, { kind: 'internal' }>;
+type ExternalPayload = Exclude<Payload, { kind: 'internal' | 'design' }>;
 type ExternalPlacement = { node: BaseNode; world: { x: number; y: number } };
 
-const COMMIT_LABEL: Record<Payload['kind'], string> = {
+const COMMIT_LABEL: Record<Exclude<Payload['kind'], 'design'>, string> = {
   internal: 'Paste',
   'svg-text': 'Add SVG',
   text: 'Add text',
@@ -66,9 +67,11 @@ const COMMIT_LABEL: Record<Payload['kind'], string> = {
 
 /**
  * Detect a payload from the OS clipboard items. Order:
- *   1. inline SVG markup pasted as text (text/plain or text/html starting with `<svg…>`)
- *   2. SVG file in the clipboard (image/svg+xml)
- *   3. any other image file
+ *   1. a design the product recognised (`design`)
+ *   2. inline SVG markup pasted as text (text/plain or text/html starting with `<svg…>`)
+ *   3. SVG file in the clipboard (image/svg+xml)
+ *   4. any other image file
+ *   5. text
  *
  * Returns `null` when nothing usable is present: the caller then falls
  * back to the in-memory internal clipboard (canvas-node copy). That
@@ -79,6 +82,7 @@ const COMMIT_LABEL: Record<Payload['kind'], string> = {
  */
 async function detectPaste(
   items: DataTransferItemList,
+  design: Promise<PlaceDesign | null> | null,
 ): Promise<Payload | null> {
   // DataTransferItem objects are only valid during the synchronous part of
   // the paste event dispatch. Once we `await`, the browser invalidates
@@ -110,6 +114,8 @@ async function detectPaste(
   const texts = await Promise.all(
     stringReads.map(async ({ type, read }) => ({ type, text: await read })),
   );
+  const place = await design;
+  if (place) return { kind: 'design', place };
   for (const { text } of texts) {
     if (looksLikeSvgMarkup(text)) return { kind: 'svg-text', text };
   }
@@ -158,7 +164,29 @@ export interface ClipboardTransferPort {
   ): ClipboardPreparedPaste | Promise<ClipboardPreparedPaste>;
 }
 
+/** The system clipboard's text, as the paste event gave it. */
+export interface PastedText {
+  readonly html: string;
+  readonly plain: string;
+}
+
+/**
+ * Places a design recognised in a paste, over time. Answers its root ids, none when it was given
+ * up; reports its own failures. `signal` aborts once the canvas is gone.
+ */
+export type PlaceDesign = (at: {
+  readonly pageId: string;
+  /** Where the design's middle goes, in world units. */
+  readonly center: { readonly x: number; readonly y: number };
+  readonly signal: AbortSignal;
+}) => Promise<readonly string[]>;
+
 export interface ClipboardHandlerOptions {
+  /**
+   * Whether a paste is another tool's design, asked while the paste event is
+   * handled; `null` leaves the paste to the canvas.
+   */
+  readDesign?: (pasted: PastedText) => Promise<PlaceDesign | null> | null;
   clipboardTransfer?: ClipboardTransferPort;
   stageImagePaint?: (file: File) => Promise<ImagePaint>;
   /**
@@ -186,6 +214,7 @@ export class ClipboardHandler extends BaseInputHandler {
   readonly priority = 0;
   private readonly options: ClipboardHandlerOptions;
   private imagePasteRevision = 0;
+  private readonly gone = new AbortController();
 
   private onCopy!: (e: ClipboardEvent) => void;
   private onCut!: (e: ClipboardEvent) => void;
@@ -323,8 +352,9 @@ export class ClipboardHandler extends BaseInputHandler {
       const view = this.visibleWorld(state);
       // OS items expire after dispatch; start capture before command admission waits.
       const items = e.clipboardData?.items;
+      const design = this.readDesign(e.clipboardData);
       const detected = (
-        items ? detectPaste(items) : Promise.resolve(null)
+        items ? detectPaste(items, design) : Promise.resolve(null)
       ).then(
         (payload) => ({ ok: true as const, payload }),
         (error: unknown) => ({ ok: false as const, error }),
@@ -339,6 +369,18 @@ export class ClipboardHandler extends BaseInputHandler {
               const payload: Payload | null =
                 external.payload ?? internalPayload;
               if (!payload) return;
+              if (payload.kind === 'design') {
+                // Not awaited: it takes seconds, and later commands go on.
+                if (state.isEditable())
+                  void this.placeDesign(
+                    payload.place,
+                    world,
+                    view,
+                    generation,
+                    state,
+                  );
+                return;
+              }
               await this.placePayload(
                 payload,
                 world,
@@ -543,8 +585,41 @@ export class ClipboardHandler extends BaseInputHandler {
     }
   }
 
+  private readDesign(
+    data: DataTransfer | null,
+  ): Promise<PlaceDesign | null> | null {
+    if (!data || !this.options.readDesign) return null;
+    return this.options.readDesign({
+      html: data.getData('text/html'),
+      plain: data.getData('text/plain'),
+    });
+  }
+
+  private async placeDesign(
+    place: PlaceDesign,
+    center: { x: number; y: number },
+    view: PasteViewport | undefined,
+    generation: number,
+    pasted: CanvasStateProvider,
+  ): Promise<void> {
+    const pageId = pasted.getActivePageId();
+    const { signal } = this.gone;
+    const ids = await place({ pageId, center, signal });
+    const { state, interactionTasks } = this.context;
+    if (
+      ids.length === 0 ||
+      signal.aborted ||
+      !interactionTasks.isCurrent(generation) ||
+      state.getActivePageId() !== pageId
+    )
+      return;
+    // Whatever the user selected while it was being prepared stays selected.
+    if (isSameSelection(state, pasted)) state.select(nodeSceneTargets(ids));
+    this.revealPasted(state, ids, view, generation);
+  }
+
   private async placePayload(
-    payload: Payload,
+    payload: Exclude<Payload, { kind: 'design' }>,
     world: { x: number; y: number },
     view: PasteViewport | undefined,
     generation: number,
@@ -693,12 +768,29 @@ export class ClipboardHandler extends BaseInputHandler {
   }
 
   destroy(): void {
+    this.gone.abort();
     window.removeEventListener('cut', this.onCut);
     window.removeEventListener('copy', this.onCopy);
     window.removeEventListener('paste', this.onPaste);
     this.context.canvas.removeEventListener('drop', this.onDrop);
     this.context.canvas.removeEventListener('dragover', this.onDragOver);
   }
+}
+
+function isSameSelection(
+  a: CanvasStateProvider,
+  b: CanvasStateProvider,
+): boolean {
+  const [now, before] = [a, b].map((state) => {
+    const selection = selectedNodeIdsEligibility(state.getSelection());
+    return selection.eligible ? selection.values : null;
+  });
+  return (
+    !!now &&
+    !!before &&
+    now.length === before.length &&
+    now.every((id, at) => id === before[at])
+  );
 }
 
 function sameBounds(a: Bounds, b: Bounds): boolean {

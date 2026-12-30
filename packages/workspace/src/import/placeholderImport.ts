@@ -11,7 +11,8 @@
  * From the first content write to the reveal the document's outbound updates
  * are held, so peers never see the content (hidden or not) before it shows.
  *
- * `write` lands the IR's first page with every root hidden; `reveal` puts each
+ * `write` lands the IR's first page with every root hidden, with the shader
+ * definitions and tokens it uses; `reveal` puts each
  * root in its placeholder's place (parent, index, position) and removes the
  * placeholders in one write, so the content appears at once wherever the user
  * left its frame. Roots after the first (component definitions beside a page)
@@ -43,9 +44,15 @@ import {
   liftForeignChildren,
   removeOwnedNodes,
 } from '../operations/removeOwnedNodes';
-import { runStepsInSlices } from '../operations/writeInSlices';
+import { runStepsInSlices, writeInSlices } from '../operations/writeInSlices';
+import { createWorkspaceMutationContext } from '../mutations/WorkspaceMutationContext';
 import { prepareSourceFonts } from '../resources/prepareSourceFonts';
 import { SourceImportValidationError } from './finalizeSourceImport';
+import {
+  bindSourceTokens,
+  writeSourceTokens,
+  type WrittenSourceTokens,
+} from './writeSourceTokens';
 
 /** The place an import holds before its content is known. */
 export interface PlaceholderFrame {
@@ -159,6 +166,31 @@ async function registerResourcesInSlices(
   }
 }
 
+interface Box {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** How far a frame moves for the boxes, the first of them in it, to share its middle. */
+function centering(
+  frame: Box,
+  boxes: readonly Box[],
+): { x: number; y: number } {
+  const [first] = boxes;
+  if (!first) return { x: 0, y: 0 };
+  const along = (at: 'x' | 'y', size: 'width' | 'height') => {
+    let [start, end] = [Infinity, -Infinity];
+    for (const box of boxes) {
+      start = Math.min(start, box[at]);
+      end = Math.max(end, box[at] + box[size]);
+    }
+    return Math.round(frame[size] / 2 - ((start + end) / 2 - first[at]));
+  };
+  return { x: along('x', 'width'), y: along('y', 'height') };
+}
+
 /** Run every step even after one throws; rethrow the first failure. */
 function runAll(steps: readonly (() => unknown)[]): void {
   let failure: { error: unknown } | null = null;
@@ -178,6 +210,8 @@ export async function beginPlaceholderImport(
     readonly label: string;
     readonly pageId: string;
     readonly frame: PlaceholderFrame;
+    /** The content's middle goes where the frame's was, not its top left corner. */
+    readonly centered?: boolean;
   },
 ): Promise<PlaceholderImport> {
   const page = doc.getPage(options.pageId);
@@ -198,6 +232,9 @@ export async function beginPlaceholderImport(
   };
   const holdings: Holding[] = [];
   let content: readonly BaseNode[] = [];
+  let source: SourceImportIR | null = null;
+  /** Takes back the shader definitions and tokens the content brought. */
+  let removeShared: (() => void) | null = null;
   // The content is the held action's alone until it shows: what the user
   // does to it meanwhile (deleting a hidden root from the layers panel) never
   // enters their history, so undo cannot bring back a root never shown.
@@ -255,6 +292,7 @@ export async function beginPlaceholderImport(
         frames.write(() =>
           removeOwnedNodes(graph, new Set(content.map((node) => node.id))),
         );
+        if (removeShared) doc.writeOutsideHistory(removeShared);
         removed = true;
       },
       // Content that could not be taken back lands, for undo to take back.
@@ -312,8 +350,16 @@ export async function beginPlaceholderImport(
       ...nodes.filter((node) => node.parentId === null && node !== lead),
     ];
     const anchor = roots[0]?.components.transform;
+    const own = graph.getNode(first)!.components.transform;
+    const shift = options.centered
+      ? centering(
+          own,
+          roots.map((root) => root.components.transform),
+        )
+      : { x: 0, y: 0 };
     // Roots and further frames land on the page: the frame's world place.
-    const held = getWorldTransform(graph, first);
+    const at = getWorldTransform(graph, first);
+    const held = { x: at.x + shift.x, y: at.y + shift.y };
     const landed = new Map<string, BaseNode>();
     const more: BaseNode[] = [];
     roots.forEach((root, index) => {
@@ -351,6 +397,8 @@ export async function beginPlaceholderImport(
     if (size)
       frames.write(() =>
         graph.updateComponent(first, 'transform', {
+          x: own.x + shift.x,
+          y: own.y + shift.y,
           width: size.width,
           height: size.height,
         }),
@@ -360,6 +408,7 @@ export async function beginPlaceholderImport(
       watch(more.map((frame) => frame.id));
     }
     content = nodes.map((node) => landed.get(node.id) ?? node);
+    source = ir;
     // A canvas takes the frames in before anything lands behind them, so a
     // landing opened next never counts them as its own.
     await turnOf(slices)();
@@ -392,6 +441,7 @@ export async function beginPlaceholderImport(
     );
     const turn = turnOf(slices);
     await turn();
+    const tokens = writeShared();
     await insertNodeForestInSlices(graph, nodes, {
       ...slices,
       write: (slice) =>
@@ -401,6 +451,55 @@ export async function beginPlaceholderImport(
         }),
       yield: turn,
     });
+    if (tokens) await bindContent(tokens, slices, turn);
+  };
+
+  /** What the content refers to but the document keeps for every page. */
+  const writeShared = (): WrittenSourceTokens | undefined => {
+    let tokens: WrittenSourceTokens | undefined;
+    action.write(() => {
+      const added = (source?.programs ?? []).filter(
+        ({ id }) => !doc.programs.has(id),
+      );
+      // Set first: a refusal below still takes back what was written before it.
+      removeShared = () => {
+        tokens?.remove();
+        for (const { id } of added) doc.programs.remove(id);
+      };
+      for (const program of added) doc.programs.upsert(program);
+      if (source?.tokens)
+        tokens = writeSourceTokens(doc.tokenStore, source.tokens);
+    });
+    return tokens;
+  };
+
+  const bindContent = async (
+    tokens: WrittenSourceTokens,
+    slices: ForestInsertSlices,
+    turn: () => Promise<void>,
+  ) => {
+    const mutation = createWorkspaceMutationContext(doc);
+    try {
+      const steps = bindSourceTokens(
+        doc,
+        mutation.context,
+        source!.tokens!,
+        tokens,
+        new Map(content.map((node) => [node.id, page.id])),
+      );
+      await turn();
+      await writeInSlices(
+        { budgetMs: slices.budgetMs, yield: turn, write: action.write },
+        (more) => {
+          let done: boolean | undefined;
+          do done = steps.next().done;
+          while (!done && more());
+          return !done;
+        },
+      );
+    } finally {
+      mutation.close();
+    }
   };
 
   const hideWrittenRoots = () => {
