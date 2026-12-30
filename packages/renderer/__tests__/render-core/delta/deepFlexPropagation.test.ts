@@ -376,6 +376,91 @@ it('sends, of the layout around a change, only the children it moves', () => {
   }
 });
 
+it('lays out a child again when its parent stops deciding its height', () => {
+  const graph = createStandaloneSceneGraph();
+  const localScene = new LocalScene(graph);
+  const serializer = new DeltaSerializerV2(graph, localScene);
+  const pool = new DecodedPoolV2();
+  const row = {
+    ...DEFAULT_FLEX_LAYOUT,
+    direction: 'horizontal' as const,
+    padding: { top: 0, right: 0, bottom: 0, left: 0 },
+  };
+  graph.batchUpdate(() => {
+    graph.addNode({
+      ...createTestNode('frame', {
+        transform: { width: 100, height: 60 },
+        children: {
+          clipContent: false,
+          flexLayout: {
+            ...row,
+            sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          },
+        },
+      }),
+      id: 'row',
+    });
+    graph.addNode(
+      {
+        ...createTestNode('frame', {
+          transform: { width: 100, height: 60 },
+          children: {
+            clipContent: false,
+            flexLayout: {
+              ...row,
+              sizing: { horizontal: 'hug', vertical: 'hug' },
+            },
+          },
+          layoutChild: {
+            ...DEFAULT_FLEX_ITEM_LAYOUT,
+            sizing: { horizontal: 'fill', vertical: 'fill' },
+          },
+        }),
+        id: 'card',
+      },
+      'row',
+    );
+    graph.addNode(
+      {
+        ...createTestNode('rect', { transform: { width: 10, height: 20 } }),
+        id: 'content',
+      },
+      'card',
+    );
+  });
+  const wrap = (on: boolean) => ({
+    ...graph.getNode('row')!.components.children!,
+    flexLayout: {
+      ...graph.getNode('row')!.components.children!.flexLayout!,
+      wrap: on,
+    },
+  });
+  const cardAfter = (changed: string) => {
+    applyDeltaV2ToPool(
+      pool,
+      serializer.serializeIncremental(new Set([changed])),
+    );
+    return pool.get(serializer.internedId('card')!);
+  };
+  try {
+    materializeSceneGeometry(graph, [...graph.getAllNodes().keys()]);
+    applyDeltaV2ToPool(pool, serializer.serializeBulk());
+    const owner = localScene.forOwner(Symbol('preview'));
+    // A row that wraps leaves the height of its children to their content.
+    owner.overrideNode('row', { children: wrap(true) });
+    expect(cardAfter('row')).toMatchObject({ h: 20 });
+    owner.clear();
+    expect(cardAfter('row')).toMatchObject({ h: 60 });
+    graph.updateComponent('row', 'children', wrap(true));
+    expect(cardAfter('row')).toMatchObject({ h: 20 });
+    graph.updateComponent('row', 'children', wrap(false));
+    expect(cardAfter('row')).toMatchObject({ h: 60 });
+  } finally {
+    serializer.dispose();
+    graph.destroy();
+  }
+});
+
 it('sends, of a list previewed in another order, only the children that move', () => {
   const { graph, localScene, serializer } = buildList(40);
   const owner = localScene.forOwner(Symbol('preview'));
