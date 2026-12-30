@@ -1,3 +1,4 @@
+import { notifyManager } from '@tanstack/react-query';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
@@ -6,6 +7,9 @@ import type { AgentCatalog, AgentModelSummary } from '@repo/api-contracts';
 import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { renderWithProductData } from '../../_test-utils';
+
+// An answer reaches the picker with it, not on a timer that a busy machine fires late.
+notifyManager.setScheduler(queueMicrotask);
 
 const connectAgent = vi.fn();
 const connectProvider = vi.fn();
