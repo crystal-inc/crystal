@@ -175,6 +175,7 @@ function program(
       type: 'number',
       default: value,
       ...range,
+      step: stepIn(range),
     });
     return own;
   };
@@ -247,6 +248,11 @@ function program(
     id: `shader-${programSourceHash(definition)}`,
   });
   return checked.ok ? checked.value : null;
+}
+
+/** About a hundredth of the range, so a setting is as fine as it is in Paper; at most a whole. */
+function stepIn({ min = 0, max = 1 }: Pick<ProgramInputSpec, 'min' | 'max'>) {
+  return Math.min(1, 10 ** Math.floor(Math.log10((max - min) / 100)));
 }
 
 /** Paper's code gives no limits, so a setting reaches as far again as it is set now. */

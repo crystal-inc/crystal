@@ -53,6 +53,16 @@ describe('ProgramInputs', () => {
     expect(onChange).toHaveBeenLastCalledWith(spec, 100);
   });
 
+  it('takes a fraction for a knob with a narrow range and no step', async () => {
+    const speed = numberSpec({ min: 0, max: 2, step: undefined, default: 0 });
+    const { user, onChange } = await show([speed], { amount: 0 });
+    const input = screen.getByLabelText('Amount');
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '0.2{Enter}');
+    expect(onChange).toHaveBeenLastCalledWith(speed, 0.2);
+  });
+
   it('emits a boolean from a toggle and shows mixed state', async () => {
     const spec: ProgramInputSpec = {
       name: 'on',

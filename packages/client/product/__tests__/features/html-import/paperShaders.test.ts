@@ -100,7 +100,7 @@ it.each(DRAWN)('holds %s still at speed 0, and lets it be started', (name) => {
   // Some never move, at any speed.
   expect(speed !== undefined).toBe(/\btime\b/.test(program.source));
   if (!speed) return;
-  expect(speed).toMatchObject({ default: 0, min: 0, max: 2 });
+  expect(speed).toMatchObject({ default: 0, min: 0, max: 2, step: 0.01 });
   expect(programMoves(program)({ speed: 1 })).toBe(true);
 });
 

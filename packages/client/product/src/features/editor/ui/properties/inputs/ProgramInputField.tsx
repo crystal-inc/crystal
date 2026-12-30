@@ -44,6 +44,11 @@ function decimalsOf(...values: readonly (number | undefined)[]): number {
   return Math.min(decimals, MAX_SHOWN_DECIMALS);
 }
 
+/** The knob's own step; without one, a range as narrow as 0 to 1 still has values to pick from. */
+function stepOf({ step, min = 0, max = 0 }: ProgramInputSpec): number {
+  return step ?? (max - min <= 2 ? 0.01 : 1);
+}
+
 function toRgba(value: readonly number[]): RGBA {
   return {
     r: value[0] ?? 0,
@@ -130,9 +135,9 @@ function renderBare(
             suffix={spec.unit || undefined}
             min={spec.min}
             max={spec.max}
-            step={spec.step}
+            step={stepOf(spec)}
             precision={decimalsOf(
-              spec.step,
+              stepOf(spec),
               typeof value === 'number' ? value : undefined,
             )}
             readOnly={disabled}
