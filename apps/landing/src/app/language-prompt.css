@@ -1,0 +1,129 @@
+/* ——— The way back to English (language-prompt.tsx): an editor panel in the
+   bottom right corner, under the header's layer. It comes in once the page
+   has arrived (entrance.css), hidden until then so that it takes no press
+   meant for the page under it, and leaves at once. */
+
+.language-prompt {
+  position: fixed;
+  z-index: 30;
+  right: 20px;
+  bottom: 20px;
+  display: none;
+  width: 296px;
+  padding: 16px;
+  border: 1px solid var(--editor-edge);
+  border-radius: 18px;
+  background: var(--editor-surface);
+  box-shadow: var(--editor-panel-shadow);
+  color: var(--color-ink);
+  font-size: 14px;
+  line-height: 20px;
+  letter-spacing: -0.01em;
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(8px);
+  transition: 150ms var(--motion-out) allow-discrete;
+  transition-property: opacity, transform, visibility, display;
+}
+
+.language-prompt[data-open] {
+  display: block;
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+  transition-duration: 400ms;
+  transition-delay: 900ms;
+}
+
+@starting-style {
+  .language-prompt[data-open] {
+    visibility: hidden;
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.language-prompt p {
+  margin: 0;
+}
+
+/* Beside the close button, not under it. */
+.language-prompt-title {
+  padding-right: 28px;
+  font-weight: 500;
+}
+
+.language-prompt-lead {
+  color: #6b6b74;
+}
+
+.language-prompt-action {
+  display: flex;
+  width: 100%;
+  height: 36px;
+  margin-top: 14px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  color: #ffffff;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.language-prompt-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 999px;
+  color: #6b6b74;
+  cursor: pointer;
+  transition: color 150ms ease;
+}
+
+.language-prompt-close svg {
+  width: 16px;
+  height: 16px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .language-prompt-close:hover {
+    color: var(--color-ink);
+  }
+}
+
+.language-prompt-close:active {
+  color: var(--color-ink);
+}
+
+@media (max-width: 640px) {
+  .language-prompt {
+    right: 16px;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    left: 16px;
+    width: auto;
+  }
+
+  /* Sized for a finger. */
+  .language-prompt-action {
+    height: 44px;
+  }
+
+  .language-prompt-close {
+    top: 4px;
+    right: 4px;
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .language-prompt,
+  .language-prompt[data-open] {
+    transform: none;
+    transition-property: opacity, visibility, display;
+  }
+}

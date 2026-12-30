@@ -46,6 +46,7 @@ mod placeholder;
 mod tile;
 
 use adjust::build_tone_color_filter;
+pub(crate) use adjust::toned;
 use crop::crop_src_rect;
 use placeholder::draw_placeholder;
 use tile::{tile_period, tile_shader};
@@ -191,11 +192,41 @@ fn fit_dst(fit: ImageFit, box_w: f32, box_h: f32, img_w: f32, img_h: f32) -> Rec
     }
 }
 
+/// The LOCAL rect the WHOLE source of `image` lands on in a `w × h` box, for a
+/// host that places the picture itself and clips it to the box (the PDF
+/// export). `None` for a tile, which shows the source once per `tile_size`.
+pub(crate) fn source_rect(
+    image: &ImageRef,
+    (w, h): (f32, f32),
+    native: (u32, u32),
+) -> Option<Rect> {
+    let native = (native.0 as f32, native.1 as f32);
+    match image.fit {
+        ImageFit::Tile => None,
+        ImageFit::Crop => {
+            let part = crop_src_rect(native, image.crop);
+            let (sx, sy) = (w / part.width(), h / part.height());
+            Some(Rect::from_xywh(
+                -part.left * sx,
+                -part.top * sy,
+                native.0 * sx,
+                native.1 * sy,
+            ))
+        }
+        fit => Some(fit_dst(fit, w, h, native.0, native.1)),
+    }
+}
+
+/// The LOCAL size of one tile of `image` (`tile_period`).
+pub(crate) fn tile_size(image: &ImageRef, native: (u32, u32)) -> (f32, f32) {
+    tile_period(native, image.tile_scale)
+}
+
 /// Whether the node needs the rounded-silhouette clip (TS parity: `needsMask`).
 /// Cover ALWAYS clips (it overflows the box); any positive corner radius clips.
 /// `crop` and `tile` map/repeat exactly into the box (no overflow), so they need
 /// the clip only for rounded corners: same as `fill`.
-fn needs_mask(fit: ImageFit, corner_radius: [f32; 4]) -> bool {
+pub(crate) fn needs_mask(fit: ImageFit, corner_radius: [f32; 4]) -> bool {
     matches!(fit, ImageFit::Cover) || corner_radius.iter().any(|&r| r > 0.0)
 }
 
@@ -317,7 +348,8 @@ fn draw_image_impl(canvas: &Canvas, draw: &ImageDraw<'_>, blend_mode: Option<Ble
         // CROP (P3): sample a source sub-rect (from the crop transform) into the
         // whole box, like cover, but the region is author-selected, not centred.
         ImageFit::Crop => {
-            let src = crop_src_rect(image, image_ref.crop);
+            let texels = (image.width() as f32, image.height() as f32);
+            let src = crop_src_rect(texels, image_ref.crop);
             let dst = Rect::from_wh(eff.w, eff.h);
             let drawn = detail.is_some_and(|provider| {
                 detail::draw_from_detail(

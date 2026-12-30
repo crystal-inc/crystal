@@ -1,5 +1,5 @@
 use super::assets::AssetEntry;
-use super::raster_prep::{Prepared, RasterPrep, Target};
+use super::raster_prep::{Prepared, RasterPrep, ReducedDecode, Target};
 use super::resources::pinned_assets::AssetRegistration;
 use crate::render::images::AssetFootprint;
 use skia_safe::{gpu, Data, Image};
@@ -89,23 +89,6 @@ pub(super) enum UploadOutcome {
     Deferred,
 }
 
-/// Materialize `cpu_source` by decoding the registration
-/// (`raster_prep::decode`, bumping the decode counter), for a PDF export that
-/// embeds the full source. `true` when the raster is (now) resident; `false`
-/// when the bytes are malformed. A no-op returning `true` when already
-/// materialized.
-pub(super) fn ensure_cpu_source(entry: &mut AssetEntry) -> bool {
-    if entry.cpu_source.is_some() {
-        return true;
-    }
-    crate::metrics::bump_image_decodes();
-    let Some(decoded) = super::raster_prep::decode(&entry.registration) else {
-        return false; // malformed: retried next frame
-    };
-    entry.set_cpu_source(Some(decoded));
-    true
-}
-
 /// The raster an EXPORT paints `registration` with, sized `target` against the
 /// registration's `header` dimensions (see `images::export_raster_target`), and
 /// the source's decoded native size. `None` when the source does not decode.
@@ -113,6 +96,8 @@ pub(super) fn ensure_cpu_source(entry: &mut AssetEntry) -> bool {
 /// Only what the export needs survives: a pixel registration is read in place
 /// rather than copied, an encoded one is decoded and dropped, and either is
 /// brought down to `target` by `raster_prep::downsample`, as the canvas does.
+/// `reduced` is the decode at a fraction of the size that is enough for
+/// `target`, when the source has one; a photo it cannot read is decoded whole.
 ///
 /// A decoder that applies an orientation the header did not state swaps the
 /// axes; the target swaps with them.
@@ -120,6 +105,7 @@ pub(super) fn export_raster(
     registration: &AssetRegistration,
     header: (u32, u32),
     target: (u32, u32),
+    reduced: Option<ReducedDecode>,
 ) -> Option<(Image, (u32, u32))> {
     if let Some((pixels, width, height)) = registration.rgba_source() {
         if (width, height) == target {
@@ -148,6 +134,13 @@ pub(super) fn export_raster(
         return Some((raster, (width, height)));
     }
     crate::metrics::bump_image_decodes();
+    if let Some(reduced) = reduced {
+        let (native, target) = (reduced.native, reduced.upload);
+        if let Some(decoded) = reduced.run() {
+            let raster = super::raster_prep::downsample(&decoded, target)?;
+            return Some((raster, native));
+        }
+    }
     let decoded = super::raster_prep::decode(registration)?;
     let native = (decoded.width() as u32, decoded.height() as u32);
     let target = if native == header {

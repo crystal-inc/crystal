@@ -117,7 +117,10 @@ function acquireRuntime({
   hosted?.scope.signal.addEventListener('abort', retire, { once: true });
   const value: WorkspacePreviewRuntime = {
     policy: passive ? 'hosted-passive' : undefined,
-    scopeKey: context.scopeKey ?? hosted?.scope.key,
+    scopeKey: JSON.stringify([
+      context.scopeKey ?? hosted?.scope.key ?? null,
+      crypto.randomUUID(),
+    ]),
     origin: context.origin,
     assertActive,
     repository: catalog.previews,

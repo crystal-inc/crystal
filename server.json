@@ -1,0 +1,12 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.crystal-inc/crystal",
+  "title": "Crystal",
+  "description": "Edit and render designs with local agents in Crystal for Mac. Keep the app open and signed in.",
+  "repository": {
+    "url": "https://github.com/crystal-inc/crystal",
+    "source": "github"
+  },
+  "version": "1.0.14",
+  "websiteUrl": "https://crystal.design/docs/agents/connect-your-agent"
+}

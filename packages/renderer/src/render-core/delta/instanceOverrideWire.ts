@@ -26,7 +26,7 @@ import { encodeBaseSections, measureBaseSections } from './encodeBaseSections';
 import { instanceComponentPropsSection } from './componentPropsWire';
 import { coreBlendMode } from './coreBlendWire';
 import { resolveInstanceWireDependency, variantRef } from './nodeWireIdentity';
-import { assertU16Count } from './encodeSections';
+import { assertU16Count, carriedList } from './encodeSections';
 import type { ComponentWireResolution } from './componentWireResolution';
 import {
   projectInstanceLayoutNode,
@@ -500,7 +500,7 @@ export function measureInstanceOverrides(
 ): number {
   return (
     INSTANCE_OVERRIDE_HEADER_SIZE +
-    overrides.records.reduce(
+    carriedList(overrides.records, 'overrides').reduce(
       (size, record) =>
         size +
         INSTANCE_OVERRIDE_RECORD_SIZE +
@@ -517,6 +517,7 @@ export function encodeInstanceOverrides(
   overrides: FlatInstanceOverrides,
   registry: DeltaWireRegistry,
 ): number {
+  const records = carriedList(overrides.records, 'overrides');
   view.setUint32(
     off + INSTANCE_OVERRIDE_HEADER_OFFSETS.hashHigh,
     overrides.hashHigh,
@@ -529,11 +530,11 @@ export function encodeInstanceOverrides(
   );
   view.setUint16(
     off + INSTANCE_OVERRIDE_HEADER_OFFSETS.count,
-    assertU16Count(overrides.records.length, 'instance override'),
+    records.length,
     true,
   );
   off += INSTANCE_OVERRIDE_HEADER_SIZE;
-  for (const record of overrides.records) {
+  for (const record of records) {
     view.setUint32(
       off + INSTANCE_OVERRIDE_RECORD_OFFSETS.sourceId,
       record.sourceId,

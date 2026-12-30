@@ -81,12 +81,6 @@ function decodeGeometry(
   return { subPaths, fillRule: evenodd ? 'evenodd' : 'nonzero' };
 }
 
-// v1 walker assumption: segments are authored in chain order, each subpath
-// starts at the first unwalked segment, and the next segment is found by
-// matching seg.end → next.start. Branching or reverse-order segments will
-// be chopped into separate subpaths: visually correct edges, possibly
-// wrong closure.
-//
 // Figma semantics: tangentStart is the handle vector AT the start vertex
 // pointing into the curve (engine: handleOut on that vertex). tangentEnd
 // is the handle vector AT the end vertex pointing into the curve (engine:
@@ -103,12 +97,37 @@ function buildSubPaths(vertices: Vertex[], segments: Segment[]): SubPath[] {
   if (validSegments.length === 0) return [];
 
   const used = new Set<number>();
-  const segsByStart = new Map<number, number[]>();
+  const adjacent = new Map<number, { edges: number[]; cursor: number }>();
   validSegments.forEach((seg, i) => {
-    const list = segsByStart.get(seg.start) ?? [];
-    list.push(i);
-    segsByStart.set(seg.start, list);
+    for (const vertex of [seg.start, seg.end]) {
+      const entry = adjacent.get(vertex);
+      if (entry) entry.edges.push(i);
+      else adjacent.set(vertex, { edges: [i], cursor: 0 });
+    }
   });
+
+  const forwardOnly = new Set<number>();
+  for (const [vertex, { edges }] of adjacent) {
+    if (edges.length !== 2) forwardOnly.add(vertex);
+  }
+  for (const vertex of forwardOnly) {
+    for (const index of adjacent.get(vertex)!.edges) {
+      const { start, end } = validSegments[index];
+      forwardOnly.add(start);
+      forwardOnly.add(end);
+    }
+  }
+
+  function nextSegment(vertex: number): number | undefined {
+    const entry = adjacent.get(vertex)!;
+    const { edges } = entry;
+    while (entry.cursor < edges.length) {
+      const index = edges[entry.cursor++];
+      if (used.has(index)) continue;
+      if (!forwardOnly.has(vertex) || validSegments[index].start === vertex)
+        return index;
+    }
+  }
 
   const result: SubPath[] = [];
 
@@ -117,33 +136,34 @@ function buildSubPaths(vertices: Vertex[], segments: Segment[]): SubPath[] {
 
     const chain: PathVertex[] = [];
     const firstVertex = validSegments[seed].start;
+    let start = firstVertex;
     let segIdx = seed;
     let pendingHandleIn: { x: number; y: number } | null = null;
 
     while (true) {
       const seg = validSegments[segIdx];
       used.add(segIdx);
-      const v = vertices[seg.start];
+      const reversed = seg.start !== start;
+      const end = reversed ? seg.start : seg.end;
+      const v = vertices[start];
       chain.push({
         x: v.x,
         y: v.y,
         handleIn: pendingHandleIn,
-        handleOut: seg.tangentStart ?? null,
+        handleOut: (reversed ? seg.tangentEnd : seg.tangentStart) ?? null,
         vertexType: 'asymmetric',
       });
-      pendingHandleIn = seg.tangentEnd ?? null;
+      pendingHandleIn = (reversed ? seg.tangentStart : seg.tangentEnd) ?? null;
 
-      if (seg.end === firstVertex) {
+      if (end === firstVertex) {
         chain[0].handleIn = pendingHandleIn;
         result.push({ vertices: chain, closed: true });
         break;
       }
 
-      const candidates = (segsByStart.get(seg.end) ?? []).filter(
-        (i) => !used.has(i),
-      );
-      if (candidates.length === 0) {
-        const endV = vertices[seg.end];
+      const next = nextSegment(end);
+      if (next === undefined) {
+        const endV = vertices[end];
         chain.push({
           x: endV.x,
           y: endV.y,
@@ -154,7 +174,8 @@ function buildSubPaths(vertices: Vertex[], segments: Segment[]): SubPath[] {
         result.push({ vertices: chain, closed: false });
         break;
       }
-      segIdx = candidates[0];
+      start = end;
+      segIdx = next;
     }
   }
 

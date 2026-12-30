@@ -10,6 +10,10 @@
 
 import * as Y from 'yjs';
 import type { NodePlacement } from './nodePlacement';
+import {
+  readStoredLayoutGrids,
+  readStoredLayoutGridOverrides,
+} from './compatibility/layoutGrids/index';
 import type {
   AppearanceComponent,
   EndpointComponent,
@@ -22,7 +26,6 @@ import type {
   ExportSettingsComponent,
   FillComponent,
   ImageComponent,
-  LayoutGridComponent,
   NodeComponents,
   NodeType,
   PathComponent,
@@ -301,11 +304,13 @@ const COMPONENT_READERS: ComponentReaders = {
   layoutGrids: (yNode) =>
     yNode.has(LAYOUT_GRIDS_PRESENT)
       ? {
-          grids: readKeyedRows(
-            yNode,
-            LAYOUT_GRID_ROW_PREFIX,
-            LAYOUT_GRID_ORDER_PREFIX,
-          ) as LayoutGridComponent['grids'],
+          grids: readStoredLayoutGrids(
+            readKeyedRows(
+              yNode,
+              LAYOUT_GRID_ROW_PREFIX,
+              LAYOUT_GRID_ORDER_PREFIX,
+            ),
+          ),
         }
       : ABSENT,
   fills: (yNode) => readFills(yNode) ?? ABSENT,
@@ -420,7 +425,9 @@ const COMPONENT_READERS: ComponentReaders = {
       : ABSENT,
   instanceOverrides: (yNode) => {
     const properties = readInstanceOverrideProperties(yNode);
-    return properties === undefined ? ABSENT : { properties };
+    return properties === undefined
+      ? ABSENT
+      : { properties: readStoredLayoutGridOverrides(properties) };
   },
   componentPropertyDefs: (yNode) =>
     hasComponentPropertyDefs(yNode) ? readComponentPropertyDefs(yNode) : ABSENT,

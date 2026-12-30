@@ -30,6 +30,7 @@ import {
   observationState,
   runAction,
   type Action,
+  type Edit,
   type World,
 } from './_compactWorlds';
 
@@ -161,6 +162,45 @@ describe('CompactSceneGraph ≡ SceneGraph (differential)', () => {
     // The documented differences are rare; nearly every run compares fully.
     expect(outcomes.compared).toBeGreaterThan(outcomes.intendedDifference * 10);
   }, 600_000);
+});
+
+describe('pinned counterexamples', () => {
+  // One undo entry whose writes leave nothing: undo passes over it and takes
+  // back the layer, on both stores. Found by the property above.
+  it.each<{ name: string; set: Edit; clear: Edit }>([
+    {
+      name: 'theme override',
+      set: { kind: 'themeOverride', target: 0, mode: 'm1' },
+      clear: { kind: 'themeOverride', target: 0, mode: null },
+    },
+    {
+      name: 'value source',
+      set: { kind: 'valueSource', target: 0, path: 'a' },
+      clear: { kind: 'valueSource', target: 0, path: null },
+    },
+  ])('undoes past a $name set and cleared in one entry', ({ set, clear }) => {
+    const add: Action = {
+      kind: 'local',
+      edit: {
+        kind: 'add',
+        id: '0',
+        type: 'rect',
+        parent: null,
+        index: null,
+        fill: false,
+      },
+    };
+    runScenario([
+      add,
+      { kind: 'sync' },
+      { kind: 'local', edit: set },
+      { kind: 'burst', edit: clear },
+      { kind: 'undo' },
+      { kind: 'redo' },
+      { kind: 'sync' },
+      { kind: 'undo' },
+    ]);
+  });
 });
 
 describe('differential harness sanity', () => {

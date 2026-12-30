@@ -5,11 +5,13 @@ use std::ops::Index;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
+use skia_safe::codec::EncodedOrigin;
 use skia_safe::Image;
 
 use crate::scene::versioned::{PinRegistry, ScenePin, VersionHistory};
 
 use super::super::assets::AssetEntry;
+use super::super::raster_prep::ReducedDecode;
 
 pub(crate) enum AssetSource {
     Encoded(Arc<[u8]>),
@@ -41,21 +43,16 @@ fn next_serial() -> u64 {
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
-pub(crate) enum AssetExportSnapshot {
-    Missing,
-    Added,
-    ResourceBytes,
-}
-
 /// What a raster export's materialization of one asset came to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RasterAssetSnapshot {
     /// No registration, unreadable metadata, or bytes that do not decode: the
     /// occurrence paints the placeholder, exactly as an unregistered asset does.
     Missing,
-    /// A registration whose preparation cannot fit what is left of the budget,
-    /// even at the size the export draws it: refused before any decode, painted
-    /// as the placeholder and reported by the caller.
+    /// A registration that cannot be prepared within `MAX_EXPORT_DECODE_BYTES`,
+    /// or whose raster does not fit what is left of the budget at the size the
+    /// export draws it: refused before any decode, painted as the placeholder
+    /// and reported by the caller.
     Omitted,
     /// Materialized at the export's size; `retained` bytes were charged.
     Added { retained: usize },
@@ -119,27 +116,47 @@ impl AssetRegistration {
         }
     }
 
-    fn export_working_bytes(&self) -> Option<usize> {
-        let (width, height) = self.pixel_dimensions()?;
-        let rgba = usize::try_from(width)
-            .ok()?
-            .checked_mul(usize::try_from(height).ok()?)?
-            .checked_mul(4)?;
-        match &self.source {
-            // `Data::new_copy` retains one encoded copy while decode and
-            // `make_non_texture_image` may overlap decoded + raster backings.
-            AssetSource::Encoded(bytes) => bytes.len().checked_add(rgba.checked_mul(3)?),
-            AssetSource::Rgba { pixels, .. } if pixels.len() == rgba => pixels.len().checked_mul(2),
-            AssetSource::Rgba { .. } => None,
+    /// The file and how its pixels lie, when every PDF reader shows it as the
+    /// canvas does (`is_plain_jpeg`).
+    pub(crate) fn plain_jpeg(&self) -> Option<(Arc<[u8]>, EncodedOrigin)> {
+        let AssetSource::Encoded(bytes) = &self.source else {
+            return None;
+        };
+        if !crate::export::pdf::is_plain_jpeg(bytes) {
+            return None;
+        }
+        let codec = skia_safe::Codec::from_data(skia_safe::Data::new_copy(bytes))?;
+        Some((bytes.clone(), codec.origin()))
+    }
+
+    /// This source at the size an export draws it: `footprint` is the largest
+    /// device size any occurrence paints its whole source at (see
+    /// `images::image_source_device_footprint`), and the raster is never above
+    /// native.
+    ///
+    /// Admission happens from the registration's metadata BEFORE any decode. The
+    /// raster must fit `room`, the bytes its caller has left for it. The decode
+    /// is gone before the next image, so it is held to a limit of its own and
+    /// how many images came before does not count.
+    pub(crate) fn export_raster_at(&self, footprint: (f32, f32), room: usize) -> ExportRaster {
+        let Some((native, target, plan)) = self.pixel_dimensions().and_then(|native| {
+            let target = crate::render::images::export_raster_target(footprint, native)?;
+            Some((native, target, self.export_raster_plan(target)?))
+        }) else {
+            return ExportRaster::Missing;
+        };
+        if plan.working > MAX_EXPORT_DECODE_BYTES || plan.retained > room {
+            return ExportRaster::Omitted;
+        }
+        match super::super::raster::export_raster(self, native, target, plan.reduced) {
+            Some((image, native)) => ExportRaster::Ready { image, native },
+            None => ExportRaster::Missing,
         }
     }
 
-    /// The bytes a raster export spends preparing this source at `target`
-    /// pixels (see `raster::export_raster`): `(peak, retained)`. `peak` is what
-    /// is alive at once while it is prepared and must fit what is left of the
-    /// budget; `retained` is the raster the export keeps, charged until it ends.
-    /// Everything but the retained raster is released before the next asset.
-    fn export_raster_bytes(&self, target: (u32, u32)) -> Option<(usize, usize)> {
+    /// How a raster export brings this source to `target` pixels
+    /// (`raster::export_raster`), known before anything is decoded.
+    fn export_raster_plan(&self, target: (u32, u32)) -> Option<ExportRasterPlan> {
         let (width, height) = self.pixel_dimensions()?;
         let rgba = |w: u32, h: u32| {
             usize::try_from(w)
@@ -149,27 +166,67 @@ impl AssetRegistration {
         };
         let native = rgba(width, height)?;
         let retained = rgba(target.0, target.1)?;
-        let peak = match &self.source {
-            // The decode (`raster_prep::decode`): the copy of the encoded
-            // bytes it reads and the one raster it decodes into, which stays
-            // the source. Then the halving chain, under a third of it, and the
-            // retained raster.
-            AssetSource::Encoded(bytes) => bytes
-                .len()
-                .checked_add(native)?
-                .checked_add(native / 3)?
-                .checked_add(retained)?,
+        let mut reduced = None;
+        let working = match &self.source {
+            // The copy of the encoded bytes the decoder reads and the raster it
+            // decodes into, then the halving chain, under a third of that one.
+            // A reduced decode copies its pixels once.
+            AssetSource::Encoded(bytes) => {
+                // A photo stored turned is drawn at the target turned with it.
+                reduced = ReducedDecode::of(self, |native| {
+                    Some(if native == (width, height) {
+                        target
+                    } else {
+                        (target.1, target.0)
+                    })
+                });
+                let decoded = match &reduced {
+                    Some(reduced) => reduced.pixel_bytes().checked_mul(2)?,
+                    None => native.checked_add(native / 3)?,
+                };
+                bytes.len().checked_add(decoded)?
+            }
             AssetSource::Rgba { pixels, .. } if pixels.len() != native => return None,
             // The registration's pixels are read in place; at native size the
             // raster is one copy of them.
-            AssetSource::Rgba { .. } if (width, height) == target => native,
+            AssetSource::Rgba { .. } if (width, height) == target => 0,
             // Read in place, then the halving chain: the first step (a quarter
             // of the source) is the largest, and two steps are alive at once.
-            AssetSource::Rgba { .. } => (native / 2).checked_add(retained)?,
+            AssetSource::Rgba { .. } => native / 2,
         };
-        Some((peak, retained))
+        Some(ExportRasterPlan {
+            working,
+            retained,
+            reduced,
+        })
     }
 }
+
+/// What `export_raster_at` answers: `RasterAssetSnapshot`, with the raster.
+pub(crate) enum ExportRaster {
+    Missing,
+    Omitted,
+    /// `native` is the size of the source as it is drawn.
+    Ready {
+        image: Image,
+        native: (u32, u32),
+    },
+}
+
+/// What a raster export spends on one image. `working` is alive only while the
+/// image is prepared, one at a time, and is held to `MAX_EXPORT_DECODE_BYTES`;
+/// `retained` is the raster the export keeps until it ends, and is charged to
+/// its budget.
+struct ExportRasterPlan {
+    working: usize,
+    retained: usize,
+    reduced: Option<ReducedDecode>,
+}
+
+/// The most a raster export holds while it brings one image to its size: a
+/// photo or a screenshot of 70 megapixels decoded whole. A JPEG drawn at a
+/// quarter of that or less takes a fraction of it (`ReducedDecode`).
+const MAX_EXPORT_DECODE_BYTES: usize = 384 * 1024 * 1024;
 
 pub(crate) struct AssetStore {
     entries: HashMap<u32, AssetEntry>,
@@ -280,53 +337,11 @@ impl AssetStore {
         PinnedAssetView::new(self, pin)
     }
 
-    pub(crate) fn export_snapshot_selected_into(
-        &self,
-        pin: &ScenePin,
-        id: u32,
-        snapshot: &mut Self,
-        remaining_bytes: &mut usize,
-    ) -> AssetExportSnapshot {
-        let view = self.pinned(pin);
-        let Some(registration) = view.get(id) else {
-            return AssetExportSnapshot::Missing;
-        };
-        let Some(retained_bytes) = registration
-            .export_working_bytes()
-            .and_then(|bytes| bytes.checked_add(std::mem::size_of::<AssetEntry>()))
-        else {
-            // Malformed or unsupported metadata keeps the existing placeholder
-            // behavior without entering a decoder merely to discover its size.
-            return AssetExportSnapshot::Missing;
-        };
-        let Some(remaining) = remaining_bytes.checked_sub(retained_bytes) else {
-            return AssetExportSnapshot::ResourceBytes;
-        };
-        *remaining_bytes = remaining;
-        #[cfg(test)]
-        self.export_snapshot_touches.fetch_add(1, Ordering::Relaxed);
-        let cpu_source = registration
-            .rgba_source()
-            .and_then(|(rgba, width, height)| {
-                super::super::assets::raster_from_rgba(rgba, width, height)
-            });
-        snapshot
-            .entries
-            .insert(id, AssetEntry::new(registration.clone(), cpu_source));
-        AssetExportSnapshot::Added
-    }
-
     /// Materialize asset `id`, as pinned, into a raster export's `snapshot` at
-    /// the size the export draws it: `footprint` is the largest device size any
-    /// occurrence paints its whole source at (see
-    /// `images::image_source_device_footprint`). The source is decoded and
-    /// downsampled to that size (never above native), and only that raster is
-    /// retained, so an export's image cost follows its output rather than the
-    /// sources' resolution.
-    ///
-    /// Admission happens from the registration's metadata BEFORE any decode: a
-    /// preparation whose peak cannot fit `remaining_bytes` is `Omitted`, and
-    /// nothing is decoded or charged for it.
+    /// the size the export draws it (`AssetRegistration::export_raster_at`).
+    /// Only that raster is retained and charged to `remaining_bytes`, so an
+    /// export's image cost follows its output rather than the sources'
+    /// resolution. Nothing is decoded or charged for an image that is `Omitted`.
     pub(crate) fn export_raster_snapshot_into(
         &self,
         pin: &ScenePin,
@@ -339,48 +354,28 @@ impl AssetStore {
         let Some(registration) = view.get(id) else {
             return RasterAssetSnapshot::Missing;
         };
-        let Some(native) = registration.pixel_dimensions() else {
-            return RasterAssetSnapshot::Missing;
-        };
-        let Some(target) = crate::render::images::export_raster_target(footprint, native) else {
-            return RasterAssetSnapshot::Missing;
-        };
         let entry_bytes = std::mem::size_of::<AssetEntry>();
-        let Some((peak, retained)) =
-            registration
-                .export_raster_bytes(target)
-                .and_then(|(peak, retained)| {
-                    Some((
-                        peak.checked_add(entry_bytes)?,
-                        retained.checked_add(entry_bytes)?,
-                    ))
-                })
-        else {
-            return RasterAssetSnapshot::Missing;
-        };
-        if peak > *remaining_bytes {
+        let Some(room) = remaining_bytes.checked_sub(entry_bytes) else {
             return RasterAssetSnapshot::Omitted;
-        }
+        };
+        let (image, native) = match registration.export_raster_at(footprint, room) {
+            ExportRaster::Ready { image, native } => (image, native),
+            ExportRaster::Omitted => return RasterAssetSnapshot::Omitted,
+            ExportRaster::Missing => return RasterAssetSnapshot::Missing,
+        };
         #[cfg(test)]
         self.export_snapshot_touches.fetch_add(1, Ordering::Relaxed);
-        let Some((image, decoded_native)) =
-            super::super::raster::export_raster(registration, native, target)
-        else {
-            return RasterAssetSnapshot::Missing;
-        };
         // A swapped orientation keeps the area the admission counted.
-        let retained = retained.max(
-            (image.width().max(0) as usize)
-                .saturating_mul(image.height().max(0) as usize)
-                .saturating_mul(4)
-                .saturating_add(entry_bytes),
-        );
+        let retained = (image.width().max(0) as usize)
+            .saturating_mul(image.height().max(0) as usize)
+            .saturating_mul(4)
+            .saturating_add(entry_bytes);
         let Some(remaining) = remaining_bytes.checked_sub(retained) else {
             return RasterAssetSnapshot::Omitted;
         };
         *remaining_bytes = remaining;
         let mut entry = AssetEntry::new(registration.clone(), Some(image));
-        entry.export_native_px = Some(decoded_native);
+        entry.export_native_px = Some(native);
         snapshot.entries.insert(id, entry);
         RasterAssetSnapshot::Added { retained }
     }
@@ -483,16 +478,6 @@ mod export_admission_tests {
         bytes.extend_from_slice(&height.to_be_bytes());
         bytes.extend_from_slice(&[8, 6, 0, 0, 0]);
         bytes
-    }
-
-    #[test]
-    fn encoded_export_admission_counts_copy_and_three_pixel_buffers() {
-        let bytes = png_header(8, 4);
-        let registration = AssetRegistration::encoded(bytes.clone());
-        assert_eq!(
-            registration.export_working_bytes(),
-            Some(bytes.len() + 8 * 4 * 4 * 3),
-        );
     }
 
     /// A 2000 × 1500 photo drawn at 160 × 120 keeps 160 × 120 pixels: 75 KiB,

@@ -163,6 +163,10 @@ function repairInstanceSwapReferences(
       removal.has(resolved.address.nodeId)
     );
   };
+  // A value the instance's set does not declare is kept, yet a slot bound to
+  // that property follows it: losing its target changes what the slot renders.
+  const namesRemoved = (value: unknown): boolean =>
+    typeof value === 'string' && removal.has(value);
   const resolveOwnerKey = (
     consumerPageId: string,
     componentSetId: string,
@@ -245,6 +249,8 @@ function repairInstanceSwapReferences(
       const rootOwnerKey = resolveOwnerKey(pageId, componentSetId);
       const values = node.components.componentProperties?.values;
       if (values !== undefined) {
+        if (Object.values(values).some(namesRemoved))
+          noteSourceChange(pageId, node.id);
         for (const definitionId of rootOwnerKey === undefined
           ? []
           : (removedDefinitionIdsByOwner.get(rootOwnerKey) ?? [])) {
@@ -281,6 +287,11 @@ function repairInstanceSwapReferences(
         ) {
           return true;
         }
+        if (
+          override.value.kind === 'value' &&
+          namesRemoved(override.value.value)
+        )
+          noteSourceChange(pageId, node.id);
         const target =
           override.layerPath.length === 0
             ? node
@@ -359,10 +370,10 @@ export interface RemoveNodesPreservingComponentInstancesInput {
 
 export interface RemoveNodesPreservingComponentInstancesResult {
   /**
-   * Surviving nodes the removal rewrote to change what a slot or instance
-   * renders: a detached instance, a repaired default variant, swap default,
-   * binding, value or override. Whatever is drawn through them now comes
-   * from another source.
+   * Surviving nodes through which a slot or instance now renders another
+   * source: a detached instance, a repaired default variant, swap default,
+   * binding, value or override, or an instance whose property value names a
+   * removed set, even one kept because its own set does not declare it.
    */
   readonly sourceChangedNodes: readonly {
     readonly pageId: string;

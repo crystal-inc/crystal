@@ -5,6 +5,7 @@ import {
 import { describe, it, expect } from 'vitest';
 import {
   encodeChrome,
+  MAX_CHROME_RECORDS,
   measureChrome,
   serializeChrome,
   type FlatChromeState,
@@ -818,4 +819,57 @@ it('clamps frame growth to the decoder limit instead of failing the frame', asyn
   const view = new DataView(new ArrayBuffer(measureChrome(over)));
   expect(encodeChrome(view, 0, over)).toBe(view.byteLength);
   expect(serializeChrome(over)).toEqual(serializeChrome(limit));
+});
+
+describe('serializeChrome: more than a count can say', () => {
+  const mark: FlatChromeState['autoLayoutMarks'][number] = {
+    kind: 'gap-band',
+    points: [
+      { x: 0, y: 0 },
+      { x: 8, y: 0 },
+      { x: 8, y: 4 },
+      { x: 0, y: 4 },
+    ],
+    color: 0xff00ffff,
+    state: 'quiet',
+  };
+  const full: FlatChromeState = { ...fullState(), autoLayoutMarks: [mark] };
+
+  it.each([
+    'selection',
+    'snapLines',
+    'labels',
+    'cursors',
+    'cornerHandles',
+    'pathVertices',
+    'measureLines',
+    'remoteSelections',
+    'penGuides',
+    'layoutGrids',
+    'autoLayoutMarks',
+  ] as const)('sends the first %s and tells once per frame', (list) => {
+    const records = (count: number): FlatChromeState => ({
+      ...full,
+      [list]: Array.from({ length: count }, () => full[list][0]!),
+    });
+    const told: unknown[] = [];
+    const note = (...overflow: unknown[]) => void told.push(overflow);
+    const most = serializeChrome(records(MAX_CHROME_RECORDS), undefined, note);
+    expect(told).toEqual([]);
+    const over = MAX_CHROME_RECORDS + 8;
+    const sent = serializeChrome(records(over), undefined, note);
+    expect(told).toEqual([[list, over]]);
+    expect(Buffer.compare(sent, most)).toBe(0);
+  });
+
+  it('sends the start of a name too long for its length field', () => {
+    const named = (text: string): FlatChromeState => ({
+      ...full,
+      labels: [{ ...full.labels[0]!, text }],
+      cursors: [{ ...full.cursors[0]!, name: text }],
+    });
+    expect(serializeChrome(named('€'.repeat(30_000)))).toEqual(
+      serializeChrome(named('€'.repeat(21_845))),
+    );
+  });
 });

@@ -22,7 +22,7 @@ import {
 } from './host/createNativeHost';
 import { getCurrent, onOpenUrl } from '@tauri-apps/plugin-deep-link';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke, rejectedCommand } from './host/invokeCommand';
 import { nativeProductComposition } from './productComposition';
 import { env } from '@repo/product/env';
 import { startNativeMcpHost } from './host/localMcpHost';
@@ -36,6 +36,7 @@ const build = import.meta.env.VITE_APP_BUILD || 'development';
 const stopAnalytics = startApplicationAnalytics({
   platform: 'unknown',
   build,
+  rejectedCommand,
 });
 import.meta.hot?.dispose(() => {
   void stopAnalytics();

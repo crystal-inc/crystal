@@ -8,7 +8,7 @@
 // luminance-range lifts (not expressible as a linear matrix), which is why the
 // whole set rides an SkSL filter rather than an `SkColorMatrix`.
 
-use skia_safe::{ColorFilter, Data, RuntimeEffect};
+use skia_safe::{ColorFilter, Data, Image, RuntimeEffect};
 
 const TONE_SKSL: &str = r#"
 uniform float exposure;
@@ -70,4 +70,23 @@ pub(super) fn build_tone_color_filter(adjust: [f32; 7]) -> Option<ColorFilter> {
     }
     let uniforms: Vec<u8> = adjust.iter().flat_map(|f| f.to_ne_bytes()).collect();
     TONE_EFFECT.with(|effect| effect.make_color_filter(Data::new_copy(&uniforms), None))
+}
+
+/// `image` with `adjust` applied to its pixels, for a host that cannot draw
+/// through a colour filter (the PDF export).
+pub(crate) fn toned(image: &Image, adjust: [f32; 7]) -> Option<Image> {
+    let Some(filter) = build_tone_color_filter(adjust) else {
+        return Some(image.clone());
+    };
+    let info = skia_safe::ImageInfo::new(
+        image.dimensions(),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Premul,
+        image.color_space(),
+    );
+    let mut surface = skia_safe::surfaces::raster(&info, None, None)?;
+    let mut paint = skia_safe::Paint::default();
+    paint.set_color_filter(filter);
+    surface.canvas().draw_image(image, (0, 0), Some(&paint));
+    Some(surface.image_snapshot())
 }
