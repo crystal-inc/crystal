@@ -117,29 +117,21 @@ it('a turn the person stopped is no news', () => {
   expect(list(news, chat('cancelled')).chat).toBeNull();
 });
 
-it('a question calls until it is seen, and the next one calls again', () => {
+it('a question calls until it is answered, seen or not', () => {
   const news = createAgentNews();
   const running = chat('running');
-  const status = () => news.getSnapshot()(running);
+  const status = () => ({
+    chat: news.getSnapshot()(running),
+    file: news.inFile(running),
+  });
   news.noteChats([running]);
-  news.noteQuestions('chat', ['first']);
-  expect(status()).toBe('needs-you');
+  news.noteAsking('chat', true);
+  expect(status()).toEqual({ chat: 'needs-you', file: 'needs-you' });
+  news.seeInFile([running]);
   news.view('chat')();
-  expect(status()).toBeNull();
-  expect(news.inFile(running)).toBeNull();
-  news.noteQuestions('chat', ['first', 'second']);
-  expect(status()).toBe('needs-you');
-  news.noteQuestions('chat', []);
-  expect(status()).toBe('working');
-});
-
-it('a question asked on screen is seen as it comes', () => {
-  const news = createAgentNews();
-  news.noteChats([chat('running')]);
-  const leave = news.view('chat');
-  news.noteQuestions('chat', ['first']);
-  leave();
-  expect(news.getSnapshot()(chat('running'))).toBeNull();
+  expect(status()).toEqual({ chat: 'needs-you', file: 'needs-you' });
+  news.noteAsking('chat', false);
+  expect(status()).toEqual({ chat: 'working', file: 'working' });
 });
 
 it('tells its readers only what changed, with another reader each time', () => {
@@ -149,7 +141,7 @@ it('tells its readers only what changed, with another reader each time', () => {
   const before = news.getSnapshot();
   news.noteChats([chat('running')]);
   news.noteChats([chat('running')]);
-  news.noteQuestions('chat', []);
+  news.noteAsking('chat', false);
   expect(listener).toHaveBeenCalledTimes(1);
   expect(news.getSnapshot()).not.toBe(before);
   unsubscribe();

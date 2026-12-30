@@ -8,12 +8,10 @@ import {
 it.each([
   ['queued', {}, 'working'],
   ['running', {}, 'working'],
-  ['running', { question: 'unseen' }, 'needs-you'],
-  // It waits, so it does not work; the person knows, so there is no news.
-  ['running', { question: 'seen' }, null],
+  ['running', { asks: true }, 'needs-you'],
   ['paused', {}, 'paused'],
   // Its question went with the pause; a request still listed is a stale one.
-  ['paused', { question: 'unseen' }, 'paused'],
+  ['paused', { asks: true }, 'paused'],
   ['completed', { endUnseen: true }, 'done'],
   ['completed', {}, null],
   ['failed', { endUnseen: true }, 'failed'],

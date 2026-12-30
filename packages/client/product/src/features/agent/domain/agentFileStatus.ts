@@ -23,27 +23,26 @@ export const AGENT_FILE_STATUS_LABELS: Readonly<
   done: 'Done',
 };
 
-/** What a chat has to say beyond its last turn, and whether the person knows it already. */
+/** What a chat has to say beyond its last turn. */
 export interface AgentChatNews {
   /** The agent waits there for an answer. */
-  readonly question?: 'unseen' | 'seen';
+  readonly asks?: boolean;
   /** Its last turn ended out of the person's sight. */
   readonly endUnseen?: boolean;
 }
 
 /**
- * One chat's status. A question and an end are news: they call the person in, and are gone once
- * seen. Work under way and work that is paused stand for as long as they are true.
+ * One chat's status. An end is news: it calls the person in, and is gone once seen. A question,
+ * work under way and work that is paused stand for as long as they are true.
  */
 export function agentChatStatus(
   turn: AgentTurnStatus | null,
-  { question, endUnseen = false }: AgentChatNews = {},
+  { asks = false, endUnseen = false }: AgentChatNews = {},
 ): AgentFileStatus | null {
   switch (turn) {
     case 'queued':
     case 'running':
-      if (!question) return 'working';
-      return question === 'unseen' ? 'needs-you' : null;
+      return asks ? 'needs-you' : 'working';
     case 'paused':
       return 'paused';
     case 'completed':

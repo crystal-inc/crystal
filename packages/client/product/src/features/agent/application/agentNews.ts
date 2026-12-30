@@ -29,7 +29,8 @@ const UNSEEN: Seen = { chat: false, file: false };
 const SEEN: Seen = { chat: true, file: true };
 
 /**
- * What agents did that the person has not looked at yet: a turn that ended, a question.
+ * What agents have to tell the person: a turn that ended, until it was seen, and a question, until
+ * it is answered.
  *
  * Only a turn known to be under way can become news, so chats that ended before anybody followed
  * them stay quiet. The turns are kept on this device, for the end to be news after a restart; a
@@ -39,19 +40,17 @@ export function createAgentNews(accountId?: string) {
   const key = accountId ? PREFIX + accountId : undefined;
   /** By their own id: a message can wait behind the turn under way. */
   const turns = new Map<string, Turn>(key ? readTurns(key) : []);
-  const questions = new Map<string, ReadonlyMap<string, Seen>>();
+  /** The chats where an agent waits for an answer. */
+  const asking = new Set<string>();
   const onScreen = new Map<string, number>();
   const listeners = new Set<() => void>();
 
   const statusIn =
     (place: AgentNewsPlace): AgentChatStatusReader =>
     ({ sessionId, lastTurn }) => {
-      const asked = [...(questions.get(sessionId)?.values() ?? [])];
       const turn = lastTurn ? turns.get(lastTurn.turnId) : undefined;
       return agentChatStatus(lastTurn?.status ?? null, {
-        ...(asked.length
-          ? { question: asked.every((seen) => seen[place]) ? 'seen' : 'unseen' }
-          : {}),
+        asks: asking.has(sessionId),
         endUnseen: turn !== undefined && turn.ended && !turn[place],
       });
     };
@@ -102,21 +101,13 @@ export function createAgentNews(accountId?: string) {
     return earlier.length > 0;
   }
 
-  /** Whatever the chat has to say now is known in `places`. */
+  /** Every end in the chat was seen in `places`. */
   function see(sessionId: string, places: Partial<Seen>): boolean {
     let changed = false;
     for (const [turnId, turn] of turns) {
       if (turn.sessionId !== sessionId || !turn.ended) continue;
       if (!isNewTo(turn, places)) continue;
       turns.set(turnId, { ...turn, ...places });
-      changed = true;
-    }
-    const asked = questions.get(sessionId);
-    if (asked && [...asked.values()].some((seen) => isNewTo(seen, places))) {
-      questions.set(
-        sessionId,
-        new Map([...asked].map(([id, seen]) => [id, { ...seen, ...places }])),
-      );
       changed = true;
     }
     return changed;
@@ -156,22 +147,12 @@ export function createAgentNews(accountId?: string) {
         return changed;
       });
     },
-    /** The questions that wait in a chat now. */
-    noteQuestions(sessionId: string, requestIds: readonly string[]) {
+    /** Whether an agent waits for an answer in a chat now. */
+    noteAsking(sessionId: string, asks: boolean) {
       change(() => {
-        const known = questions.get(sessionId);
-        if (
-          (known?.size ?? 0) === requestIds.length &&
-          requestIds.every((id) => known?.has(id))
-        )
-          return false;
-        const seen = onScreen.has(sessionId) ? SEEN : UNSEEN;
-        if (requestIds.length)
-          questions.set(
-            sessionId,
-            new Map(requestIds.map((id) => [id, known?.get(id) ?? seen])),
-          );
-        else questions.delete(sessionId);
+        if (asking.has(sessionId) === asks) return false;
+        if (asks) asking.add(sessionId);
+        else asking.delete(sessionId);
         return true;
       });
     },

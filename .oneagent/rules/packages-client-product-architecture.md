@@ -417,9 +417,10 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
   its file is opened. Trashing a file stops its agent first.
 - **Statuses.** `domain/agentFileStatus` names them and their order, and
   `AgentStatusMark` draws them wherever chats or files are listed: one shape,
-  the colour and the words tell which. `agentNews` decides what is still news: a
-  question or the end of a turn calls until its chat was on screen, or, for the
-  lists of files, until its file was. `Paused` stands for as long as it is true.
+  the colour and the words tell which. `agentNews` decides what is still news: the
+  end of a turn calls until its chat was on screen, or, for the lists of files,
+  until its file was. `Needs you` stands until the agent is answered, and
+  `Paused` for as long as it is true.
   Only turns this device followed can become news. `agentFileStatuses` remembers
   each file's status, since the chats of a closed file cannot be read. Hosted
   files have no status in the lists of files.

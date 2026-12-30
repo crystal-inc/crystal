@@ -142,6 +142,6 @@ it('says what the agent is up to in a file, and lists such a file however old', 
   expect(row('File 2')).toBeTruthy();
   expect(row('File 8')).toBeNull();
   expect(row('Show more')).toBeTruthy();
-  act(() => statuses.set(at('file-9'), null, true));
+  act(() => statuses.set(at('file-9'), null, false));
   expect(row('File 9', 'Needs you')).toBeNull();
 });

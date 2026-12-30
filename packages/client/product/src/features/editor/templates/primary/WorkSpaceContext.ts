@@ -50,7 +50,7 @@ export interface WorkSpaceSessionItem {
   readonly title: string;
   readonly createdAt: string;
   readonly running: boolean;
-  /** What its row says of it; a running one says nothing once its question was seen. */
+  /** What its row says of it. */
   readonly status: AgentFileStatus | null;
 }
 

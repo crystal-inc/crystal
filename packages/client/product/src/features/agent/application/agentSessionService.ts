@@ -1648,11 +1648,9 @@ export function createAgentSessionService(
           news,
           watchRequests(sessionId, listener) {
             const note = () =>
-              news.noteQuestions(
+              news.noteAsking(
                 sessionId,
-                userRequests
-                  .getSnapshot(sessionId)
-                  .map(({ requestId }) => requestId),
+                userRequests.getSnapshot(sessionId).length > 0,
               );
             const unsubscribe = subscribeUserRequests(sessionId, () => {
               note();
@@ -1661,7 +1659,7 @@ export function createAgentSessionService(
             note();
             return () => {
               unsubscribe();
-              news.noteQuestions(sessionId, []);
+              news.noteAsking(sessionId, false);
             };
           },
           hasRequest: (sessionId) =>

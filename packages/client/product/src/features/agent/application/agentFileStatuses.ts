@@ -18,7 +18,7 @@ export type AgentFileStatusReader = (
 export interface AgentFileStatuses {
   /** Another reader after every change, so that whoever holds it renders again. */
   getSnapshot(): AgentFileStatusReader;
-  /** `unfinished` work is followed whether or not its status is still news. */
+  /** `null` forgets the file. Work can be `unfinished` behind a more pressing status. */
   set(
     file: AgentWorkFile,
     status: AgentFileStatus | null,
@@ -34,7 +34,7 @@ const WINDOW_PREFIX = 'agent-file-status-window:';
 const entrySchema = z.object({
   documentId: z.string(),
   libraryId: z.string(),
-  status: z.enum(AGENT_FILE_STATUSES).nullable(),
+  status: z.enum(AGENT_FILE_STATUSES),
   unfinished: z.boolean(),
 });
 type Entry = z.infer<typeof entrySchema>;
@@ -65,7 +65,7 @@ export function createAgentFileStatuses(accountId: string): AgentFileStatuses {
   if (!reloaded && entries.size) save();
   const listeners = new Set<() => void>();
   const reader = (): AgentFileStatusReader => (file) =>
-    entries.get(fileKey(file))?.status ?? undefined;
+    entries.get(fileKey(file))?.status;
   let read = reader();
   return {
     getSnapshot: () => read,
@@ -77,7 +77,7 @@ export function createAgentFileStatuses(accountId: string): AgentFileStatuses {
         (known?.unfinished ?? false) === unfinished
       )
         return;
-      if (status || unfinished)
+      if (status)
         entries.set(id, { documentId, libraryId, status, unfinished });
       else entries.delete(id);
       save();

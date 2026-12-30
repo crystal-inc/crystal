@@ -100,7 +100,7 @@ function setup(followed?: readonly AgentWorkFile[]) {
     ask(sessionId: string, asks: boolean) {
       if (asks) asking.add(sessionId);
       else asking.delete(sessionId);
-      news.noteQuestions(sessionId, asks ? [`${sessionId}-question`] : []);
+      news.noteAsking(sessionId, asks);
       requestListeners.get(sessionId)?.();
     },
     requestListeners,
@@ -256,18 +256,16 @@ describe('a file an agent works in', () => {
     expect(requestListeners.size).toBe(0);
   });
 
-  it('is still held and followed once its question was seen', async () => {
-    const { work, held, ask, show, deps } = setup();
-    const set = vi.spyOn(deps.statuses, 'set');
+  it('still needs the user, and is held, once its question was seen', async () => {
+    const { work, held, ask, show } = setup();
     show('landing', false);
     work.noteChats(landing, [chat('a', 'running')]);
     ask('a', true);
     show('landing', true);
-    expect(work.statuses.getSnapshot()(landing)).toBeUndefined();
+    expect(work.statuses.getSnapshot()(landing)).toBe('needs-you');
     show('landing', false);
     await flush();
-    expect(work.statuses.getSnapshot()(landing)).toBeUndefined();
-    expect(set).toHaveBeenLastCalledWith(landing, null, true);
+    expect(work.statuses.getSnapshot()(landing)).toBe('needs-you');
     expect(held.has('landing')).toBe(true);
   });
 

@@ -38,15 +38,10 @@ it('a reloaded window still knows which work it was following', () => {
   expect(reloaded.followed()).toEqual([file]);
 });
 
-it('follows an agent whose question was seen and is still unanswered', () => {
-  const statuses = createAgentFileStatuses('person');
-  statuses.set(file, 'needs-you', true);
-  const listener = vi.fn();
-  statuses.subscribe(listener);
-  statuses.set(file, null, true);
-  expect(listener).toHaveBeenCalledTimes(1);
+it('follows work under way behind a more pressing status', () => {
+  createAgentFileStatuses('person').set(file, 'failed', true);
   const reloaded = createAgentFileStatuses('person');
-  expect(reloaded.getSnapshot()(file)).toBeUndefined();
+  expect(reloaded.getSnapshot()(file)).toBe('failed');
   expect(reloaded.followed()).toEqual([file]);
   restart();
   const restarted = createAgentFileStatuses('person');
