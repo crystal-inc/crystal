@@ -6,7 +6,9 @@ import {
   installWorkspaceImageStoreProvider,
 } from '@repo/workspace';
 import { createLocalImageStore } from '@/features/local-library/localImageStore';
+import { stageRasterImage } from '@/features/editor/core/images/stageImage';
 import { localLibraryFixture } from '../workspace-runtime/_library';
+import { pngHeader } from '@test/shared/images/_imageBytes';
 
 const bodies = [new Uint8Array([1, 0, 255]), new Uint8Array([2, 0, 255])];
 const cleanup: (() => Promise<void>)[] = [];
@@ -63,6 +65,42 @@ describe('native external images', () => {
     digest.mockRestore();
     writer.dispose();
     reader.dispose();
+  });
+
+  it('takes a drop of images larger than what it holds unwritten', async () => {
+    const { doc, lib } = await open();
+    const put = lib.values.put.bind(lib.values);
+    // Preparing an image is quicker than writing it.
+    const written = vi
+      .spyOn(lib.values, 'put')
+      .mockImplementation(async (...entry) => {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        await put(...entry);
+      });
+    const files = [1, 2, 3].map((width) => {
+      const bytes = new Uint8Array(30 * 1024 * 1024);
+      bytes.set(pngHeader(width, 1));
+      return new Blob([bytes]);
+    });
+    for (const file of files) await stageRasterImage(doc, file);
+    await doc.flushPersistence();
+    await vi.waitFor(() => expect(written).toHaveBeenCalledTimes(3));
+  });
+
+  it('refuses the next large image while earlier ones cannot be written', async () => {
+    const { doc, lib, images } = await open();
+    const put = vi
+      .spyOn(lib.values, 'put')
+      .mockRejectedValue(new Error('disk full'));
+    const held = new Uint8Array(40 * 1024 * 1024);
+    const key = computeImageHash(held);
+    doc.addImage(key, held);
+    await expect(
+      doc.addImageWhenRoom(computeImageHash(bodies[0]!), held.slice(1)),
+    ).rejects.toThrow('disk full');
+    put.mockRestore();
+    await images.flush();
+    expect(images.pending()).toBe(false);
   });
 
   it('bounds cached durable bodies and can lazily reload an evicted body', async () => {

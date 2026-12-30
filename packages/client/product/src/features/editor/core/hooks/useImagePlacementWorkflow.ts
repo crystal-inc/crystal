@@ -155,7 +155,7 @@ export function useImagePlacementWorkflow() {
         const { key, bytes, width, height } = placement.payload;
         // The bytes join the document with the layer that shows them, so a
         // placement given up leaves nothing behind.
-        (target?.doc ?? getCurrentDoc())?.addImage(key, bytes);
+        await (target?.doc ?? getCurrentDoc())?.addImageWhenRoom(key, bytes);
         node = buildImageNode(key, width, height, x, y, viewport.scale);
       } else {
         const tree = placement.payload.tree;
@@ -176,6 +176,7 @@ export function useImagePlacementWorkflow() {
         select(nodeSceneTarget(result.data!.nodeId));
     } catch (error) {
       console.error('[EditorImagePlacer] placement failed', error);
+      notifyFailure(error, 'Could not open this image.');
     } finally {
       insertingRef.current = false;
       finishImagePlacement();

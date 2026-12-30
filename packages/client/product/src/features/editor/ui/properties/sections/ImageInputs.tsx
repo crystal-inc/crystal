@@ -7,7 +7,6 @@ import type { ImageFit } from '@repo/engine/nodes';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
 import { notifyFailure } from '@/shared/notifyFailure';
-import { ImageConversionError } from '@/shared/images/convertImage';
 import { stageImage } from '@/features/editor/core/images/stageImage';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { imagePickerFilter } from '@/shared/images/imageFileExtensions';
@@ -53,9 +52,8 @@ export function ImageInputs({
     try {
       setImage(await stageImage(doc, await files[0].toFile()));
     } catch (error) {
-      // The current image stays; a format the editor cannot take is named.
-      if (error instanceof ImageConversionError)
-        notifyFailure(error, 'Could not open this image.');
+      // The current image stays, and what is wrong with the new one is named.
+      notifyFailure(error, 'Could not open this image.');
     }
   }
 

@@ -10,7 +10,7 @@ export interface StagedRasterImage {
   readonly height: number;
 }
 
-/** A raster image ready for a document (`addImage(key, bytes)`), not in one yet. */
+/** A raster image ready for a document (`addImageWhenRoom(key, bytes)`), not in one yet. */
 export interface PreparedRasterImage extends StagedRasterImage {
   readonly bytes: Uint8Array<ArrayBuffer>;
 }
@@ -38,7 +38,7 @@ export async function stageRasterImage(
   file: Blob,
 ): Promise<StagedRasterImage> {
   const { key, bytes, width, height } = await prepareRasterImage(file);
-  doc.addImage(key, bytes);
+  await doc.addImageWhenRoom(key, bytes);
   return { key, width, height };
 }
 
@@ -54,7 +54,7 @@ export async function stageImage(
   if (file instanceof File ? isSvgFile(file) : file.type === SVG_MIME) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const key = await sha256Async(bytes);
-    doc.addImage(key, bytes);
+    await doc.addImageWhenRoom(key, bytes);
     return key;
   }
   return (await stageRasterImage(doc, file)).key;

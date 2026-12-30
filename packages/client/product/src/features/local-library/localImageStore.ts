@@ -112,6 +112,15 @@ export function createLocalImageStore(
       pendingBytes += bytes.byteLength;
       void write(key, record);
     },
+    room(byteLength) {
+      assertLive();
+      // Bytes that never fit are for `put` to refuse, with the limit it names.
+      if (!pending.size || pendingBytes + byteLength <= MAX_PENDING_BYTES)
+        return null;
+      return Promise.race(
+        [...pending].map(([key, record]) => write(key, record)),
+      );
+    },
     async load(key) {
       assertLive();
       const held = pending.get(key)?.bytes ?? loaded.get(key);

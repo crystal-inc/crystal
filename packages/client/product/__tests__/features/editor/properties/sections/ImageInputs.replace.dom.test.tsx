@@ -1,5 +1,5 @@
 import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { createNode } from '@repo/engine/nodes';
 import { computeImageHash } from '@repo/shared';
@@ -8,6 +8,9 @@ import { ImageInputs } from '@/features/editor/ui/properties/sections/ImageInput
 import { pngHeader } from '@test/shared/images/_imageBytes';
 import { pickFiles } from '../../../../_setup/clientHost';
 import { renderWithDoc } from '../../../../_test-utils';
+
+const mocks = vi.hoisted(() => ({ notifyFailure: vi.fn() }));
+vi.mock('@/shared/notifyFailure', () => mocks);
 
 afterEach(() => cleanup());
 
@@ -51,3 +54,34 @@ it.each([
     expect(image().src).toBe('before');
   },
 );
+
+it('says why when the new image cannot be kept, and keeps the current one', async () => {
+  const { doc, user, rerender } = await renderWithDoc(<div />);
+  const graph = doc.getPages()[0]!.sceneGraph;
+  attachSceneGraph(graph);
+  graph.addNode({
+    ...createNode('image', { image: { src: 'before', fit: 'cover' } }),
+    id: 'photo',
+  });
+  rerender(
+    <PropertyPanelSelectionHarness ids={['photo']} component={ImageInputs} />,
+  );
+  const full = new Error('disk full');
+  vi.spyOn(doc, 'addImageWhenRoom').mockRejectedValue(full);
+  pickFiles.mockResolvedValueOnce({
+    status: 'selected',
+    files: [
+      { name: 'a.png', toFile: async () => new File([pngHeader(8, 8)], 'a') },
+    ],
+  });
+
+  await user.click(screen.getByRole('button', { name: 'Replace image' }));
+
+  await waitFor(() =>
+    expect(mocks.notifyFailure).toHaveBeenCalledWith(
+      full,
+      'Could not open this image.',
+    ),
+  );
+  expect(graph.getNode('photo')!.components.image!.src).toBe('before');
+});

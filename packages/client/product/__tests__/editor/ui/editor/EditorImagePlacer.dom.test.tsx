@@ -440,7 +440,9 @@ describe('EditorImagePlacer', () => {
     const placementSurface = container.querySelector('.absolute.inset-0')!;
     fireEvent.click(placementSurface, { clientX: 40, clientY: 60 });
 
-    expect(mockedInsertNodeAtPoint).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(mockedInsertNodeAtPoint).toHaveBeenCalledTimes(1),
+    );
     expect(useToolStore.getState().pendingDrop).toBeNull();
     expect(container.querySelector('.absolute.inset-0')).toBeNull();
 
@@ -483,7 +485,9 @@ describe('EditorImagePlacer', () => {
           clientX: 40,
           clientY: 60,
         });
-        expect(mockedInsertNodeAtPoint).toHaveBeenCalledTimes(1);
+        await waitFor(() =>
+          expect(mockedInsertNodeAtPoint).toHaveBeenCalledTimes(1),
+        );
         expect(useToolStore.getState().pendingDrop).toBeNull();
 
         const escape = new KeyboardEvent('keydown', {
