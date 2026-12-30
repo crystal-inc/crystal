@@ -8,13 +8,14 @@ import { AuthBoundary } from '@/features/auth/AuthBoundary';
 import { AuthServicesProvider } from '@/features/auth/core/authServices';
 import { createBrowserAuthSession } from '@/features/auth/authSession';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { convertFileSrc } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { readFile, writeFile } from '@tauri-apps/plugin-fs';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
 import { useNavigation } from '@/navigation/RouterProvider';
+import { invoke } from '../../src/host/invokeCommand';
 import { receiveNativeInvitations } from '../../src/host/invitationDeepLink';
 import {
   createNativeHost,
@@ -67,8 +68,8 @@ const nativeDragDrop = vi.hoisted(() => {
 
 vi.mock('@tauri-apps/api/core', () => ({
   convertFileSrc: vi.fn((path: string) => 'asset://' + path),
-  invoke: vi.fn(),
 }));
+vi.mock('../../src/host/invokeCommand', () => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn(), save: vi.fn() }));
 vi.mock('@tauri-apps/plugin-fs', () => ({
   readFile: vi.fn(),

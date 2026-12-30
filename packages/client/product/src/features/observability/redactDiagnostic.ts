@@ -1,3 +1,9 @@
+import {
+  readDiagnosticOrigin,
+  type DiagnosticOrigin,
+} from './diagnosticOrigin';
+import { readWebContentLoss, type WebContentLoss } from './webContentLoss';
+
 /** Diagnostic metadata only. Raw messages, source context, variables and customer URLs never cross this boundary. */
 export interface SafeDiagnostic {
   type: undefined;
@@ -8,10 +14,12 @@ export interface SafeDiagnostic {
   release?: string;
   environment?: string;
   user?: { id: string };
+  tags?: DiagnosticOrigin | WebContentLoss;
+  fingerprint?: string[];
   exception?: {
     values: {
       type: string;
-      value: '[redacted]';
+      value: '[redacted]' | `reason: ${WebContentLoss['termination_reason']}`;
       stacktrace: {
         frames: {
           filename: string;
@@ -66,6 +74,15 @@ export function redactDiagnostic(
   const exception = record(event.exception);
   const user = record(event.user);
   const images = record(event.debug_meta).images;
+  const origin = readDiagnosticOrigin(record(event.tags));
+  const loss = origin ? undefined : readWebContentLoss(record(event.tags));
+  const tags = origin ?? loss;
+  const reported = record(
+    Array.isArray(exception.values) ? exception.values[0] : undefined,
+  );
+  // A thrown value without a stack gets the reporter's own stack from the SDK, so
+  // Sentry would group every such error as one. A real stack groups by itself.
+  const synthetic = record(reported.mechanism).synthetic === true;
   const safeImages = (Array.isArray(images) ? images : [])
     .flatMap((value) => {
       const image = record(value);
@@ -94,6 +111,18 @@ export function redactDiagnostic(
     ...(typeof user.id === 'string' && user.id.length <= 512
       ? { user: { id: user.id } }
       : {}),
+    ...(tags ? { tags } : {}),
+    ...(origin && synthetic
+      ? {
+          fingerprint: [
+            '{{ default }}',
+            origin.error_code,
+            origin.thrown_value,
+            ...(origin.thrown_detail ? [origin.thrown_detail] : []),
+            ...(origin.native_command ? [origin.native_command] : []),
+          ],
+        }
+      : {}),
     exception: {
       values: (Array.isArray(exception.values) ? exception.values : [{}])
         .slice(0, 5)
@@ -108,7 +137,10 @@ export function redactDiagnostic(
               )
                 ? item.type
                 : 'Error',
-            value: '[redacted]' as const,
+            // The shell reports a lost page itself, so its reason is a fixed code.
+            value: loss
+              ? (`reason: ${loss.termination_reason}` as const)
+              : ('[redacted]' as const),
             stacktrace: {
               frames: (Array.isArray(stack.frames) ? stack.frames : [])
                 .flatMap((value) => {

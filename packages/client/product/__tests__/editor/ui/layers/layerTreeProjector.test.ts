@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
-import { componentLayerId, type SceneTargetKey } from '@repo/engine/scene';
+import {
+  componentLayerId,
+  nodeSceneTarget,
+  sceneTargetKey,
+  type SceneTargetKey,
+} from '@repo/engine/scene';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { LayerTreeProjector } from '@/features/editor/ui/layers/layerTreeProjection';
@@ -184,5 +189,109 @@ describe('LayerTreeProjector', () => {
     graph.updateNode('b1-c2', { name: 'Another' });
     expect(project().some((row) => row.node.name === 'Another')).toBe(true);
     stop();
+  });
+
+  describe('a frame that was already collapsed when its children arrived', () => {
+    /** outer > frame (collapsed) > children; none of the children ever had a row. */
+    async function collapsedFrame(children: readonly string[]) {
+      const page = await boardsPage(false);
+      const { graph, projector, doc } = page;
+      graph.batchUpdate(() => {
+        graph.addNode({ ...createTestNode('frame'), id: 'outer' });
+        graph.addNode({ ...createTestNode('frame'), id: 'frame' }, 'outer');
+        for (const id of children)
+          graph.addNode({ ...createTestNode('frame'), id }, 'frame');
+      });
+      const collapsed: ReadonlySet<SceneTargetKey> = new Set([
+        sceneTargetKey(nodeSceneTarget('frame')),
+      ]);
+      const projectChecked = (
+        keys: ReadonlySet<SceneTargetKey> = collapsed,
+      ) => {
+        const rows = projector.project(graph.getRootIds(), keys);
+        expect(rowShape(rows)).toEqual(
+          rowShape(
+            buildLayerTreeProjection({
+              pageId: doc.getPages()[0]!.id,
+              graph,
+              components: doc.componentRegistry,
+              rootIds: graph.getRootIds(),
+              collapsedKeys: keys,
+            }),
+          ),
+        );
+        return rows;
+      };
+      const hasChildren = () =>
+        projectChecked().find((row) => row.node.id === 'frame')!.hasChildren;
+      expect(hasChildren()).toBe(true);
+      return { ...page, projectChecked, hasChildren };
+    }
+
+    it.each([
+      ['the page', null],
+      ['its grandparent', 'outer'],
+      ['another board', 'board-1'],
+    ])('has no children after the last one moves to %s', async (_, parent) => {
+      const { graph, hasChildren, notify } = await collapsedFrame(['only']);
+      notify.mockClear();
+      graph.moveNode('only', parent);
+      expect(notify).toHaveBeenCalledOnce();
+      expect(hasChildren()).toBe(false);
+      graph.moveNode('only', 'frame');
+      expect(hasChildren()).toBe(true);
+    });
+
+    it('has no children after the last one is deleted', async () => {
+      const { graph, hasChildren } = await collapsedFrame(['first', 'last']);
+      graph.removeNode('first');
+      expect(hasChildren()).toBe(true);
+      graph.removeNode('last');
+      expect(hasChildren()).toBe(false);
+    });
+
+    it('follows undo and redo of the move and of the deletion', async () => {
+      const { doc, graph, hasChildren } = await collapsedFrame(['only']);
+      const { undo } = doc;
+      for (const edit of [
+        () => graph.moveNode('only', null),
+        () => graph.removeNode('only'),
+      ]) {
+        undo.stopCapturing();
+        edit();
+        expect(hasChildren()).toBe(false);
+        undo.undo();
+        expect(hasChildren()).toBe(true);
+        undo.redo();
+        expect(hasChildren()).toBe(false);
+        undo.undo();
+        expect(hasChildren()).toBe(true);
+      }
+    });
+
+    it('expands to its current children after hidden edits', async () => {
+      const { graph, projectChecked } = await collapsedFrame(['a', 'b']);
+      graph.moveNode('a', 'b');
+      projectChecked();
+      graph.moveNode('a', null);
+      projectChecked();
+      const rows = projectChecked(NONE);
+      expect(rows.some((row) => row.node.id === 'b' && row.depth === 2)).toBe(
+        true,
+      );
+      graph.moveNode('b', null);
+      projectChecked(NONE);
+      projectChecked();
+    });
+
+    it('re-projects only the rows the move reaches', async () => {
+      const { graph, projector, projectChecked } = await collapsedFrame([
+        'only',
+      ]);
+      graph.moveNode('only', null);
+      projectChecked();
+      // The moved row, the emptied frame and the frame's parent.
+      expect(projector.stats.rowsProjected).toBe(3);
+    });
   });
 });

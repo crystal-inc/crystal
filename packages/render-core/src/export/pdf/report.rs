@@ -235,7 +235,7 @@ pub struct ExportReport {
 }
 
 impl ExportReport {
-    pub(super) fn note(&mut self, code: DegradationCode, node: u32) {
+    pub(crate) fn note(&mut self, code: DegradationCode, node: u32) {
         self.degradations.push(Degradation { code, node });
     }
 

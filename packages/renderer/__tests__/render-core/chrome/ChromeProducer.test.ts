@@ -40,7 +40,6 @@ import type { ComponentIndexChange } from '@repo/engine/scene';
  *   - 'pen-creation' → PenCreationHandler (exposes `getPenPreviewState`).
  */
 import { describe, it, expect, vi } from 'vitest';
-import * as layoutGridsChromeModule from '../../../src/render-core/chrome/collectLayoutGridsChrome';
 import {
   getNodeWorldCorners,
   WorldTransformCache,
@@ -64,13 +63,11 @@ import {
   componentFieldTarget,
   getDisplayConfig,
   type NodeComponents,
-  type LayoutGrid,
 } from '@repo/engine/nodes';
 import { createSetPropertyIntent } from '@repo/engine/operations';
 import type { SnapLine } from '@repo/engine/snapping';
 import type { SharedEngineContext } from '../../../src/core/EnginePlugin';
 import type { DirtyFlags } from '../../../src/types';
-import { ALL_SENTINEL } from '../../../src/core/DirtyTracker';
 import type {
   GesturePresence,
   PresenceProvider,
@@ -3241,181 +3238,6 @@ describe('ChromeProducer: container-label caching (#6)', () => {
   );
 });
 
-/**
- * #1: `collectLayoutGridsChrome` is the SECOND O(scene) collector. It walks
- * `getAllNodes()` + a per-node `hasComponent('layoutGrids')` check. It used to
- * re-run on EVERY awake frame (a fixed O(scene) tax during any drag, even in a
- * doc with ZERO grids). The producer now caches it like the labels and recomputes
- * only on a grid-relevant `DirtyFlags` change.
- *
- * The cache is asserted BEHAVIOURALLY: a grid mutation that ISN'T signalled in
- * `dirty` stays STALE (proof the scene wasn't re-walked); the signalled mutation
- * rebuilds. Pan / zoom / fill-only edits keep the cache. Presence (a drag)
- * invalidates ONLY when the scene actually has grids: the grid-free-doc drag
- * (the headline case) never re-walks.
- */
-function addGridFrame(
-  graph: SceneGraph,
-  transform: { x: number; y: number; width: number; height: number },
-  grid: { count: number; size: number; gutter: number },
-): string {
-  const node = createTestNode('frame', {
-    transform,
-    layoutGrids: {
-      grids: [
-        {
-          pattern: 'columns',
-          visible: true,
-          color: { r: 1, g: 0, b: 0, a: 0.2 },
-          count: grid.count,
-          size: grid.size,
-          gutter: grid.gutter,
-          margin: 0,
-          alignment: 'min',
-        },
-      ],
-    },
-  });
-  graph.addNode(node);
-  return node.id;
-}
-
-describe('ChromeProducer: layout-grid caching (#1)', () => {
-  it('keeps stable grid bands through viewport and fill changes, then rebuilds for grid and transform changes', () => {
-    const graph = createStandaloneSceneGraph();
-    // count 1, size 40 → exactly ONE band.
-    const id = addGridFrame(
-      graph,
-      { x: 0, y: 0, width: 200, height: 100 },
-      { count: 1, size: 40, gutter: 0 },
-    );
-    let viewport = { x: 0, y: 0, scale: 1 };
-    const producer = new ChromeProducer(
-      makeContext({}, { graph, getViewport: () => viewport }),
-    );
-
-    expect(producer.build(emptyDirty()).layoutGrids).toHaveLength(1);
-
-    // Re-grid to TWO columns WITHOUT signalling: a re-walk would surface 2 bands;
-    // the cache must hold at 1 (proof it did not re-walk the scene).
-    graph.updateComponent(id, 'layoutGrids', {
-      grids: [
-        {
-          pattern: 'columns',
-          visible: true,
-          color: { r: 1, g: 0, b: 0, a: 0.2 },
-          count: 2,
-          size: 40,
-          gutter: 20,
-          margin: 0,
-          alignment: 'min',
-        },
-      ],
-    });
-    expect(producer.build(emptyDirty()).layoutGrids).toHaveLength(1);
-
-    // Pure PAN (viewport flag, scale unchanged) → grids are pan-invariant world rects → cache holds.
-    viewport = { x: -500, y: 200, scale: 1 };
-    expect(
-      producer.build({ ...emptyDirty(), isEmpty: false, viewport: true })
-        .layoutGrids,
-    ).toHaveLength(1);
-
-    // ZOOM (scale change) → grids carry NO scale-dependent layout (unlike labels) → cache holds.
-    viewport = { x: -500, y: 200, scale: 2.5 };
-    expect(
-      producer.build({ ...emptyDirty(), isEmpty: false, viewport: true })
-        .layoutGrids,
-    ).toHaveLength(1);
-
-    // FILL-only edit → not grid-relevant (DENY-list) → cache holds.
-    const fill: DirtyFlags = {
-      ...emptyDirty(),
-      isEmpty: false,
-      nodes: new Set([id]),
-      nodeTouches: new Map<string, Set<keyof NodeComponents>>([
-        [id, new Set(['fills'])],
-      ]),
-    };
-    expect(producer.build(fill).layoutGrids).toHaveLength(1);
-
-    // Signal the grid change (a `layoutGrids` touch) → the walk re-runs → 2 bands.
-    const gridEdit: DirtyFlags = {
-      ...emptyDirty(),
-      isEmpty: false,
-      nodes: new Set([id]),
-      nodeTouches: new Map<string, Set<keyof NodeComponents>>([
-        [id, new Set(['layoutGrids'])],
-      ]),
-    };
-    expect(producer.build(gridEdit).layoutGrids).toHaveLength(2);
-
-    expect(producer.build(emptyDirty()).layoutGrids[0]).toMatchObject({ x: 0 });
-    // Move the frame; a TRANSFORM touch is grid-relevant → the band's world x shifts.
-    graph.updateComponent(id, 'transform', { x: 300 });
-    const move: DirtyFlags = {
-      ...emptyDirty(),
-      isEmpty: false,
-      nodes: new Set([id]),
-      nodeTouches: new Map<string, Set<keyof NodeComponents>>([
-        [id, new Set(['transform'])],
-      ]),
-    };
-    expect(producer.build(move).layoutGrids[0]).toMatchObject({ x: 300 });
-    producer.dispose();
-  });
-
-  it('skips presence and ordinary arrivals before the first grid, then refreshes bands on presence', () => {
-    // A grid-free scene: an ordinary frame, no layoutGrids anywhere. (Spy on the
-    // grid collector directly: the container-label collector ALSO walks
-    // getAllNodes and DOES rebuild on presence, so a getAllNodes count conflates
-    // the two; the spy isolates the grid walk. `vi.spyOn` keeps the real impl so
-    // the cache still populates from a real result.)
-    const graph = createStandaloneSceneGraph();
-    addFrame(graph, 'plain', { x: 0, y: 0, width: 200, height: 100 });
-
-    const spy = vi.spyOn(layoutGridsChromeModule, 'collectLayoutGridsChrome');
-    const producer = new ChromeProducer(makeContext({}, { graph }));
-    producer.build(emptyDirty()); // first build populates the cache (one walk)
-    expect(spy).toHaveBeenCalledTimes(1);
-
-    // A drag ticks presence every frame with an otherwise-empty dirty. With zero
-    // grids emitted, presence must NOT invalidate the grid cache → no re-walk.
-    for (let i = 0; i < 5; i++) {
-      producer.build({ ...emptyDirty(), isEmpty: false, presence: true });
-    }
-    expect(spy).toHaveBeenCalledTimes(1);
-
-    // A paste: new nodes, reported as whole updates (no touched keys).
-    const pasted = ['a', 'b', 'c'].map((name, index) =>
-      addFrame(graph, name, { x: index * 300, y: 0, width: 200, height: 100 }),
-    );
-    producer.build({ ...emptyDirty(), isEmpty: false, nodes: new Set(pasted) });
-    expect(spy).toHaveBeenCalledTimes(1);
-
-    // One arriving node carries a grid: the walk runs and finds it.
-    const gridded = addGridFrame(
-      graph,
-      { x: 0, y: 300, width: 200, height: 100 },
-      { count: 1, size: 40, gutter: 0 },
-    );
-    expect(
-      producer.build({
-        ...emptyDirty(),
-        isEmpty: false,
-        nodes: new Set([gridded]),
-      }).layoutGrids,
-    ).toHaveLength(1);
-    expect(spy).toHaveBeenCalledTimes(2);
-
-    // Grids present → a presence tick invalidates so the bands can follow the drag.
-    producer.build({ ...emptyDirty(), isEmpty: false, presence: true });
-    expect(spy).toHaveBeenCalledTimes(3);
-    spy.mockRestore();
-    producer.dispose();
-  });
-});
-
 describe('ContainerLabelPreparation source lifetime', () => {
   it('tracks overlays, committed edits and component notifications and releases subscriptions', () => {
     const graph = createStandaloneSceneGraph();
@@ -3810,269 +3632,6 @@ describe('ChromeProducer: unchanged selection preparation', () => {
   });
 });
 
-/** Source presence must not be inferred from the current grid-band geometry. */
-function gridSourceDefinition(overrides: Partial<LayoutGrid> = {}): LayoutGrid {
-  return {
-    pattern: 'grid',
-    visible: true,
-    color: { r: 1, g: 0, b: 0, a: 0.2 },
-    count: 1,
-    size: 8,
-    gutter: 0,
-    margin: 0,
-    alignment: 'min',
-    ...overrides,
-  };
-}
-
-function gridSourceDirty(
-  id: string,
-  keys?: readonly (keyof NodeComponents)[],
-): DirtyFlags {
-  return {
-    ...emptyDirty(),
-    isEmpty: false,
-    nodes: new Set([id]),
-    nodeTouches:
-      keys === undefined ? new Map() : new Map([[id, new Set(keys)]]),
-  };
-}
-
-describe('ChromeProducer: layout-grid source presence', () => {
-  it('draws cells after a presence-only resize expands a collapsed grid frame', () => {
-    const graph = createStandaloneSceneGraph();
-    const node = createTestNode('frame', {
-      transform: { x: 20, y: 30, width: 0, height: 16, rotation: 0 },
-      layoutGrids: { grids: [gridSourceDefinition()] },
-    });
-    graph.addNode(node);
-    const opts: ContextOptions = {
-      graph,
-      localPresence: boxGesturePresence('resize', node.id, {
-        x: 20,
-        y: 30,
-        width: 0,
-        height: 16,
-        rotation: 0,
-      }),
-    };
-    const producer = new ChromeProducer(makeContext({}, opts));
-    const version = graph.getVersion();
-    try {
-      expect(producer.build(emptyDirty()).layoutGrids).toEqual([]);
-      opts.localPresence = boxGesturePresence('resize', node.id, {
-        x: 20,
-        y: 30,
-        width: 100,
-        height: 16,
-        rotation: 0,
-      });
-      const expanded = producer.build({
-        ...emptyDirty(),
-        isEmpty: false,
-        presence: true,
-      });
-      expect(expanded.layoutGrids).toHaveLength(26);
-      expect(expanded.layoutGrids[0]).toEqual({
-        x: 20,
-        y: 30,
-        w: 8,
-        h: 8,
-        color: 0xff000033,
-      });
-      expect(expanded.layoutGrids[25]).toEqual({
-        x: 116,
-        y: 38,
-        w: 4,
-        h: 8,
-        color: 0xff000033,
-      });
-      expect(graph.getVersion()).toBe(version);
-      expect(graph.getNode(node.id)!.components.transform.width).toBe(0);
-
-      // Cancellation removes only presence; the committed collapsed frame stays.
-      opts.localPresence = null;
-      expect(
-        producer.build({
-          ...emptyDirty(),
-          isEmpty: false,
-          presence: true,
-        }).layoutGrids,
-      ).toEqual([]);
-    } finally {
-      producer.dispose();
-    }
-  });
-
-  it('does not rescan a confirmed grid-free doc after ordinary transform edits', () => {
-    const graph = createStandaloneSceneGraph();
-    const id = addFrame(graph, 'plain', { x: 0, y: 0, width: 100, height: 16 });
-    const spy = vi.spyOn(layoutGridsChromeModule, 'collectLayoutGridsChrome');
-    const producer = new ChromeProducer(makeContext({}, { graph }));
-    try {
-      const initial = producer.build(emptyDirty()).layoutGrids;
-      expect(initial).toEqual([]);
-      expect(spy).toHaveBeenCalledTimes(1);
-      for (let x = 1; x <= 5; x++) {
-        graph.updateComponent(id, 'transform', { x });
-        expect(
-          producer.build(gridSourceDirty(id, ['transform'])).layoutGrids,
-        ).toEqual([]);
-      }
-      producer.build({ ...emptyDirty(), isEmpty: false, presence: true });
-      expect(spy).toHaveBeenCalledTimes(1);
-    } finally {
-      producer.dispose();
-      spy.mockRestore();
-    }
-  });
-
-  it('rechecks legal grid visibility changes and retains source-free transform reuse', () => {
-    const graph = createStandaloneSceneGraph();
-    const node = createTestNode('frame', {
-      transform: { width: 16, height: 16 },
-      layoutGrids: { grids: [gridSourceDefinition({ visible: false })] },
-    });
-    graph.addNode(node);
-    const spy = vi.spyOn(layoutGridsChromeModule, 'collectLayoutGridsChrome');
-    const producer = new ChromeProducer(makeContext({}, { graph }));
-    try {
-      expect(producer.build(emptyDirty()).layoutGrids).toEqual([]);
-      graph.updateComponent(node.id, 'layoutGrids', {
-        grids: [gridSourceDefinition()],
-      });
-      expect(
-        producer.build(gridSourceDirty(node.id, ['layoutGrids'])).layoutGrids,
-      ).toHaveLength(4);
-      graph.updateComponent(node.id, 'transform', { x: 100 });
-      expect(
-        producer.build(gridSourceDirty(node.id, ['transform'])).layoutGrids[0],
-      ).toMatchObject({ x: 100 });
-      graph.updateComponent(node.id, 'layoutGrids', {
-        grids: [gridSourceDefinition({ visible: false })],
-      });
-      expect(
-        producer.build(gridSourceDirty(node.id, ['layoutGrids'])).layoutGrids,
-      ).toEqual([]);
-      expect(spy).toHaveBeenCalledTimes(4);
-      graph.updateComponent(node.id, 'transform', { x: 200 });
-      producer.build(gridSourceDirty(node.id, ['transform']));
-      producer.build({ ...emptyDirty(), isEmpty: false, presence: true });
-      expect(spy).toHaveBeenCalledTimes(4);
-    } finally {
-      producer.dispose();
-      spy.mockRestore();
-    }
-  });
-
-  it('rebuilds source-free results on structural add/remove and unknown dirty records', () => {
-    const graph = createStandaloneSceneGraph();
-    const spy = vi.spyOn(layoutGridsChromeModule, 'collectLayoutGridsChrome');
-    const producer = new ChromeProducer(makeContext({}, { graph }));
-    try {
-      expect(producer.build(emptyDirty()).layoutGrids).toEqual([]);
-      const node = createTestNode('frame', {
-        transform: { width: 16, height: 16 },
-        layoutGrids: { grids: [gridSourceDefinition()] },
-      });
-      graph.addNode(node);
-      expect(producer.build(gridSourceDirty(node.id)).layoutGrids).toHaveLength(
-        4,
-      );
-      graph.removeNode(node.id);
-      expect(producer.build(gridSourceDirty(node.id)).layoutGrids).toEqual([]);
-
-      // On a page with no grid, a record for a node that carries none cannot
-      // produce one: it is not a reason to walk the page.
-      producer.build(gridSourceDirty('unknown', []));
-      expect(spy).toHaveBeenCalledTimes(3);
-      // A whole-scene resync and an unknown dirty set still rebuild.
-      producer.build(gridSourceDirty(ALL_SENTINEL, ['fills']));
-      producer.build();
-      expect(spy).toHaveBeenCalledTimes(5);
-    } finally {
-      producer.dispose();
-      spy.mockRestore();
-    }
-  });
-
-  it.each([
-    {
-      pattern: 'columns' as const,
-      alignment: 'min' as const,
-      count: 0,
-      size: 8,
-    },
-    {
-      pattern: 'rows' as const,
-      alignment: 'stretch' as const,
-      count: 0,
-      size: 8,
-    },
-    {
-      pattern: 'columns' as const,
-      alignment: 'min' as const,
-      count: 1,
-      size: 0,
-    },
-    { pattern: 'grid' as const, alignment: 'min' as const, count: 1, size: 0 },
-  ])(
-    'does not rescan visible metadata-only empty $pattern definitions',
-    (definition) => {
-      const graph = createStandaloneSceneGraph();
-      const node = createTestNode('frame', {
-        transform: { width: 16, height: 16 },
-        layoutGrids: { grids: [gridSourceDefinition(definition)] },
-      });
-      graph.addNode(node);
-      const spy = vi.spyOn(layoutGridsChromeModule, 'collectLayoutGridsChrome');
-      const opts: ContextOptions = { graph };
-      const producer = new ChromeProducer(makeContext({}, opts));
-      try {
-        const initial = producer.build(emptyDirty()).layoutGrids;
-        expect(initial).toEqual([]);
-        expect(spy).toHaveBeenCalledTimes(1);
-        for (let tick = 0; tick < 5; tick++) {
-          opts.localPresence = boxGesturePresence('resize', node.id, {
-            x: tick,
-            y: 0,
-            width: 40 + tick,
-            height: 16,
-            rotation: 0,
-          });
-          expect(
-            producer.build({
-              ...emptyDirty(),
-              isEmpty: false,
-              presence: true,
-            }).layoutGrids,
-          ).toEqual(initial);
-        }
-        // Preserve the old no-op presence behavior AND avoid a transform-only walk.
-        expect(spy).toHaveBeenCalledTimes(1);
-        opts.localPresence = null;
-        graph.updateComponent(node.id, 'transform', { x: 100, width: 100 });
-        expect(
-          producer.build(gridSourceDirty(node.id, ['transform'])).layoutGrids,
-        ).toEqual(initial);
-        expect(spy).toHaveBeenCalledTimes(1);
-
-        // A legal metadata edit can make the definition renderable and must wake.
-        graph.updateComponent(node.id, 'layoutGrids', {
-          grids: [gridSourceDefinition()],
-        });
-        expect(
-          producer.build(gridSourceDirty(node.id, ['layoutGrids'])).layoutGrids,
-        ).toHaveLength(26);
-        expect(spy).toHaveBeenCalledTimes(2);
-      } finally {
-        producer.dispose();
-        spy.mockRestore();
-      }
-    },
-  );
-});
-
 describe('ChromeProducer terminal cleanup', () => {
   it.each(['none', 'all', 'label', 'font', 'undefined', 'detach'] as const)(
     'releases every owner and cached value after %s failure',
@@ -4103,11 +3662,7 @@ describe('ChromeProducer terminal cleanup', () => {
           stops[componentSubscriptions++ === 0 ? 1 : 3]!,
       };
       const graph = createStandaloneSceneGraph();
-      addGridFrame(
-        graph,
-        { x: 0, y: 0, width: 100, height: 16 },
-        { count: 1, size: 8, gutter: 0 },
-      );
+      addFrame(graph, 'Home', { x: 0, y: 0, width: 100, height: 16 });
       const context = makeContext({}, { graph, componentIndex: components });
       let localSubscriptions = 0;
       const subscription = vi
@@ -4120,8 +3675,8 @@ describe('ChromeProducer terminal cleanup', () => {
       });
       Reflect.set(producer, 'disposeFontListener', fontStop);
       try {
-        expect(producer.build(emptyDirty()).layoutGrids).toHaveLength(1);
-        expect(Reflect.get(producer, 'cachedGrids')).not.toBeNull();
+        expect(producer.build(emptyDirty()).labels).toHaveLength(1);
+        expect(Reflect.get(producer, 'cachedLabels')).not.toBeNull();
         const savedSummary = context.readSelectionWorldSummary!;
         const selected = Reflect.get(producer, 'selectionPreparation');
         const labels = Reflect.get(producer, 'labelPreparation');
@@ -4168,11 +3723,7 @@ describe('ChromeProducer terminal cleanup', () => {
         expect(
           Reflect.get(producer, 'worldSummaryReaderOwner').current,
         ).toBeNull();
-        for (const slot of [
-          'disconnectCanonicalFold',
-          'disposeFontListener',
-          'cachedGrids',
-        ])
+        for (const slot of ['disconnectCanonicalFold', 'disposeFontListener'])
           expect(Reflect.get(producer, slot)).toBeNull();
         if (failure === 'detach') delete context.readSelectionWorldSummary;
         expect(context.readSelectionWorldSummary).toBeUndefined();
@@ -4221,56 +3772,6 @@ describe('ChromeProducer: ordinary canvas chrome', () => {
 });
 
 describe('ChromeProducer: one visible scene for body-aligned chrome', () => {
-  it.each(['cancel', 'commit'] as const)(
-    'follows LocalScene grid previews before %s',
-    (ending) => {
-      const graph = createStandaloneSceneGraph();
-      const gridFrame = createTestNode('frame', {
-        transform: { x: 0, y: 200, width: 100, height: 100 },
-        layoutGrids: {
-          grids: [
-            {
-              pattern: 'columns',
-              visible: true,
-              color: { r: 1, g: 0, b: 0, a: 0.2 },
-              count: 1,
-              size: 0,
-              gutter: 0,
-              margin: 0,
-              alignment: 'stretch',
-            },
-          ],
-        },
-      });
-      graph.addNode(gridFrame);
-      const context = makeContext({}, { graph });
-      const producer = new ChromeProducer(context);
-      const owner = context.localScene.forOwner(Symbol('geometry-preview'));
-      const initial = producer.build();
-      owner.overrideNode(gridFrame.id, {
-        transform: { x: 50, width: 160, height: 300 },
-      });
-      const live = producer.build();
-      expect(live.layoutGrids).toMatchObject([
-        { x: 50, y: 200, w: 160, h: 300 },
-      ]);
-      if (ending === 'commit') {
-        graph.updateComponent(gridFrame.id, 'transform', {
-          x: 50,
-          width: 160,
-          height: 300,
-        });
-      }
-      owner.clear();
-      const final = producer.build();
-      expect(final.layoutGrids).toEqual(
-        (ending === 'commit' ? live : initial).layoutGrids,
-      );
-      producer.dispose();
-      graph.destroy();
-    },
-  );
-
   it.each(['LocalScene', 'Presence'] as const)(
     'pairs %s source previews with the instance reader for selection and labels',
     (channel) => {

@@ -443,6 +443,77 @@ describe('HistoryManager (store-agnostic)', () => {
     expect(effects).toBe(2);
   });
 
+  describe('a property an entry set and removed again', () => {
+    const add = (world: ReturnType<typeof setup>, props = {}) => {
+      world.store.write({ label: 'Add' }, () =>
+        world.store.create(node, props),
+      );
+      world.manager.stopCapturing();
+    };
+    const setAndRemove = ({ store }: ReturnType<typeof setup>) => {
+      store.write({ label: 'Set and clear' }, () => store.set(node, 'k', 1));
+      store.write({ label: 'Set and clear' }, () =>
+        store.set(node, 'k', ABSENT),
+      );
+    };
+
+    it('is no step of its own: undo and redo act on the entry before it', () => {
+      const world = setup();
+      const { manager, store } = world;
+      add(world, { x: 1 });
+      setAndRemove(world);
+      expect(manager.undoDepth).toBe(2);
+
+      expect(manager.undo(store)?.label).toBe('Add');
+      expect(store.get(node, 'x')).toBe(UNRESOLVED);
+      expect([manager.undoDepth, manager.redoDepth]).toEqual([0, 1]);
+      expect(manager.redo(store)?.label).toBe('Add');
+      expect([store.get(node, 'x'), store.get(node, 'k')]).toEqual([1, ABSENT]);
+    });
+
+    it('leaves the rest of its entry undoable', () => {
+      const world = setup();
+      const { manager, store } = world;
+      add(world, { x: 1 });
+      setAndRemove(world);
+      store.write(user, () => store.set(node, 'x', 2));
+
+      expect(manager.undo(store)?.label).toBe('Set and clear');
+      expect(store.get(node, 'x')).toBe(1);
+      manager.redo(store);
+      expect([store.get(node, 'x'), store.get(node, 'k')]).toEqual([2, ABSENT]);
+    });
+
+    it('keeps a value a peer wrote there since', () => {
+      const world = setup();
+      const { manager, store } = world;
+      store.write(remote, () => store.create(node, { x: 1 }));
+      store.write({ label: 'Move' }, () => store.set(node, 'x', 2));
+      manager.stopCapturing();
+      setAndRemove(world);
+      store.write(remote, () => store.set(node, 'k', 9));
+
+      expect(manager.undo(store)?.label).toBe('Move');
+      expect([store.get(node, 'x'), store.get(node, 'k')]).toEqual([1, 9]);
+    });
+
+    it('still reverts to what another writer set between its two writes', () => {
+      const world = setup();
+      const { manager, store, now } = world;
+      const typing = { kind: 'prosemirror' };
+      add(world);
+      const action = { kind: 'local', label: 'Action' };
+      const scope = manager.beginScope('Action', action, [user]);
+      store.write(user, () => store.set(node, 'k', 1));
+      now.value += 100;
+      store.write(typing, () => store.set(node, 'k', 5));
+      now.value += 100;
+      store.write(user, () => store.set(node, 'k', ABSENT));
+      manager.rollbackScope(scope, store);
+      expect(store.get(node, 'k')).toBe(5);
+    });
+  });
+
   it('restores a whole tombstoned subtree in one store call', () => {
     const { manager, store } = setup();
     const children = Array.from({ length: 50 }, (_, index) => [

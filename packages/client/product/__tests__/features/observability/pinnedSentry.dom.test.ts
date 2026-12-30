@@ -232,7 +232,17 @@ it('delivers only the incident collected under the current diagnostic receipt', 
   const incident = {
     eventId: 'a'.repeat(32),
     timestamp: Date.now(),
-    memoryLimit: false,
+    reason: 'crash',
+    platform: 'macos',
+    // A code nobody listed must not reach Sentry, whoever wrote it.
+    windowState: 'CUSTOMER_SECRET',
+    memoryPressure: 'warning',
+    recovery: 'reload',
+    appAgeMs: 4_000_000,
+    pageAgeMs: 120_000,
+    pageMemoryMb: 2_500,
+    losses: 1,
+    recoveredAfterMs: 3_000,
   };
   let resolveDelayed!: (value: typeof incident) => void;
   const delayed = new Promise<typeof incident>((resolve) => {
@@ -270,13 +280,145 @@ it('delivers only the incident collected under the current diagnostic receipt', 
     await client.flushDiagnostics();
     expect(send).toHaveBeenCalledTimes(1);
     const body = String(send.mock.calls[0]?.[1]?.body);
-    expect(JSON.parse(body.trim().split('\n')[2]!)).toMatchObject({
+    expect(body).not.toContain('CUSTOMER_SECRET');
+    const event = JSON.parse(body.trim().split('\n')[2]!);
+    // Every tag there is, so a new one has to be looked at here.
+    expect(event.tags).toEqual({
+      termination_reason: 'crash',
+      shell_platform: 'macos',
+      memory_pressure: 'warning',
+      recovery: 'reload',
+      app_age: 'over-1h',
+      page_age: 'under-10m',
+      page_memory: 'under-4gb',
+      losses: '1',
+      recovered_after: 'under-10s',
+    });
+    expect(event).toMatchObject({
       event_id: incident.eventId,
       timestamp: incident.timestamp / 1000,
       exception: {
-        values: [{ type: 'WebContentProcessTerminated', value: '[redacted]' }],
+        values: [
+          { type: 'WebContentProcessTerminated', value: 'reason: crash' },
+        ],
       },
     });
+  } finally {
+    await client.dispose();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('tells apart reported values that carry no stack of their own, by fixed codes only', async () => {
+  const send = vi.fn(
+    async (_url: RequestInfo | URL, _options?: RequestInit) =>
+      new Response('', { status: 200 }),
+  );
+  vi.stubGlobal('fetch', send);
+  const sentry = await import('@sentry/react');
+  const client = await createBrowserObservability({
+    mode: 'remote',
+    sentryDsn: 'http://public@localhost:9876/1',
+    appOrigin: 'http://app.test',
+    diagnosticDatabaseName: crypto.randomUUID(),
+    reserve: async () => ({ allowed: true, expiresAt: Date.now() + 60000 }),
+    rejectedCommand: (error) =>
+      error === 'CUSTOMER_SECRET from a command'
+        ? 'local_ai_status'
+        : error === 'CUSTOMER_SECRET from elsewhere'
+          ? 'CUSTOMER_SECRET_command'
+          : undefined,
+  });
+  try {
+    client.setPrivacyPolicy({
+      replay: false,
+      diagnostics: true,
+      generation: 'one',
+    });
+    client.setIdentity('a');
+    client.setDiagnosticCollectionIdentity({
+      subjectId: 'a',
+      generation: 'one',
+      expiresAt: Date.now() + 60000,
+    });
+    const thrown = new TypeError('CUSTOMER_SECRET');
+    thrown.stack =
+      'TypeError: CUSTOMER_SECRET\n    at run (http://app.test/assets/main.js:10:5)';
+    client.captureKnownError(undefined, 'unhandled-js', 'resize-observer-loop');
+    client.captureKnownError(
+      'CUSTOMER_SECRET from a command',
+      'unhandled-promise',
+    );
+    client.captureKnownError(
+      'CUSTOMER_SECRET from elsewhere',
+      'unhandled-promise',
+    );
+    client.captureKnownError({ code: 'CUSTOMER_SECRET' }, 'unhandled-promise');
+    client.captureKnownError(
+      { code: 'CUSTOMER_SECRET', outcome: 'unknown' },
+      'unhandled-promise',
+    );
+    client.captureKnownError({ code: 'CUSTOMER_SECRET' }, 'react');
+    client.captureKnownError(thrown, 'unhandled-js');
+    await sentry.flush(5000);
+    await client.flushDiagnostics();
+    const events = send.mock.calls.map((call) =>
+      JSON.parse(String(call[1]?.body).trim().split('\n')[2]!),
+    );
+    expect(JSON.stringify(events)).not.toContain('CUSTOMER_SECRET');
+    const origins = events.map(({ tags, fingerprint }) => ({
+      tags,
+      fingerprint,
+    }));
+    const page_age = expect.stringMatching(/^(under|over)-/);
+    const withoutStack = (
+      error_code: string,
+      thrown_value: string,
+      thrown_detail?: string,
+    ) => ({
+      tags: {
+        error_code,
+        thrown_value,
+        ...(thrown_detail ? { thrown_detail } : {}),
+        page_age,
+      },
+      fingerprint: [
+        '{{ default }}',
+        error_code,
+        thrown_value,
+        ...(thrown_detail ? [thrown_detail] : []),
+      ],
+    });
+    expect(origins).toHaveLength(7);
+    expect(origins).toEqual(
+      expect.arrayContaining([
+        withoutStack('unhandled-js', 'empty', 'resize-observer-loop'),
+        withoutStack('unhandled-promise', 'object', 'library-command'),
+        // A command outside the fixed list is not named.
+        withoutStack('unhandled-promise', 'string'),
+        {
+          tags: {
+            error_code: 'unhandled-promise',
+            thrown_value: 'string',
+            native_command: 'local_ai_status',
+            page_age,
+          },
+          fingerprint: [
+            '{{ default }}',
+            'unhandled-promise',
+            'string',
+            'local_ai_status',
+          ],
+        },
+        withoutStack('unhandled-promise', 'object'),
+        withoutStack('react', 'object'),
+        // A real stack already groups by where it was thrown.
+        {
+          tags: { error_code: 'unhandled-js', thrown_value: 'error', page_age },
+          fingerprint: undefined,
+        },
+      ]),
+    );
   } finally {
     await client.dispose();
     vi.unstubAllGlobals();

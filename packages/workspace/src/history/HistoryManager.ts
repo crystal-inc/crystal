@@ -255,6 +255,13 @@ function stepKey(step: HistoryStep): string {
     : `${step.kind === 'lifecycle' ? 'l' : 't'}\u0002${entityPathKey(step.entity)}`;
 }
 
+/** A property its entry both set and removed again (coalesced writes): there is
+ * nothing to revert, as for an entity an entry created and removed. A value
+ * written back to what it was is a step still. */
+function leftNothing(step: PropertyStep): boolean {
+  return step.before === ABSENT && step.after === ABSENT;
+}
+
 /** What inverting `step` writes over `current` when no timeline decides the
  * property, or null: theirs wins once the store left what the step wrote. */
 function plainInversion(
@@ -1360,6 +1367,7 @@ export class HistoryManager {
       if (step.kind !== 'property') return null;
       if (this.timelines.size > 0 && this.timelines.has(stepKey(step)))
         return null;
+      if (leftNothing(step)) continue;
       const { entity, key } = step;
       const current = target.readProperty(entity, key);
       const inversion =
@@ -1476,6 +1484,7 @@ export class HistoryManager {
           const current = target.readProperty(step.entity, step.key);
           if (current === UNRESOLVED) continue;
           const timeline = this.timelines.get(stepKey(step));
+          if (!timeline && leftNothing(step)) continue;
           const value = timeline
             ? this.timelineInversion(
                 timeline,

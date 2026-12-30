@@ -214,6 +214,7 @@ interface SchemaV2 {
   fillRules: Record<string, number>;
   imageFits: Record<string, number>;
   handleFlags: Record<string, number>;
+  longCount: number;
   textAligns: Record<string, number>;
   textCases: Record<string, number>;
   textDecorations: Record<string, number>;
@@ -785,6 +786,10 @@ ${chromePenGuideFlagConsts}
 // PATH vertex handleFlags bits (handleIn / handleOut present).
 ${handleFlagConsts}
 
+// In the u16 count of a line's points, a path's outlines, an outline's vertices, a
+// text's paragraphs and a paragraph's spans: the count follows the header as a u32.
+export const LONG_COUNT = ${schemaV2.longCount};
+
 // Flag-mask bits, derived from the schema's \`bits\` declarations (1 << index).
 ${headerFlagConsts}
 ${coreFlagConsts}
@@ -1162,6 +1167,10 @@ ${chromePenGuideFlagConsts}
 
 // PATH vertex handleFlags bits (handleIn / handleOut present).
 ${rustDictConsts('HANDLE_FLAG', schemaV2.handleFlags, 'u8')}
+
+// In the u16 count of a line's points, a path's outlines, an outline's vertices, a
+// text's paragraphs and a paragraph's spans: the count follows the header as a u32.
+pub const LONG_COUNT: u16 = ${schemaV2.longCount};
 
 // Flag-mask bits, derived from the schema's \`bits\` declarations (1 << index).
 ${headerFlagConsts}

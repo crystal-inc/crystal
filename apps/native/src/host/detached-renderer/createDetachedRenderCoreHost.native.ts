@@ -2,7 +2,7 @@ import { capturePreparedScene } from '@repo/renderer/render-core/capture';
 import { devTrace, devTraceId } from '@repo/shared';
 import { MAX_TEXT_MEASUREMENT_BYTES_PER_PASS } from '@repo/renderer/geometry-projection';
 import { createNativeSceneComponentContext } from '@repo/engine/serialization';
-import { invoke as tauriInvoke } from '@tauri-apps/api/core';
+import { invoke as tauriInvoke } from '../invokeCommand';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import type {
   ExportElementOutcome,

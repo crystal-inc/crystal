@@ -6,11 +6,7 @@ import {
 } from '@repo/engine/layout';
 import { encodeNativeSceneSnapshot } from '@repo/engine/serialization';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import {
-  createDefaultStroke,
-  solidFill,
-  type ColorStop,
-} from '@repo/paint';
+import { createDefaultStroke, solidFill, type ColorStop } from '@repo/paint';
 import { perCornerValue, uniformValue } from '@repo/shared';
 import {
   ATTR_BY_NAME,
@@ -22,6 +18,7 @@ import {
   type AttrSpec,
 } from '../../src/model/attrs';
 import { nodeTypeForTag, tagForNode } from '../../src/model/tags';
+import type { CrystalAttrValue } from '../../src/model/types';
 
 describe('attrsFromComponents', () => {
   it('always prints name, geometry and fill, omits other type defaults', () => {
@@ -495,6 +492,79 @@ describe('componentsFromAttrs', () => {
     expect(stroke.components.strokes?.strokes[0]).toMatchObject({
       position: 'inside',
       weight: uniformValue(1),
+    });
+  });
+
+  describe('grids', () => {
+    const frame = (grids: CrystalAttrValue) =>
+      componentsFromAttrs(
+        'frame',
+        { name: 'F', x: 0, y: 0, w: 100, h: 100, grids },
+        null,
+      );
+
+    it('completes the fields a grid leaves out, so every stored grid can be drawn', () => {
+      const complete = {
+        pattern: 'columns',
+        visible: true,
+        color: { r: 1, g: 0, b: 0, a: 0.1 },
+        count: 12,
+        size: 0,
+        gutter: 0,
+        margin: 0,
+        alignment: 'stretch',
+      };
+      const { components, diagnostics } = frame([
+        { pattern: 'columns', count: 12 },
+        { pattern: 'columns', count: 12, color: null },
+        // What copying a frame made of a missing colour.
+        { pattern: 'columns', count: 12, color: {} },
+        { pattern: 'columns', count: 12, color: '#0000ff' },
+        { pattern: 'columns', count: 12, color: { r: 0, g: 1, b: 0 } },
+        { ...complete, visible: false },
+      ]);
+      expect(diagnostics).toEqual([]);
+      expect(components.layoutGrids?.grids).toEqual([
+        complete,
+        complete,
+        complete,
+        { ...complete, color: { r: 0, g: 0, b: 1, a: 1 } },
+        { ...complete, color: { r: 0, g: 1, b: 0, a: 1 } },
+        { ...complete, visible: false },
+      ]);
+    });
+
+    it('still reads files whose grids hold values no grid can have', () => {
+      const { components, diagnostics } = frame([
+        { pattern: 'column' },
+        {
+          pattern: 'grid',
+          color: { r: 255, g: 0, b: 0, a: 1 },
+          size: 8,
+          count: '12',
+          alignment: 'left',
+        },
+      ]);
+      expect(diagnostics).toEqual([]);
+      expect(components.layoutGrids?.grids).toEqual([
+        {
+          pattern: 'grid',
+          visible: true,
+          color: { r: 1, g: 0, b: 0, a: 1 },
+          count: 0,
+          size: 8,
+          gutter: 0,
+          margin: 0,
+          alignment: 'stretch',
+        },
+      ]);
+    });
+
+    it('refuses what is not a list of grids', () => {
+      for (const grids of ['columns', [12], [null]] as CrystalAttrValue[])
+        expect(frame(grids).diagnostics).toMatchObject([
+          { code: 'invalid-attr', attr: 'grids' },
+        ]);
     });
   });
 

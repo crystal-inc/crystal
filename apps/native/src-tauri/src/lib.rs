@@ -715,6 +715,8 @@ pub fn run() {
             let main = app.get_webview_window("main").expect("main window");
             #[cfg(any(target_os = "windows", target_os = "linux"))]
             web_content::install(&main)?;
+            #[cfg(target_os = "macos")]
+            web_content::install(app.handle());
             #[cfg(all(target_os = "macos", feature = "e2e-runtime"))]
             if tauri_plugin_crystal_e2e_runtime::background_input() {
                 // Tauri show() calls makeKeyAndOrderFront. Keep the window in
@@ -734,6 +736,8 @@ pub fn run() {
             Ok(())
         })
         .on_page_load(|_webview, _payload| {
+            #[cfg(desktop)]
+            web_content::on_page_load(_webview, _payload.event());
             #[cfg(target_os = "windows")]
             if matches!(_payload.event(), tauri::webview::PageLoadEvent::Started) {
                 desktop_http::close_for_navigation(_webview);

@@ -157,6 +157,12 @@ export type StructureListener = (change: {
 export interface SceneGraphBatchInfo {
   /** No structure or component other than transform changed in this batch. */
   readonly transformOnly: boolean;
+  /**
+   * Parents whose child list this batch may have changed, `null` for the page
+   * root. A moved node names both its old and its new parent and a deleted
+   * node its last one, which the dirty ids alone cannot tell.
+   */
+  readonly parentsAffected: ReadonlySet<string | null>;
 }
 export interface SceneGraphCausalBatchInfo extends SceneGraphBatchInfo {
   /** Who made the change, as classified by the owning document. */

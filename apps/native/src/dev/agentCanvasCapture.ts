@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '../host/invokeCommand';
 import { createDevWorkTimingRecorder } from '@repo/shared';
 import { FRAME_METRICS_BYTES } from '@repo/renderer';
 import { mainCanvasSession } from '@/features/editor/core/workspace/currentMainCanvasSession';

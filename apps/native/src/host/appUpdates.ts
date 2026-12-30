@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invokeCommand';
 import { listen } from '@tauri-apps/api/event';
 import type { AppUpdatesHost } from '@repo/product/platform';
 

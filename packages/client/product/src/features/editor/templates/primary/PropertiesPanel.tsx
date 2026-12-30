@@ -180,8 +180,8 @@ function SelectionInspector({
       )}
       {/* What the node IS as a component comes after where it sits. */}
       {singleTarget && <ComponentSection selection={selection} />}
-      {/* Layout-grid authoring is unfinished and not needed right now, so its
-          section stays hidden. Keep existing grid data and rendering intact. */}
+      {/* Layout grids are unfinished: their section stays hidden and the canvas
+          does not draw them. A file keeps the ones it came with. */}
       {has('radialShape') && (
         <PropertyDecisionBoundary
           availability={selection.property(
