@@ -53,10 +53,8 @@ import {
 } from './instanceOverrideStorage';
 import { materializePropertyOverrideOnNode } from '../nodes/propertySchema/accessors';
 import {
-  canonicalizeFlexState,
-  createRuntimeFlexState,
-  resolveFlexLayout,
   settleNestedFlexLayout,
+  solveFlexContainer,
   type FlexLayout,
 } from '../layout';
 import {
@@ -1626,20 +1624,7 @@ function settleOccurrence(
       node: layer.node,
     })),
   ];
-  const nodes = new Map(
-    entries.map(({ key, node }) => [
-      key,
-      {
-        ...node,
-        id: `instance-occurrence:${key}`,
-        components: {
-          ...node.components,
-          transform: { ...node.components.transform },
-        },
-      } as BaseNode,
-    ]),
-  );
-  const unsettledRoot = nodes.get(0)!;
+  const nodes = new Map(entries.map(({ key, node }) => [key, node]));
   const children = new Map<number, number[]>();
   for (const { key, parentKey } of entries) {
     if (parentKey === null) continue;
@@ -1663,57 +1648,35 @@ function settleOccurrence(
       const childKeys = children.get(key) ?? [];
       control?.preflight(childKeys.length);
       control?.allocate(childKeys.length);
-      const directChildren = childKeys.map((childKey) => nodes.get(childKey)!);
-      let resolution: ReturnType<typeof resolveFlexLayout>;
-      try {
-        const authored = createRuntimeFlexState(
-          container,
-          directChildren,
-          { surface: 'resolved-instance', revision: 'crystal-flex-1' },
-          container.components.appearance.visible,
-          undefined,
-          parentKey === null
-            ? parentLayout
-            : (nodes.get(parentKey)?.components.children?.flexLayout ?? null),
-        );
-        if (authored === null) return true;
-        const canonical = canonicalizeFlexState(authored);
-        if (
-          canonical.diagnostics.length > 0 ||
-          canonical.truncatedDiagnosticCount > 0
-        ) {
-          return false;
-        }
-        resolution = resolveFlexLayout(canonical.state);
-        if (resolution.diagnostics.length > 0) return false;
-      } catch {
-        // Persisted malformed layout must not leak a partially projected
-        // occurrence to selection, detach, export, or native transport.
-        return false;
-      }
-      const nextContainer = {
-        ...container.components.transform,
-        ...resolution.container,
+      const solve = solveFlexContainer(
+        container,
+        childKeys.map((childKey) => nodes.get(childKey)!),
+        parentKey === null
+          ? parentLayout
+          : (nodes.get(parentKey)?.components.children?.flexLayout ?? null),
+        { surface: 'resolved-instance', revision: 'crystal-flex-1' },
+      );
+      if (solve.status === 'no-layout') return true;
+      // Persisted malformed layout must not leak a partially projected
+      // occurrence to selection, detach, export, or native transport.
+      if (solve.status === 'refused') return false;
+      const place = (
+        node: BaseNode,
+        nodeKey: number,
+        nodeParent: number | null,
+        box: Partial<TransformComponent>,
+      ): void => {
+        const before = node.components.transform;
+        const after = { ...before, ...box };
+        if (!changed(nodeKey, nodeParent, before, after)) return;
+        nodes.set(nodeKey, {
+          ...node,
+          components: { ...node.components, transform: after },
+        });
       };
-      if (
-        changed(key, parentKey, container.components.transform, nextContainer)
-      ) {
-        nodes.set(key, {
-          ...container,
-          components: { ...container.components, transform: nextContainer },
-        });
-      }
-      for (const [childId, geometry] of resolution.items) {
-        const childKey = Number(childId.slice('instance-occurrence:'.length));
-        const child = nodes.get(childKey);
-        if (!child) continue;
-        const next = { ...child.components.transform, ...geometry };
-        if (!changed(childKey, key, child.components.transform, next)) continue;
-        nodes.set(childKey, {
-          ...child,
-          components: { ...child.components, transform: next },
-        });
-      }
+      place(container, key, parentKey, solve.container);
+      for (const [index, box] of solve.items)
+        place(nodes.get(childKeys[index]!)!, childKeys[index]!, key, box);
       return true;
     },
   );
@@ -1725,19 +1688,14 @@ function settleOccurrence(
 
   const layers = walked.map((layer): SettledLayer => {
     const { path } = layer;
-    const settledNode = withOccurrenceGeometry(
-      layer.sourceNode,
-      nodes.get(path.key)!,
-      control,
-    );
     return {
       ...layer,
       walkedNode: layer.node,
-      node: {
-        ...settledNode,
-        id: layer.node.id,
-        parentId: layer.node.parentId,
-      },
+      node: withOccurrenceGeometry(
+        layer.sourceNode,
+        nodes.get(path.key)!,
+        control,
+      ),
       directOverrides: path.overrides?.direct ?? NO_OVERRIDES,
       keptOverrides: path.kept ?? NO_KEPT_OVERRIDES,
       overridesBelow: (path.overrides?.children.size ?? 0) > 0,
@@ -1749,8 +1707,7 @@ function settleOccurrence(
   const settledRoot = nodes.get(0)!;
   return {
     layers,
-    rootBox:
-      settledRoot === unsettledRoot ? null : settledRoot.components.transform,
+    rootBox: settledRoot === root ? null : settledRoot.components.transform,
   };
 }
 

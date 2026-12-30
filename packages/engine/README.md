@@ -1487,6 +1487,13 @@ instance. Recording a walk costs more than the walk and pays only when it is
 read again, so a pass records its first 256 walks and leaves the rest of the
 memo to local work.
 
+**Copies with changes of their own** are kinds of their own.
+`solveFlexContainer` still spares them most of the layout: it keeps the last
+eight answers for a container's layout and gives one back when the container and
+its children measure the same. It hands the solver a reduced copy of each node
+(`solverInput`), so a new input of the solver has to be added there and to
+`sameInput`.
+
 ## Operations (`@repo/engine/operations`)
 
 Higher-level scene mutations composed from `SceneGraph` primitives. `wrapInContainer` and `absorbOverlappingNodes` wrap their multi-write work in `graph.batchUpdate(...)` so they emit a single shadow rebuild. `unwrapContainer` and `moveNodePreservingWorldPosition` do NOT batch internally: the caller is expected to wrap them in `await doc.atomic(...)` (or another outer `batchUpdate`) when single-undo-step semantics are needed.
