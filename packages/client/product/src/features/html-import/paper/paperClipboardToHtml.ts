@@ -79,6 +79,8 @@ class LayerReader {
   private readonly styles: PaperStyles;
   private readonly warnings: ImportWarning[];
   private readonly budget: EvaluationBudget;
+  /** The layers drawn so far: each stands in one place, whatever the copied list says. */
+  private readonly drawn = new Set<string>();
   private readonly library = new Map<string, Component | undefined>();
 
   constructor(
@@ -136,6 +138,12 @@ class LayerReader {
     ];
   }
 
+  private first(id: string): boolean {
+    if (this.drawn.has(id)) return false;
+    this.drawn.add(id);
+    return true;
+  }
+
   private children(id: string, depth: number, parent: Style): JsxElement[] {
     return (this.clipboard.parentToChildrenIndex[id] ?? []).flatMap(
       (child) => this.layer(child, depth + 1, parent) ?? [],
@@ -144,9 +152,8 @@ class LayerReader {
 
   private layer(id: string, depth: number, parent: Style): JsxElement | null {
     if (depth > MAX_DEPTH) throw new EvaluationLimitError('layer depth');
-    this.budget.visit();
     const node = this.clipboard.nodes[id];
-    if (!node || !node.isVisible) return null;
+    if (!node?.isVisible || !this.first(id)) return null;
     if (node.ref) return this.instance(id, node, node.ref, depth);
     const isText = node.component === 'Text';
     const style = {
@@ -188,14 +195,15 @@ class LayerReader {
       .sort((a, b) => (a.order < b.order ? -1 : a.order > b.order ? 1 : 0))
       .flatMap(({ runs }, index) => [
         ...(index > 0 ? [element('br', 'br', {})] : []),
-        ...(Array.isArray(runs) ? runs : []).map((run: unknown) =>
-          Array.isArray(run)
+        ...(Array.isArray(runs) ? runs : []).map((run: unknown) => {
+          this.budget.visit();
+          return Array.isArray(run)
             ? element('span', 'span', {
                 style: this.styles.style(isProps(run[1]) ? run[1] : {}, true),
                 children: String(run[0]),
               })
-            : String(run),
-        ),
+            : String(run);
+        }),
       ]);
   }
 
@@ -248,9 +256,8 @@ class LayerReader {
   private shapes(id: string, depth: number): JsxElement[] {
     if (depth > MAX_DEPTH) throw new EvaluationLimitError('layer depth');
     return (this.clipboard.parentToChildrenIndex[id] ?? []).flatMap((child) => {
-      this.budget.visit();
       const node = this.clipboard.nodes[child];
-      if (!node?.isVisible || !node.tag) return [];
+      if (!node?.isVisible || !node.tag || !this.first(child)) return [];
       return [
         element(node.tag, node.tag, {
           ...node.props,
@@ -380,8 +387,10 @@ class LayerReader {
       return withProps(changed, {
         children: this.override(changed.props.children, overrides, own, path),
       });
+    const changes = Object.entries(overrides);
+    this.budget.copy(changes.length);
     const inner = Object.fromEntries(
-      Object.entries(overrides).flatMap(([key, change]) =>
+      changes.flatMap(([key, change]) =>
         key.startsWith(`${id}.`) ? [[key.slice(id.length + 1), change]] : [],
       ),
     );

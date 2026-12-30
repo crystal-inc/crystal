@@ -4,7 +4,7 @@ export class EvaluationLimitError extends Error {}
 /** Longest list or text one operation may make. */
 export const MAX_LENGTH = 1_000_000;
 const MAX_STEPS = 10_000_000;
-const MAX_VISITS = 2_000_000;
+const MAX_VISITS = 5_000_000;
 const MAX_COPIED = 20_000_000;
 /** Far above any design's text, with room for the pictures written into it. */
 const MAX_WRITTEN = 200_000_000;
@@ -25,7 +25,7 @@ export class EvaluationBudget {
     if (++this.steps > MAX_STEPS) throw new EvaluationLimitError('steps');
   }
 
-  /** One value, element or layer walked over. */
+  /** One value, element or property walked over. */
   visit(): void {
     if (++this.visits > MAX_VISITS) throw new EvaluationLimitError('values');
   }

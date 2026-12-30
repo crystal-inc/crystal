@@ -95,6 +95,28 @@ const total = (
   length: (item: unknown) => number,
 ): number => items.reduce((sum: number, item) => sum + length(item), 0);
 
+/**
+ * Whether a method can take these arguments. Text and numbers take plain ones only: turning a
+ * list into text would walk everything in it.
+ */
+function takes(
+  name: string,
+  target: unknown,
+  args: readonly unknown[],
+): boolean {
+  return Array.isArray(target) && name !== 'join' && name !== 'slice'
+    ? true
+    : args.every((arg) => arg === undefined || isPlain(arg));
+}
+
+/** What an operator reads of two texts. */
+function operandCost(operator: string, left: unknown, right: unknown): number {
+  if (typeof left !== 'string' || typeof right !== 'string') return 0;
+  return /^[=!<>]/.test(operator)
+    ? Math.min(left.length, right.length)
+    : left.length + right.length;
+}
+
 /** At least what a method reads and makes, known before it runs. */
 function methodCost(
   name: string,
@@ -115,6 +137,11 @@ function methodCost(
       (item) => separator + (typeof item === 'string' ? item.length : 1),
     );
   }
+  if (name === 'includes' || name === 'indexOf')
+    return (
+      target.length *
+      (typeof args[0] === 'string' ? Math.max(1, args[0].length) : 1)
+    );
   return target.length;
 }
 
@@ -237,12 +264,17 @@ function callGlobal(
 ): unknown {
   if (args.includes(UNKNOWN)) return UNKNOWN;
   if (owner === 'Math' && MATH_METHODS.has(name))
-    return (Math as unknown as Record<string, (...args: number[]) => number>)[
-      name
-    ]!(...args.map(Number));
+    return !args.every((arg) => isPlain(arg) && typeof arg !== 'string')
+      ? UNKNOWN
+      : (Math as unknown as Record<string, (...args: number[]) => number>)[
+          name
+        ]!(...args.map(Number));
   if (owner === 'Array' && name === 'from') {
     const [source, callback] = args;
-    const length = isValues(source) ? Number(source.length) : NaN;
+    const length =
+      isValues(source) && typeof source.length === 'number'
+        ? source.length
+        : NaN;
     if (length > MAX_LENGTH) throw new EvaluationLimitError('Array.from');
     const items =
       Array.isArray(source) || typeof source === 'string'
@@ -599,14 +631,13 @@ class Interpreter {
         return this.closure(node, scope, name);
       case 'UnaryExpression':
         return this.unary(node, scope);
-      case 'BinaryExpression':
-        return this.copied(
-          binary(
-            node.operator as string,
-            this.value(node.left as Syntax, scope),
-            this.value(node.right as Syntax, scope),
-          ),
-        );
+      case 'BinaryExpression': {
+        const operator = node.operator as string;
+        const left = this.value(node.left as Syntax, scope);
+        const right = this.value(node.right as Syntax, scope);
+        this.budget.copy(operandCost(operator, left, right));
+        return this.copied(binary(operator, left, right));
+      }
       case 'LogicalExpression': {
         const left = this.value(node.left as Syntax, scope);
         if (left === UNKNOWN) return UNKNOWN;
@@ -709,6 +740,7 @@ class Interpreter {
     if (node.operator === 'typeof')
       return value instanceof Component ? 'function' : typeof value;
     if (!isPlain(value)) return UNKNOWN;
+    this.copied(value);
     if (node.operator === '-') return -Number(value);
     return node.operator === '+' ? Number(value) : UNKNOWN;
   }
@@ -721,7 +753,8 @@ class Interpreter {
       if (target instanceof Component) return target.invoke(args);
       if (target !== UNKNOWN || args.includes(UNKNOWN)) return UNKNOWN;
       if (callee.name === 'String') return asText(args[0] ?? '') ?? UNKNOWN;
-      if (callee.name === 'Number' && isPlain(args[0])) return Number(args[0]);
+      if (callee.name === 'Number' && isPlain(args[0]))
+        return Number(this.copied(args[0]));
       return callee.name === 'Boolean' ? Boolean(args[0]) : UNKNOWN;
     }
     const target = this.value(callee.object as Syntax, scope);
@@ -745,6 +778,7 @@ class Interpreter {
           ? NUMBER_METHODS
           : null;
     if (methods && Object.hasOwn(methods, key)) {
+      if (!takes(key, target, args)) return UNKNOWN;
       if (Array.isArray(target) || typeof target === 'string') {
         const cost = methodCost(key, target, args);
         if (Array.isArray(target)) fits(cost);

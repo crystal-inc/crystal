@@ -132,6 +132,21 @@ it.each([
 });
 
 it.each([
+  `'x'.includes(big)`,
+  `['x'].join(big)`,
+  `['x'].slice(big).length`,
+  `'x'.repeat(big)`,
+  `Math.max(big)`,
+  `Array.from({ length: big }).length`,
+])('never turns a list into text or a number: %s', (inside) => {
+  const read = code(
+    `const f = (l, n) => n === 0 ? l : f([l, l], n - 1); const big = f([], 60); export default () => <p style={{}}>{${inside}}</p>;`,
+  );
+  expect(read.body).toBe('<p></p>');
+  expect(read.warnings).toHaveLength(1);
+});
+
+it.each([
   ['a component drawing itself', `const A = () => <A />;`],
   [
     'a function calling itself',
@@ -160,6 +175,10 @@ it.each([
   [
     'long text copied often',
     `const t = 'x'.repeat(1000000); const A = () => <p style={{}}>{Array.from({ length: 100000 }, () => t.toUpperCase().length)}</p>;`,
+  ],
+  [
+    'long texts compared often',
+    `const a = 'x'.repeat(1000000); const b = 'x'.repeat(1000000); const A = () => <p style={{}}>{Array.from({ length: 100000 }, () => a === b)}</p>;`,
   ],
   [
     'long text drawn often',

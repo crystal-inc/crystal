@@ -1,5 +1,4 @@
 import { expect, it } from 'vitest';
-import { HtmlImportError } from '@/features/html-import/HtmlImportError';
 import { withDesignPrograms } from '@/features/html-import/core/withDesignPrograms';
 import { paperFormat } from '@/features/html-import/paper/paperFormat';
 
@@ -310,10 +309,7 @@ it('gives each icon its own gradient ids', async () => {
   expect(html).toContain('fill="url(#px-g)"');
 });
 
-it('refuses layers that contain themselves and data it cannot read', async () => {
-  await expect(
-    read(inFrame({}, { parentToChildrenIndex: { f: ['n'], n: ['f'] } })),
-  ).rejects.toBeInstanceOf(HtmlImportError);
+it('refuses data it cannot read', async () => {
   await expect(
     paperFormat.read(
       '<!--<paper-paste-start data-embed="{oops"></paper-paste-start>-->',
@@ -413,17 +409,23 @@ it('shows the picture of a shader that cannot be drawn over it', async () => {
   ]);
 });
 
-it('stops at layers that hold each other many times over', async () => {
+it('draws a layer once, however many layers claim it', async () => {
   const ids = Array.from({ length: 60 }, (_, index) => `n${index}`);
-  await expect(
-    read({
-      topLevelNodeIds: ['n0'],
-      nodes: Object.fromEntries(ids.map((id) => [id, frame()])),
-      parentToChildrenIndex: Object.fromEntries(
-        ids
-          .slice(0, -1)
-          .map((id, index) => [id, [ids[index + 1], ids[index + 1]]]),
-      ),
-    }),
-  ).rejects.toMatchObject({ code: 'limit-exceeded' });
+  const { html } = await read({
+    topLevelNodeIds: ['n0'],
+    nodes: Object.fromEntries(ids.map((id) => [id, frame()])),
+    parentToChildrenIndex: Object.fromEntries(
+      ids
+        .slice(0, -1)
+        .map((id, index) => [id, [ids[index + 1], ids[index + 1]]]),
+    ),
+  });
+  expect(html.match(/<div/g)).toHaveLength(60);
+});
+
+it('draws a layer that holds itself once', async () => {
+  const { html } = await read(
+    inFrame({}, { parentToChildrenIndex: { f: ['n'], n: ['f'] } }),
+  );
+  expect(html.match(/<div/g)).toHaveLength(2);
 });

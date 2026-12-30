@@ -346,6 +346,7 @@ class HtmlWriter {
     if (typeof props.className === 'string') this.classed = true;
     return Object.entries(props)
       .map(([name, value]) => {
+        this.spend(name, value);
         // Children and styles report themselves where they are written.
         if (DROPPED.test(name)) return '';
         if (value === UNKNOWN) {
@@ -364,7 +365,6 @@ class HtmlWriter {
             ? name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
             : name);
         if (value === true) return ` ${attribute}=""`;
-        if (typeof value === 'string') this.budget.write(value.length);
         return typeof value === 'string' || typeof value === 'number'
           ? ` ${attribute}="${escapeHtml(this.noting(String(value)))}"`
           : '';
@@ -372,13 +372,20 @@ class HtmlWriter {
       .join('');
   }
 
+  /** Pays for a property and its value as text. */
+  private spend(name: string, value: unknown): void {
+    this.budget.visit();
+    this.budget.write(
+      name.length + (typeof value === 'string' ? value.length : 8),
+    );
+  }
+
   private css(style: unknown): string {
     if (style === UNKNOWN)
       this.dropped('Layer type', 'A style computed by code was left out');
     if (!isRecord(style)) return '';
     this.styled = true;
-    for (const value of Object.values(style))
-      if (typeof value === 'string') this.budget.write(value.length);
+    for (const [name, value] of Object.entries(style)) this.spend(name, value);
     if (Object.values(style).includes(UNKNOWN))
       this.dropped('Layer type', 'A style computed by code was left out');
     return this.noting(cssFromStyleObject(style)).replace(
