@@ -3,7 +3,12 @@ import {
   readPaperClipboard,
 } from '../paper/paperClipboard';
 import { paperFormat } from '../paper/paperFormat';
-import { plainHtmlFormat, type HtmlDesignFormat } from './htmlDesignFormat';
+import {
+  htmlFragmentFormat,
+  plainHtmlFormat,
+  UNSEEN_HTML,
+  type HtmlDesignFormat,
+} from './htmlDesignFormat';
 
 /** A design another tool, or a code editor, put on the clipboard. */
 export interface RecognizedDesign {
@@ -57,9 +62,6 @@ function pixels(value: unknown): number | null {
   return size && Number(size) > 0 ? Number(size) : null;
 }
 
-/** What a page holds without showing. */
-const UNSEEN = 'script, style, link, meta, title, template, base';
-
 /** HTML written as code: words of a web page, SVG and React code are left to others. */
 function htmlCode(plain: string): RecognizedDesign | null {
   const text = plain.trim().replace(/^(?:<!--[\s\S]*?-->\s*)+/, '');
@@ -69,9 +71,9 @@ function htmlCode(plain: string): RecognizedDesign | null {
   if (!isPage && !isHtmlTag(tag)) return null;
   if (/\sclassName=|\sstyle=\{\{/.test(text)) return null;
   const { body, title } = new DOMParser().parseFromString(text, 'text/html');
-  if (!body.querySelector(`:not(${UNSEEN})`)) return null;
+  if (!body.querySelector(`:not(${UNSEEN_HTML})`)) return null;
   return {
-    format: plainHtmlFormat,
+    format: isPage ? plainHtmlFormat : htmlFragmentFormat,
     text,
     name: title.trim() || 'HTML',
     size: isPage ? PAGE : { width: 400, height: 300 },

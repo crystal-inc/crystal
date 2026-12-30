@@ -69,3 +69,28 @@ export const plainHtmlFormat: HtmlDesignFormat = {
   source: 'html',
   read: async (html) => ({ html, warnings: [] }),
 };
+
+/** What a page holds without showing. */
+export const UNSEEN_HTML =
+  ':is(script, style, link, meta, title, template, base)';
+
+/** A piece of a page: its one element is the design, or all of them together; never a page. */
+export const htmlFragmentFormat: HtmlDesignFormat = {
+  source: 'html',
+  read: async (html) => {
+    const { head, body } = new DOMParser().parseFromString(html, 'text/html');
+    const shown = body.querySelectorAll(`:scope > :not(${UNSEEN_HTML})`);
+    const isLone =
+      shown.length === 1 &&
+      [...body.childNodes].every(
+        (node) => node.nodeType !== Node.TEXT_NODE || !node.nodeValue?.trim(),
+      );
+    return {
+      html: `${head.innerHTML}<style>body{margin:0}</style><div id="crystal-fragment" style="display:flow-root">${body.innerHTML}</div>`,
+      rootSelector: isLone
+        ? `#crystal-fragment > :not(${UNSEEN_HTML})`
+        : '#crystal-fragment',
+      warnings: [],
+    };
+  },
+};

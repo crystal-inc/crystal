@@ -1,6 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { recognizeDesign } from '@/features/html-import/core/recognizeDesign';
-import { plainHtmlFormat } from '@/features/html-import/core/htmlDesignFormat';
+import {
+  htmlFragmentFormat,
+  plainHtmlFormat,
+} from '@/features/html-import/core/htmlDesignFormat';
 import { paperFormat } from '@/features/html-import/paper/paperFormat';
 
 const host = vi.hoisted(() => ({ current: undefined as unknown }));
@@ -50,7 +53,7 @@ it.each([
   ['<my-card><p>x</p></my-card>', 'HTML', 400],
 ])('knows HTML code: %s', async (code, name, width) => {
   expect(await plain(code)).toMatchObject({
-    format: plainHtmlFormat,
+    format: width === 1440 ? plainHtmlFormat : htmlFragmentFormat,
     name,
     size: { width },
   });

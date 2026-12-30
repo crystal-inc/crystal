@@ -3,6 +3,7 @@ import { createNode } from '@repo/engine/nodes';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import {
   ClipboardHandler,
+  type ClipboardHandlerOptions,
   type PlaceDesign,
 } from '../../src/interactions/handlers/ClipboardHandler';
 import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
@@ -14,7 +15,16 @@ afterEach(() => {
   for (const handler of handlers.splice(0)) handler.destroy();
 });
 
-function canvasWith(place: PlaceDesign | null, { editable = true } = {}) {
+function canvasWith(
+  place: PlaceDesign | null,
+  {
+    editable = true,
+    uncoveredRect,
+  }: {
+    editable?: boolean;
+    uncoveredRect?: ClipboardHandlerOptions['uncoveredRect'];
+  } = {},
+) {
   const graph = createStandaloneSceneGraph();
   const design = createNode('frame', {
     transform: { x: 2000, y: 0, width: 100, height: 100 },
@@ -43,7 +53,7 @@ function canvasWith(place: PlaceDesign | null, { editable = true } = {}) {
       selected = [...nodeIdsFromTargets(targets)];
     },
   };
-  const handler = new ClipboardHandler({ readDesign });
+  const handler = new ClipboardHandler({ readDesign, uncoveredRect });
   handlers.push(handler);
   handler.init({
     canvas,
@@ -105,6 +115,19 @@ it('places a recognised design in the middle of the view, then selects and shows
   });
   expect(setViewport).toHaveBeenCalledOnce();
   expect(commit).not.toHaveBeenCalled();
+});
+
+it('places a design in the middle of what no panel covers', async () => {
+  const place = vi.fn<PlaceDesign>(async () => []);
+  canvasWith(place, {
+    uncoveredRect: () => ({ x: 200, y: 40, width: 600, height: 560 }),
+  });
+  paste(pasted);
+  await vi.waitFor(() =>
+    expect(place).toHaveBeenCalledWith(
+      expect.objectContaining({ center: { x: 500, y: 320 } }),
+    ),
+  );
 });
 
 it('holds up no later work, and leaves what was selected meanwhile', async () => {

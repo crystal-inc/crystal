@@ -94,13 +94,25 @@ it('lands a shader from Paper as a shader', async () => {
   await doc.destroy();
 });
 
-it('lands HTML code', async () => {
+it('lands a piece of HTML as itself, with no page around it', async () => {
   const { doc, graph, paste } = await open();
-  const [id] = await paste('', '<div style="width:80px"><p>Hello</p></div>');
-  expect(graph.getNode(id!)).toMatchObject({ name: 'HTML' });
-  expect(
-    [...graph.getAllNodes().values()].some(({ type }) => type === 'text'),
-  ).toBe(true);
+  const land = async (code: string) => {
+    const [id] = await paste('', code);
+    const { name, components } = graph.getNode(id!)!;
+    const { width, height } = components.transform;
+    return { id: id!, name, width, height };
+  };
+  const card = await land(
+    '<style>.card{width:80px;height:40px;background:#f00}</style><div class="card"><p>Hello</p></div>',
+  );
+  expect(card).toMatchObject({ name: 'HTML', width: 80, height: 40 });
+  expect(graph.getNode(card.id)!.components.fills!.fills).toHaveLength(1);
+  // Several side by side come in one frame.
+  const two = await land(
+    '<div style="height:30px;background:#f00"></div><div style="height:20px;background:#0f0"></div>',
+  );
+  expect(two.height).toBe(50);
+  expect(graph.getChildIds(two.id)).toHaveLength(2);
   await doc.destroy();
 });
 

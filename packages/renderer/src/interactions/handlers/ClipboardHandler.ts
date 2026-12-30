@@ -164,6 +164,13 @@ export interface ClipboardTransferPort {
   ): ClipboardPreparedPaste | Promise<ClipboardPreparedPaste>;
 }
 
+interface CanvasRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 /** The system clipboard's text, as the paste event gave it. */
 export interface PastedText {
   readonly html: string;
@@ -187,6 +194,11 @@ export interface ClipboardHandlerOptions {
    * handled; `null` leaves the paste to the canvas.
    */
   readDesign?: (pasted: PastedText) => Promise<PlaceDesign | null> | null;
+  /**
+   * The part of the canvas no panel covers, in CSS px from the canvas's own
+   * corner. A design lands in its middle; without it, in the whole canvas's.
+   */
+  uncoveredRect?: () => CanvasRect;
   clipboardTransfer?: ClipboardTransferPort;
   stageImagePaint?: (file: File) => Promise<ImagePaint>;
   /**
@@ -350,6 +362,7 @@ export class ClipboardHandler extends BaseInputHandler {
       const world = this.worldAt(null, state);
       // What the user was looking at when they pasted.
       const view = this.visibleWorld(state);
+      const uncovered = this.uncoveredWorld(state);
       // OS items expire after dispatch; start capture before command admission waits.
       const items = e.clipboardData?.items;
       const design = this.readDesign(e.clipboardData);
@@ -374,8 +387,7 @@ export class ClipboardHandler extends BaseInputHandler {
                 if (state.isEditable())
                   void this.placeDesign(
                     payload.place,
-                    world,
-                    view,
+                    uncovered,
                     generation,
                     state,
                   );
@@ -524,13 +536,17 @@ export class ClipboardHandler extends BaseInputHandler {
    * the canvas has no size, when nothing can be judged off-screen.
    */
   private visibleWorld(
-    state: CanvasStateProvider = this.context.state,
+    state: CanvasStateProvider,
+    rect: CanvasRect = this.canvasRect(),
   ): PasteViewport | undefined {
-    const rect = this.context.canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return undefined;
     const viewport = state.getViewport();
-    const topLeft = screenToWorld(0, 0, viewport);
-    const bottomRight = screenToWorld(rect.width, rect.height, viewport);
+    const topLeft = screenToWorld(rect.x, rect.y, viewport);
+    const bottomRight = screenToWorld(
+      rect.x + rect.width,
+      rect.y + rect.height,
+      viewport,
+    );
     return {
       bounds: {
         x: topLeft.x,
@@ -538,8 +554,24 @@ export class ClipboardHandler extends BaseInputHandler {
         width: bottomRight.x - topLeft.x,
         height: bottomRight.y - topLeft.y,
       },
-      center: this.worldAt(null, state),
+      center: screenToWorld(
+        rect.x + rect.width / 2,
+        rect.y + rect.height / 2,
+        viewport,
+      ),
     };
+  }
+
+  /** {@link visibleWorld}, of the part no panel covers. */
+  private uncoveredWorld(
+    state: CanvasStateProvider,
+  ): PasteViewport | undefined {
+    return this.visibleWorld(state, this.options.uncoveredRect?.());
+  }
+
+  private canvasRect(): CanvasRect {
+    const { width, height } = this.context.canvas.getBoundingClientRect();
+    return { x: 0, y: 0, width, height };
   }
 
   private async payloadToNode(
@@ -597,11 +629,11 @@ export class ClipboardHandler extends BaseInputHandler {
 
   private async placeDesign(
     place: PlaceDesign,
-    center: { x: number; y: number },
     view: PasteViewport | undefined,
     generation: number,
     pasted: CanvasStateProvider,
   ): Promise<void> {
+    const center = view?.center ?? this.worldAt(null, pasted);
     const pageId = pasted.getActivePageId();
     const { signal } = this.gone;
     const ids = await place({ pageId, center, signal });
@@ -615,7 +647,7 @@ export class ClipboardHandler extends BaseInputHandler {
       return;
     // Whatever the user selected while it was being prepared stays selected.
     if (isSameSelection(state, pasted)) state.select(nodeSceneTargets(ids));
-    this.revealPasted(state, ids, view, generation);
+    this.revealPasted(ids, view, this.uncoveredWorld(state), generation, state);
   }
 
   private async placePayload(
@@ -673,7 +705,13 @@ export class ClipboardHandler extends BaseInputHandler {
         landing?.cancel();
         throw error;
       }
-      this.revealPasted(state, pasted, view, generation);
+      this.revealPasted(
+        pasted,
+        view,
+        this.visibleWorld(state),
+        generation,
+        state,
+      );
       return;
     }
     const isImagePasteCurrent = () =>
@@ -697,7 +735,13 @@ export class ClipboardHandler extends BaseInputHandler {
       [{ node, world }],
       state,
     );
-    this.revealPasted(state, [node.id], view, generation);
+    this.revealPasted(
+      [node.id],
+      view,
+      this.visibleWorld(state),
+      generation,
+      state,
+    );
   }
 
   /**
@@ -706,14 +750,14 @@ export class ClipboardHandler extends BaseInputHandler {
    * clipboard or on a transfer meanwhile): their view wins.
    */
   private revealPasted(
-    state: CanvasStateProvider,
     ids: readonly string[],
     view: PasteViewport | undefined,
+    current: PasteViewport | undefined,
     generation: number,
+    state: CanvasStateProvider,
   ): void {
     if (!ids.length || !view) return;
     if (!this.context.interactionTasks.isCurrent(generation)) return;
-    const current = this.visibleWorld(state);
     if (!current || !sameBounds(current.bounds, view.bounds)) return;
     const next = revealPastedSelection(
       state.getGraph(),
