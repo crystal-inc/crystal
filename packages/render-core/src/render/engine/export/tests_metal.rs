@@ -937,6 +937,36 @@ fn pdf_export_is_a_persistent_job_with_a_scheduling_boundary() {
     assert!(report.degradations.is_empty());
 }
 
+/// Hundreds of layers are thousands of units of work, not thousands of turns.
+#[test]
+fn a_pdf_export_goes_on_until_its_deadline() {
+    let Some(mut state) = crate::testing::offscreen_state(SIZE, SIZE) else {
+        return;
+    };
+    let mut page = solid_rect_shape(1, 0.0, 0.0, 400.0, 6000.0, 0xFFFFFFFF);
+    page.kind = Kind::Frame;
+    state.pool.upsert(page);
+    for id in 2..602 {
+        state.pool.upsert(Shape {
+            parent: 1,
+            ..solid_rect_shape(id, 10.0, id as f32 * 9.0, 300.0, 8.0, 0xFF0000FF)
+        });
+    }
+    let request = state.begin_node_pdf_export(1, true);
+    let mut turns = 0;
+    while matches!(
+        state.pdf_export_status(request),
+        ExportStatus::Queued | ExportStatus::Active
+    ) {
+        state.export_step(f64::INFINITY, &InstantClock::default());
+        turns += 1;
+        assert!(turns < 12, "a turn for every unit of work");
+    }
+    assert!(state
+        .take_pdf_export_outcome(request)
+        .is_some_and(|pdf| pdf.is_ok()));
+}
+
 #[test]
 fn queued_pdf_finishes_from_the_accepted_scene_revision() {
     let Some(mut state) = crate::testing::offscreen_state(SIZE, SIZE) else {

@@ -899,7 +899,17 @@ impl RenderState {
             if raster_pending {
                 return FrameType::Partial;
             }
-            return self.advance_pdf_export();
+            let start_ms = clock.now_ms();
+            let phase = self.pdf_export_phase();
+            loop {
+                let step = self.advance_pdf_export();
+                if step == FrameType::Full
+                    || self.pdf_export_phase() != phase
+                    || remaining_budget_ms(budget_ms, start_ms, clock.now_ms()) <= 0.0
+                {
+                    return step;
+                }
+            }
         }
         FrameType::Full
     }
