@@ -77,7 +77,9 @@ export { resolveSetInstancePropertyIntent } from './resolveSetInstancePropertyIn
 export {
   setComponentPropertyRef,
   type SetComponentPropertyRefOnPageInput,
+  type SetComponentPropertyRefOutcome,
 } from './setComponentPropertyRef';
+export { componentSetsThatWouldCycle } from './componentSetsThatWouldCycle';
 export {
   removeNodesPreservingComponentInstances,
   type RemoveNodesPreservingComponentInstancesInput,

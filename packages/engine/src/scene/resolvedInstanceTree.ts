@@ -83,6 +83,13 @@ export interface ResolveInstanceTreeInput {
    */
   readonly memo?: InstanceTreeMemoPass<ResolveInstanceTreeResult>;
   /**
+   * What a component drawn inside its own content does to the occurrence.
+   * Every reader refuses the whole tree by default; `omit` keeps the layer that
+   * repeats the component and leaves its content out, so the tree is finite and
+   * the rest of it can still be read (deleting such a component does).
+   */
+  readonly repeatedComponents?: 'reject' | 'omit';
+  /**
    * Optional pure intrinsic-geometry projection for effective occurrence
    * layers. The engine owns Flex, but it deliberately does not own text/font
    * measurement; renderer callers can therefore size an overridden virtual
@@ -1660,8 +1667,12 @@ function walkInstanceTreeInternal(
 export function resolveInstanceTreeResult(
   input: ResolveInstanceTreeInput,
 ): ResolveInstanceTreeResult {
-  // A projected switch is a question about a state no view holds.
-  const memo = input.projection === undefined ? input.memo : undefined;
+  // A projected switch is a question about a state no view holds, and a tree
+  // with repeated components left out is not the one the other readers share.
+  const memo =
+    input.projection === undefined && input.repeatedComponents !== 'omit'
+      ? input.memo
+      : undefined;
   if (memo === undefined) return resolveUnmemoized(input);
   if (instanceNode(input.graph.getNode(input.instanceId)) === undefined) {
     return { status: 'unavailable' };
@@ -1793,8 +1804,11 @@ function resolveWalk(
   if (instanceNode(input.graph.getNode(input.instanceId)) === undefined) {
     return { status: 'unavailable' };
   }
+  const walkControl = defaultInstanceTreeWalkControl(input.workBudget);
   const control = meteredControl(
-    defaultInstanceTreeWalkControl(input.workBudget),
+    input.repeatedComponents === 'omit'
+      ? { ...walkControl, cycle: () => {} }
+      : walkControl,
     meter,
   );
   try {

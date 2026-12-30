@@ -32,7 +32,7 @@ export async function setComponentPropertyRef(
       error: { code: 'node-not-found', message: 'node not found' },
     };
   try {
-    const found = await executeOperationAction(
+    const outcome = await executeOperationAction(
       doc,
       'Apply component property',
       (mutation) =>
@@ -44,12 +44,17 @@ export async function setComponentPropertyRef(
         ),
       context,
     );
-    return found
-      ? { ok: true }
-      : {
-          ok: false,
-          error: { code: 'node-not-found', message: 'node not found' },
-        };
+    if (outcome === 'applied') return { ok: true };
+    return {
+      ok: false,
+      error: {
+        code: outcome,
+        message:
+          outcome === 'component-cycle'
+            ? 'a component cannot contain itself'
+            : 'node not found',
+      },
+    };
   } catch (e) {
     return {
       ok: false,

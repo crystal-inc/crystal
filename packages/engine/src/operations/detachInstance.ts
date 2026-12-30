@@ -408,6 +408,7 @@ export function detachInstanceInPlace(
       graph,
       components: input.components,
       instanceId,
+      repeatedComponents: 'omit',
     });
     if (occurrence === undefined) {
       return {

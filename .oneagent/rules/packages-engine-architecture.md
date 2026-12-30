@@ -804,7 +804,7 @@ section: defineNodeTypeWithoutCreationProperties(
 - `hoverBehaviorOverride`: forces `'body'` or `'label-only'` hover behavior for nodes carrying the component; `null` leaves the node-type behavior in control.
 - `suppressesHoverOverride`: suppresses sibling component hover overrides so the node-type behavior wins (currently `componentSet`).
 
-Three components carry validators: `component` (variants must live inside a componentSet, gated on the child actually being a variant), `componentSet` (only the set's own variants pass through; foreign drops blocked), `instance` (cycle prevention: a subtree containing instance(s) cannot enter its source set's tree).
+Three components carry validators: `component` (variants must live inside a componentSet, gated on the child actually being a variant), `componentSet` (only the set's own variants pass through; foreign drops blocked), `instance` (cycle prevention: a subtree cannot enter the tree of a set it shows, through any instance, swap or bound swap default). A change of what a slot shows (a component swap, a swap property's value or default, a binding) asks the same rule through `componentSourceWouldCreateCycle`, with `componentSetsAround` naming the sets the slot is drawn in.
 
 **Precomputed indices** (built once from `COMPONENT_CONFIG`):
 

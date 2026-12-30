@@ -8,6 +8,11 @@ import {
 } from '@/features/editor/core/hooks/useSelectedScene';
 import { hasComponent } from '@repo/engine/nodes';
 import {
+  componentNodeAddressKey,
+  type VariantAxisId,
+} from '@repo/engine/scene';
+import { componentSetsThatWouldCycle } from '@repo/workspace/operations';
+import {
   addComponentProperty as addComponentPropertyRaw,
   editComponentProperty as editComponentPropertyRaw,
   deleteComponentProperty as deleteComponentPropertyRaw,
@@ -17,7 +22,6 @@ import {
   removeVariantProperty as removeVariantPropertyRaw,
   renameVariantProperty as renameVariantPropertyRaw,
 } from '@/features/editor/core/operations/component-nodes/variantProperties';
-import type { VariantAxisId } from '@repo/engine/scene';
 
 interface ComponentSetOption {
   readonly id: string;
@@ -25,25 +29,30 @@ interface ComponentSetOption {
 }
 
 /**
- * Every OTHER component of the file, on whichever page it lives: the pool of
- * instanceSwap targets (a set can't swap to itself). Those of the set's own
- * page come first. Current while mounted: one added, renamed or removed
- * elsewhere shows at once.
+ * Every component of the file a slot of the set can show, on whichever page it
+ * lives: the pool of instanceSwap targets, without the set and those that show
+ * it. Those of the set's own page come first. Current while mounted: one added,
+ * renamed or removed elsewhere shows at once.
  */
 function useSwapTargets(setId: string): readonly ComponentSetOption[] {
   const doc = useWorkspaceDoc();
   const pageId = useScenePageId();
   const read = (): readonly ComponentSetOption[] => {
     if (pageId === undefined) return [];
+    const refused = componentSetsThatWouldCycle(doc.componentRegistry, [
+      { pageId, nodeId: setId },
+    ]);
     const sets = doc.componentRegistry.getAllComponentSets();
     const here = sets.filter(({ address }) => address.pageId === pageId);
     // By id, as the property stores it: where pages repeat one, the set's own
     // page is the one it resolves to.
-    const names = new Map<string, string>();
-    for (const { address, node } of [...here, ...sets])
-      if (address.nodeId !== setId && !names.has(address.nodeId))
-        names.set(address.nodeId, node.name);
-    return [...names].map(([id, name]) => ({ id, name }));
+    const targets = new Map<string, (typeof sets)[number]>();
+    for (const set of [...here, ...sets])
+      if (!targets.has(set.address.nodeId))
+        targets.set(set.address.nodeId, set);
+    return [...targets.values()]
+      .filter(({ address }) => !refused.has(componentNodeAddressKey(address)))
+      .map(({ address, node }) => ({ id: address.nodeId, name: node.name }));
   };
   // As text, so that a change inside a component redraws nothing here.
   const listed = useSyncExternalStore(

@@ -34,6 +34,10 @@ export {
   type PreparedSiblingReparent,
   type ReversibleSiblingReparent,
 } from './reparentSiblings';
+export {
+  componentSetsAround,
+  type ComponentSetsAroundInput,
+} from './componentSetsAround';
 export { convertNodeType, canConvertNodeType } from './convertNodeType';
 export {
   resizeContainerContents,
