@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { createInstanceNode } from '@repo/engine/nodes';
 import {
   createStandaloneSceneGraph,
   createTestComponentIndex,
@@ -57,4 +58,56 @@ it('does not scan a large ordinary selection on an unrelated transform write', (
   ).toHaveLength(count);
   unsubscribe();
   getNode.mockRestore();
+});
+
+it('lays out no selected instance to see that it is still there', () => {
+  const graph = createStandaloneSceneGraph();
+  const set = {
+    ...createTestNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    }),
+    id: 'set',
+  };
+  const variant = {
+    ...createTestNode('frame', { componentVariant: { coordinates: {} } }),
+    id: 'variant',
+  };
+  const ids = ['first', 'second', 'third'];
+  graph.batchUpdate(() => {
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    for (const id of ids)
+      graph.addNode({
+        ...createInstanceNode({
+          transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+          componentSetId: set.id,
+          variantId: variant.id,
+        }),
+        id,
+      });
+  });
+  useSelectionStore.setState({
+    selection: createSceneSelection(
+      ids.map((nodeId) => ({ kind: 'node' as const, nodeId })),
+    ),
+  });
+  const components = createTestComponentIndex(graph, 'page');
+  const unsubscribe = attachSelectionPruning({
+    pageId: 'page',
+    sceneGraph: graph,
+    components,
+  });
+  const drawsVariant = vi.spyOn(components, 'getVariant');
+
+  graph.addNode({ ...createTestNode('rect'), id: 'other' });
+  expect(drawsVariant).not.toHaveBeenCalled();
+
+  graph.removeNode('second');
+  expect(sceneSelectionTargets(useSelectionStore.getState().selection)).toEqual(
+    [
+      { kind: 'node', nodeId: 'first' },
+      { kind: 'node', nodeId: 'third' },
+    ],
+  );
+  unsubscribe();
 });

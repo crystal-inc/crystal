@@ -566,8 +566,10 @@ export function createStateProvider(
       updateView(() => state.selection.getState().setDropTargetFrame(id)),
 
     // Other mutations
-    setViewport: (v) =>
-      updateView(() => state.viewport.getState().setViewport(v)),
+    refreshViewportDensity: () =>
+      updateView(() => state.viewport.getState().refreshViewportDensity()),
+    setViewport: (update, motion) =>
+      updateView(() => state.viewport.getState().setViewport(update, motion)),
     // `CanvasStateProvider` types a tool as an opaque `string` on purpose: the
     // renderer must not know this app's tool union. Narrowing back to `ToolId` here
     // is the app re-asserting what it alone knows: every id the renderer echoes

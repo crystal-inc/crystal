@@ -79,6 +79,60 @@ describe('zoom actions', () => {
     }
   });
 
+  describe.each([1, 2])('jumps at %ix', (dpr) => {
+    beforeEach(() => {
+      vi.stubGlobal('devicePixelRatio', dpr);
+      useCanvasViewportSizeStore.getState().setSize(800, 600);
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it.each([
+      { action: zoomTo100, scale: 0.0149 },
+      { action: zoomIn, scale: 0.0149 },
+      { action: zoomOut, scale: 0.0149 },
+      { action: zoomOut, scale: 0.03 },
+      { action: zoomIn, scale: 0.0151 },
+      { action: zoomTo100, scale: 0.507 },
+    ])(
+      'anchors $action.name at the visible centre from $scale',
+      ({ action, scale }) => {
+        // Zoom out is a no-op at the floor. Also take the first real step to it.
+        for (const offset of [0.49, -0.49, 20.51, 26.51]) {
+          useViewportStore
+            .getState()
+            .setViewport({ x: offset / dpr, y: -offset / dpr, scale });
+          const before = viewport();
+          action();
+          const after = viewport();
+          for (const [axis, center] of [
+            ['x', 400],
+            ['y', 300],
+          ] as const) {
+            const point = (center - before[axis]) / scale;
+            const error = after[axis] + point * after.scale - center;
+            // Below a doubling the exact camera is kept: the enlarged fraction
+            // is under a pixel, and showing it on a whole pixel adds half of one.
+            expect(Math.abs(error * dpr)).toBeLessThan(
+              after.scale < scale * 2 ? 1.5 : 0.500001,
+            );
+          }
+        }
+      },
+    );
+
+    it('retains the fractional remainder when it lands on the same pixel', () => {
+      useViewportStore
+        .getState()
+        .setViewport({ x: 0.125 / dpr, y: 0, scale: 0.5 });
+      zoomTo100();
+      expect(useViewportStore.getState().getNavigationCamera().x).toBe(
+        -400 + 0.25 / dpr,
+      );
+    });
+  });
+
   it('zooms in around the canvas centre using the next discrete level', () => {
     useCanvasViewportSizeStore.getState().setSize(800, 600);
     useViewportStore.getState().setViewport({ x: 120, y: 80, scale: 1.25 });

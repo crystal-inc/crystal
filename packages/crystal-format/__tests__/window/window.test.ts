@@ -721,3 +721,56 @@ describe('readWindow', () => {
     });
   });
 });
+
+it('prices windows independently of prior budgets, syntax and focus', () => {
+  const doc = build();
+  for (const id of ['near', 'far', 'focus', 'f2', 'near']) {
+    for (const maxChars of [300, 600, 1500, 800, 4000, 300]) {
+      for (const syntax of [{}, { agentSyntax: 'css' as const }]) {
+        const options = { pageId: 'p1', focusIds: [id], maxChars, ...syntax };
+        expect(readWindow(doc, options)).toEqual(
+          readWindow({ ...doc }, options),
+        );
+      }
+    }
+  }
+});
+
+it('invalidates window prices with their source and separates inline media and overlapping components', () => {
+  const photo = 'data:image/png;base64,' + 'A'.repeat(10000);
+  const doc = withNode(build(), {
+    ...node('photo', 'p1', 'f2', 42, 17),
+    type: 'image',
+    attrs: { src: photo, w: 20, h: 20 },
+  });
+  for (const inlineData of ['elide', 'keep', 'elide'] as const) {
+    for (const focusIds of [
+      ['near', 'focus'],
+      ['focus', 'inst'],
+      ['f2'],
+      ['focus'],
+      ['f1', 'f2'],
+    ]) {
+      for (const maxChars of [1200, 40000, 700, 4000]) {
+        const options = {
+          pageId: 'p1',
+          agentSyntax: 'css' as const,
+          inlineData,
+          focusIds,
+          maxChars,
+        };
+        expect(readWindow(doc, options)).toEqual(
+          readWindow({ ...doc }, options),
+        );
+        const next = { ...doc, nodes: new Map(doc.nodes) };
+        next.nodes.set('photo', {
+          ...doc.nodes.get('photo')!,
+          attrs: { src: 'new', w: 10, h: 20 },
+        });
+        expect(readWindow(next, options)).toEqual(
+          readWindow({ ...next }, options),
+        );
+      }
+    }
+  }
+});

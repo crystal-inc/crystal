@@ -53,8 +53,10 @@ interface Topology {
   readonly tokens: unknown;
   readonly tokenVersion: number | null;
   readonly componentRevision: number;
-  /** Staged landings show no label; a reveal rebuilds. */
+  /** Staged landings show no label. */
   readonly stagingRevision: number;
+  /** Nodes that would carry a label if they were not arriving. */
+  readonly arriving: Set<string>;
   readonly graph: SceneGraphLike;
   readonly hasInstances: boolean;
   /** Examined instance ids: a change to one can move a component source. */
@@ -208,7 +210,8 @@ export class ContainerLabelPreparation {
       topology.tokenVersion !== tokenVersion ||
       (topology.componentRevision !== componentRevision &&
         this.componentChangeMatters(topology)) ||
-      topology.stagingRevision !== this.arrivalRevision() ||
+      (topology.stagingRevision !== this.arrivalRevision() &&
+        this.arrivalMovesALabel(topology)) ||
       (!this.sources.notifyingComponents && topology.hasInstances) ||
       local ||
       changed === null
@@ -219,6 +222,11 @@ export class ContainerLabelPreparation {
         topology = { ...topology, componentRevision };
         this.topology.current = topology;
       }
+      if (topology.stagingRevision !== this.arrivalRevision())
+        topology = this.keepTopology({
+          ...topology,
+          stagingRevision: this.arrivalRevision(),
+        });
       if (topology.version !== version || overlayChanged)
         topology =
           this.patchTopology(topology, version, changedIds, fullUpdates) ??
@@ -235,6 +243,25 @@ export class ContainerLabelPreparation {
   private isArriving(id: string): boolean {
     const staging = this.ctx.staging;
     return staging?.isArriving?.(id) ?? staging?.isStaged(id) ?? false;
+  }
+
+  /**
+   * Whether what started or stopped arriving changes which labels show. Most
+   * landings go inside a frame, which hides its children's labels.
+   */
+  private arrivalMovesALabel(topology: Topology): boolean {
+    for (const id of topology.arriving) if (!this.isArriving(id)) return true;
+    for (const { id } of topology.candidates.values())
+      if (this.isArriving(id)) return true;
+    return false;
+  }
+
+  /** Publish `topology` over the same labels: their pose stands. */
+  private keepTopology(topology: Topology): Topology {
+    const pose = this.pose.current;
+    if (pose) this.pose.current = { ...pose, topology };
+    this.topology.current = topology;
+    return topology;
   }
 
   private hideDepartingLabels(source: LabelSource): LabelSource {
@@ -362,6 +389,7 @@ export class ContainerLabelPreparation {
     const componentSources = new Map<string, ComponentNodeAddress>();
     const instances = new Set<string>();
     const sourceSetIds = new Set<string>();
+    const arriving = new Set<string>();
     const ensureBranch = (id: string) => {
       let current: string | null = id;
       const added: Dependency[] = [];
@@ -418,7 +446,10 @@ export class ContainerLabelPreparation {
       // Resolving an instance root keeps its type and parent: only a node
       // its type admits is worth resolving (most instances sit in a frame).
       if (!structurallyEligibleForLabel(concrete, effective)) continue;
-      if (this.isArriving(id)) continue;
+      if (this.isArriving(id)) {
+        arriving.add(id);
+        continue;
+      }
       const node = graph.getNode(id);
       if (node === undefined || !eligibleForLabel(node, graph)) continue;
       const ordinal = candidates.size;
@@ -439,6 +470,7 @@ export class ContainerLabelPreparation {
       tokenVersion,
       componentRevision: this.sources.componentRevision,
       stagingRevision: this.arrivalRevision(),
+      arriving,
       graph,
       hasInstances,
       instances,
@@ -475,7 +507,10 @@ export class ContainerLabelPreparation {
     });
     const isCandidate = (id: string, concrete: BaseNode): BaseNode | null => {
       if (!structurallyEligibleForLabel(concrete, effective)) return null;
-      if (this.isArriving(id)) return null;
+      if (this.isArriving(id)) {
+        topology.arriving.add(id);
+        return null;
+      }
       const node = graph.getNode(id);
       return node !== undefined && eligibleForLabel(node, graph) ? node : null;
     };
@@ -526,11 +561,7 @@ export class ContainerLabelPreparation {
         if (!removed.has(child)) return null;
     if (stale.length === 0 && removed.size === 0) {
       // Nothing a label depends on changed: the topology stands as it is.
-      const kept = { ...topology, version, instances };
-      this.topology.current = kept;
-      if (this.pose.current)
-        this.pose.current = { ...this.pose.current, topology: kept };
-      return kept;
+      return this.keepTopology({ ...topology, version, instances });
     }
     for (const candidate of replaced)
       topology.candidates.set(candidate.ordinal, candidate);

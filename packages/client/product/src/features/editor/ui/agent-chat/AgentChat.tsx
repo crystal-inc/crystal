@@ -27,7 +27,6 @@ import {
   USER_MCP_TOOL_NAME,
   type AgentPhotoAttribution,
 } from '@repo/api-contracts';
-import { useMountEffect } from '@repo/shared/react';
 import { ChevronDown, Eye, Replace } from '@repo/ui-kit/icons';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import {
@@ -49,8 +48,13 @@ import {
   AiNotices,
   aiNoticesDescriptionId,
 } from '@/features/editor/ui/ai';
+import { RestInSlices } from '@/shared/components/RestInSlices';
 import { AgentChatAttachmentMenu } from './AgentChatAttachmentMenu';
-import { AgentChatProvider, useAgentChatContext } from './AgentChatContext';
+import {
+  AgentChatProvider,
+  useAgentChatContext,
+  useAgentChatMessages,
+} from './AgentChatContext';
 import { AgentChatProjects } from './AgentChatProjects';
 import { AgentChatComponent } from './AgentChatComponent';
 import { AgentChatRequestCard } from './cards/AgentChatRequestCard';
@@ -85,70 +89,32 @@ import {
   CHAT_SCROLLBAR_WIDTH,
   CHAT_TEXT_INSET,
 } from './chatMetrics';
+import { useReadingPlace } from './useReadingPlace';
 import './AgentChat.css';
 
 const TIMELINE_FADE_MASK = edgeFadeMask('to bottom', '0px', '24px');
 
+/** Turns a conversation opens on: more than a tall window shows. */
+const NEWEST_TURNS = 16;
+
 function Timeline() {
   const { state, meta } = useAgentChatContext();
-  const [history, setHistory] = useState(() => ({
+  const opened = () => ({
     sessionId: meta.sessionId,
     ready: !state.loading,
     ids: new Set(state.turns.map((turn) => turn.turnId)),
-  }));
+    // Older turns still to draw, above the ones the conversation opens on.
+    hidden: Math.max(0, state.turns.length - NEWEST_TURNS),
+  });
+  const [history, setHistory] = useState(opened);
   if (
     history.sessionId !== meta.sessionId ||
     (!history.ready && !state.loading)
   )
-    setHistory({
-      sessionId: meta.sessionId,
-      ready: !state.loading,
-      ids: new Set(state.turns.map((turn) => turn.turnId)),
-    });
+    setHistory(opened());
   const scrollRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLOListElement>(null);
-  useMountEffect(() => {
-    const scroll = scrollRef.current;
-    const list = listRef.current;
-    if (!scroll || !list) return;
-    let follow = true;
-    let frame = 0;
-    const isAtBottom = () =>
-      scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 48;
-    const onScroll = () => {
-      follow = isAtBottom();
-    };
-    const scrollToLatest = () => {
-      if (!follow) return;
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        scroll.scrollTop = scroll.scrollHeight;
-      });
-    };
-    scroll.addEventListener('scroll', onScroll, { passive: true });
-    const observer =
-      typeof MutationObserver === 'undefined'
-        ? null
-        : new MutationObserver(scrollToLatest);
-    observer?.observe(list, {
-      childList: true,
-      characterData: true,
-      subtree: true,
-      attributes: true,
-    });
-    const resize =
-      typeof ResizeObserver === 'undefined'
-        ? null
-        : new ResizeObserver(scrollToLatest);
-    resize?.observe(list);
-    scrollToLatest();
-    return () => {
-      scroll.removeEventListener('scroll', onScroll);
-      observer?.disconnect();
-      resize?.disconnect();
-      cancelAnimationFrame(frame);
-    };
-  });
+  const { drawAbove } = useReadingPlace(scrollRef, listRef);
   return (
     <div
       ref={scrollRef}
@@ -161,6 +127,18 @@ function Timeline() {
       // where its scrollbars lie over the page.
       className='min-h-0 flex-1 overflow-y-scroll overscroll-contain [scrollbar-gutter:stable] select-text selection:bg-foreground/15 selection:text-foreground'
     >
+      {history.hidden > 0 ? (
+        <RestInSlices
+          onDraw={(count) =>
+            drawAbove(() =>
+              setHistory((current) => ({
+                ...current,
+                hidden: Math.max(0, current.hidden - count),
+              })),
+            )
+          }
+        />
+      ) : null}
       <ol
         ref={listRef}
         role='log'
@@ -173,7 +151,7 @@ function Timeline() {
           paddingRight: CHAT_TEXT_INSET - CHAT_SCROLLBAR_WIDTH,
         }}
       >
-        {state.turns.map((turn) => (
+        {state.turns.slice(history.hidden).map((turn) => (
           <li key={turn.turnId}>
             <Turn
               turn={turn}
@@ -228,12 +206,12 @@ type TurnProps = {
 };
 
 function Turn(props: TurnProps) {
-  const { state } = useAgentChatContext();
+  const { state } = useAgentChatMessages();
   return <TurnContent {...props} connectionLost={state.connectionLost} />;
 }
 
-// The timeline preserves unchanged turn views. Keep action and image consumers
-// subscribed to the live context below this boundary.
+// The timeline preserves unchanged turn views, so a turn is drawn again only
+// when its own messages change or what every message reads does.
 const TurnContent = memo(function TurnContent({
   turn,
   initialSnapshot = true,
@@ -378,7 +356,7 @@ const TurnContent = memo(function TurnContent({
 
 /** Messages the running turn has not taken in yet; Send now asks it to take them at once. */
 function QueuedMessages({ items }: { items: readonly AgentChatItemView[] }) {
-  const { state, actions } = useAgentChatContext();
+  const { state, actions } = useAgentChatMessages();
   return (
     <div className='flex min-w-0 flex-col gap-1.5'>
       {items.map((item) => (
@@ -497,7 +475,7 @@ function ToolGroup({
   currentKey?: string;
   timeline?: boolean;
 }) {
-  const { resolveArtifact } = useAgentChatContext();
+  const { resolveArtifact } = useAgentChatMessages();
   const current = currentKey
     ? findAgentChatItem(group.items, currentKey)
     : undefined;
@@ -625,7 +603,7 @@ function UserMessage({
   localFiles?: readonly import('@repo/api-contracts').AgentLocalFile[];
   fileMentions?: readonly import('@repo/api-contracts').AgentFileMention[];
 }) {
-  const { meta } = useAgentChatContext();
+  const { meta } = useAgentChatMessages();
   const renderFileMention = meta.renderFileMention;
   return (
     <div
@@ -679,7 +657,7 @@ function Item({
   showRunning?: boolean;
 }) {
   const reveals = use(MessageReveals);
-  const { meta, resolveArtifact } = useAgentChatContext();
+  const { meta, resolveArtifact } = useAgentChatMessages();
   switch (item.kind) {
     case 'activity':
       return (
@@ -771,7 +749,7 @@ function ChildCard({
   timeline?: boolean;
   showRunning?: boolean;
 }) {
-  const { actions } = useAgentChatContext();
+  const { actions } = useAgentChatMessages();
   const label = activityLabel(item, timeline);
   return (
     <details
@@ -856,7 +834,7 @@ function InspectionImages({
 }: {
   sources: readonly AgentInspectionImage[];
 }) {
-  const { meta } = useAgentChatContext();
+  const { meta } = useAgentChatMessages();
   return sources.map((source) => (
     <div
       key={source.kind === 'file' ? source.file.path : source.assetRef}
@@ -882,7 +860,7 @@ function ToolCard({
   showRunning?: boolean;
   inlineDetails?: boolean;
 }) {
-  const { meta, resolveArtifact } = useAgentChatContext();
+  const { meta, resolveArtifact } = useAgentChatMessages();
   const [open, setOpen] = useState(
     item.detailSeverity !== undefined && (timeline || item.status !== 'failed'),
   );
@@ -1126,7 +1104,7 @@ const TURN_ACTION_CLASS =
   'flex w-fit cursor-pointer items-center gap-1.5 rounded-[8px] text-label leading-5 text-app-label-muted transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-foreground';
 
 function TurnActions({ turn }: { turn: AgentChatTurnView }) {
-  const { actions, meta } = useAgentChatContext();
+  const { actions, meta } = useAgentChatMessages();
   const retry =
     turn.outcome?.action === 'retry-turn' &&
     meta.retryableTurnId === turn.turnId;

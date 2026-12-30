@@ -111,7 +111,7 @@ impl SceneRevealRegion {
         // All outputs are prepared before the screen clip changes so failure can
         // always fall back to the complete ordered draw.
         let scale = vp.factor() / bake.factor();
-        let pan = (vp.tx * vp.factor(), vp.ty * vp.factor());
+        let pan = super::tile_space::device_pan(bake.factor(), &vp);
         let project = |r: IRect| {
             Rect::new(
                 r.left as f32 * scale + pan.0,

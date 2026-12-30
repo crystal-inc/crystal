@@ -447,6 +447,57 @@ fn first_full_pixels_do_not_change_with_extra_idle_frames() {
     );
 }
 
+/// Tiles painted during a fast pan have their edges aliased. One painted ahead of the
+/// view must not keep them when a slow pan, too slow to count as motion, shows it.
+#[test]
+fn a_slow_pan_shows_no_edge_left_aliased_by_the_fast_one_before_it() {
+    let bars = || {
+        let mut state = fresh_state()?;
+        let mut scene = bulk_header(80);
+        for id in 1..=80 {
+            let (x, y) = (50.0 * id as f32 + 0.3, 20.7);
+            write_upsert(
+                &mut scene,
+                &core_bytes(id, 0, KIND_RECT, x, y, 42.6, 400.5, SECTION_BIT_FILLS),
+                &solid_fills(RED),
+            );
+        }
+        assert_eq!(state.apply_deltas(&scene), 0);
+        Some(state)
+    };
+    let (Some(mut panned), Some(mut fresh)) = (bars(), bars()) else {
+        eprintln!("fast-mode pixels: no Metal device, skipping");
+        return;
+    };
+    let clock = InstantClock::new();
+    let view = |state: &mut RenderState, x: f32| {
+        state.set_viewport(x, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+        state.render(1000.0, &clock);
+        frame_metrics().tiles_painted
+    };
+    view(&mut panned, 0.0);
+    let while_moving: u32 = (1..=10)
+        .map(|step| view(&mut panned, -100.0 * step as f32))
+        .sum();
+    assert!(
+        while_moving > 0,
+        "the fast pan paints tiles ahead of the view"
+    );
+    for _ in 0..24 {
+        view(&mut panned, -1000.0);
+    }
+    for step in 1..=250 {
+        view(&mut panned, -1000.0 - 4.0 * step as f32);
+    }
+    let still = |state: &mut RenderState| {
+        for _ in 0..24 {
+            view(state, -2000.0);
+        }
+        state.read_screen_rgba_for_test()
+    };
+    assert!(still(&mut panned) == still(&mut fresh));
+}
+
 #[test]
 fn explicit_fast_mode_override_does_not_keep_the_host_awake_forever() {
     let Some(mut state) = fresh_state() else {

@@ -33,7 +33,10 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 import { useDrawingStrokeStore } from '@/features/editor/core/stores/drawingStrokes';
 import { useToolStore } from '@/features/editor/core/stores/tools';
-import { useViewportStore } from '@/features/editor/core/stores/viewport';
+import {
+  onDevicePixels,
+  useViewportStore,
+} from '@/features/editor/core/stores/viewport';
 import {
   awaitWorkspaceActionsIdle,
   runWorkspaceAction,
@@ -308,9 +311,8 @@ function validateBaseline(
     throw new Error('E2E reset left text editing state');
   }
   const viewport = useViewportStore.getState();
-  const expectedViewport = surfaceViewportForReservedCanvas(
-    entry.viewport,
-    getCanvasReservedRect(),
+  const expectedViewport = onDevicePixels(
+    surfaceViewportForReservedCanvas(entry.viewport, getCanvasReservedRect()),
   );
   if (
     viewport.x !== expectedViewport.x ||

@@ -69,6 +69,11 @@ export interface GeometryProjectionOptions {
    * measurement at its resolved boxes; this grants no publication authority. */
   readonly initialPatches?: SceneGeometryPlan;
   /**
+   * `initialPatches` asked one node at a time, for an incremental projection
+   * over `settledPatches`: it resumes only the nodes it re-solves.
+   */
+  readonly initialPatch?: (id: string) => NodeComponentOverride | undefined;
+  /**
    * The geometry each node was last settled at, as patches over this same
    * canonical read: the private results a previous projection left. An
    * incremental projection reads every node it does not re-solve at this

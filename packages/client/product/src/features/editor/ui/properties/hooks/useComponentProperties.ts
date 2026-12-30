@@ -1,12 +1,55 @@
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useWorkspaceOperation } from '@/features/editor/core/hooks/useWorkspaceOperation';
 import { useSceneNode } from '@/features/editor/core/hooks/useCanvasSceneNodes';
-import { useSceneGraph } from '@/features/editor/core/hooks/useSelectedScene';
+import {
+  useSceneGraph,
+  useScenePageId,
+} from '@/features/editor/core/hooks/useSelectedScene';
 import { hasComponent } from '@repo/engine/nodes';
 import {
   addComponentProperty as addComponentPropertyRaw,
   editComponentProperty as editComponentPropertyRaw,
   deleteComponentProperty as deleteComponentPropertyRaw,
 } from '@/features/editor/core/operations/component-nodes/componentPropertyDefs';
+
+interface ComponentSetOption {
+  readonly id: string;
+  readonly name: string;
+}
+
+/**
+ * Every OTHER component of the page: the pool of instanceSwap targets (a set
+ * can't swap to itself). Current while mounted: one added, renamed or removed
+ * elsewhere shows at once.
+ */
+function useSwapTargets(setId: string): readonly ComponentSetOption[] {
+  const doc = useWorkspaceDoc();
+  const graph = useSceneGraph();
+  const pageId = useScenePageId();
+  const read = (): readonly ComponentSetOption[] => {
+    if (!graph || pageId === undefined) return [];
+    return [...doc.componentRegistry.getComponentSetIds(pageId)].flatMap(
+      (id) => {
+        const node = id === setId ? undefined : graph.getNode(id);
+        return node ? [{ id, name: node.name }] : [];
+      },
+    );
+  };
+  // As text, so that a change inside a component redraws nothing here.
+  const listed = useSyncExternalStore(
+    useCallback(
+      (changed: () => void) =>
+        doc.componentRegistry.subscribeComponentIndex(changed),
+      [doc],
+    ),
+    () => JSON.stringify(read()),
+  );
+  return useMemo(
+    () => JSON.parse(listed) as readonly ComponentSetOption[],
+    [listed],
+  );
+}
 
 /**
  * Reactive read + write surface for a component set's TYPED property defs
@@ -24,21 +67,13 @@ export function useComponentProperties(setId: string) {
   );
   const graph = useSceneGraph();
   const node = useSceneNode(setId);
+  const componentSets = useSwapTargets(setId);
   if (!graph || !node || !hasComponent(node, 'componentSet')) return null;
 
   const defs = hasComponent(node, 'componentPropertyDefs')
     ? node.components.componentPropertyDefs.definitions
     : [];
   const properties = defs;
-
-  // Every OTHER componentSet in the document: the pool of instanceSwap targets
-  // (a set can't swap to itself, so the authoring set is excluded).
-  const componentSets: { id: string; name: string }[] = [];
-  for (const n of graph.getAllNodes().values()) {
-    if (hasComponent(n, 'componentSet') && n.id !== setId) {
-      componentSets.push({ id: n.id, name: n.name });
-    }
-  }
 
   return {
     properties,

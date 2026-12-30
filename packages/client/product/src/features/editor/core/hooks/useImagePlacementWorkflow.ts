@@ -18,10 +18,9 @@ import { nodeSceneTarget } from '@repo/engine/scene';
 import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { notifyFailure } from '@/shared/notifyFailure';
-import { convertImage } from '@/shared/images/convertImage';
-import { DOCUMENT_IMAGE_FORMATS } from '@/shared/images/imageConversionRules';
 import { imagePickerFilter } from '@/shared/images/imageFileExtensions';
-import { convertedImageDataUrl } from '@/features/editor/core/images/imageFileDataUrl';
+import { prepareRasterImage } from '@/features/editor/core/images/stageImage';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 
 const LOCAL_ESCAPE_OWNER_SELECTOR = [
   'input',
@@ -73,17 +72,9 @@ export function useImagePlacementWorkflow() {
         return;
       }
 
-      const image = await convertImage(file, { keep: DOCUMENT_IMAGE_FORMATS });
-      const src = await convertedImageDataUrl(image);
+      const payload = await prepareRasterImage(file);
       if (!isCurrent()) return;
-      const nextDrop = {
-        kind: 'image',
-        payload: {
-          src,
-          naturalWidth: image.width,
-          naturalHeight: image.height,
-        },
-      } as const;
+      const nextDrop = { kind: 'image' as const, payload };
       pendingDropRef.current = nextDrop;
       setPendingDrop(nextDrop);
     },
@@ -161,15 +152,11 @@ export function useImagePlacementWorkflow() {
       );
       let node: BaseNode;
       if (placement.kind === 'image') {
-        const { src, naturalWidth, naturalHeight } = placement.payload;
-        node = buildImageNode(
-          src,
-          naturalWidth,
-          naturalHeight,
-          x,
-          y,
-          viewport.scale,
-        );
+        const { key, bytes, width, height } = placement.payload;
+        // The bytes join the document with the layer that shows them, so a
+        // placement given up leaves nothing behind.
+        await (target?.doc ?? getCurrentDoc())?.addImageWhenRoom(key, bytes);
+        node = buildImageNode(key, width, height, x, y, viewport.scale);
       } else {
         const tree = placement.payload.tree;
         node = {
@@ -189,6 +176,7 @@ export function useImagePlacementWorkflow() {
         select(nodeSceneTarget(result.data!.nodeId));
     } catch (error) {
       console.error('[EditorImagePlacer] placement failed', error);
+      notifyFailure(error, 'Could not open this image.');
     } finally {
       insertingRef.current = false;
       finishImagePlacement();

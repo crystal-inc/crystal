@@ -86,13 +86,17 @@ export function useCanvasEffectiveGraph(): SceneGraphLike | null {
     };
   }, [session, graph]);
   const revision = useSyncExternalStore(store.subscribe, store.getSnapshot);
-  return useMemo(() => {
-    void revision;
-    const local = store.localScene();
-    return graph && local?.isBasedOn(graph)
-      ? effectiveSceneGraph(graph, local)
-      : graph;
-  }, [graph, store, revision]);
+  return useMemo(
+    () => {
+      const local = store.localScene();
+      return graph && local?.isBasedOn(graph)
+        ? effectiveSceneGraph(graph, local)
+        : graph;
+    },
+    // `revision` says when the scene the view draws moved or was replaced.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [graph, store, revision],
+  );
 }
 
 /** Semantic editing actions read their owned state at invocation, never a UI store handle. */

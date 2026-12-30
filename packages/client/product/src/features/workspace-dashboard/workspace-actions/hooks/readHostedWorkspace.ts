@@ -1,5 +1,5 @@
 import { WorkspaceDoc } from '@repo/workspace';
-import { fromWorkspace, packWorkspaceDocument } from '@repo/crystal-format';
+import { packCrystalFile } from '@/features/crystal-file/packCrystalFile';
 import { fetchDocumentImage } from '@/features/document-images/fetchDocumentImage';
 import { LocalMutationDeniedError } from '@repo/engine/scene';
 import {
@@ -96,10 +96,7 @@ export async function readHostedWorkspace(
       await document.completeFreshHydration('authoritative');
     document.installLocalMutationGuard(refuseWrite);
     await assertExport();
-    const bytes = await packWorkspaceDocument(
-      document,
-      fromWorkspace(document),
-    );
+    const bytes = await packCrystalFile(document);
     await assertExport();
     return { bytes, name: metadata.name };
   } finally {

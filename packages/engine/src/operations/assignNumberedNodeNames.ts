@@ -1,53 +1,19 @@
-import type { BaseNode } from '../nodes/types';
+import {
+  authoredName,
+  nameBase,
+  reserveSuffix,
+  type NamedNode,
+  type NameNumber,
+  type NameUsage,
+} from '../scene/NodeNames';
 import { getNodeDefaultsDefinition } from '../nodes/typeConfig/accessors';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
-import {
-  getInstanceRootNameOverride,
-  setInstancePropertyOverride,
-} from '../scene/instanceOverrideStorage';
+import { setInstancePropertyOverride } from '../scene/instanceOverrideStorage';
 
-type NamingScene = Pick<SceneGraphLike, 'getAllNodes' | 'getNodeNames'>;
-type NamedNode = Pick<BaseNode, 'name' | 'type'> &
-  Partial<Pick<BaseNode, 'components'>>;
-
-type NameNumber = number | bigint;
-
-function authoredName(node: NamedNode): string {
-  return node.components?.instance
-    ? (getInstanceRootNameOverride(
-        node.components.instanceOverrides?.properties,
-      ) ?? node.name)
-    : node.name;
-}
-
-/** Find a canonical integer suffix without allocating a regex match. */
-function suffixStart(name: string): number {
-  const start = name.lastIndexOf(' ') + 1;
-  if (start === 0 || start === name.length) return -1;
-  if (name.charCodeAt(start) === 48 && start + 1 < name.length) return -1;
-  for (let i = start; i < name.length; i++) {
-    const digit = name.charCodeAt(i);
-    if (digit < 48 || digit > 57) return -1;
-  }
-  return start;
-}
-
-function nameBase(name: string): string {
-  const start = suffixStart(name);
-  return start < 0 ? name : name.slice(0, start - 1);
-}
-
-/** Share the same suffix accounting for live names and retained paste names. */
-function reserveSuffix(highest: Map<string, NameNumber>, name: string): void {
-  const start = suffixStart(name);
-  if (start < 0) return;
-  const suffix = name.slice(start);
-  const value = Number(suffix);
-  const number = Number.isSafeInteger(value) ? value : BigInt(suffix);
-  const base = name.slice(0, start - 1);
-  if (number > (highest.get(base) ?? 0)) highest.set(base, number);
-}
-
+type NamingScene = Pick<
+  SceneGraphLike,
+  'getAllNodes' | 'getNodeNames' | 'acquireNodeNames'
+>;
 /** Recognize both legacy bare defaults and their automatically numbered form. */
 export function isDefaultNodeName(node: NamedNode): boolean {
   return nameBase(node.name) === getNodeDefaultsDefinition(node.type).name;
@@ -60,7 +26,7 @@ export type NodeNameAssigner = (
 ) => void;
 
 /**
- * One synchronous naming action, with a single live scan per affected page.
+ * One synchronous naming action, with one snapshot per affected page.
  * The call-local scratch maps reserve names across all inserts in the action.
  * Creation always numbers; paste preserves free names and numbers exact collisions.
  * Scratch is cleared even if writing fails; the allocator cannot survive an await.
@@ -69,6 +35,7 @@ export function withNumberedNodeNames<T>(
   write: (assign: NodeNameAssigner) => T,
   policy: 'always-number' | 'collision-only' = 'always-number',
 ): T {
+  const usage = new Map<NamingScene, NameUsage>();
   const pages = new Map<NamingScene, Map<string, NameNumber>>();
   const occupiedPages =
     policy === 'collision-only'
@@ -86,27 +53,34 @@ export function withNumberedNodeNames<T>(
           occupied = new Set();
           occupiedPages.set(graph, occupied);
         }
-        const names =
-          graph.getNodeNames?.() ??
-          Array.from(graph.getAllNodes().values(), authoredName);
-        for (const name of names) {
-          occupied?.add(name);
-          reserveSuffix(highest, name);
+        const index = graph.acquireNodeNames?.();
+        if (index) usage.set(graph, index);
+        else {
+          const names =
+            graph.getNodeNames?.() ??
+            Array.from(graph.getAllNodes().values(), authoredName);
+          for (const name of names) {
+            occupied?.add(name);
+            reserveSuffix(highest, name);
+          }
         }
         pages.set(graph, highest);
       }
+      const index = usage.get(graph);
       const currentName = authoredName(node);
       const name = currentName.trim()
         ? currentName
         : getNodeDefaultsDefinition(node.type).name;
-      if (occupied && !occupied.has(name)) {
+      if (occupied && !occupied.has(name) && !index?.has(name)) {
         occupied.add(name);
         reserveSuffix(highest, name);
         node.name = name;
         return;
       }
       const base = baseName ?? nameBase(name);
-      const previous = highest.get(base) ?? 0;
+      const reserved = highest.get(base) ?? 0;
+      const used = index?.highest(base) ?? 0;
+      const previous = used > reserved ? used : reserved;
       const next =
         typeof previous === 'number' && previous < Number.MAX_SAFE_INTEGER
           ? previous + 1
@@ -135,6 +109,8 @@ export function withNumberedNodeNames<T>(
     });
   } finally {
     active = false;
+    for (const index of usage.values()) index.release();
+    usage.clear();
     for (const highest of pages.values()) highest.clear();
     pages.clear();
     if (occupiedPages) {

@@ -1,5 +1,5 @@
 import { createContext } from 'react';
-import type { LayerTreeItem } from '../layerTreeProjection';
+import type { LayerWindow } from '../layerWindow';
 
 /**
  * The visible rows of the Layers tree, top to bottom, as of its last render.
@@ -7,6 +7,6 @@ import type { LayerTreeItem } from '../layerTreeProjection';
  * is clicked and the memoized rows are not re-rendered on every tree change.
  * `null` outside a `Layers.Tree`.
  */
-export const LayersRowOrderContext = createContext<
-  (() => readonly LayerTreeItem[]) | null
->(null);
+export const LayersRowOrderContext = createContext<(() => LayerWindow) | null>(
+  null,
+);

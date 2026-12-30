@@ -210,19 +210,15 @@ describe('Layers canonical metadata revision', () => {
         return this.getAttribute('role') === 'tree' ? 120 : 50_000;
       },
     );
-    const readOffscreenKey = vi.fn();
+    const readOffscreenRow = vi.fn();
     projection.mockImplementation(function (this: LayerTreeProjector, ...args) {
       const rows = projectRows.call(this, ...args);
       const last = rows.length - 1;
-      const row = rows[last];
-      if (row)
-        rows[last] = {
-          ...row,
-          get key() {
-            readOffscreenKey();
-            return row.key;
-          },
-        };
+      const at = rows.at.bind(rows);
+      vi.spyOn(rows, 'at').mockImplementation((index) => {
+        if (index === last) readOffscreenRow();
+        return at(index);
+      });
       return rows;
     });
     const { doc } = await mountTree((workspace) => {
@@ -239,12 +235,12 @@ describe('Layers canonical metadata revision', () => {
     const graph = doc.getPages()[0]!.sceneGraph;
     const first = screen.getByRole('treeitem', { name: 'Frame 47' });
     expect(screen.queryByRole('treeitem', { name: 'Frame 0' })).toBeNull();
-    readOffscreenKey.mockClear();
+    readOffscreenRow.mockClear();
 
     act(() => graph.updateNode('frame-47', { name: 'Renamed' }));
 
     expect(screen.getByRole('treeitem', { name: 'Renamed' })).toBe(first);
-    expect(readOffscreenKey.mock.calls).toHaveLength(0);
+    expect(readOffscreenRow.mock.calls).toHaveLength(0);
   });
 
   it('refreshes foreign virtual names and keeps position-only batches free on instance pages', async () => {

@@ -108,10 +108,14 @@ export function usePanelController({
   const sizeRef = useRef(state.size);
 
   const { trigger: schedulePersist, flush: flushPersist } =
-    useDebouncedCallback(() => {
-      if (!storage || !sizeKey) return;
-      storage.set(sizeKey, sizeRef.current);
-    }, PERSIST_DELAY_MS);
+    useDebouncedCallback(
+      () => {
+        if (!storage || !sizeKey) return;
+        storage.set(sizeKey, sizeRef.current);
+      },
+      PERSIST_DELAY_MS,
+      { flushOnUnmount: true },
+    );
 
   return useMemo<PanelControllerValue>(
     () => ({

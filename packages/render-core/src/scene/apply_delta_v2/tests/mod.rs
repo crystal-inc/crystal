@@ -6,6 +6,7 @@
 
 mod component_props;
 mod instance_overrides;
+mod long_counts;
 mod position;
 mod sections;
 mod validation;

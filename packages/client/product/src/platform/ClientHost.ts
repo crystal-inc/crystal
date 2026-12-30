@@ -630,7 +630,8 @@ export interface LocalAgentHost {
     documentId: string,
     snapshot: Uint8Array,
     libraryId?: string,
-    options?: { hosted?: true },
+    /** `unused`: nobody asked for this copy, so no unfinished run may continue in it. */
+    options?: { hosted?: true; unused?: true },
   ): Promise<void>;
   /** Any size up to the document bound: the host parts what one frame cannot carry. */
   pushEditorUpdate(
@@ -647,6 +648,7 @@ export interface LocalAgentHost {
     documentId: string,
     stateVector: Uint8Array,
     libraryId?: string,
+    options?: { unused?: true },
   ): Promise<Uint8Array>;
   closeDocument(documentId: string, libraryId?: string): Promise<void>;
   subscribeAgentUpdates(
@@ -671,7 +673,11 @@ export interface LocalAgentHost {
 export interface CloseBarrierHandlers {
   beforeClose(): void;
   drain(): Promise<void>;
-  failed?(error: unknown): void;
+  /**
+   * The close was refused because of `error`, and the window stays. Calling
+   * `quitAnyway` leaves without the changes that could not be saved.
+   */
+  failed?(error: unknown, quitAnyway: () => Promise<void>): void;
 }
 
 /**

@@ -1205,6 +1205,8 @@ pub(crate) fn run_thread(
         // 50–100 ms apart, so a pause is measured in time, and the loop wakes for
         // it rather than presenting frames to count it.
         state.set_settle_quiet_ms(AUTONOMOUS_SETTLE_QUIET_MS);
+    } else {
+        state.set_effect_retirement_wake(control.effect_retirement_wake());
     }
     let mut present = PresentRecorder::new();
     target.set_camera_presentation_observer(present.camera_display_observer());
@@ -1216,6 +1218,7 @@ pub(crate) fn run_thread(
     // owed work, which waits for display credit (`FrameDemand`).
     let mut fresh = false;
     let mut resource_active = true;
+    let mut window_seen = true;
     let mut retry_after_missing_drawable = false;
     let mut export_replies = ExportReplies::new();
     let mut surface_reads = SurfaceReads::default();
@@ -1243,8 +1246,9 @@ pub(crate) fn run_thread(
         if pacing.as_ref().is_some_and(|p| p.take_discard()) {
             // A skipped drawable uses the same interruptible wait as failed acquisition.
             // The terminal pose may have no further animation of its own.
-            dirty = true;
-            retry_after_missing_drawable = true;
+            // A window nobody sees drops every drawable, and its return draws anew.
+            dirty |= window_seen;
+            retry_after_missing_drawable |= window_seen;
         }
         if surface_reads.has_parked() {
             let rest = !resource_active || at_rest(dirty, &state);
@@ -1265,14 +1269,14 @@ pub(crate) fn run_thread(
             }
         }
         let settle_due = state.settle_due_ms();
+        // An animation nobody sees asks for no frame. Its time is the clock's,
+        // so it goes on without one.
+        let animates =
+            |now_ms, state: &RenderState| window_seen && state.needs_animation_frame(now_ms);
         // The demand of the frame the loop may start now, if any.
         let due_demand = |now_ms, state: &RenderState| {
             let settle_owed = settle_due.is_some_and(|due| now_ms >= due);
-            let demand = frame_demand(
-                fresh,
-                || state.needs_animation_frame(now_ms),
-                dirty || settle_owed,
-            );
+            let demand = frame_demand(fresh, || animates(now_ms, state), dirty || settle_owed);
             autonomous_frame(
                 demand,
                 |demand| {
@@ -1312,7 +1316,7 @@ pub(crate) fn run_thread(
             let now_ms = clock.now_ms();
             let demand = frame_demand(
                 fresh,
-                || state.needs_animation_frame(now_ms),
+                || animates(now_ms, &state),
                 dirty || settle_due.is_some_and(|due| now_ms >= due),
             );
             gate.set_idle(warmup_may_run(
@@ -1345,7 +1349,7 @@ pub(crate) fn run_thread(
                     && at_rest(dirty, &state)
                     && render_drive == RenderDrivePolicy::Autonomous
                     && !surface_reads.has_parked()
-                    && !state.needs_animation_frame(demand_checked_ms) =>
+                    && !animates(demand_checked_ms, &state) =>
             {
                 let Some(message) = receive_at_rest(
                     &rx,
@@ -1502,6 +1506,15 @@ pub(crate) fn run_thread(
                     dirty = true;
                 }
                 let _ = reply.send(snapshot);
+            }
+            Some(Msg::SetWindowSeen { seen }) => {
+                if seen && !window_seen {
+                    // The picture in the window is the one it was left with.
+                    dirty = true;
+                    fresh = true;
+                    retry_after_missing_drawable = false;
+                }
+                window_seen = seen;
             }
             Some(Msg::WaitUntilFull {
                 max_frames,
@@ -1740,6 +1753,7 @@ fn handle(
         | Msg::SetResourceBudget { .. }
         | Msg::ReadResourceBudget { .. }
         | Msg::DiscardDerivedResources { .. } => unreachable!("loop-owned resource lifecycle"),
+        Msg::SetWindowSeen { .. } => unreachable!("loop-owned window visibility"),
         Msg::FrameCommit {
             buf,
             #[cfg(debug_assertions)]
@@ -2275,6 +2289,18 @@ fn drain_until_full(
                 frames,
                 elapsed_ms: elapsed_ms.min(max_wall_time_ms),
             });
+        }
+        // A detached worker can spend all 240 attempts before Metal retires
+        // a single batch. Wait only for demonstrated GPU backpressure, under
+        // the same cancellation signal and wall deadline as this drain.
+        if frames < max_frames && state.waiting_for_effect_retirement() {
+            let left_ms = max_wall_time_ms - (clock.now_ms() - started).max(0.0);
+            if left_ms > 0.0 {
+                control
+                    .wait_for_effect_retirement(Duration::from_secs_f64(left_ms / 1000.0), || {
+                        state.waiting_for_effect_retirement()
+                    });
+            }
         }
         // A frame presented before the pool answers finds its images still pending.
         while frames < max_frames && !control_state(control).cancel_requested {

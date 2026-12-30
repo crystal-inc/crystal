@@ -1,4 +1,4 @@
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useOptionalWorkspaceDocumentBinding } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { ProductCapabilityUnavailableError } from '@/features/product-access/useProductAccess';
 import { useQuery } from '@tanstack/react-query';
@@ -26,17 +26,25 @@ export function useAgentSessions(documentId: string) {
         : () => {},
     [service, documentId, libraryId],
   );
-  const revision = () =>
+  const readRevision = () =>
     service?.queries.sessionsRevision(documentId, libraryId) ?? 'unavailable';
-  useSyncExternalStore(subscribe, revision, revision);
-  return useQuery(
-    {
-      ...(service?.queries.sessionsOptions(documentId, libraryId) ?? {
+  const revision = useSyncExternalStore(subscribe, readRevision, readRevision);
+  const options = useMemo(
+    () =>
+      service?.queries.sessionsOptions(documentId, libraryId) ?? {
         queryKey: [...agentQueryKeys.sessions(documentId), 'unavailable'],
         queryFn: async () => {
           throw new ProductCapabilityUnavailableError();
         },
-      }),
+      },
+    // The options carry the owner the service reads for: `revision` says when
+    // that changed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [service, documentId, libraryId, revision],
+  );
+  return useQuery(
+    {
+      ...options,
       enabled: service !== null,
       refetchOnWindowFocus: false,
     },

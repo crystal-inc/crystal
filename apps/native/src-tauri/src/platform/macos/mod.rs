@@ -4,6 +4,7 @@
 //! macOS-only; iOS enables only the network broker, so the sandbox launcher
 //! lives here rather than under the shared `apple` folder.
 pub mod app_icon;
+pub(crate) mod app_quit;
 pub mod background_work;
 pub(crate) mod camera_gesture;
 pub mod color_sampler;
@@ -19,3 +20,7 @@ pub mod window_geometry;
 
 #[cfg(feature = "e2e-runtime")]
 pub mod own_window_capture;
+
+// The test runner's window works behind others, where it must keep animating.
+#[cfg(not(feature = "e2e-runtime"))]
+pub(crate) mod window_visibility;

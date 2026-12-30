@@ -263,14 +263,14 @@ catalogs:
       version: 1.17.4
   prosemirror:
     prosemirror-commands:
-      specifier: ^1.7.2
-      version: 1.7.2
+      specifier: ^1.7.3
+      version: 1.7.3
     prosemirror-keymap:
       specifier: ^1.2.3
       version: 1.2.3
     prosemirror-model:
-      specifier: ^1.25.13
-      version: 1.25.13
+      specifier: ^1.26.0
+      version: 1.26.0
     prosemirror-schema-list:
       specifier: ^1.6.1
       version: 1.6.1
@@ -278,8 +278,8 @@ catalogs:
       specifier: ^1.4.4
       version: 1.4.4
     prosemirror-view:
-      specifier: ^1.44.4
-      version: 1.44.4
+      specifier: ^1.45.0
+      version: 1.45.0
     y-prosemirror:
       specifier: ^1.3.7
       version: 1.3.7
@@ -382,10 +382,10 @@ overrides:
 pnpmfileChecksum: sha256-iyot+kBKAvbNa0v/dM6cWL0tsKCi/gDtjl9sCJW0t10=
 
 patchedDependencies:
-  '@extend-ai/react-docx@0.15.5': 3720b495ab46506225f99cf75a1568a57e431fdb415c46e7e8eced834fddc2be
-  '@extend-ai/react-xlsx@0.26.1': c4982818e7578c6f44c048ff72fceccc71a8cc0dae93a7d3f18437dcb973e97c
+  '@extend-ai/react-docx@0.16.0': d84943a90d24561a0f3b0b1467e594689f5c1b48649bbeb0bf964e8dd4d422fa
+  '@extend-ai/react-xlsx@0.27.0': 15ae3915f377389d5b55cdf752bd4d4f139d30d758375e579d9473b5d84ff9ec
   wawoff2@2.0.1: 48f287c566ae18707c317ddac4d46f9d8122623a34890f62c7e5970f1daef94f
-  yjs@13.6.33: ce8d2274347a174e0805574b1f7eccb3a8d6b547ef10145cdfce478217b045b4
+  yjs@13.6.33: 82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c
 
 importers:
 
@@ -714,7 +714,7 @@ importers:
         version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(jsdom@31.0.1(@noble/hashes@2.5.0))(vite@8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
       yjs:
         specifier: 'catalog:'
-        version: 13.6.33(patch_hash=ce8d2274347a174e0805574b1f7eccb3a8d6b547ef10145cdfce478217b045b4)
+        version: 13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -873,10 +873,10 @@ importers:
         version: 2.0.1(patch_hash=48f287c566ae18707c317ddac4d46f9d8122623a34890f62c7e5970f1daef94f)
       y-protocols:
         specifier: 1.0.7
-        version: 1.0.7(yjs@13.6.33(patch_hash=ce8d2274347a174e0805574b1f7eccb3a8d6b547ef10145cdfce478217b045b4))
+        version: 1.0.7(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c))
       yjs:
         specifier: 'catalog:'
-        version: 13.6.33(patch_hash=ce8d2274347a174e0805574b1f7eccb3a8d6b547ef10145cdfce478217b045b4)
+        version: 13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -1066,14 +1066,14 @@ importers:
         specifier: 3.9.0
         version: 3.9.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@extend-ai/react-docx':
-        specifier: 0.15.5
-        version: 0.15.5(patch_hash=3720b495ab46506225f99cf75a1568a57e431fdb415c46e7e8eced834fddc2be)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 0.16.0
+        version: 0.16.0(patch_hash=d84943a90d24561a0f3b0b1467e594689f5c1b48649bbeb0bf964e8dd4d422fa)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@extend-ai/react-pptx':
-        specifier: 0.7.0
-        version: 0.7.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 0.8.0
+        version: 0.8.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@extend-ai/react-xlsx':
-        specifier: 0.26.1
-        version: 0.26.1(patch_hash=c4982818e7578c6f44c048ff72fceccc71a8cc0dae93a7d3f18437dcb973e97c)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 0.27.0
+        version: 0.27.0(patch_hash=15ae3915f377389d5b55cdf752bd4d4f139d30d758375e579d9473b5d84ff9ec)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@orpc/client':
         specifier: catalog:orpc
         version: 1.17.4
@@ -1160,7 +1160,7 @@ importers:
         version: 1.458.0(@types/react@19.3.3)(react@19.3.1)
       prosemirror-commands:
         specifier: catalog:prosemirror
-        version: 1.7.2
+        version: 1.7.3
       prosemirror-history:
         specifier: ^1.5.3
         version: 1.5.3
@@ -1169,7 +1169,7 @@ importers:
         version: 1.2.3
       prosemirror-model:
         specifier: catalog:prosemirror
-        version: 1.25.13
+        version: 1.26.0
       prosemirror-schema-list:
         specifier: catalog:prosemirror
         version: 1.6.1
@@ -1178,7 +1178,7 @@ importers:
         version: 1.4.4
       prosemirror-view:
         specifier: catalog:prosemirror
-        version: 1.44.4
+        version: 1.45.0
       react:
         specifier: catalog:react-19
         version: 19.3.1
@@ -1208,10 +1208,10 @@ importers:
         version: 11.0.5
       y-prosemirror:
         specifier: catalog:prosemirror
-        version: 1.3.7(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.4)(y-protocols@1.0.7(yjs@13.6.33(patch_hash=ce8d2274347a174e0805574b1f7eccb3a8d6b547ef10145cdfce478217b045b4)))(yjs@13.6.33(patch_hash=ce8d2274347a174e0805574b1f7eccb3a8d6b547ef10145cdfce478217b045b4))
+        version: 1.3.7(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-view@1.45.0)(y-protocols@1.0.7(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)))(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c))
       yjs:
         specifier: 'catalog:'
-        version: 13.6.33(patch_hash=ce8d2274347a174e0805574b1f7eccb3a8d6b547ef10145cdfce478217b045b4)
+        version: 13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -1219,6 +1219,9 @@ importers:
         specifier: ^5.1.0
         version: 5.1.0(@types/react@19.3.3)(react@19.3.1)
     devDependencies:
+      '@babel/core':
+        specifier: ^7.29.17
+        version: 7.29.17(supports-color@10.2.2)
       '@fast-check/vitest':
         specifier: catalog:testing
         version: 0.6.2(vitest@5.1.2)
@@ -1234,6 +1237,9 @@ importers:
       '@repo/vitest-config':
         specifier: workspace:*
         version: link:../../tooling/vitest-config
+      '@rolldown/plugin-babel':
+        specifier: ^0.3.2
+        version: 0.3.2(@babel/core@7.29.17(supports-color@10.2.2))(@babel/runtime@7.29.2)(rolldown@1.4.0)(vite@8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
       '@testing-library/dom':
         specifier: catalog:testing
         version: 10.4.2
@@ -1243,6 +1249,9 @@ importers:
       '@testing-library/user-event':
         specifier: catalog:testing
         version: 14.6.14(@testing-library/dom@10.4.2)
+      '@types/babel__core':
+        specifier: ^7.20.5
+        version: 7.20.5
       '@types/css-tree':
         specifier: 3.2.0
         version: 3.2.0
@@ -1260,10 +1269,13 @@ importers:
         version: 19.3.0(@types/react@19.3.3)
       '@vitejs/plugin-react':
         specifier: catalog:vite-8
-        version: 6.3.1(@rolldown/plugin-babel@0.3.2(@babel/core@8.0.10)(@babel/runtime@7.29.2)(rolldown@1.4.0)(vite@8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1)))(babel-plugin-react-compiler@1.0.0)(vite@8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
+        version: 6.3.1(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.17(supports-color@10.2.2))(@babel/runtime@7.29.2)(rolldown@1.4.0)(vite@8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1)))(babel-plugin-react-compiler@1.0.0)(vite@8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
       '@vitest/browser-playwright':
         specifier: catalog:testing
         version: 5.1.2(playwright@1.65.2)(vite@8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.2)
+      babel-plugin-react-compiler:
+        specifier: catalog:react-19
+        version: 1.0.0
       eslint:
         specifier: catalog:eslint-9
         version: 9.39.5(jiti@2.7.0)(supports-color@10.2.2)
@@ -1387,7 +1399,7 @@ importers:
         version: 0.8.4
       yjs:
         specifier: 'catalog:'
-        version: 13.6.33(patch_hash=ce8d2274347a174e0805574b1f7eccb3a8d6b547ef10145cdfce478217b045b4)
+        version: 13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)
     devDependencies:
       '@fast-check/vitest':
         specifier: catalog:testing
@@ -1518,7 +1530,7 @@ importers:
         version: 0.16.8
       prosemirror-model:
         specifier: catalog:prosemirror
-        version: 1.25.13
+        version: 1.26.0
       prosemirror-schema-list:
         specifier: catalog:prosemirror
         version: 1.6.1
@@ -1536,10 +1548,10 @@ importers:
         version: 5.3.1
       y-prosemirror:
         specifier: catalog:prosemirror
-        version: 1.3.7(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.4)(y-protocols@1.0.7(yjs@13.6.33(patch_hash=ce8d2274347a174e0805574b1f7eccb3a8d6b547ef10145cdfce478217b045b4)))(yjs@13.6.33(patch_hash=ce8d2274347a174e0805574b1f7eccb3a8d6b547ef10145cdfce478217b045b4))
+        version: 1.3.7(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-view@1.45.0)(y-protocols@1.0.7(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)))(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c))
       yjs:
         specifier: 'catalog:'
-        version: 13.6.33(patch_hash=ce8d2274347a174e0805574b1f7eccb3a8d6b547ef10145cdfce478217b045b4)
+        version: 13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -1713,10 +1725,10 @@ importers:
         version: 1.6.4
       y-prosemirror:
         specifier: catalog:prosemirror
-        version: 1.3.7(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.4)(y-protocols@1.0.7(yjs@13.6.33(patch_hash=ce8d2274347a174e0805574b1f7eccb3a8d6b547ef10145cdfce478217b045b4)))(yjs@13.6.33(patch_hash=ce8d2274347a174e0805574b1f7eccb3a8d6b547ef10145cdfce478217b045b4))
+        version: 1.3.7(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-view@1.45.0)(y-protocols@1.0.7(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)))(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c))
       yjs:
         specifier: 'catalog:'
-        version: 13.6.33(patch_hash=ce8d2274347a174e0805574b1f7eccb3a8d6b547ef10145cdfce478217b045b4)
+        version: 13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)
     devDependencies:
       '@fast-check/vitest':
         specifier: catalog:testing
@@ -2011,13 +2023,13 @@ importers:
         version: link:../shared
       y-indexeddb:
         specifier: ^9.0.12
-        version: 9.0.12(yjs@13.6.33(patch_hash=ce8d2274347a174e0805574b1f7eccb3a8d6b547ef10145cdfce478217b045b4))
+        version: 9.0.12(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c))
       y-prosemirror:
         specifier: catalog:prosemirror
-        version: 1.3.7(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.4)(y-protocols@1.0.7(yjs@13.6.33(patch_hash=ce8d2274347a174e0805574b1f7eccb3a8d6b547ef10145cdfce478217b045b4)))(yjs@13.6.33(patch_hash=ce8d2274347a174e0805574b1f7eccb3a8d6b547ef10145cdfce478217b045b4))
+        version: 1.3.7(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-view@1.45.0)(y-protocols@1.0.7(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)))(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c))
       yjs:
         specifier: 'catalog:'
-        version: 13.6.33(patch_hash=ce8d2274347a174e0805574b1f7eccb3a8d6b547ef10145cdfce478217b045b4)
+        version: 13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)
     devDependencies:
       '@fast-check/vitest':
         specifier: catalog:testing
@@ -2144,7 +2156,7 @@ importers:
         version: 10.2.0(supports-color@8.1.1)
       yjs:
         specifier: 'catalog:'
-        version: 13.6.33(patch_hash=ce8d2274347a174e0805574b1f7eccb3a8d6b547ef10145cdfce478217b045b4)
+        version: 13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)
 
   testing/perf:
     dependencies:
@@ -3082,8 +3094,8 @@ packages:
       '@noble/hashes':
         optional: true
 
-  '@extend-ai/react-docx@0.15.5':
-    resolution: {integrity: sha512-GKPuPbHxjQo+TEuCKdtmp9LK/RameUy7SLoCHJM2xPRS5Fo6OuuOMUJHNROaNVBMuwMa+wO3MMa8P2HN4bQMZg==}
+  '@extend-ai/react-docx@0.16.0':
+    resolution: {integrity: sha512-eO+ARVQiRK6+nshLnJmKb098LOT665Z/KVLgdJd289zy4KIuA74R2cpLJWEXxt5USRqLeu5h39EkS3rPSS/8Cw==}
     peerDependencies:
       react: '>=18'
       react-dom: '>=18'
@@ -3093,8 +3105,8 @@ packages:
       react-dom:
         optional: true
 
-  '@extend-ai/react-pptx@0.7.0':
-    resolution: {integrity: sha512-QXzaTl4nmpGIfMQYC3itxPUgCoRlywQvi6BkvOAWKlCYIeXnnXV6OqwPAnafhHjDKeoh5uoJmOSHaIKySHx6yQ==}
+  '@extend-ai/react-pptx@0.8.0':
+    resolution: {integrity: sha512-V+0WV/s6kmLVfC5z2pLM2/6Z/wywsNeKMm8m+F4py/n8b4Af1yfa9VHvh30pgMJsDxyndnqKKuObxvJDTM6dlg==}
     peerDependencies:
       react: '>=18.2 <20'
       react-dom: '>=18.2 <20'
@@ -3104,8 +3116,8 @@ packages:
       react-dom:
         optional: true
 
-  '@extend-ai/react-xlsx@0.26.1':
-    resolution: {integrity: sha512-FNhZvx2V6923/4SYQgCQ4vNqqMahFIRvrNZlDHcCalpSeuDgikpXB2GHMOm5iQr5ugfYUwzJrNKsPJs3rNydLg==}
+  '@extend-ai/react-xlsx@0.27.0':
+    resolution: {integrity: sha512-xx/ae7ZbsW351T5apb3Del7fdvaFzRRXqu0cBQF6sLqKtv0EQjX4bSETOjzSi2pylVN7g8FteATSAP8/fijbSQ==}
     peerDependencies:
       react: '>=18'
       react-dom: '>=18'
@@ -3671,8 +3683,8 @@ packages:
   '@ioredis/commands@1.10.0':
     resolution: {integrity: sha512-UmeW7z4LfctwoQ5wkhVzgq8tXkreED2xZGpX+Bg+zA+WJFZCT6c062AfCK/Dfk81xZnnwdhJCUMkitihRaoC2Q==}
 
-  '@isaacs/nonrecursive-glob-match@1.1.0':
-    resolution: {integrity: sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw==}
+  '@isaacs/nonrecursive-glob-match@1.1.13':
+    resolution: {integrity: sha512-ap2HdFYRGVOtvlEWco4U6rroKG8eFIjVCZPggbCBzctGQ/b/U6AFpfYiQazEkpo7aHxf6e7rJjjuRttbcgCylQ==}
 
   '@jest/diff-sequences@30.5.0':
     resolution: {integrity: sha512-OsqBjHXCn8cadasoAZBP6nWYvMsRhpMzGXTpxJ5aO04NlbdhIz+FVe3q49l0AwVhsz/cEmIpBes6gAFl1/dWQg==}
@@ -5934,8 +5946,8 @@ packages:
   brace-expansion@1.1.22:
     resolution: {integrity: sha512-CKLDTuSsN0+r1ThM0WkzzBI7dnPI6xEGfa/JnVYIK9JNBA1N1NyPwXVHor//NKD/y3sDxp764sZdLhFK7pH8XQ==}
 
-  brace-expansion@5.1.4:
-    resolution: {integrity: sha512-67xbBmHsLUybwUsV3GakzDq/IcaE7bdwqj3BVasf47RkxthHS8jWUTDVydoODGiIUJbsgqDlII9SAIA83YlfHQ==}
+  brace-expansion@5.1.6:
+    resolution: {integrity: sha512-5lEFQ+l0ycwynRkc7f9Cny32Pe2tmBvE2G7qtlXR+bFo270j9N0v5pUDuJQDzbzFPwVjEEijs70FMeAnv4bsSw==}
     engines: {node: 20 || >=22}
 
   braces@3.0.3:
@@ -8182,8 +8194,8 @@ packages:
     resolution: {integrity: sha512-vpLQEs+VLCr1nU0BXS07maYoFwlDAH0gngQuuttxIwutDFEMHq2blX+8vpgxDdK3J1PwjCJiep77OitTZ4Ll1A==}
     engines: {node: 18 || 20 || >=22}
 
-  minimatch@11.0.13:
-    resolution: {integrity: sha512-TWcAlkmh2ownNpGJH476QHAIPg4OOf/tp1RsGS6xsvdc9xmrhRvImOZamqTrcW6z22e/DAuMnGwGPS0loIE88w==}
+  minimatch@11.0.28:
+    resolution: {integrity: sha512-jtXG/cRrI1RoEbBqbbMYLA/+rXk52vFbsbo5wW4+YnBnUwhQHbVT0/mPgdfwTlKq2m2MGRrWKELY/UomAaL0VQ==}
     engines: {node: 20 || >=22}
 
   minimatch@3.1.5:
@@ -8760,8 +8772,8 @@ packages:
   property-information@7.2.0:
     resolution: {integrity: sha512-IAtzIB6sUiWaJYrX9smp3V46pBGbBeLFRGdh25kg1334VcBlD8HzhPeNIWQH9zhGmo2itIe25EHt9dQP7G5hmg==}
 
-  prosemirror-commands@1.7.2:
-    resolution: {integrity: sha512-q6Q6szxqdu9Xd6EcdKsqXghu5nQdZTpB4Q9yd04WRc7/jt763e/rT60Owh0L1GYY+T46o5rD+9lEN36dZS43tw==}
+  prosemirror-commands@1.7.3:
+    resolution: {integrity: sha512-0qasJJL5b8qa12ofih8FNsEHHGND83CxKHTYqnkyBB0jZXyeoZCnknJW/TjSs9Tv3l5aHWTnCaPeYI8BdpCIJQ==}
 
   prosemirror-history@1.5.3:
     resolution: {integrity: sha512-eVxyydMxDLDud1kfuLjv6TgNeu0gsjoSSZC88gRlZezUblmfhOjPPBI2Xe26619EwlO/0vdeeyio7DQTXj8GrA==}
@@ -8769,8 +8781,8 @@ packages:
   prosemirror-keymap@1.2.3:
     resolution: {integrity: sha512-4HucRlpiLd1IPQQXNqeo81BGtkY8Ai5smHhKW9jjPKRc2wQIxksg7Hl1tTI2IfT2B/LgX6bfYvXxEpJl7aKYKw==}
 
-  prosemirror-model@1.25.13:
-    resolution: {integrity: sha512-MlDMWGjYXaYOeCiO17jcybntCOzPnN+97U0809ke2QsgPtxW3n5/sD6ZKyJONUgMw1iP93ohZTjeKjnRJ7L6kQ==}
+  prosemirror-model@1.26.0:
+    resolution: {integrity: sha512-nCbqZZj862Szny6XpxDHRObBxENtGAX598t0bOecSJA0HznoeQ3fDRJAWZ2HYzdydexnnYgJBVBk9h9qLPCz1Q==}
 
   prosemirror-schema-list@1.6.1:
     resolution: {integrity: sha512-QiL/QjgCWr+3Mhukm48E5d3XCC8lVEIanixGkXbWKUyxCUGy4ntVffFapmMwQ4vxhZw+8i7117W2N6FSyqyWfA==}
@@ -8781,8 +8793,8 @@ packages:
   prosemirror-transform@1.13.0:
     resolution: {integrity: sha512-vWI7Z5+bhUhc7Ntx4zLAUKKUMTMBEFtDXLU33fiWqOcyq3TMZhB0TRtQwWVVJPf45rGAB6DRxc26EJa+PaGdAA==}
 
-  prosemirror-view@1.44.4:
-    resolution: {integrity: sha512-en23VTenVnc5O2Mes9akMWcwuzVBSP32RLqRVH9n/aHqiVuz1dkQdDBPuE+S20HLVe7C2n66rrCgFBoHzJ7fOg==}
+  prosemirror-view@1.45.0:
+    resolution: {integrity: sha512-QjM9xIIls7k/76hKTsXowdUw+YiJLWhSkcjrDIJw6EQre/8zpF1Ni3iRBRqP56nI0QemZNlAECucdqtmeglQ1A==}
 
   protobufjs@7.6.6:
     resolution: {integrity: sha512-dYDWdjSl5RNb7SgPxGQcRU+GtvP7s2fpkrY0r432PcOIaZ0/rBcxEZnQN67iJhFuQiVw754JDoPruPCNdGsbjg==}
@@ -11450,7 +11462,7 @@ snapshots:
     optionalDependencies:
       '@noble/hashes': 2.5.0
 
-  '@extend-ai/react-docx@0.15.5(patch_hash=3720b495ab46506225f99cf75a1568a57e431fdb415c46e7e8eced834fddc2be)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@extend-ai/react-docx@0.16.0(patch_hash=d84943a90d24561a0f3b0b1467e594689f5c1b48649bbeb0bf964e8dd4d422fa)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@chenglou/pretext': 1.0.0
       csstype: 3.2.3
@@ -11460,12 +11472,12 @@ snapshots:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  '@extend-ai/react-pptx@0.7.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@extend-ai/react-pptx@0.8.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     optionalDependencies:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  '@extend-ai/react-xlsx@0.26.1(patch_hash=c4982818e7578c6f44c048ff72fceccc71a8cc0dae93a7d3f18437dcb973e97c)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@extend-ai/react-xlsx@0.27.0(patch_hash=15ae3915f377389d5b55cdf752bd4d4f139d30d758375e579d9473b5d84ff9ec)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       csstype: 3.2.3
       fflate: 0.8.4
@@ -11921,7 +11933,7 @@ snapshots:
   '@ioredis/commands@1.10.0':
     optional: true
 
-  '@isaacs/nonrecursive-glob-match@1.1.0': {}
+  '@isaacs/nonrecursive-glob-match@1.1.13': {}
 
   '@jest/diff-sequences@30.5.0': {}
 
@@ -13091,7 +13103,7 @@ snapshots:
 
   '@ts-morph/common@0.29.1':
     dependencies:
-      minimatch: 11.0.13
+      minimatch: 11.0.28
       path-browserify: 1.0.1
       tinyglobby: 0.2.17
 
@@ -13384,7 +13396,7 @@ snapshots:
       '@typescript-eslint/types': 8.75.0
       '@typescript-eslint/visitor-keys': 8.75.0
       debug: 4.4.3(supports-color@10.2.2)
-      minimatch: 11.0.13
+      minimatch: 11.0.28
       semver: 7.8.6
       tinyglobby: 0.2.17
       ts-api-utils: 2.5.0(typescript@5.9.3)
@@ -13673,7 +13685,7 @@ snapshots:
       lodash.flattendeep: 4.4.0
       lodash.pickby: 4.6.0
       lodash.union: 4.6.0
-      minimatch: 11.0.13
+      minimatch: 11.0.28
       read-package-up: 12.0.0
       tsx: 4.23.15
       webdriverio: 10.2.0(supports-color@8.1.1)
@@ -14474,7 +14486,7 @@ snapshots:
       balanced-match: 1.0.2
       concat-map: 0.0.1
 
-  brace-expansion@5.1.4:
+  brace-expansion@5.1.6:
     dependencies:
       balanced-match: 4.0.4
 
@@ -15940,7 +15952,7 @@ snapshots:
 
   glob@14.0.9:
     dependencies:
-      minimatch: 11.0.13
+      minimatch: 11.0.28
       minipass: 7.1.3
       path-scurry: 3.0.3
 
@@ -17332,12 +17344,12 @@ snapshots:
 
   minimatch@10.2.6:
     dependencies:
-      brace-expansion: 5.1.4
+      brace-expansion: 5.1.6
 
-  minimatch@11.0.13:
+  minimatch@11.0.28:
     dependencies:
-      '@isaacs/nonrecursive-glob-match': 1.1.0
-      brace-expansion: 5.1.4
+      '@isaacs/nonrecursive-glob-match': 1.1.13
+      brace-expansion: 5.1.6
 
   minimatch@3.1.5:
     dependencies:
@@ -17897,9 +17909,9 @@ snapshots:
 
   property-information@7.2.0: {}
 
-  prosemirror-commands@1.7.2:
+  prosemirror-commands@1.7.3:
     dependencies:
-      prosemirror-model: 1.25.13
+      prosemirror-model: 1.26.0
       prosemirror-state: 1.4.4
       prosemirror-transform: 1.13.0
 
@@ -17907,7 +17919,7 @@ snapshots:
     dependencies:
       prosemirror-state: 1.4.4
       prosemirror-transform: 1.13.0
-      prosemirror-view: 1.44.4
+      prosemirror-view: 1.45.0
       rope-sequence: 1.3.4
 
   prosemirror-keymap@1.2.3:
@@ -17915,29 +17927,29 @@ snapshots:
       prosemirror-state: 1.4.4
       w3c-keyname: 2.2.8
 
-  prosemirror-model@1.25.13:
+  prosemirror-model@1.26.0:
     dependencies:
       orderedmap: 2.1.1
 
   prosemirror-schema-list@1.6.1:
     dependencies:
-      prosemirror-model: 1.25.13
+      prosemirror-model: 1.26.0
       prosemirror-state: 1.4.4
       prosemirror-transform: 1.13.0
 
   prosemirror-state@1.4.4:
     dependencies:
-      prosemirror-model: 1.25.13
+      prosemirror-model: 1.26.0
       prosemirror-transform: 1.13.0
-      prosemirror-view: 1.44.4
+      prosemirror-view: 1.45.0
 
   prosemirror-transform@1.13.0:
     dependencies:
-      prosemirror-model: 1.25.13
+      prosemirror-model: 1.26.0
 
-  prosemirror-view@1.44.4:
+  prosemirror-view@1.45.0:
     dependencies:
-      prosemirror-model: 1.25.13
+      prosemirror-model: 1.26.0
       prosemirror-state: 1.4.4
       prosemirror-transform: 1.13.0
 
@@ -19824,24 +19836,24 @@ snapshots:
 
   xtend@4.0.2: {}
 
-  y-indexeddb@9.0.12(yjs@13.6.33(patch_hash=ce8d2274347a174e0805574b1f7eccb3a8d6b547ef10145cdfce478217b045b4)):
+  y-indexeddb@9.0.12(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)):
     dependencies:
       lib0: 0.2.117
-      yjs: 13.6.33(patch_hash=ce8d2274347a174e0805574b1f7eccb3a8d6b547ef10145cdfce478217b045b4)
+      yjs: 13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)
 
-  y-prosemirror@1.3.7(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.4)(y-protocols@1.0.7(yjs@13.6.33(patch_hash=ce8d2274347a174e0805574b1f7eccb3a8d6b547ef10145cdfce478217b045b4)))(yjs@13.6.33(patch_hash=ce8d2274347a174e0805574b1f7eccb3a8d6b547ef10145cdfce478217b045b4)):
+  y-prosemirror@1.3.7(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-view@1.45.0)(y-protocols@1.0.7(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)))(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)):
     dependencies:
       lib0: 0.2.117
-      prosemirror-model: 1.25.13
+      prosemirror-model: 1.26.0
       prosemirror-state: 1.4.4
-      prosemirror-view: 1.44.4
-      y-protocols: 1.0.7(yjs@13.6.33(patch_hash=ce8d2274347a174e0805574b1f7eccb3a8d6b547ef10145cdfce478217b045b4))
-      yjs: 13.6.33(patch_hash=ce8d2274347a174e0805574b1f7eccb3a8d6b547ef10145cdfce478217b045b4)
+      prosemirror-view: 1.45.0
+      y-protocols: 1.0.7(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c))
+      yjs: 13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)
 
-  y-protocols@1.0.7(yjs@13.6.33(patch_hash=ce8d2274347a174e0805574b1f7eccb3a8d6b547ef10145cdfce478217b045b4)):
+  y-protocols@1.0.7(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)):
     dependencies:
       lib0: 0.2.117
-      yjs: 13.6.33(patch_hash=ce8d2274347a174e0805574b1f7eccb3a8d6b547ef10145cdfce478217b045b4)
+      yjs: 13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)
 
   y18n@5.0.8: {}
 
@@ -19872,7 +19884,7 @@ snapshots:
       y18n: 5.0.8
       yargs-parser: 22.0.0
 
-  yjs@13.6.33(patch_hash=ce8d2274347a174e0805574b1f7eccb3a8d6b547ef10145cdfce478217b045b4):
+  yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c):
     dependencies:
       lib0: 0.2.117
 

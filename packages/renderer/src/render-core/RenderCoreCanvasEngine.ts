@@ -70,6 +70,7 @@ import {
   installCanvasDensityWatcher,
   type CanvasDensityWatcher,
 } from './canvasDensityWatcher';
+import { canvasPixelSize } from './canvasPixelSize';
 import { buildEngineContext } from './buildEngineContext';
 import { wireInputAndWakeSources } from './wireInputAndWakeSources';
 import { RenderCoreViewportPublisher } from './engine/RenderCoreViewportPublisher';
@@ -548,12 +549,10 @@ export class RenderCoreCanvasEngine {
     let surfaceHeight: number | null = null;
     let surfaceResizeAttempt = 0;
 
-    const syncSurfaceSize = (): void => {
+    const syncSurfaceSize = (pixels?: ResizeObserverSize): void => {
       if (!this.canvas || this.destroyed) return;
-      const dpr = window.devicePixelRatio || 1;
-      this.viewportPublisher.setDevicePixelRatio(dpr);
-      const w = Math.round(container.clientWidth * dpr);
-      const h = Math.round(container.clientHeight * dpr);
+      this.viewportPublisher.setDevicePixelRatio(window.devicePixelRatio || 1);
+      const { width: w, height: h } = canvasPixelSize(container, pixels);
       if (this.canvas.width !== w || this.canvas.height !== h) {
         this.canvas.width = w;
         this.canvas.height = h;
@@ -582,8 +581,14 @@ export class RenderCoreCanvasEngine {
     // Keep the backing store in step with the container AND display density,
     // then repaint synchronously this iteration. Re-read dpr on every
     // application (A#4).
-    const applyDensity = (): void => {
-      syncSurfaceSize();
+    let density = window.devicePixelRatio || 1;
+    const applyDensity = (pixels?: ResizeObserverSize): void => {
+      syncSurfaceSize(pixels);
+      if (density !== (window.devicePixelRatio || 1)) {
+        density = window.devicePixelRatio || 1;
+        // The camera stays; the device pixels it rests on are new ones.
+        stateProvider.refreshViewportDensity?.();
+      }
       // A resize changes the screen size the poll reads: signal it (7f.2).
       // Signal WITHOUT arming: this path drives its own frame right away, and
       // only then re-arms the loop (credited to the same source).
@@ -599,7 +604,11 @@ export class RenderCoreCanvasEngine {
     // monitor move / browser zoom that ResizeObserver misses when the CSS size
     // stays identical, leaving the canvas at the old density and the browser
     // upscaling the whole frame: uniform blur on every node kind).
-    this.densityWatcher = installCanvasDensityWatcher(container, applyDensity);
+    this.densityWatcher = installCanvasDensityWatcher(
+      container,
+      applyDensity,
+      'device-pixel-content-box',
+    );
 
     // Attribute every whole-scene resync, including direct tracker requests
     // that do not pass through markDirty.

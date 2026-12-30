@@ -15,11 +15,11 @@ import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScop
 import { EyedropperHandler } from '../../src/interactions/EyedropperHandler';
 import { NavigationHandler } from '../../src/interactions/handlers/NavigationHandler';
 import { PenCreationHandler } from '../../src/interactions/handlers/PenCreationHandler';
-import { WorldTransformCache } from '@repo/engine/geometry';
+import { WorldTransformCache, type ViewportState } from '@repo/engine/geometry';
 import { LocalScene } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { componentLayerId, type SceneTarget } from '@repo/engine/scene';
-import type { CanvasStateProvider } from '../../src/types';
+import type { CanvasStateProvider, ViewportUpdate } from '../../src/types';
 import {
   nodeIdsFromTargets,
   nodeSelection,
@@ -29,6 +29,12 @@ import {
   InputLatencyProbe,
   installInputLatencyProbe,
 } from '../../src/render-core/latency';
+
+/** The camera after a step, as the state owner applies it. */
+const moved = (camera: ViewportState, update: ViewportUpdate) => ({
+  ...camera,
+  ...(typeof update === 'function' ? update(camera) : update),
+});
 
 const layers: InteractionLayer[] = [];
 
@@ -1327,8 +1333,8 @@ describe('InteractionLayer', () => {
       state: {
         getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'hand' }),
         getViewport: () => viewport,
-        setViewport: (next: { x: number; y: number }) => {
-          viewport = { ...viewport, ...next };
+        setViewport: (update: ViewportUpdate) => {
+          viewport = moved(viewport, update);
         },
       },
       getPlugin: (name: string) =>
@@ -1374,8 +1380,8 @@ describe('InteractionLayer', () => {
         cameraGesturePreview: { acknowledge, cancel },
         state: {
           getViewport: () => viewport,
-          setViewport: (next: Partial<typeof viewport>) => {
-            viewport = { ...viewport, ...next };
+          setViewport: (update: ViewportUpdate) => {
+            viewport = moved(viewport, update);
           },
         },
         getPlugin: () => undefined,
@@ -1474,8 +1480,8 @@ it('routes viewer Hand pan and wheel zoom through the actual navigation handler'
       ...ctx.state,
       isEditable: () => false,
       getViewport: () => viewport,
-      setViewport: (next: Partial<typeof viewport>) => {
-        viewport = { ...viewport, ...next };
+      setViewport: (update: ViewportUpdate) => {
+        viewport = moved(viewport, update);
       },
     },
   } as never);

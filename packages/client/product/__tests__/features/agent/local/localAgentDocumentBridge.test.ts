@@ -668,3 +668,21 @@ it('only the old document receives final accepted delivery and its detached call
   expect(replacement.ydoc.getMap('late').get('value')).toBeUndefined();
   await detachReplacement();
 });
+
+it('hands off verified opening bytes to a cold helper without another capture', async () => {
+  const { host, replica } = fakeHost();
+  const bytes = doc.captureSnapshot().update;
+  const capture = vi.spyOn(doc, 'captureSnapshot');
+  const take = vi.fn(() => bytes);
+  Object.assign(doc, { takeOpeningUpdate: take });
+  const detach = attachLocalAgentDocument(doc, host);
+  try {
+    await flush();
+    expect(replica()).not.toBeNull();
+    expect(capture).not.toHaveBeenCalled();
+    expect(host.openDocument.mock.calls[0]?.[1]).toBe(bytes);
+    expect(take).toHaveBeenCalledTimes(1);
+  } finally {
+    await detach();
+  }
+});

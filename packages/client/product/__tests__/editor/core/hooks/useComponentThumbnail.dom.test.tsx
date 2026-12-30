@@ -76,8 +76,13 @@ it('refreshes just the affected foreign thumbnail, including while loading and w
       </QueryClientProvider>
     );
   }
-  const mount = (id: string) =>
-    renderHook(() => useComponentThumbnail(entry(id), true), { wrapper });
+  const mount = (id: string) => {
+    const { pageId, defaultVariantId: variantId } = entry(id);
+    return renderHook(
+      () => useComponentThumbnail({ pageId, variantId, revision: 0 }, true),
+      { wrapper },
+    );
+  };
   const card = mount(first.owner.set.id);
   const other = mount(second.owner.set.id);
   await waitFor(() => expect(other.result.current).toBeTruthy());

@@ -360,6 +360,26 @@ describe('ComponentRegistry', () => {
       expect([...registry.getComponentSetIds('p1')]).toEqual(['n1']);
     });
 
+    it('keeps the place of a component that is edited or moved', () => {
+      const { graph } = freshGraph();
+      const registry = new ComponentRegistry();
+      graph.setHooks(registry.createHooksForPage('page', () => graph));
+      for (const id of ['first', 'second', 'third'])
+        graph.addNode(frameWithComponentSet(id, `${id}-variant`));
+      graph.addNode({ ...plainRect('frame'), type: 'frame' });
+
+      graph.updateComponent('first', 'componentSet', {
+        defaultVariantId: 'another',
+      });
+      graph.moveNode('second', 'frame');
+
+      expect([...registry.getComponentSetIds('page')]).toEqual([
+        'first',
+        'second',
+        'third',
+      ]);
+    });
+
     it('indexes one added node without rescanning every added subtree or rebuilding reverse lookups repeatedly', () => {
       const { graph } = freshGraph();
       const registry = new ComponentRegistry();

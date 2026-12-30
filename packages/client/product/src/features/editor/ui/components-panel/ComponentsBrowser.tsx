@@ -11,9 +11,14 @@ import {
 } from '@/shared/app-shell/filePanelRows';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
+import { useStableActions } from '@/shared/hooks/useStableActions';
 import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import type { ComponentFolderNode } from '@/features/editor/core/components/documentComponents';
-import { ComponentItem, type ComponentItemActions } from './ComponentItem';
+import {
+  ComponentItem,
+  type ComponentItemActions,
+  type ComponentRowActions,
+} from './ComponentItem';
 import { DROP_TARGET_ATTRIBUTE } from './useComponentDrag';
 import { RenameField } from './RenameField';
 import {
@@ -54,7 +59,9 @@ type Renaming =
   | { readonly kind: 'component'; readonly id: string }
   | null;
 
-interface TreeContext extends ComponentItemActions, ComponentFolderActions {
+interface TreeContext extends ComponentFolderActions {
+  /** The same object for as long as the panel is open. */
+  readonly rowActions: ComponentRowActions;
   readonly activeComponentIds: ReadonlySet<string>;
   readonly renaming: Renaming;
   setRenaming(renaming: Renaming): void;
@@ -78,15 +85,28 @@ export function ComponentsBrowser({
   activeComponentIds,
   query,
   onQueryChange,
-  ...actions
+  onCreateFolder,
+  onRenameFolder,
+  onDeleteFolder,
+  ...itemActions
 }: ComponentsBrowserProps) {
   // Folders the reader opened; they start closed. A search opens everything
   // it found.
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const [renaming, setRenaming] = useState<Renaming>(null);
   const searching = query.trim().length > 0;
+  const rowActions = useStableActions<ComponentRowActions>({
+    ...itemActions,
+    onRenamingChange: (entry, next) =>
+      setRenaming(
+        next ? { kind: 'component', id: entry.componentSetId } : null,
+      ),
+  });
   const context: TreeContext = {
-    ...actions,
+    rowActions,
+    onCreateFolder,
+    onRenameFolder,
+    onDeleteFolder,
     activeComponentIds,
     renaming,
     setRenaming,
@@ -98,7 +118,7 @@ export function ComponentsBrowser({
         return next;
       }),
     newFolder: (parent) => {
-      const path = actions.onCreateFolder(parent);
+      const path = onCreateFolder(parent);
       if (parent) setOpened((current) => new Set(current).add(parent));
       setRenaming({ kind: 'folder', path });
     },
@@ -366,15 +386,7 @@ function ComponentRows({
             context.renaming?.kind === 'component' &&
             context.renaming.id === entry.componentSetId
           }
-          onRenamingChange={(renaming) =>
-            context.setRenaming(
-              renaming ? { kind: 'component', id: entry.componentSetId } : null,
-            )
-          }
-          onReveal={context.onReveal}
-          onInsert={context.onInsert}
-          onDrop={context.onDrop}
-          onRename={context.onRename}
+          {...context.rowActions}
         />
       ))}
     </ul>

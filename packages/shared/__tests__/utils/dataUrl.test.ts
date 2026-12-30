@@ -39,6 +39,14 @@ describe('encodeImageDataUrl', () => {
     );
   });
 
+  it('names an SVG whose drawing starts after a long head', () => {
+    const entities = '<!ENTITY ns "http://example.com/ns/1.0/">\n'.repeat(20);
+    const svg = `<?xml version="1.0"?>\n<!DOCTYPE svg [\n${entities}]>\n<svg/>`;
+    expect(encodeImageDataUrl(new TextEncoder().encode(svg))).toMatch(
+      /^data:image\/svg\+xml;/,
+    );
+  });
+
   it('roundtrip: decoding an encoded PNG preserves every byte', () => {
     fc.assert(
       fc.property(fc.uint8Array({ maxLength: 4096 }), (tail) => {

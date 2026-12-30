@@ -5,6 +5,7 @@ import {
   canonicalizeFlexState,
   createAuthoredFlexState,
   createRuntimeFlexState,
+  followsParentFlexMode,
   resolveFlexLayout,
   type FlexLayout,
 } from '../../src/layout';
@@ -124,6 +125,37 @@ describe('scene-node Flex decoding', () => {
       )!;
       expect(runtime.container.sizing.horizontal, reason).toBe('hug');
     }
+  });
+
+  it('tells a container whose layout its parent may change without giving it another box', () => {
+    const card = (own: Partial<FlexLayout>, item = {}) =>
+      createTestNode('frame', {
+        children: { clipContent: false, flexLayout: layout(own) },
+        layoutChild: {
+          ...DEFAULT_FLEX_ITEM_LAYOUT,
+          sizing: { horizontal: 'fixed', vertical: 'fill' },
+          ...item,
+        },
+      });
+    const hug = { sizing: { horizontal: 'fixed', vertical: 'hug' } } as const;
+    const row = layout({ direction: 'horizontal' });
+    const wrapping = layout({ direction: 'horizontal', wrap: true });
+    // The wrapping row leaves the height to the card's content.
+    expect(followsParentFlexMode(card(hug), wrapping)).toBe(true);
+    expect(followsParentFlexMode(card(hug), row)).toBe(false);
+    // Filled or hugged, a card that wraps breaks its lines differently.
+    expect(followsParentFlexMode(card({ ...hug, wrap: true }), row)).toBe(true);
+    // A size of its own, or a place outside the flow, needs no parent.
+    const fixed = {
+      sizing: { horizontal: 'fixed', vertical: 'fixed' },
+    } as const;
+    expect(followsParentFlexMode(card(fixed), wrapping)).toBe(false);
+    expect(
+      followsParentFlexMode(card(hug, { participation: 'absolute' }), wrapping),
+    ).toBe(false);
+    expect(followsParentFlexMode(child({ vertical: 'fill' }), wrapping)).toBe(
+      false,
+    );
   });
 
   it('keeps dormant hidden Fill authored, then projects a definite parent when it becomes visible', () => {

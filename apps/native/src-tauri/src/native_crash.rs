@@ -622,7 +622,7 @@ struct CaptureRuntime {
 impl Drop for CaptureRuntime {
     fn drop(&mut self) {
         // CrashHandler::drop detaches the Mach exception handler. Killing and
-        // reaping the reporter also closes its client connection and ping thread.
+        // reaping the reporter also closes its client connection.
         drop(self.handler.take());
         let _ = self.reporter.kill();
         let _ = self.reporter.wait();
@@ -669,6 +669,8 @@ impl Capture {
         let mut reporter = std::process::Command::new(std::env::current_exe()?)
             .env(REPORTER_SOCKET, &socket)
             .env("CRYSTAL_CRASH_LAUNCH", launch.to_string())
+            // Never written to: it closes with the app, see `watch_app`.
+            .stdin(std::process::Stdio::piped())
             .spawn()?;
         let allowed = self.allowed.clone();
         self.allowed.store(true, Ordering::SeqCst);
@@ -753,6 +755,19 @@ fn attach_handler(
     };
     crash_handler::CrashHandler::attach(event)
         .map_err(|_| io::Error::other("native crash handler unavailable"))
+}
+/// Tells the reporter that the app which started it is gone, however it ended:
+/// the app holds the other end of this process's stdin. The server sees only a
+/// connected client leave. It has none to see after a refused capture on macOS,
+/// or when the app ended before it connected, and would then run for ever.
+fn watch_app() -> io::Result<Arc<AtomicBool>> {
+    let gone = Arc::new(AtomicBool::new(false));
+    let raised = gone.clone();
+    std::thread::Builder::new().spawn(move || {
+        let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
+        raised.store(true, Ordering::SeqCst);
+    })?;
+    Ok(gone)
 }
 struct Reporter {
     spool: Spool,
@@ -880,6 +895,7 @@ pub fn init(root: PathBuf) -> io::Result<Initialized> {
         unsafe {
             libc::umask(0o077);
         }
+        let app_gone = watch_app()?;
         let mut server =
             minidumper::Server::with_name(minidumper::SocketName::Path(Path::new(&socket)))
                 .map_err(|_| io::Error::other("native reporter unavailable"))?;
@@ -889,8 +905,9 @@ pub fn init(root: PathBuf) -> io::Result<Initialized> {
                 launch,
                 capture_lock: Mutex::new(None),
             }),
-            &AtomicBool::new(false),
-            Some(Duration::from_secs(5)),
+            &app_gone,
+            // No limit on silence: the app has nothing to say until it crashes.
+            None,
         );
         std::process::exit(if result.is_ok() { 0 } else { 1 });
     }

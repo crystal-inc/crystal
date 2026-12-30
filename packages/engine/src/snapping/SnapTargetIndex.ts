@@ -15,7 +15,6 @@ import {
   resolveCandidateSet,
 } from './resolveSnapCandidates';
 import type {
-  SnapAxis,
   SnapCandidate,
   SnapConstraints,
   SnapResult,
@@ -45,33 +44,36 @@ function lowerBound(
   }
   return low;
 }
-function buildLines(
-  targets: readonly SnapTarget[],
-  axis: SnapAxis,
-): IndexedLine[] {
-  return targets
-    .flatMap((target) => {
-      const points = getSnapPoints(target.bounds);
-      return (axis === 'x' ? X_TARGET_KEYS : Y_TARGET_KEYS).map(
-        (targetKey) => ({
-          value: points[targetKey],
-          sourceId: target.id,
-          targetKey,
-          targetKind: target.kind,
-        }),
-      );
-    })
-    .sort((a, b) => a.value - b.value);
-}
 /** Immutable derived index; replaced by its owning gesture when graph version changes. */
 export class SnapTargetIndex {
   private readonly xLines: readonly IndexedLine[];
   private readonly yLines: readonly IndexedLine[];
   private readonly targets: ReadonlyMap<string, SnapTarget>;
   constructor(targets: readonly SnapTarget[]) {
-    this.xLines = buildLines(targets, 'x');
-    this.yLines = buildLines(targets, 'y');
-    this.targets = new Map(targets.map((target) => [target.id, target]));
+    const x: IndexedLine[] = [];
+    const y: IndexedLine[] = [];
+    const byId = new Map<string, SnapTarget>();
+    for (const target of targets) {
+      byId.set(target.id, target);
+      const points = getSnapPoints(target.bounds);
+      for (const key of X_TARGET_KEYS)
+        x.push({
+          value: points[key],
+          sourceId: target.id,
+          targetKey: key,
+          targetKind: target.kind,
+        });
+      for (const key of Y_TARGET_KEYS)
+        y.push({
+          value: points[key],
+          sourceId: target.id,
+          targetKey: key,
+          targetKind: target.kind,
+        });
+    }
+    this.xLines = x.sort((a, b) => a.value - b.value);
+    this.yLines = y.sort((a, b) => a.value - b.value);
+    this.targets = byId;
   }
 
   /**

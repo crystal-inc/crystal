@@ -44,3 +44,11 @@ export function fieldMenuSize(maxWidth = 0): SizeOptions['apply'] {
     );
   };
 }
+
+/** The least a row is tall, however low its field (`.field-menu-row`). */
+const MIN_ROW_HEIGHT = 24;
+
+/** How tall the rows of this field's `FieldMenu` are, for a list that mounts only those in view. */
+export function fieldMenuRowHeight(field: HTMLElement): number {
+  return Math.max(MIN_ROW_HEIGHT, field.offsetHeight);
+}

@@ -569,6 +569,57 @@ describe('label topology follows changes, not the page', () => {
     }
   });
 
+  it('keeps its labels while content lands inside a frame, and names a frame that lands on the page', () => {
+    const f = fixture();
+    const arriving = new Set<string>();
+    let arrivals = 0;
+    Object.assign(f.ctx, {
+      staging: {
+        get revision() {
+          return arrivals;
+        },
+        get arrivalRevision() {
+          return arrivals;
+        },
+        isStaged: (id: string) => arriving.has(id),
+        isArriving: (id: string) => arriving.has(id),
+      },
+    });
+    const land = (parentId: string | null) => {
+      const node = createTestNode('frame', {
+        transform: { x: 10, y: 10, width: 300, height: 200 },
+      });
+      f.graph.addNode(node, parentId);
+      arriving.add(node.id);
+      arrivals += 1;
+      return node.id;
+    };
+    const reveal = () => {
+      arriving.clear();
+      arrivals += 1;
+    };
+    try {
+      const before = f.owner.read();
+      // A frame hides the labels of what is in it, landed or not.
+      land(f.backdrop.id);
+      expect(f.owner.read()).toBe(before);
+      reveal();
+      expect(f.owner.read()).toBe(before);
+      const onPage = land(null);
+      expect(f.owner.read()).toBe(before);
+      reveal();
+      expect(f.owner.read().labels.map(({ id }) => id)).toContain(onPage);
+      f.equalOracle();
+      // Taken off the canvas again, it takes its label with it.
+      arriving.add(onPage);
+      arrivals += 1;
+      expect(f.owner.read().labels.map(({ id }) => id)).not.toContain(onPage);
+    } finally {
+      f.owner.dispose();
+      f.graph.destroy();
+    }
+  });
+
   it('removes a labelled subtree while keeping the surviving label poses', () => {
     const f = fixture();
     try {

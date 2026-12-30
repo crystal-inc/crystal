@@ -21,6 +21,7 @@ import {
 import { DeltaSerializerV2 } from '../../../../src/render-core/delta/DeltaSerializerV2';
 import { materializeSceneGeometry } from '../../../../src/systems/SceneGeometryProjection';
 import { applyDeltaV2ToPool, DecodedPoolV2 } from '../_deltaDecodeV2';
+import { canonicalDump } from '../_poolDump';
 
 type Sizing = 'fixed' | 'hug' | 'fill';
 type Leaf = 'rect' | 'text';
@@ -96,8 +97,10 @@ export type Edit =
   | { kind: 'visible'; pick: number }
   | { kind: 'remove'; pick: number }
   | { kind: 'reparent'; pick: number; under: number }
+  | { kind: 'reorder'; pick: number; index: number }
   | { kind: 'preview-resize'; pick: number; width: number }
   | { kind: 'preview-reparent'; pick: number; under: number }
+  | { kind: 'preview-reorder'; pick: number; index: number }
   | { kind: 'ghost'; under: number; width: number }
   | { kind: 'release' }
   | { kind: 'rebulk' };
@@ -145,6 +148,11 @@ export const edit: fc.Arbitrary<Edit> = fc.oneof(
   fc.record({ kind: fc.constant('remove' as const), pick }),
   fc.record({ kind: fc.constant('reparent' as const), pick, under: pick }),
   fc.record({
+    kind: fc.constant('reorder' as const),
+    pick,
+    index: fc.nat({ max: 3 }),
+  }),
+  fc.record({
     kind: fc.constant('preview-resize' as const),
     pick,
     width: size,
@@ -153,6 +161,11 @@ export const edit: fc.Arbitrary<Edit> = fc.oneof(
     kind: fc.constant('preview-reparent' as const),
     pick,
     under: pick,
+  }),
+  fc.record({
+    kind: fc.constant('preview-reorder' as const),
+    pick,
+    index: fc.nat({ max: 3 }),
   }),
   fc.record({ kind: fc.constant('ghost' as const), under: pick, width: size }),
   fc.constant({ kind: 'release' as const }),
@@ -318,6 +331,20 @@ export class Scenario {
         this.owner.reparent(node.id, parent.id);
         break;
       }
+      case 'preview-reorder': {
+        const node = this.nodeAt(edit.pick);
+        if (!node || localScene.getEffectiveNode(node.id) === undefined) return;
+        const siblings = localScene
+          .getEffectiveChildEntries(localScene.getEffectiveParentId(node.id)!)
+          .map((entry) => entry.node.id)
+          .filter((id) => id !== node.id);
+        siblings.splice(edit.index, 0, node.id);
+        // As a drag does: every child of the list gets a place, moved or not.
+        siblings.forEach((id, place) => {
+          if (graph.getNode(id)) this.owner.reorder(id, `a${place}`);
+        });
+        break;
+      }
       default: {
         const node = this.nodeAt(edit.pick);
         if (!node) return;
@@ -377,6 +404,15 @@ export class Scenario {
             graph.removeNode(id);
             break;
           }
+          case 'reorder': {
+            const siblings = graph.getChildIds(node.parentId);
+            graph.moveNode(
+              id,
+              node.parentId,
+              Math.min(edit.index, siblings.length - 1),
+            );
+            break;
+          }
           case 'reparent': {
             const parent = this.frameAt(edit.under);
             if (
@@ -400,13 +436,9 @@ export class Scenario {
     applyDeltaV2ToPool(this.pool, this.serializer.serializeIncremental());
   }
 
-  boxes(serializer: DeltaSerializerV2, pool: DecodedPoolV2) {
-    return this.ids().map((id) => {
-      const intern = serializer.internedId(id);
-      const shape = intern === undefined ? undefined : pool.get(intern);
-      return shape
-        ? `${id} ${shape.x} ${shape.y} ${shape.w} ${shape.h} ${shape.visible}`
-        : `${id} absent`;
+  private mirror(serializer: DeltaSerializerV2, pool: DecodedPoolV2): unknown {
+    return canonicalDump(pool, serializer, {
+      getAllNodes: () => this.localScene.getEffectiveNodeMap(),
     });
   }
 
@@ -415,8 +447,8 @@ export class Scenario {
     const expected = new DecodedPoolV2();
     try {
       applyDeltaV2ToPool(expected, fresh.serializeBulk());
-      expect(this.boxes(this.serializer, this.pool)).toEqual(
-        this.boxes(fresh, expected),
+      expect(this.mirror(this.serializer, this.pool)).toEqual(
+        this.mirror(fresh, expected),
       );
     } finally {
       fresh.dispose();

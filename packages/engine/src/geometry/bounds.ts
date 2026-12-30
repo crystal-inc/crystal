@@ -244,23 +244,26 @@ export function getEffectPadding(node: BaseNode): number {
  * box), this maps the node's local corners through the complete ancestor affine
  * before taking the axis-aligned min/max. Mapping directly matters under nested
  * skews: decomposing that affine and rebuilding it without the reported axis
- * scales produces a different box.
+ * scales produces a different box. An owner with a stable read may pass its
+ * node snapshot. An id keeps the graph reads for padding, dimensions and
+ * the world transform distinct, even if a reader changes between them.
  */
 export function getNodeRotatedVisualBounds(
   graph: SceneGraphLike,
-  id: string,
+  input: string | BaseNode,
   observer?: {
     envelopeForNode(id: string, node: BaseNode): AffineBoxEnvelope | undefined;
     invalidNode(id: string): void;
   },
 ): Bounds {
-  const node = graph.getNode(id);
+  const id = typeof input === 'string' ? input : input.id;
+  const node = typeof input === 'string' ? graph.getNode(input) : input;
   if (!node) {
     observer?.invalidNode(id);
     return { x: 0, y: 0, width: 0, height: 0 };
   }
   const envelope = observer?.envelopeForNode(id, node);
-  const aabb = getNodeWorldCornerBounds(graph, id, envelope);
+  const aabb = getNodeWorldCornerBounds(graph, input, envelope);
   if (!aabb) {
     observer?.invalidNode(id);
     return { x: 0, y: 0, width: 0, height: 0 };
