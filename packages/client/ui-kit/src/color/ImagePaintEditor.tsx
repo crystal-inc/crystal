@@ -82,6 +82,8 @@ export function ImagePaintEditor({
       {image && (
         <ImageScalingControl
           value={scaling}
+          // The replacement takes the scaling chosen before its upload began.
+          disabled={uploading}
           onChange={(next) => onChange(withScaling(image, next))}
         />
       )}

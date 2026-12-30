@@ -125,6 +125,18 @@ describe('useImage', () => {
         scaling: 'pixelated',
       });
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
+
+    // Smooth is the absence of the field, so the image stores nothing new.
+    await act(async () => {
+      result.current.setScaling('smooth');
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    for (const id of ['a', 'b'])
+      expect(page.sceneGraph.getNode(id)?.components.image).toStrictEqual({
+        src: 'data:a',
+        fit: 'cover',
+      });
   });
 
   it('setTileScale SCRUB previews on LocalScene (graph pristine) and batches to ONE undo entry', async () => {

@@ -21,20 +21,25 @@ interface ImageScalingControlProps {
   /** `null` when the edited images differ. */
   value: ImageScaling | null;
   onChange: (scaling: ImageScaling) => void;
+  disabled?: boolean;
 }
 
 /** How an image is drawn enlarged; the same control for an image layer and an image fill. */
 export function ImageScalingControl({
   value,
   onChange,
+  disabled = false,
 }: ImageScalingControlProps) {
   return (
     <SegmentedControl
       ariaLabel='Image scaling'
       className='w-full'
       value={value}
-      onChange={onChange}
-      options={OPTIONS}
+      // Choosing what is already chosen is no edit.
+      onChange={(next) => {
+        if (next !== value) onChange(next);
+      }}
+      options={OPTIONS.map((option) => ({ ...option, disabled }))}
     />
   );
 }

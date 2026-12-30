@@ -348,6 +348,44 @@ describe('<ColorPickerPopover> floating surface', () => {
     // Smooth is the absence of the field, so a plain image stays a plain image.
     await user.click(button('Smooth'));
     expect(onChange.mock.lastCall).toStrictEqual([replacement, 0.6]);
+
+    // Choosing what is already chosen is no edit.
+    const edits = onChange.mock.calls.length;
+    await user.click(button('Smooth'));
+    expect(onChange.mock.calls.length).toBe(edits);
+  });
+
+  it('holds the scaling while a replacement picture uploads, so no choice is lost', async () => {
+    const user = userEvent.setup();
+    const image: ImagePaint = {
+      type: 'image',
+      imageHash: 'sprite',
+      scaleMode: 'fill',
+    };
+    let finishUpload = (_paint: ImagePaint | null): void => {};
+    render(
+      <ColorPickerPopover
+        anchorElement={createAnchor()}
+        paint={image}
+        opacity={1}
+        capabilities={FULL_CAPABILITIES}
+        surface={SURFACE}
+        onImagePick={() =>
+          new Promise((resolve) => {
+            finishUpload = resolve;
+          })
+        }
+        onChange={noop}
+        onClose={noop}
+      />,
+    );
+    const pixelated = () =>
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Pixelated' });
+    expect(pixelated().disabled).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Replace' }));
+    expect(pixelated().disabled).toBe(true);
+    await act(async () => finishUpload(null));
+    expect(pixelated().disabled).toBe(false);
   });
 
   it('shows the image branch for an existing image paint', () => {

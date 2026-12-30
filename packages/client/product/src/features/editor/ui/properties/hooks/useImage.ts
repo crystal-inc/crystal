@@ -50,10 +50,16 @@ export function useImage(targets: readonly ResolvedSceneTarget[]) {
         : undefined,
     );
 
+  // Smooth is stored as absence, so an image that is not pixelated stays
+  // readable by a client that does not know the field.
   const writeScaling = (value: ImageScaling) =>
     edit(EDIT_LABEL.imageScaling, ({ target, node }) =>
       node.components.image
-        ? createSetPropertyIntent(target, PROPERTY_TARGET.image.scaling, value)
+        ? createSetPropertyIntent(
+            target,
+            PROPERTY_TARGET.image.scaling,
+            value === 'smooth' ? undefined : value,
+          )
         : undefined,
     );
 

@@ -14,7 +14,10 @@
 
 use skia_safe::{canvas::SrcRectConstraint, Canvas, Image, Matrix, Paint, Rect};
 
-use super::{image_sampling, keeps_hard_edges, texels_per_px, ImageProvider, NEAR_ONE_TO_ONE};
+use super::{
+    image_sampling, keeps_hard_edges, texels_per_px, ImageProvider, NEAR_ONE_TO_ONE,
+    ONE_TO_ONE_SLACK,
+};
 use crate::scene::paint_data::ImageRef;
 
 /// Part of an image's source held at a higher resolution than its whole-image
@@ -34,6 +37,9 @@ pub struct ImageDetail<'a> {
 pub struct DetailWant {
     pub region: Rect,
     pub texels_per_source_px: f32,
+    /// The draw shows the source's pixels as hard-edged blocks, so a texture a
+    /// little below `texels_per_source_px` will not do: it has blended them.
+    pub hard_edges: bool,
 }
 
 impl DetailWant {
@@ -44,6 +50,7 @@ impl DetailWant {
         DetailWant {
             region,
             texels_per_source_px: self.texels_per_source_px.max(other.texels_per_source_px),
+            hard_edges: self.hard_edges || other.hard_edges,
         }
     }
 }
@@ -63,7 +70,7 @@ pub(super) fn draw_from_detail(
     dst: Rect,
     paint: &Paint,
 ) -> bool {
-    let Some(want) = detail_want(canvas, texture, native, texture_src, dst) else {
+    let Some(want) = detail_want(canvas, image_ref, texture, native, texture_src, dst) else {
         return false;
     };
     provider.want_detail(image_ref.asset_id, want);
@@ -126,9 +133,10 @@ pub(super) fn draw_from_detail(
 
 /// What the draw of `texture_src` into `dst` asks of the detail, or `None`
 /// when the whole texture already draws it at about its own size or the
-/// source has nothing finer.
+/// source has nothing finer. "About" is not enough for hard pixel edges.
 fn detail_want(
     canvas: &Canvas,
+    image_ref: &ImageRef,
     texture: &Image,
     native: (u32, u32),
     texture_src: Rect,
@@ -142,7 +150,14 @@ fn detail_want(
         (texture_src.width(), texture_src.height()),
         (dst.width(), dst.height()),
     );
-    if !texels.is_finite() || texels * NEAR_ONE_TO_ONE >= 1.0 {
+    let source = source_rect(texture, native, texture_src);
+    let source_px_per_px = texels_per_px(
+        canvas,
+        (source.width(), source.height()),
+        (dst.width(), dst.height()),
+    );
+    let hard_edges = image_ref.pixelated && source_px_per_px <= 1.0 + ONE_TO_ONE_SLACK;
+    if !texels.is_finite() || (!hard_edges && texels * NEAR_ONE_TO_ONE >= 1.0) {
         return None;
     }
     let matrix = canvas.local_to_device_as_3x3();
@@ -153,7 +168,6 @@ fn detail_want(
     if !shown.intersect(shown_local) {
         return None;
     }
-    let source = source_rect(texture, native, texture_src);
     let region = Rect::from_ltrb(
         source.left + (shown.left - dst.left) * source.width() / dst.width(),
         source.top + (shown.top - dst.top) * source.height() / dst.height(),
@@ -163,7 +177,12 @@ fn detail_want(
     let device_per_source = device_scale(&matrix) * dst.width() / source.width();
     Some(DetailWant {
         region,
-        texels_per_source_px: device_per_source.min(1.0),
+        texels_per_source_px: if hard_edges {
+            1.0
+        } else {
+            device_per_source.min(1.0)
+        },
+        hard_edges,
     })
 }
 
