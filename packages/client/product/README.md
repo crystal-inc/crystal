@@ -691,6 +691,10 @@ views at once, but a moving camera only once it has been still for a second,
 and at once when the window hides or closes, so saving never costs a frame. A
 camera from before the canvas is measured is never saved.
 
+## Editor code at startup
+
+The web entry statically imports the layout so a direct document link fetches it alongside the shell. Native Home warms the layout in parts after its first paint opportunity. Hover, focus or press requests the complete module at once. The editor route starts acquiring it alongside the document, even when Home never mounted. The acquisition publishes through `editorEntry.tauri.tsx` without suspending a ready document. Both waits use the existing opening surface and editor error boundary.
+
 ## Opening a file shows its last picture first
 
 Loading a large document (Yjs apply, scene projection, the first bulk delta)
@@ -717,7 +721,7 @@ placeholder (the loading surface's and the mounted editor's, one canvas moved
 between them) replays it into a standalone WebGL/WASM render-core
 (`loadSceneMirrorViewer`, even on native) and draws it completely within
 600 ms. A local file's document loads meanwhile, from the moment its lease is
-granted. A hosted one waits for that frame to be presented
+granted. A hosted one gives that frame one browser paint opportunity
 (`sceneMirrorHeadStart`, at most 1.5 s) before it starts loading. With no
 camera to show the picture through, its store is not read. The picture
 is released once the editor's own canvas has painted. From that moment, or once
@@ -831,6 +835,18 @@ cover, so `useBrowserSurface` hands the host its box, the container's corners it
 reaches and the holes the editor's overlays cut in it. Tabs belong to the open
 file, keep their page loaded while out of sight, and are not saved: a reload
 closes them.
+
+## Home appears whole
+
+Home of a library on this device is drawn once, with its names and pictures.
+`useHomePreparation` reads its lists before `WorkspaceCatalogProvider` publishes the catalog, and
+reads and decodes the pictures of its one row before
+`WorkspacePreviewRuntimeProvider` publishes the runtime. Neither fails the start: a list or a
+picture that cannot be read is left to its own place on Home. Both come from storage, which can be
+slow or stuck, so Home waits 300 ms at most for its lists and then for its pictures (a row takes
+about 40), and leaves a late one to its own place. A hosted catalog answers over the network, so its
+Home shows what is loading, and a start straight into a file prepares nothing. A new list on Home
+belongs there too.
 
 ## The dashboard stands in the editor's frame
 
@@ -1194,6 +1210,9 @@ Organizations and collaborative presence/cursors are outside this feature.
 The catalog owns resource query namespaces, cache invalidation and current resource link proof.
 Feature query and mutation hooks own their data callbacks; rendered UI consumes those hooks.
 Raw catalog query keys stay private to the catalog.
+A change that comes while a list is read for the first time is followed by one more read, however
+many changes come. A hosted catalog marks its queries `meta.remote`, because each read there is a
+request: its first reads are not repeated, and the change shows with the next one.
 
 Catalog mutations also own import attempts: original scope/capture, retry, held completion and
 committed-child recovery are shared across format adapters. Temporary refetch pauses new
@@ -1226,8 +1245,9 @@ Native imports and editor views share the resource owner of the exact pooled
 document. Its storage lease survives catalog closure and import handoff. An
 ordinary reopen keeps the existing lazy resource bootstrap; complete resource
 audits run explicitly before import publication. Preview snapshots carry an
-in-memory reader for their native origin, including after the editor closes;
-their immutable scene checkpoint and the existing render queue stay unchanged.
+in-memory reader for their native origin, including after the editor closes. A
+local file's card is drawn from its live document at one revision (see the
+`workspace-preview` README).
 Font exchange retains subset coverage, axes and fallback metadata. Legacy
 compact storage, future schemas and incomplete resource bundles are refused
 without changing their original databases.

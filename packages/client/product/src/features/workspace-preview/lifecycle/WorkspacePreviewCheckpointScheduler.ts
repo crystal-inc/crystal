@@ -36,7 +36,8 @@ export interface WorkspacePreviewCheckpointSchedulerOptions {
  * the document, or any I/O, belongs behind the idle window, not here.
  */
 export class WorkspacePreviewCheckpointScheduler {
-  private readonly options: WorkspacePreviewCheckpointSchedulerOptions;
+  private readonly generator: WorkspacePreviewGenerator;
+  private captureCheckpoint: (() => WorkspacePreviewCheckpoint) | null;
   private readonly now: () => number;
   private readonly timers: WorkspacePreviewTimers;
   private latestRevision: string | null = null;
@@ -49,7 +50,8 @@ export class WorkspacePreviewCheckpointScheduler {
   private disposed = false;
 
   constructor(options: WorkspacePreviewCheckpointSchedulerOptions) {
-    this.options = options;
+    this.generator = options.generator;
+    this.captureCheckpoint = options.captureCheckpoint;
     this.now = options.now ?? Date.now;
     this.timers = options.timers ?? {
       setTimeout: (callback, delayMs) =>
@@ -89,6 +91,9 @@ export class WorkspacePreviewCheckpointScheduler {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    // The final checkpoint can outlive the editor. Its generator needs the
+    // captured identity or bytes, never the closure over the old document.
+    this.captureCheckpoint = null;
     this.clearTimer();
   }
 
@@ -127,7 +132,7 @@ export class WorkspacePreviewCheckpointScheduler {
     if (this.inFlight) {
       if (force) {
         try {
-          this.pendingFinalCheckpoint = this.options.captureCheckpoint();
+          this.pendingFinalCheckpoint = this.captureCheckpoint?.() ?? null;
         } catch {
           // Best effort: a workspace already being torn down may be unreadable.
         }
@@ -146,12 +151,13 @@ export class WorkspacePreviewCheckpointScheduler {
     let result: WorkspacePreviewGenerationResult | null = null;
     let captured = checkpoint ?? null;
     try {
-      captured ??= this.options.captureCheckpoint();
+      captured ??= this.captureCheckpoint?.() ?? null;
+      if (!captured) return;
       result = await (bypassMinInterval
-        ? this.options.generator.generateSnapshot(captured, {
+        ? this.generator.generateSnapshot(captured, {
             bypassMinInterval: true,
           })
-        : this.options.generator.generateSnapshot(captured));
+        : this.generator.generateSnapshot(captured));
       this.retryAt = result.status === 'retry' ? result.retryAt : null;
     } catch (error) {
       debugWorkspacePreview('checkpoint.failed', {

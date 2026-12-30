@@ -438,9 +438,12 @@ export function createWorkspaceDocumentService(
         try {
           const key = workspaceRefKey(ref);
           let owner = localOwners.get(key);
-          if (owner?.borrowers === 0) {
+          // A card and an editor can both wait for the final close. The
+          // first waiter installs their shared replacement before yielding.
+          while (owner?.borrowers === 0) {
             await closeLocal(key, owner);
-            owner = undefined;
+            signal.throwIfAborted();
+            owner = localOwners.get(key);
           }
           if (!owner) {
             owner = { opening: openLocal(ref, handle), borrowers: 0 };

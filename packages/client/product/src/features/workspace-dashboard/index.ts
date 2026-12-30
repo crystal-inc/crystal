@@ -8,6 +8,7 @@ export { CollectionLoading } from './workspace-collection/CollectionLoading';
 export { CollectionPage } from './workspace-collection/collection-page';
 export { WorkspaceCard } from './workspace-collection/WorkspaceCard';
 export { WorkspaceGrid } from './workspace-collection/WorkspaceGrid';
+export { useHomePreparation } from './dashboard/queries/useHomePreparation';
 export { DashboardPage } from './dashboard/DashboardPage';
 export { RecentsPage } from './dashboard/RecentsPage';
 export { DashboardBarActions } from './dashboard/components/BarActions';

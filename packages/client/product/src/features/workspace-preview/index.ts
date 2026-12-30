@@ -10,7 +10,10 @@ export {
 export { WorkspacePreviewRuntimeProvider } from './context/WorkspacePreviewRuntimeProvider';
 export { WorkspacePreviewLifecycle } from './lifecycle/WorkspacePreviewLifecycle';
 export { workspacePreviewQueryKeys } from './queries/queryKeys';
-export { useWorkspacePreview } from './queries/useWorkspacePreview';
+export {
+  useWorkspacePreview,
+  workspacePreviewQuery,
+} from './queries/useWorkspacePreview';
 export { useWorkspacePreviewInvalidation } from './queries/useWorkspacePreviewInvalidation';
 export { useWorkspacePreviewRepair } from './queries/useWorkspacePreviewRepair';
 export { useWorkspacePreviewSnapshot } from './queries/useWorkspacePreviewSnapshot';

@@ -826,6 +826,8 @@ export interface ClientHost {
    * control (a browser schedules its own tabs).
    */
   holdBackgroundWork?(): () => void;
+  /** Stop pending cleanup of the previous canvas before loading a file. */
+  cancelCanvasCleanup?(): void;
   configureViewport(document: Document): () => void;
   sessionCarrier: SessionCarrier;
   /** Present when the host can sample colors outside the application. */

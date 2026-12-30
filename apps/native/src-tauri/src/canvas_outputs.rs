@@ -100,9 +100,58 @@ pub async fn create_canvas_output(app: tauri::AppHandle, id: String) -> Result<(
 /// across a UI dispatch or a driver call that may send native window messages.
 #[derive(Default)]
 pub(crate) struct Lifecycle {
+    #[cfg(target_os = "macos")]
+    pub(crate) main_publication: MainPublication,
     serial: Mutex<()>,
     #[cfg(not(target_vendor = "apple"))]
     closing: std::sync::atomic::AtomicBool,
+}
+
+// Exit can run while Metal is still starting. Serialize only publication
+// with retirement, never driver setup, host shutdown or dispatch to the UI.
+#[cfg(target_os = "macos")]
+#[derive(Default)]
+pub(crate) struct MainPublication(Mutex<bool>);
+
+#[cfg(target_os = "macos")]
+impl MainPublication {
+    fn admit(&self) -> Result<std::sync::MutexGuard<'_, bool>, String> {
+        let retired = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if *retired {
+            return Err("main canvas retired".into());
+        }
+        Ok(retired)
+    }
+
+    pub(crate) fn retire(&self) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = true;
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn exit_rejects_a_main_canvas_that_finished_starting_late() {
+    let publication = MainPublication::default();
+    drop(publication.admit().unwrap());
+    publication.retire();
+    assert!(publication.admit().is_err());
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) struct MainReady(pub tokio::sync::watch::Receiver<Option<Result<(), String>>>);
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn await_main_canvas(ready: tauri::State<'_, MainReady>) -> Result<(), String> {
+    let mut rx = ready.0.clone();
+    loop {
+        if let Some(result) = rx.borrow_and_update().clone() {
+            return result;
+        }
+        rx.changed()
+            .await
+            .map_err(|_| "main render host stopped".to_owned())?;
+    }
 }
 
 pub(crate) struct Prepared {
@@ -176,6 +225,10 @@ pub(crate) fn start(app: &tauri::AppHandle, id: String, prepared: Prepared) -> R
     } = prepared;
     let main = id == "main-canvas";
     let state = app.state::<AppState>();
+    #[cfg(target_os = "macos")]
+    let lifecycle = app.state::<Lifecycle>();
+    #[cfg(target_os = "macos")]
+    let mut publication = None;
     let result = (|| {
         let generation = if main {
             0
@@ -210,6 +263,12 @@ pub(crate) fn start(app: &tauri::AppHandle, id: String, prepared: Prepared) -> R
             #[cfg(debug_assertions)]
             runtime,
         )?;
+        // A rejected host drops and joins on this worker. In particular,
+        // never publish the debug trace after the exit hook drained it.
+        #[cfg(target_os = "macos")]
+        if main {
+            publication = Some(lifecycle.main_publication.admit()?);
+        }
         #[cfg(debug_assertions)]
         if let Some((adapter, control, watchdog)) = trace {
             *state.native_trace.lock().unwrap_or_else(|e| e.into_inner()) = Some(control);
@@ -238,6 +297,8 @@ pub(crate) fn start(app: &tauri::AppHandle, id: String, prepared: Prepared) -> R
         *state.host.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
         #[cfg(target_os = "macos")]
         crate::platform::macos::memory_pressure::watch(app.clone());
+        #[cfg(target_os = "macos")]
+        drop(publication);
         #[cfg(any(debug_assertions, feature = "e2e-runtime"))]
         eprintln!("[crystal-native] setup complete: render host spawned");
     } else {

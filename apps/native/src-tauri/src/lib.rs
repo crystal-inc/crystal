@@ -401,6 +401,12 @@ pub fn run() {
     );
     #[cfg(desktop)]
     let builder = local_ai::file_previews::register(builder);
+    #[cfg(all(target_os = "macos", not(feature = "e2e-runtime")))]
+    let builder = builder
+        .manage(platform::macos::start_window::Reveal::default())
+        .append_invoke_initialization_script(
+            "Object.defineProperty(window,'__CRYSTAL_REVEAL_THEME__',{value:true});",
+        );
     // macOS window movement belongs to the shell, including before the product
     // mounts and when loading/auth/failure screens replace the editor chrome.
     #[cfg(target_os = "macos")]
@@ -673,6 +679,8 @@ pub fn run() {
                 <tauri::WebviewWindow as AsRef<tauri::Webview>>::as_ref(&window)
                     .window()
                     .set_background_color(Some(tauri::utils::config::Color(248, 249, 251, 255)))?;
+                #[cfg(all(target_os = "macos", not(feature = "e2e-runtime")))]
+                platform::macos::start_window::arm_fallback(app.handle());
                 #[cfg(target_os = "macos")]
                 platform::macos::camera_gesture::install(&window)?;
                 let webview_owner = app.handle().clone();
@@ -684,12 +692,35 @@ pub fn run() {
                         .unwrap_or_else(|e| e.into_inner()) = Some(webview.inner() as usize);
                 })?;
                 let prepared = canvas_outputs::prepare(&window, true)?;
+                #[cfg(target_os = "macos")]
+                {
+                    let owner = app.handle().clone();
+                    let (send, ready) = tokio::sync::watch::channel(None);
+                    app.manage(canvas_outputs::MainReady(ready));
+                    tauri::async_runtime::spawn_blocking(move || {
+                        let outcome = canvas_outputs::start(&owner, "main-canvas".into(), prepared);
+                        if let Err(ref error) = outcome {
+                            eprintln!("[crystal-native] render host spawn failed: {error}");
+                        }
+                        let main = owner.clone();
+                        // Replay any size/scale notifications that ran during construction.
+                        let _ = owner.run_on_main_thread(move || {
+                            let scale = main
+                                .get_webview_window("main")
+                                .and_then(|w| w.scale_factor().ok());
+                            sync_canvas_surface(&main, scale);
+                            send.send_replace(Some(outcome));
+                        });
+                    });
+                }
+                #[cfg(target_os = "ios")]
                 if let Err(error) =
                     canvas_outputs::start(app.handle(), "main-canvas".into(), prepared)
                 {
                     eprintln!("[crystal-native] render host spawn failed: {error}");
                 }
             }
+            #[cfg(not(all(target_os = "macos", not(feature = "e2e-runtime"))))]
             let main = app.get_webview_window("main").expect("main window");
             #[cfg(any(target_os = "windows", target_os = "linux"))]
             web_content::install(&main)?;
@@ -705,10 +736,11 @@ pub fn run() {
                 platform::macos::traffic_lights::reapply(&main.as_ref().window());
                 return Ok(());
             }
+            #[cfg(not(all(target_os = "macos", not(feature = "e2e-runtime"))))]
             main.show()?;
             #[cfg(desktop)]
             deep_link::focus_main_window_on_open(app);
-            #[cfg(target_os = "macos")]
+            #[cfg(all(target_os = "macos", feature = "e2e-runtime"))]
             platform::macos::traffic_lights::reapply(&main.as_ref().window());
             Ok(())
         })
@@ -797,6 +829,8 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            #[cfg(all(target_os = "macos", not(feature = "e2e-runtime")))]
+            platform::macos::start_window::reveal_start_window,
             #[cfg(target_os = "windows")]
             desktop_auth::windows::native_auth_request,
             #[cfg(target_os = "windows")]
@@ -897,6 +931,8 @@ pub fn run() {
             canvas_outputs::set_canvas_resource_budget,
             canvas_outputs::read_canvas_resource_budget,
             canvas_outputs::discard_canvas_derived_resources,
+            #[cfg(target_os = "macos")]
+            canvas_outputs::await_main_canvas,
             #[cfg(not(target_vendor = "apple"))]
             canvas_outputs::initialize_native_canvas,
             canvas_outputs::create_canvas_output,
@@ -923,6 +959,7 @@ pub fn run() {
             commands::cancel_export,
             commands::export_node_pdf,
             commands::set_canvas_active,
+            commands::cancel_canvas_cleanup,
             commands::host_platform,
             #[cfg(desktop)]
             native_crash_host::native_crash_set_identity,
@@ -1128,6 +1165,11 @@ pub fn run() {
                     .state::<local_ai::LocalAiProcessState>()
                     .shutdown();
                 let state = app_handle.state::<AppState>();
+                #[cfg(target_os = "macos")]
+                app_handle
+                    .state::<canvas_outputs::Lifecycle>()
+                    .main_publication
+                    .retire();
                 state.detached_sessions.shutdown_all();
                 let host = state.host.lock().unwrap_or_else(|e| e.into_inner()).take();
                 if let Some(host) = host {

@@ -13,6 +13,8 @@ pub(crate) mod file_clipboard;
 pub mod file_picker;
 pub(crate) mod memory_pressure;
 pub mod sandbox;
+#[cfg(not(feature = "e2e-runtime"))]
+pub(crate) mod start_window;
 pub mod traffic_lights;
 pub mod window_geometry;
 

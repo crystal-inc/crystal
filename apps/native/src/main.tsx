@@ -25,12 +25,13 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import { invoke, rejectedCommand } from './host/invokeCommand';
 import { nativeProductComposition } from './productComposition';
 import { env } from '@repo/product/env';
-import { startNativeMcpHost } from './host/localMcpHost';
+import { beginNativeMcpHost } from './host/localMcpHost';
 import {
   isDesktopPlatform,
   readNativePlatform,
 } from './host/nativePlatformClass';
 
+document.getElementById('startup-backing')?.remove();
 setIdGenerator(() => nanoid());
 const build = import.meta.env.VITE_APP_BUILD || 'development';
 const stopAnalytics = startApplicationAnalytics({
@@ -113,17 +114,21 @@ async function startNativeApp(): Promise<void> {
       isMacOS ||
       host.sessionCarrier.kind === 'cookie' ||
       webOrigin?.startsWith('https://');
+    let relay: ReturnType<typeof beginNativeMcpHost> | undefined;
     const deviceRuntime = createDeviceServicesRuntime({
       async start() {
-        host.mcp = await startNativeMcpHost({
+        relay = beginNativeMcpHost({
           invoke,
           apiOrigin: env.VITE_API_URL,
           hostOrigin: window.location.origin,
           webOrigin: allowCompanion ? webOrigin : undefined,
         });
+        host.mcp = relay.host;
       },
       async stop() {
         host.mcp = undefined;
+        await relay?.retire();
+        relay = undefined;
         await invoke('local_mcp_stop');
       },
     });

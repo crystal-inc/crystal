@@ -1,4 +1,5 @@
 import {
+  afterCanvasPaintOpportunity,
   replaySceneMirror,
   sceneMirrorViewport,
 } from '@repo/renderer/render-core/mirror';
@@ -91,18 +92,6 @@ function readinessFor(workspaceId: string) {
 }
 
 /**
- * Settles once the frame drawn now has been presented: a frame's animation
- * callbacks run BEFORE it is painted, so the second one, and a task after
- * it, is the first point at which the previous frame is on screen.
- */
-const presented = () =>
-  new Promise<void>((resolve) =>
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => setTimeout(resolve, 0)),
-    ),
-  );
-
-/**
  * Wait, at most `budgetMs`, for this device's picture of `workspaceId` to be
  * on screen (or known absent) before the document starts loading.
  */
@@ -110,7 +99,7 @@ export function sceneMirrorHeadStart(
   workspaceId: string,
   budgetMs = 1500,
 ): Promise<void> {
-  // In a hidden webview the two presentation frames can be suspended.
+  // In a hidden webview the presentation frame can be suspended.
   // Stop waiting for the picture, but keep it available on return.
   if (current?.workspaceId !== workspaceId || document.hidden)
     return Promise.resolve();
@@ -266,7 +255,7 @@ async function load(preview: Preview): Promise<void> {
     preview.frame = stored.frame ?? null;
     preview.canvasColor = stored.recording.background?.[0] ?? null;
     show(preview);
-    await presented();
+    await afterCanvasPaintOpportunity();
   } finally {
     ready.resolve();
   }
