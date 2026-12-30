@@ -154,6 +154,15 @@ describe('createExportChannel', () => {
         }),
       ),
     ).toMatchObject({ kind: 'resource-limit', limit: 'pixels' });
+    expect(
+      errorOf(
+        await channel.exportSelection(['root'], {
+          scale: 1,
+          format: 'jpg',
+          bounds: { width: 10, height: 65_536 },
+        }),
+      ),
+    ).toMatchObject({ kind: 'resource-limit', limit: 'sides' });
     expect(fake.requests).toEqual([]);
     expect(
       errorOf(

@@ -28,7 +28,7 @@ use crate::scene::shapes_pool::{
     Aabb, SceneWalkBudget, ShapeSource, ROOT_PARENT, SCENE_WALK_VISIT_LIMIT,
 };
 
-/// The device cap for an effect island (same 4096² limit the raster export honors).
+/// The device cap for an effect island: one surface, as large as a raster export paints on.
 /// An island whose reach-inflated box exceeds it in either axis is not baked: the
 /// failed island is reported honestly and the emitter preserves vector content
 /// without the unsupported effect.

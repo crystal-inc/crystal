@@ -92,11 +92,7 @@ pub fn subtree_effect_outset_per_side(shape: &Shape) -> [f32; 4] {
 /// subtree samples its own image, so it reads no tile margin; it still widens
 /// where its descendants' output may land (`subtree_effect_outset_per_side`).
 pub fn subtree_sample_outset_per_side(shape: &Shape) -> [f32; 4] {
-    painted_outset_per_side_where(
-        &PaintReach::from(shape),
-        |e| wraps_subtree(e) && !reads_node_image(e),
-        false,
-    )
+    PaintReach::from(shape).subtree_sample()
 }
 
 /// What a node paints outside its box BEFORE its node-image effects: the
@@ -111,14 +107,7 @@ pub fn content_outset_per_side(shape: &Shape) -> [f32; 4] {
 /// feed that same subtree chain. The tile scratch covers output and input
 /// support (6σ), twice the Gaussian's write support.
 pub(crate) fn filter_sample_reach(shape: &Shape) -> f32 {
-    let subtree = 2.0 * subtree_sample_outset_per_side(shape)[0];
-    let backdrop = shape
-        .effects
-        .iter()
-        .filter(|effect| effect.visible && claims_bleed_margin(effect) && !wraps_subtree(effect))
-        .map(|effect| 2.0 * blur_write_reach(effect.radius.max(0.0)))
-        .fold(0.0_f32, f32::max);
-    subtree + backdrop
+    PaintReach::from(shape).filter_sample()
 }
 
 /// Borrow the paint geometry of an occurrence directly from its source or overrides.
@@ -146,6 +135,21 @@ impl PaintReach<'_> {
     }
     pub(crate) fn subtree(&self) -> [f32; 4] {
         painted_outset_per_side_where(self, wraps_subtree, false)
+    }
+    /// See [`subtree_sample_outset_per_side`].
+    fn subtree_sample(&self) -> [f32; 4] {
+        painted_outset_per_side_where(self, |e| wraps_subtree(e) && !reads_node_image(e), false)
+    }
+    /// See [`filter_sample_reach`].
+    pub(crate) fn filter_sample(&self) -> f32 {
+        let subtree = 2.0 * self.subtree_sample()[0];
+        let backdrop = self
+            .effects
+            .iter()
+            .filter(|e| e.visible && claims_bleed_margin(e) && !wraps_subtree(e))
+            .map(|e| 2.0 * blur_write_reach(e.radius.max(0.0)))
+            .fold(0.0_f32, f32::max);
+        subtree + backdrop
     }
 }
 

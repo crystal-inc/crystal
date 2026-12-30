@@ -4633,6 +4633,7 @@ fn layer_blur_source_preserves_child_effects_clips_and_opacity_without_scene_mut
             &[1],
             &Matrix::new_identity(),
             1.0,
+            None,
         )
         .unwrap();
         let composition = try_paint_layer_blur_source(
@@ -4726,6 +4727,7 @@ fn nested_backdrop_reads_prior_siblings_but_not_later_siblings() {
             &[1, 2, 3],
             &Matrix::new_identity(),
             1.0,
+            None,
         )
         .unwrap();
         let info = skia_safe::ImageInfo::new(

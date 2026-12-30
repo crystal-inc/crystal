@@ -28,6 +28,7 @@ export {
 
 export {
   withinByteBudget,
+  withinFormatSides,
   withinPixelBudget,
   type ExportPlan,
   type ExportResourceLimits,

@@ -1,5 +1,6 @@
 import {
   exportError,
+  withinFormatSides,
   withinPixelBudget,
   type ExportPlan,
   type ExportResult,
@@ -48,6 +49,22 @@ export function precheck(
     return {
       block: exportError(
         { kind: 'failed', detail: `invalid scale (${opts.scale})` },
+        EMPTY_REPORT,
+      ),
+    };
+  }
+  if (
+    opts.format !== 'pdf' &&
+    opts.bounds &&
+    !withinFormatSides(planFrom(opts), opts.bounds.width, opts.bounds.height)
+  ) {
+    return {
+      block: exportError(
+        {
+          kind: 'resource-limit',
+          limit: 'sides',
+          detail: `${opts.format} cannot store a side this long`,
+        },
         EMPTY_REPORT,
       ),
     };

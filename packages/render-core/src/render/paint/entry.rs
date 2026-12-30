@@ -1267,6 +1267,7 @@ pub fn try_paint_export_roots(
         roots,
         base,
         factor,
+        None,
     )
 }
 
@@ -1307,6 +1308,7 @@ pub fn paint_export_root_slice(
         roots,
         base,
         factor,
+        None,
     );
 }
 
@@ -1322,6 +1324,7 @@ pub fn try_paint_export_root_slice(
     roots: &[u32],
     base: &Matrix,
     factor: f32,
+    view: Option<Rect>,
 ) -> Result<(), PaintWalkError> {
     try_paint_root_slice_scope(
         canvas,
@@ -1334,6 +1337,7 @@ pub fn try_paint_export_root_slice(
         roots,
         base,
         factor,
+        view,
         super::walk::RootPaintScope::Complete,
     )
     .map(|_| ())
@@ -1364,6 +1368,7 @@ pub(crate) fn try_paint_layer_blur_source(
         &[root],
         base,
         factor,
+        None,
         super::walk::RootPaintScope::LayerBlurSource,
     )
 }
@@ -1380,16 +1385,18 @@ fn try_paint_root_slice_scope(
     roots: &[u32],
     base: &Matrix,
     factor: f32,
+    // What a part of a picture can show, in the pixels `base` maps to; `None`: all of it.
+    view: Option<Rect>,
     scope: super::walk::RootPaintScope,
 ) -> Result<Option<skia_safe::Paint>, PaintWalkError> {
     let pass = PaintPass {
         scene_reveals: None,
         pool,
         modifiers,
-        // The whole subtree is wanted: no tile cell to cull against.
-        tile_world: Rect::new(f32::MIN, f32::MIN, f32::MAX, f32::MAX),
+        tile_world: view.unwrap_or(Rect::new(f32::MIN, f32::MIN, f32::MAX, f32::MAX)),
         factor,
-        // One surface, no tile boundary to seam a blur at, never cap σ.
+        // No tile boundary to seam a blur at, never cap σ: a part holds what its
+        // filters read.
         isolate_wide_blurs: false,
         blur_sigma_cap: f32::INFINITY,
         // An export is a crisp, full-fidelity result: shadows on, no LOD skips.
@@ -1434,11 +1441,10 @@ fn try_paint_root_slice_scope(
     canvas.save();
     canvas.concat(base);
     // parent_matrix stays `base` (no separate world `parent_world` needed): the
-    // walk's `world_matrix` is consumed ONLY for tile culling, which an export
-    // disables via the infinite `tile_world` above, and as the child/instance
-    // parent_matrix, threaded self-consistently with the canvas (never to place a
-    // draw). Its absolute value is therefore inert for an export; only the canvas
-    // CTM positions the paint.
+    // walk's `world_matrix` is consumed ONLY for culling, against `view` in the
+    // same space, and as the child/instance parent_matrix, threaded
+    // self-consistently with the canvas (never to place a draw): only the canvas
+    // CTM positions the paint, and a part of a picture only moves the canvas.
     let mut active = ActivePath::default();
     let mut result = Ok(None);
     for &id in roots {

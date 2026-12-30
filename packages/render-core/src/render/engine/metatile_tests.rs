@@ -2369,6 +2369,7 @@ fn geometric_leaf_blur_keeps_its_authored_radius_across_zoom_and_dpr() {
                 &[1],
                 &Matrix::scale((factor, factor)),
                 factor,
+                None,
             )
             .unwrap();
             for margin in [0, 64, 128] {
@@ -2573,6 +2574,7 @@ fn large_solid_leaf_blur_has_no_tile_seam() {
         &[1],
         &Matrix::scale((scale, scale)),
         scale,
+        None,
     )
     .unwrap();
     ctx.flush_and_submit().expect("Skia flush");
@@ -2660,6 +2662,7 @@ fn background_blur_tile_matches_uncapped_export_across_zoom() {
                 &[1, 2, 3],
                 &Matrix::scale((scale, scale)),
                 scale,
+                None,
             )
             .unwrap();
             let margin =
@@ -2790,6 +2793,7 @@ fn nested_background_blur_tile_matches_ordered_export() {
         &[1, 2, 3],
         &Matrix::new_identity(),
         1.0,
+        None,
     )
     .unwrap();
     let margin =
@@ -2876,6 +2880,7 @@ fn stacked_layer_blurs_match_uncapped_export_across_zoom() {
             &[1],
             &Matrix::scale((scale, scale)),
             scale,
+            None,
         )
         .unwrap();
         let margin = super::tile_bleed_bucket(&pool, &HashSet::from([1]), scale, &modifiers);

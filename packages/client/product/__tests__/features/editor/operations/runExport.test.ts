@@ -370,7 +370,7 @@ describe('runExport', () => {
     expect(result.error?.code).toBe('export-resource-limit');
     expect(saveFile).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledWith(
-      expect.stringMatching(/export failed/i),
+      expect.stringMatching(/choose a smaller scale/i),
       { severity: 'error' },
     );
   });
@@ -550,10 +550,12 @@ describe('runExport', () => {
     vi.mocked(saveFile).mockClear();
     vi.mocked(notify).mockClear();
 
-    // Grow the node past the default device-pixel ceiling: 5000×5000 @1× = 25M
-    // device px > DEFAULT_EXPORT_LIMITS.maxPixels (the render-core 4096² cap = 16.78M).
+    // Grow the node past the default device-pixel ceiling.
     await doc.atomic('resize', () =>
-      graph.updateComponent('rect', 'transform', { width: 5000, height: 5000 }),
+      graph.updateComponent('rect', 'transform', {
+        width: 40_000,
+        height: 40_000,
+      }),
     );
 
     const result = await runExport({
@@ -565,9 +567,44 @@ describe('runExport', () => {
     expect(result.error?.code).toBe('export-resource-limit');
     expect(saveFile).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledWith(
-      expect.stringMatching(/export failed/i),
+      expect.stringMatching(/too large.*smaller scale/i),
       { severity: 'error' },
     );
+  });
+
+  it('gives a picture larger than one piece more time, and names what a JPG cannot hold', async () => {
+    const { graph, doc } = await setup();
+    const report = createExportReportBuilder().build();
+    const exportNode = vi
+      .fn(() => okResult(new Uint8Array([1])))
+      .mockReturnValueOnce(okResult(new Uint8Array([1])))
+      .mockReturnValueOnce(
+        exportError({ kind: 'resource-limit', limit: 'sides' }, report),
+      );
+    publishChannel({ exportNode });
+    await doc.atomic('resize', () =>
+      graph.updateComponent('rect', 'transform', { width: 1440, height: 9000 }),
+    );
+    const run = (format: 'png' | 'jpg') =>
+      runExport({
+        nodeId: 'rect',
+        setting: { format, scale: 2, suffix: '', contentsOnly: true },
+      });
+
+    await run('png');
+    // 51.8 million pixels: four times what is painted in one piece.
+    expect(exportNode).toHaveBeenLastCalledWith(
+      'rect',
+      expect.objectContaining({
+        limits: expect.objectContaining({ maxMs: 120_000 }),
+      }),
+    );
+
+    const refused = await run('jpg');
+    expect(refused.error?.message).toMatch(/JPG.*65,535.*PNG/);
+    expect(notify).toHaveBeenCalledWith(refused.error?.message, {
+      severity: 'error',
+    });
   });
 
   it('a per-setting limits override wins over the default policy', async () => {
@@ -659,7 +696,9 @@ describe('runExport effective geometry', () => {
     cleanups.unshift(() => setCurrentLocalScene(null, presence));
     scene
       .forOwner('geometry', { role: 'derived-background' })
-      .overrideNode('rect', { transform: { width: 5000, height: 5000 } });
+      .overrideNode('rect', {
+        transform: { width: 40_000, height: 40_000 },
+      });
     publishChannel(budgetEnforcingChannel(new Uint8Array([1])));
     const result = await runExport({
       nodeId: 'rect',

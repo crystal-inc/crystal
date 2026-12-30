@@ -234,6 +234,27 @@ placeholder and its node is listed in `RasterExportArtifact::images_omitted`
 (`image-budget-rejected` in the report), instead of failing the whole export.
 The detached renderer, whose wire carries no report, refuses such pixels.
 
+## Large raster exports
+
+A graphics surface holds 4096 px on each side. A picture that fits is painted on
+one and encoded by Skia. A larger one is painted in parts (`engine/export/parts`):
+bands of at most 2048 rows, each cut into columns when the picture is wider than a
+surface. Every part is painted with the same matrix, moved by whole pixels, and its
+surface is larger than what it gives by what the blurs in the document read around
+them, so no part shows where it ends.
+
+A finished band is read back and packed sixteen rows at a time
+(`engine/export/rows`), so an export holds one surface and one band, 64 MiB each at
+most, however tall the picture is. PNG goes through the `png` crate. A JPEG is
+written as strips, each a row of blocks: with fixed code tables all strips share one
+head, and a restart marker separates their data. Images are prepared for the band
+they are drawn in and let go of behind it, within 256 MiB; those in a text or under
+a program effect, which reads its whole layer, are held from start to end.
+
+An export is refused only for what its file cannot be: a JPEG with a side over
+65,535 px, a picture over 2^30 pixels, a file over 256 MiB. A region and a fitted
+selection preview are always one surface.
+
 ## Images in PDF exports
 
 A PDF shows an image as the canvas does, on an image node and as a fill: placed by

@@ -653,17 +653,6 @@ fn unknown_format_code_encodes_to_none() {
 }
 
 #[test]
-fn over_cap_and_degenerate_sizes_are_rejected() {
-    // 100×50 at scale 100 → 10000×5000 device, over the 4096 cap → None.
-    assert!(export_device_size(100.0, 50.0, 100.0).is_none());
-    // Non-positive scale collapses to 0 device px → None.
-    assert!(export_device_size(100.0, 50.0, 0.0).is_none());
-    // A right-at-cap size is accepted; one past it is not.
-    assert!(export_device_size(4096.0, 10.0, 1.0).is_some());
-    assert!(export_device_size(4097.0, 10.0, 1.0).is_none());
-}
-
-#[test]
 fn region_geometry_rejects_finite_values_that_overflow_the_device_transform() {
     let valid = RegionExportRequest {
         viewport_x: 2.0,
@@ -1182,31 +1171,14 @@ fn contents_only_false_unions_a_child_drop_shadow_reaching_past_the_frame() {
     );
 }
 
-/// GAP 3: native WIDTH/HEIGHT constraints. The wasm host
-/// (`wasm_api::export_node`) and the native host (`native_api` `Msg::ExportNode`)
-/// BOTH route through `RenderState::export_node` → this ONE `export_device_size`,
-/// so the device dimensions, the `MAX_EXPORT_PX` cap, the `ceil` rounding, and
-/// the `scale`/DPR multiplier can never diverge between hosts. Already
-/// single-sourced (native `contents_only` threaded in `82c3df10`); this pins
-/// the size contract, keying the cap on the CONSTANT NAME so a retune of the
-/// texture limit doesn't force a test edit.
+/// Both hosts size a raster export here, so they agree on its pixels.
 #[test]
-fn export_device_size_is_the_single_capped_source_for_both_hosts() {
-    let cap = MAX_EXPORT_PX as f32;
-    // Right at the cap is accepted; one past it is rejected (never truncated).
-    assert_eq!(
-        export_device_size(cap, 10.0, 1.0),
-        Some((MAX_EXPORT_PX, 10))
-    );
-    assert!(
-        export_device_size(cap + 1.0, 10.0, 1.0).is_none(),
-        "one past MAX_EXPORT_PX → rejected (empty export, never downscaled)"
-    );
+fn an_export_size_rounds_up_and_is_not_limited_by_one_surface() {
     // A fractional device size rounds UP (ceil), never a partial-pixel cut.
     assert_eq!(export_device_size(10.4, 10.6, 1.0), Some((11, 11)));
-    // scale is the DPR/scale multiplier applied identically on both hosts.
     assert_eq!(export_device_size(100.0, 50.0, 2.0), Some((200, 100)));
-    // A non-positive scale collapses to 0 device px → rejected on both hosts.
+    assert_eq!(export_device_size(1440.0, 2200.0, 2.0), Some((2880, 4400)));
+    // A non-positive scale collapses to 0 device px.
     assert!(export_device_size(100.0, 50.0, 0.0).is_none());
 }
 

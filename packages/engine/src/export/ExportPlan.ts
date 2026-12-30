@@ -58,6 +58,19 @@ export function withinPixelBudget(
   return devicePixels <= max;
 }
 
+/** A JPG stores each side in 16 bits. */
+const MAX_JPG_SIDE = 65_535;
+
+/** Pure predicate: can the plan's format hold a picture of this size at its scale? */
+export function withinFormatSides(
+  plan: ExportPlan,
+  width: number,
+  height: number,
+): boolean {
+  const longest = Math.ceil(Math.max(width, height) * plan.scale);
+  return plan.format !== 'jpg' || longest <= MAX_JPG_SIDE;
+}
+
 /**
  * Pure predicate: does an encoded output of `bytes` stay within the declared byte
  * ceiling? `true` when no ceiling is declared.
