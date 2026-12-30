@@ -658,9 +658,10 @@ function encodeSnapshotInput(
 }
 
 /**
- * What a set or a variant says of its variant properties, as the variants have
- * them. The document may hold the two apart after a merge; the snapshot
- * contract refuses that, and with it the whole scene.
+ * What a set or a variant says of its variant properties. A merge can leave a
+ * variant with a value its set does not list, or without one; the snapshot
+ * contract refuses that, and with it the whole scene. Only what is missing is
+ * filled in: a listed value no variant has is valid, and stays.
  */
 function variantIdentityOf(
   graph: SceneGraph,
@@ -673,7 +674,11 @@ function variantIdentityOf(
       getVariantsOf(node.id, (id) => graph.getChildren(id)),
       componentSet.defaultVariantId,
     );
-    return { componentSet: { ...componentSet, variantAxes: [...axes] } };
+    const variantAxes = componentSet.variantAxes.map((axis, index) => ({
+      ...axis,
+      values: [...new Set([...axis.values, ...axes[index]!.values])],
+    }));
+    return { componentSet: { ...componentSet, variantAxes } };
   }
   const axes =
     componentVariant && node.parentId !== null

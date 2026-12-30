@@ -600,7 +600,7 @@ describe('NativeSceneSnapshotV4', () => {
             {
               id: state,
               name: 'State',
-              values: ['Default'],
+              values: ['Default', 'Focus'],
               defaultValue: 'Default',
             },
           ],
@@ -625,6 +625,7 @@ describe('NativeSceneSnapshotV4', () => {
       nodes.find((candidate) => candidate.id === id)!.components;
     expect(components('set').componentSet!.variantAxes[0]!.values).toEqual([
       'Default',
+      'Focus',
       'Hover',
     ]);
     expect(components('without').componentVariant).toEqual({
