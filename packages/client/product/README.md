@@ -944,9 +944,10 @@ connection, fails the import. Each frame is converted on its own
 (`paperFrameToHtml`) and stands where it stood (`joinDesigns`).
 
 **Figma by link** (`figma-import/importFigmaLink`). Where the server can connect Figma
-accounts, an **Import Figma** row stands in place of the `.fig` one: it opens Figma's sign-in
-as Paper's does (`useDesignToolWindow`, `DesignToolDialog`), then a window that takes links or a `.fig` file; links,
-because Figma lists an account's files to no public app. A link is asked where it
+accounts, an **Import Figma** row stands in place of the `.fig` one. Its window takes
+links, because Figma lists an account's files to no public app, or a `.fig` file, which
+needs no account. Without one, importing links opens Figma's sign-in and goes on by itself
+after it. A link is asked where it
 leads before anything is imported, which spends none of the account's file
 reads; the file itself is read once and kept for a retry, and only the pictures
 it uses are fetched. `link/figmaFileToParsedFig` reads Figma's API answer as

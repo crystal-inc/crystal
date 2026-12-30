@@ -77,16 +77,18 @@ export function useDesignConnection(tool: DesignTool) {
           ? ('connected' as const)
           : ('disconnected' as const),
     problem,
+    /** The sign-in is open in the browser. */
+    waiting: connecting.isPending,
     /**
-     * Opens the tool's sign-in; for a connected account, to choose another. `onEnd` hears that it
-     * connected or could not, unless the user gave up or left where they started it.
+     * Opens the tool's sign-in; for a connected account, to choose another. `onEnd` hears whether
+     * it connected, unless the user gave up or left where they started it.
      */
-    connect: (onEnd?: () => void) =>
+    connect: (onEnd?: (connected: boolean) => void) =>
       connecting.mutate(undefined, {
         onSuccess: (outcome) => {
-          if (outcome !== 'given-up') onEnd?.();
+          if (outcome !== 'given-up') onEnd?.(outcome === 'connected');
         },
-        onError: () => onEnd?.(),
+        onError: () => onEnd?.(false),
       }),
     refresh: () => void refresh(),
   };

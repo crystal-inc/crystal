@@ -1,8 +1,9 @@
+import { useState } from 'react';
 import type { WorkspaceLocation } from '@repo/workspace';
 import type { ResourceOrigin } from '@/features/workspace-catalog';
 import { Code } from '@repo/ui-kit/icons';
 import { MenuRow } from '@repo/ui-kit/overlays';
-import { useDesignToolWindow } from '@/features/design-connections/useDesignToolWindow';
+import { useDesignConnection } from '@/features/design-connections/useDesignConnection';
 import { useNewFilesImport } from '@/features/import-jobs/ui/useNewFileImport';
 import { apiClient } from '@/shared/api/client';
 import { importPaperFile } from '../paper/importPaperFile';
@@ -15,14 +16,19 @@ interface Props {
   disabled?: boolean;
 }
 
-/** The import menu's row for Paper: files of a connected account. */
+/**
+ * The import menu's row for Paper. There is nothing to pick without an account, so it opens Paper's
+ * sign-in at once, and the files as soon as one is connected, or when that failed.
+ */
 export function ImportPaperButton({
   onImported,
   location,
   origin,
   disabled = false,
 }: Props) {
-  const { connection, open, press, close } = useDesignToolWindow('paper');
+  const [open, setOpen] = useState(false);
+  const connection = useDesignConnection('paper');
+  const show = () => setOpen(true);
   const importAll = useNewFilesImport({
     location,
     origin,
@@ -35,14 +41,17 @@ export function ImportPaperButton({
       <MenuRow
         icon={<Code strokeWidth={1.5} />}
         disabled={disabled}
-        onClick={press}
+        onClick={() => {
+          if (connection.state === 'disconnected') connection.connect(show);
+          else show();
+        }}
       >
         Import Paper
       </MenuRow>
       {open ? (
         <PaperImportDialog
           connection={connection}
-          onClose={close}
+          onClose={() => setOpen(false)}
           onImport={(files) =>
             importAll(
               files.map(

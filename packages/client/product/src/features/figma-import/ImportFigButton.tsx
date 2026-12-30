@@ -1,9 +1,10 @@
+import { useState } from 'react';
 import type { WorkspaceLocation } from '@repo/workspace';
 import type { ResourceOrigin } from '@/features/workspace-catalog';
 import { FileUp, Link } from '@repo/ui-kit/icons';
 import { MenuRow } from '@repo/ui-kit/overlays';
 import { useNewFileImport } from '@/features/import-jobs/ui/useNewFileImport';
-import { useDesignToolWindow } from '@/features/design-connections/useDesignToolWindow';
+import { useDesignConnection } from '@/features/design-connections/useDesignConnection';
 import { apiClient } from '@/shared/api/client';
 import { importFigFile } from './importFigFile';
 import { importFigmaLink } from './importFigmaLink';
@@ -34,7 +35,9 @@ export function ImportFigButton({
     accept: { label: 'Figma', extensions: ['fig'] },
     importer: importFigFile,
   });
-  const { connection, open, press, close } = useDesignToolWindow('figma');
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  const connection = useDesignConnection('figma');
   // Only once the server says so: most have no Figma set up, and the row would come and go.
   const links =
     connection.state === 'connected' || connection.state === 'disconnected';
@@ -44,7 +47,7 @@ export function ImportFigButton({
         <MenuRow
           icon={<Link strokeWidth={1.5} />}
           disabled={disabled}
-          onClick={press}
+          onClick={() => setOpen(true)}
         >
           Import Figma
         </MenuRow>

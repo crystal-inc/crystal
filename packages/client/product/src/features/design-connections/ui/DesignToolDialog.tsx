@@ -11,8 +11,9 @@ import type { DesignConnection } from '../useDesignConnection';
 
 interface Props {
   connection: DesignConnection;
-  /** The tool has to let Crystal in first: the window then only leads there. */
-  signedOut: boolean;
+  connected: boolean;
+  /** Nothing can be asked before the tool lets Crystal in: the window then only leads there. */
+  signInFirst?: boolean;
   hint?: string;
   /** How many files are ready to import. */
   count: number;
@@ -27,7 +28,8 @@ interface Props {
 /** The window that asks what to import from a connected design tool. */
 export function DesignToolDialog({
   connection,
-  signedOut,
+  connected,
+  signInFirst = false,
   hint,
   count,
   waiting = false,
@@ -41,10 +43,10 @@ export function DesignToolDialog({
     <DashboardFormDialog
       title={`Import from ${name}`}
       hint={
-        signedOut ? `Sign in to ${name} to import from your account.` : hint
+        signInFirst ? `Sign in to ${name} to import from your account.` : hint
       }
       aside={
-        signedOut ? undefined : (
+        !connected ? undefined : (
           <Button
             variant='ghost'
             disabled={busy}
@@ -62,7 +64,7 @@ export function DesignToolDialog({
       onClose={onClose}
       onSubmit={onSubmit}
       submit={
-        signedOut ? (
+        signInFirst ? (
           <Button
             variant='primary'
             className={DASHBOARD_BUTTON_SHAPE_CLASS}
@@ -82,7 +84,7 @@ export function DesignToolDialog({
           {problem}
         </InlineNotice>
       ) : null}
-      {signedOut ? null : children}
+      {signInFirst ? null : children}
     </DashboardFormDialog>
   );
 }

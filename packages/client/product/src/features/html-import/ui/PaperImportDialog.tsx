@@ -36,7 +36,8 @@ export function PaperImportDialog({ connection, onClose, onImport }: Props) {
   return (
     <DesignToolDialog
       connection={connection}
-      signedOut={signedOut}
+      connected={!signedOut}
+      signInFirst={signedOut}
       hint={
         more
           ? 'These are the latest files of the team open in Paper.'

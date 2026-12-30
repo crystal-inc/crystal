@@ -146,22 +146,80 @@ it.each([
   expect(screen.queryByRole('button', { name: 'Import Figma' })).toBeNull();
 });
 
-it('opens Figma at once, then the window for links, which still takes a .fig file', async () => {
+const letIn = async () => {
+  figmaIs({ available: true, connected: true });
+  return 'connected';
+};
+const made = { workspaceId: 'made', warnings: [], dispose: () => {} };
+
+it('takes a .fig file without an account', async () => {
   figmaIs({ available: true, connected: false });
-  mocks.connect.mockImplementation(async () => {
-    figmaIs({ available: true, connected: true });
-    return 'connected';
-  });
   const { user } = renderButton();
   await screen.findByRole('button', { name: 'Import Figma' });
   expect(screen.queryByRole('button', { name: 'Import .fig' })).toBeNull();
   await openWindow(user);
-  await screen.findByLabelText('Link to a Figma file');
-  expect(mocks.connect.mock.calls[0]![0]).toBe('figma');
   const window = within(screen.getByRole('dialog'));
   await user.click(window.getByRole('button', { name: 'Import .fig' }));
   await waitFor(() => expect(mocks.pick).toHaveBeenCalledTimes(1));
+  expect(mocks.connect).not.toHaveBeenCalled();
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('signs in once links are to be imported, and imports them after it', async () => {
+  figmaIs({ available: true, connected: false });
+  mocks.connect.mockImplementation(letIn);
+  mocks.startFile.mockResolvedValue(made);
+  const { user, onImported } = renderButton();
+  await openWindow(user);
+  await user.click(screen.getByLabelText('Link to a Figma file'));
+  await user.paste(`${base}/First ${base}/First?t=1`);
+  expect(mocks.connect).not.toHaveBeenCalled();
+  expect(mocks.api.figma.inspect).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Import 2 files' }));
+  await waitFor(() => expect(onImported.mock.calls).toEqual([['made']]));
+  expect(mocks.connect).toHaveBeenCalledOnce();
+  expect(mocks.startFile).toHaveBeenCalledOnce();
+});
+
+it('leaves the choice to the user when a link opens nothing after signing in', async () => {
+  figmaIs({ available: true, connected: false });
+  mocks.connect.mockImplementation(letIn);
+  const { user } = renderButton();
+  await openWindow(user);
+  await user.click(screen.getByLabelText('Link to a Figma file'));
+  await user.paste(`${base}/First ${base}/Locked`);
+  await user.click(screen.getByRole('button', { name: 'Import 2 files' }));
+  await screen.findByText('Your Figma account cannot open this file.');
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Import' })).toHaveProperty(
+      'disabled',
+      false,
+    ),
+  );
+  expect(mocks.startFile).not.toHaveBeenCalled();
+});
+
+it('imports nothing when the window was closed during the sign-in', async () => {
+  figmaIs({ available: true, connected: false });
+  let finish = () => {};
+  mocks.connect.mockImplementation(async () => {
+    await new Promise<void>((resolve) => (finish = resolve));
+    return letIn();
+  });
+  const { user } = renderButton();
+  await openWindow(user);
+  await user.click(screen.getByLabelText('Link to a Figma file'));
+  await user.paste(`${base}/First`);
+  await user.click(screen.getByRole('button', { name: 'Import' }));
+  await screen.findByText('Finish in your browser, then come back here.');
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  const asked = mocks.api.status.mock.calls.length;
+  finish();
+  await waitFor(() =>
+    expect(mocks.api.status.mock.calls.length).toBeGreaterThan(asked),
+  );
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(mocks.startFile).not.toHaveBeenCalled();
 });
 
 it('shows where each link leads and imports those that open, each into its own file', async () => {
@@ -277,5 +335,8 @@ it('asks to sign in again when the connection ended in Figma', async () => {
   await openWindow(user);
   await user.click(await screen.findByLabelText('Link to a Figma file'));
   await user.paste(`${base}/First`);
-  await screen.findByRole('button', { name: 'Open Figma' });
+  await screen.findByText(/Figma asks you to sign in first/);
+  expect(screen.queryByRole('button', { name: 'Change account' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Import' }));
+  await waitFor(() => expect(mocks.connect).toHaveBeenCalledOnce());
 });

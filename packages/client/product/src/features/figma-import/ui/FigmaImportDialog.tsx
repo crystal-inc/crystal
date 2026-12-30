@@ -1,4 +1,10 @@
-import { useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+import {
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type KeyboardEvent,
+} from 'react';
+import { useMountEffect } from '@repo/shared/react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { X } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
@@ -19,7 +25,8 @@ interface Props {
 
 /**
  * Asks what to import from Figma: files and frames by their links, since Figma lists an account's
- * files to no app like ours, or a `.fig` file.
+ * files to no app like ours, or a `.fig` file. Without an account the import starts with Figma's
+ * sign-in and goes on by itself after it.
  */
 export function FigmaImportDialog({
   connection,
@@ -27,9 +34,17 @@ export function FigmaImportDialog({
   onImport,
   onChooseFile,
 }: Props) {
-  const { links, add, remove, checking, ended } = useFigmaLinks(
+  const { links, add, remove, checking, ended, lookUp } = useFigmaLinks(
     connection.state === 'connected',
   );
+  const connected = connection.state === 'connected' && !ended;
+  const open = useRef(true);
+  useMountEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  });
   const [text, setText] = useState('');
   /** What was entered has no link in it. */
   const [unknown, setUnknown] = useState(false);
@@ -59,26 +74,46 @@ export function FigmaImportDialog({
   const submit = async () => {
     if (addTyped()) return;
     // Importing closes the window, so it waits for every link.
-    if (busy || checking || files.length === 0) return;
+    if (busy || links.length === 0) return;
+    if (!connected) {
+      connection.connect((letIn) => {
+        if (letIn && open.current) void importLinks();
+      });
+      return;
+    }
+    if (!checking && files.length > 0) await run(files);
+  };
+  const run = async (chosen: readonly LinkedFigmaFile[]) => {
     setBusy(true);
-    const started = await onImport(files);
+    const started = await onImport(chosen);
     setBusy(false);
     if (started) onClose();
+  };
+  /** Where a link opens nothing, the user decides what to do about it. */
+  const importLinks = async () => {
+    setBusy(true);
+    const found = await lookUp();
+    setBusy(false);
+    if (found && open.current) await run(found);
   };
 
   return (
     <DesignToolDialog
       connection={connection}
-      signedOut={connection.state === 'disconnected' || ended}
+      connected={connected}
       hint={
         unknown
           ? 'There is no link to a Figma design file here.'
           : links.length === 0
             ? 'Copy a link to a file, page or frame in Figma and paste it here.'
-            : undefined
+            : connected
+              ? undefined
+              : connection.waiting
+                ? 'Finish in your browser, then come back here.'
+                : 'Figma asks you to sign in first, then the import starts.'
       }
-      count={files.length}
-      waiting={checking}
+      count={connected ? files.length : links.length}
+      waiting={connected && checking}
       busy={busy}
       onClose={onClose}
       onSubmit={() => void submit()}
@@ -119,6 +154,7 @@ export function FigmaImportDialog({
             <LinkRow
               key={link.link}
               link={link}
+              connected={connected}
               disabled={busy}
               onRemove={() => remove(link)}
             />
@@ -131,10 +167,12 @@ export function FigmaImportDialog({
 
 function LinkRow({
   link: { link, file, problem },
+  connected,
   disabled,
   onRemove,
 }: {
   link: FigmaLink;
+  connected: boolean;
   disabled: boolean;
   onRemove(): void;
 }) {
@@ -143,10 +181,16 @@ function LinkRow({
     <li className='flex shrink-0 items-center gap-2.5 rounded-[8px] py-1.5 pr-1.5 pl-2 text-[13px] leading-5 text-[var(--dashboard-text)] transition-colors hover:bg-[var(--dashboard-hover)]'>
       <span className='flex min-w-0 flex-1 flex-col'>
         <span className='truncate'>{name}</span>
-        <span className='truncate text-[12px] leading-4 text-[var(--dashboard-text-tertiary)]'>
-          {problem ??
-            (!file ? 'Checking…' : file.nodeId ? 'Linked part' : 'Whole file')}
-        </span>
+        {connected ? (
+          <span className='truncate text-[12px] leading-4 text-[var(--dashboard-text-tertiary)]'>
+            {problem ??
+              (!file
+                ? 'Checking…'
+                : file.nodeId
+                  ? 'Linked part'
+                  : 'Whole file')}
+          </span>
+        ) : null}
       </span>
       <button
         type='button'
