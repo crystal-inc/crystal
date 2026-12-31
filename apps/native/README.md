@@ -209,6 +209,38 @@ and mailed links reach the running development app. Without `VITE_API_URL`,
 both Vite and the compiled library backend use the slot's Vite origin
 (`http://localhost:5172 + 100n`), since no local API server is running.
 
+### Building on Windows
+
+Windows release installers are not public yet. The same Tauri app builds from
+source on Windows through `scripts/windows-native.ps1`, run from the repository
+root.
+
+Prerequisites:
+
+- Git for Windows on `PATH`, including its `bin/bash.exe`.
+- An x64 Node.js matching `.node-version` and pnpm matching `packageManager` in
+  `package.json`.
+- A rustup toolchain matching `apps/native/rust-toolchain.toml`, with the
+  `x86_64-pc-windows-msvc` target and the Tauri CLI (`cargo tauri`) installed
+  in that toolchain, plus the MSVC build tools and Windows SDK.
+- WSL with `rustup`, `node` and Emscripten (`emcc`), or a `-WasmDirectory`
+  containing `render_core.js`, `render_core.wasm` and `crystal-wasm.json` built
+  on Linux or macOS.
+
+```powershell
+pwsh ./scripts/windows-native.ps1 -Mode Check
+pwsh ./scripts/windows-native.ps1 -Mode Bootstrap
+pwsh ./scripts/windows-native.ps1 -Mode Dev
+pwsh ./scripts/windows-native.ps1 -Mode Package
+```
+
+`Check` verifies the pinned tools without building. `Bootstrap` installs the
+JavaScript dependencies and prepares the WASM renderer through WSL (or verifies
+the `-WasmDirectory` handoff). `Dev` and `Hosted` start the development app;
+`Package` builds the release app and prints the SHA-256 of the new NSIS installer
+under `apps/native/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis`
+(or under `CARGO_TARGET_DIR` when set).
+
 Native E2E builds keep a per-worktree profile (`com.crystal.design.dev.w<digest>`)
 independent of any slot, while their WebView remains incognito. The single
 `native` lifecycle script selects `dev`, `e2e`, or `release`; use the package
