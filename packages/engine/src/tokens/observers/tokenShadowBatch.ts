@@ -8,10 +8,12 @@
  * exactly as the single sets observer always has.
  */
 
+import type * as Y from 'yjs';
 import type { MaterializedToken, TokenId } from '../types';
 import type { SetOwnershipChange } from '../NameOwnershipIndex';
 import type { MutableTokenRecordChange } from '../storeChanges';
-import { materializeTokenSet } from '../tokenSetState';
+import { SET_TOKENS } from '../keys';
+import { materializeTokenSet, type TokenSetState } from '../tokenSetState';
 import type { TokenStoreInternals } from '../tokenStoreInternals';
 
 export class TokenShadowBatch {
@@ -65,7 +67,9 @@ export class TokenShadowBatch {
     const state = this.internals.setStates.get(setId);
     if (!state) return;
     const previous = state.tokens.get(tokenId);
-    if (previous === next) return;
+    const position = next && this.positionIn(state, tokenId);
+    if (previous === next && position === state.tokens.positionOf(tokenId))
+      return;
     this.changedSetIds.add(setId);
     for (const location of this.internals.ownershipIndex.getLocations(
       tokenId,
@@ -87,7 +91,11 @@ export class TokenShadowBatch {
       this.recordTokenChange(tokenId, previous, undefined);
       return;
     }
-    state.tokens = state.tokens.withEntry(tokenId, next);
+    state.tokens = state.tokens.withEntry({
+      key: tokenId,
+      value: next,
+      position: position!,
+    });
     if (previous?.path !== undefined) this.flatPathsChanged.add(previous.path);
     if (next.path !== undefined) this.flatPathsChanged.add(next.path);
     state.snapshot = null;
@@ -104,6 +112,20 @@ export class TokenShadowBatch {
       });
     }
     this.recordTokenChange(tokenId, previous, next);
+  }
+
+  /** Where the document holds the Token: its nested record first, as in
+   * `rebuildSetState`, else its flat one. A nested key its own observer has yet
+   * to note this transaction is placed when that observer runs. */
+  private positionIn(state: TokenSetState, tokenId: TokenId): number {
+    const { ySets, flatTokens } = this.internals;
+    if (!state.nestedRanks) return flatTokens.positionOf(tokenId);
+    const nested = ySets.get(state.id)?.get(SET_TOKENS) as
+      Y.Map<unknown> | undefined;
+    const nestedRank = nested?.has(tokenId)
+      ? state.nestedRanks.get(tokenId)
+      : undefined;
+    return nestedRank ?? flatTokens.positionOf(tokenId);
   }
 
   finish(origins: readonly unknown[]): void {
@@ -137,9 +159,9 @@ export class TokenShadowBatch {
       conflictBucketsVisited: ownershipStats.conflictBucketsVisited,
       flatTokensVisited,
     });
-    // Set add/remove and sys:index ticks change the order; token ticks do not,
-    // but clearing is cheap and keeps one rule for every tick.
-    internals.clearSetOrderCache();
+    // Every tick that can change the order (a Set added, removed or given a new
+    // sys:index) also drops the flat caches; a Token tick keeps both.
+    if (this.invalidateAllFlatCaches) internals.clearSetOrderCache();
     internals.bumpAndNotify({
       tokenChanges: this.tokenChanges,
       changedPaths: this.flatPathsChanged,

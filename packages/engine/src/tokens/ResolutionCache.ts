@@ -31,11 +31,14 @@ import type {
   TokenResolutionContext,
   TokenResolutionLookup,
 } from './resolution';
+import { emptyPersistentOrderedMap } from '../collections/PersistentOrderedMap';
+import { PersistentPositionedMap } from '../collections/PersistentPositionedMap';
 import {
-  emptyPersistentOrderedMap,
-  PersistentOrderedMap,
-  PersistentOrderedSet,
-} from '../collections/PersistentOrderedMap';
+  EnabledPaths,
+  type FlatContext,
+  type FlatContextEntry,
+} from './EnabledPaths';
+import { crossSetPosition } from './tokenPositions';
 import {
   TokenPreviewStore,
   type TokenPreviewOwner,
@@ -74,7 +77,7 @@ export interface TokenResolutionSnapshot {
 /** The subset of a set's shadow the resolver reads: id + canonical tokens. */
 export interface ResolutionSetState {
   readonly id: string;
-  readonly tokens: PersistentOrderedMap<TokenId, MaterializedToken>;
+  readonly tokens: PersistentPositionedMap<TokenId, MaterializedToken>;
 }
 
 /**
@@ -100,12 +103,12 @@ export interface ResolutionSource {
 
 export class ResolutionCache {
   private readonly cacheScope = createCacheScope();
-  private readonly flatContext = this.cacheScope.slot<PersistentOrderedMap<
-    string,
-    Token
-  > | null>(null);
-  private readonly enabledPaths =
-    this.cacheScope.slot<PersistentOrderedSet<string> | null>(null);
+  private readonly flatContext = this.cacheScope.slot<FlatContext | null>(null);
+  private readonly enabledPaths = this.cacheScope.slot<EnabledPaths | null>(
+    null,
+  );
+  /** The Set order the cached positions were taken in. */
+  private readonly setOrder = this.cacheScope.slot<readonly string[]>([]);
   private readonly resolutionSnapshots = this.cacheScope.map<
     TokenPreviewOwner | null,
     Map<string, TokenResolutionSnapshot>
@@ -414,6 +417,12 @@ export class ResolutionCache {
     }
   }
 
+  /**
+   * Bring the cached paths up to date after `paths` changed, at a cost that
+   * depends on how many changed, not on how many there are. The result is what
+   * a rebuild answers, order included: each path stands at its Token's position
+   * in the document.
+   */
   refreshCachedPaths(paths: ReadonlySet<string>): number {
     this.canonicalSnapshots.clear();
     if (this.previewStore.hasPreviews()) {
@@ -421,53 +430,66 @@ export class ResolutionCache {
       return 0;
     }
     if (!this.flatContext.current || !this.enabledPaths.current) return 0;
+    const setOrder = this.source.getSetOrder();
+    // The cached positions count Sets in the order they were taken in.
+    if (setOrder !== this.setOrder.current) {
+      this.invalidate();
+      return 0;
+    }
     let tokensVisited = 0;
+    const before = this.flatContext.current;
+    const gone: string[] = [];
+    const placed: FlatContextEntry[] = [];
     for (const path of paths) {
-      this.flatContext.current = this.flatContext.current.without(path);
-      this.enabledPaths.current = this.enabledPaths.current.without(path);
-      for (const setId of this.source.getSetOrder()) {
-        const status = this.source.getTokenSetStatus(setId);
-        if (status === 'disabled') continue;
+      const cascade = new PathCascade();
+      for (let setIndex = 0; setIndex < setOrder.length; setIndex += 1) {
+        const setId = setOrder[setIndex]!;
+        if (this.source.getTokenSetStatus(setId) === 'disabled') continue;
         tokensVisited += 1;
         const located = this.source.getTokenAtPath(setId, path);
-        if (located.kind !== 'Found') continue;
-        const canonical = this.source
-          .getSetState(setId)
-          ?.tokens.get(located.tokenId);
-        const token = canonical
-          ? this.previewStore.getEffective(canonical)
-          : undefined;
-        if (!token || !this.isTokenResolvable(token)) continue;
-        this.flatContext.current = this.flatContext.current.withEntry(
-          path,
-          token,
-        );
-        this.enabledPaths.current =
-          status === 'enabled'
-            ? this.enabledPaths.current.withValue(path)
-            : this.enabledPaths.current.without(path);
+        if (located.kind === 'Missing') continue;
+        const set = this.source.getSetState(setId);
+        const token = set && this.tokenLocated(set, located);
+        if (token !== undefined) cascade.apply(set!, setIndex, token);
       }
+      const entry = cascade.entryAt(path);
+      if (entry) placed.push(entry);
+      else gone.push(path);
     }
+    const after = before.withChanges(gone, placed);
+    this.flatContext.current = after;
+    this.enabledPaths.current = this.enabledPaths.current.refreshed(
+      before,
+      gone,
+      placed,
+      after,
+    );
     return tokensVisited;
   }
 
-  private rebuildCaches(): {
-    flatContext: ReadonlyMap<string, Token>;
-    enabledPaths: ReadonlySet<string>;
-  } {
+  /** The Set's Token found at a path, or null when several conflict there;
+   * Tokens another Set also claims do not count. */
+  private tokenLocated(
+    set: ResolutionSetState,
+    located: Exclude<TokenPathResult, { kind: 'Missing' }>,
+  ): MaterializedToken | null | undefined {
+    const isOwn = (id: TokenId) =>
+      this.source.getTokenLocation(id).kind === 'Found';
+    if (located.kind === 'Found')
+      return isOwn(located.tokenId)
+        ? set.tokens.get(located.tokenId)
+        : undefined;
+    const own = located.conflictingIds.filter(isOwn);
+    return own.length > 1 ? null : own[0] && set.tokens.get(own[0]);
+  }
+
+  private rebuildCaches(): void {
     const values = this.buildResolutionValues((setId) =>
       this.source.getTokenSetStatus(setId),
     );
-    this.flatContext.current = values.flatContext as PersistentOrderedMap<
-      string,
-      Token
-    >;
-    this.enabledPaths.current =
-      values.enabledPaths as PersistentOrderedSet<string>;
-    return {
-      flatContext: this.flatContext.current,
-      enabledPaths: this.enabledPaths.current,
-    };
+    this.flatContext.current = values.flatContext;
+    this.enabledPaths.current = values.enabledPaths;
+    this.setOrder.current = this.source.getSetOrder();
   }
 
   private lookupActivePath(path: string): TokenResolutionLookup {
@@ -489,37 +511,24 @@ export class ResolutionCache {
     return result;
   }
 
-  private isTokenResolvable(token: Token): boolean {
-    if (
-      token.id === undefined ||
-      token.setId === undefined ||
-      token.path === undefined
-    ) {
-      return false;
-    }
-    const location = this.source.getTokenLocation(token.id);
-    if (location.kind !== 'Found') return false;
-    const path = this.source.getTokenAtPath(token.setId, token.path);
-    return path.kind === 'Found' && path.tokenId === token.id;
-  }
-
   private buildResolutionValues(
     statusForSet: (setId: string) => TokenSetStatus,
     excludePreviewOwner?: TokenPreviewOwner,
     additionalSetIds: readonly string[] = [],
     previewSelection?: TokenPreviewSelection,
   ): {
-    flatContext: ReadonlyMap<string, Token>;
-    enabledPaths: ReadonlySet<string>;
+    flatContext: FlatContext;
+    enabledPaths: EnabledPaths;
     setStatuses: ReadonlyMap<string, TokenSetStatus>;
   } {
-    let context = emptyPersistentOrderedMap<string, Token>();
-    let enabled = PersistentOrderedSet.empty<string>();
+    const cascades = new Map<string, PathCascade>();
     let setStatuses = emptyPersistentOrderedMap<string, TokenSetStatus>();
-    for (const setId of this.source.getSetOrder()) {
+    const enabledSets = new Set<string>();
+    for (const [setIndex, setId] of this.source.getSetOrder().entries()) {
       const status = statusForSet(setId);
       setStatuses = setStatuses.withEntry(setId, status);
       if (status === 'disabled') continue;
+      if (status === 'enabled') enabledSets.add(setId);
       const set = this.source.getSetState(setId);
       if (!set) continue;
       for (const [path, tokens] of this.getEffectiveTokensByPath(
@@ -527,26 +536,26 @@ export class ResolutionCache {
         excludePreviewOwner,
         previewSelection,
       )) {
-        if (tokens.length !== 1) {
-          context = context.without(path);
-          enabled = enabled.without(path);
-          continue;
-        }
-        context = context.withEntry(path, tokens[0]!);
-        enabled =
-          status === 'enabled'
-            ? enabled.withValue(path)
-            : enabled.without(path);
+        let cascade = cascades.get(path);
+        if (!cascade) cascades.set(path, (cascade = new PathCascade()));
+        cascade.apply(set, setIndex, tokens.length === 1 ? tokens[0]! : null);
       }
     }
+    const entries: FlatContextEntry[] = [];
+    for (const [path, cascade] of cascades) {
+      const entry = cascade.entryAt(path);
+      if (entry) entries.push(entry);
+    }
+    entries.sort((left, right) => left.position - right.position);
+    const flatContext = PersistentPositionedMap.from(entries);
     for (const setId of additionalSetIds) {
       if (!setStatuses.has(setId)) {
         setStatuses = setStatuses.withEntry(setId, statusForSet(setId));
       }
     }
     return deepFreeze({
-      flatContext: context,
-      enabledPaths: enabled,
+      flatContext,
+      enabledPaths: EnabledPaths.of(flatContext, enabledSets),
       setStatuses,
     });
   }
@@ -588,6 +597,38 @@ export class ResolutionCache {
     const set = this.source.getSetState(setId);
     if (!set) return [];
     return this.getEffectiveTokensByPath(set).get(path) ?? [];
+  }
+}
+
+/**
+ * What the Sets, applied in cascade order, leave at one path: the last Token,
+ * in the place of the first since a conflict cleared the path.
+ */
+class PathCascade {
+  private winner: MaterializedToken | null = null;
+  private position = 0;
+
+  /** The next Set's Token at the path; null when several conflict there. */
+  apply(
+    set: ResolutionSetState,
+    setIndex: number,
+    token: MaterializedToken | null,
+  ): void {
+    if (!token) {
+      this.winner = null;
+      return;
+    }
+    if (!this.winner)
+      this.position = crossSetPosition(
+        setIndex,
+        set.tokens.positionOf(token.id)!,
+      );
+    this.winner = token;
+  }
+
+  entryAt(key: string): FlatContextEntry | null {
+    const { winner: value, position } = this;
+    return value && { key, value, position };
   }
 }
 
