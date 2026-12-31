@@ -445,12 +445,12 @@ pub(super) fn shown_with_ancestors(pool: &crate::scene::shapes_pool::ShapesPool,
 }
 
 /// Cancelling private metatile pixels must return its consumed tile work to
-/// the canonical dirty grid, even when old current-factor textures still exist.
+/// the queue it came from, even when old current-factor textures still exist.
 pub(super) fn cancel_inflight_metatile(state: &mut RenderState) {
     if let Some(job) = state.inflight_metatile.take() {
-        for tile in job.batch().tiles() {
-            mark_bake_tile_dirty(&mut state.rebake_tiles, tile, job.bake_factor());
-        }
+        debug_assert_eq!(state.pending_factor, job.bake_factor());
+        let pending = state.pending.get_or_insert_default();
+        pending.give_back(job.batch());
     }
 }
 

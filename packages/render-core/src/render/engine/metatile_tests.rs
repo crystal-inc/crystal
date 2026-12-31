@@ -1818,6 +1818,41 @@ fn private_metatile_is_not_scheduled_again_while_its_pixels_are_missing() {
     assert_eq!(scheduled, vec![edited]);
 }
 
+/// A group that is half painted when the scale or the budget changes is painted anew.
+/// It holds what an edit changed, and goes on coming first for that.
+#[test]
+fn a_cancelled_metatile_keeps_the_place_of_its_edit() {
+    for scale in [1.0, 2.2] {
+        let Some((mut state, _)) = seeded_production_state() else {
+            eprintln!("SKIP: no Metal device");
+            return;
+        };
+        let clock = crate::render::InstantClock::default();
+        state.render(1_000.0, &clock);
+        let batch = state.inflight_metatile.as_ref().expect("first slice");
+        let batch = batch.batch();
+        assert_eq!(batch.len(), 4);
+        state.claim_resource_budget(11).unwrap();
+        let smaller_cap = state.budget.cap_bytes() / 2;
+        if scale == 1.0 {
+            state.apply_resource_budget(11, 1, smaller_cap).unwrap();
+        }
+        state.set_viewport(0.0, 0.0, scale, 1024.0, 1024.0, 1.0);
+        state.render(0.0, &clock);
+        let next = state.inflight_metatile.as_ref().map(|job| job.batch());
+        for tile in TILES {
+            let painted = scale != 1.0 && state.bake_factors.get(&tile) == Some(&scale);
+            let started =
+                next.is_some_and(|next| next.is_edited() && next.tiles().any(|t| t == tile));
+            let mut waiting = state.pending.iter().flat_map(|pending| pending.edited());
+            assert!(
+                painted || started || waiting.any(|t| t == tile),
+                "{tile:?} at {scale}"
+            );
+        }
+    }
+}
+
 #[test]
 fn production_metatile_keeps_old_tiles_until_all_effect_slices_finish() {
     let Some((mut state, before)) = seeded_production_state() else {

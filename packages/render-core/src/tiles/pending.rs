@@ -62,6 +62,7 @@ pub struct TileBatch {
     origin: Tile,
     width: u8,
     height: u8,
+    edited: bool,
 }
 
 impl TileBatch {
@@ -79,6 +80,12 @@ impl TileBatch {
 
     pub fn is_empty(&self) -> bool {
         self.width == 0 || self.height == 0
+    }
+
+    /// Whether an edit changed one of its tiles.
+    #[cfg(test)]
+    pub(crate) fn is_edited(&self) -> bool {
+        self.edited
     }
 
     pub fn tiles(&self) -> impl Iterator<Item = Tile> + '_ {
@@ -203,6 +210,7 @@ fn classify(
 /// `visible ∪ interest`, and sorts the rest by `(priority class, Chebyshev
 /// distance from center, stable within-ring tiebreak)`. The result is fully
 /// deterministic: no `HashSet` iteration order leaks into the output.
+#[derive(Default)]
 pub struct PendingTiles {
     /// Tiles in scheduled order; `next()` pops from the front.
     ordered: std::collections::VecDeque<ScheduledTile>,
@@ -316,23 +324,38 @@ impl PendingTiles {
                     origin: anchor.tile,
                     width: 1,
                     height: 1,
+                    edited: anchor.edited,
                 });
             };
             remove.push(index);
         }
         remove.sort_unstable_by(|a, b| b.cmp(a));
+        let mut edited = anchor.edited;
         for index in remove {
-            self.ordered.remove(index);
+            edited |= self.ordered.remove(index).is_some_and(|entry| entry.edited);
         }
         Some(TileBatch {
             origin,
             width: 2,
             height: 2,
+            edited,
         })
     }
 
     pub fn batches(&mut self) -> PendingTileBatches<'_> {
         PendingTileBatches { pending: self }
+    }
+
+    /// Take back a batch that was not painted to its end. The next frame orders what is
+    /// left here anew, so where in the line it stands does not matter.
+    pub(crate) fn give_back(&mut self, batch: TileBatch) {
+        let entry = |tile| ScheduledTile {
+            tile,
+            priority: TilePriority::VisibleCached,
+            edited: batch.edited,
+            cached: true,
+        };
+        self.ordered.extend(batch.tiles().map(entry));
     }
 
     /// All visible priorities precede prefetch, including after a batch pop.
