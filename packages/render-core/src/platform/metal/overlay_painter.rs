@@ -34,6 +34,9 @@ const CACHE_BYTES: usize = 8 << 20;
 const GLYPH_BYTES: usize = 1 << 20;
 /// How long a mask of another size waits to be used again.
 pub(super) const MASK_KEPT: Duration = Duration::from_millis(100);
+/// How long the mask in use stays once nothing moves, as long as the scratch of the
+/// renderer does. A mask with room to grow holds as much memory as five pictures.
+pub(super) const MASK_AT_REST: Duration = Duration::from_secs(5);
 
 /// The camera under which `overlay` lies on its scene as `projection` moves it.
 fn moved_viewport(overlay: &Overlay, [scale, x, y]: [f32; 3]) -> Viewport {
@@ -148,7 +151,7 @@ impl OverlayPainter {
         self.skia.resource_cache_limit() > CACHE_BYTES
     }
 
-    fn release_mask(&mut self) {
+    pub(super) fn release_mask(&mut self) {
         self.coverage.clear();
         self.skia.set_resource_cache_limit(CACHE_BYTES);
     }

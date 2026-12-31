@@ -30,7 +30,7 @@ use crate::render::overlay::Overlay;
 use crate::render::{BackgroundState, RenderState};
 
 use super::output_pace::{fastest_display_ms, OutputPace};
-use super::overlay_painter::{OverlayPainter, MASK_KEPT};
+use super::overlay_painter::{OverlayPainter, MASK_AT_REST, MASK_KEPT};
 use super::{encode_copy, present_observed, zoom_overview::ZoomOverview, SendLayer};
 
 // While the display's rhythm is unknown (nothing was shown for a while), leave
@@ -1361,8 +1361,8 @@ impl Waiting {
 
 fn run(shared: Arc<Shared>, presentation: &Presentation) {
     let mut waiting = Waiting::default();
-    // Pictures were shown since the painter last put away what it no longer needs.
-    let mut untidy = false;
+    // What the painter puts away once nothing was shown for a while.
+    let mut put_away: Option<(Duration, fn(&mut OverlayPainter))> = None;
     let device = presentation.queue.device();
     while !shared.stopped.load(Ordering::Acquire) {
         let retired = {
@@ -1376,15 +1376,16 @@ fn run(shared: Arc<Shared>, presentation: &Presentation) {
         let pipeline = shared.pipeline.get().and_then(Option::as_deref);
         let Some(candidate) = shared.candidate(pipeline.is_some()) else {
             waiting.restart();
-            if !untidy {
+            let Some((after, put)) = put_away else {
                 thread::park();
                 continue;
-            }
+            };
             let idle = Instant::now();
-            thread::park_timeout(MASK_KEPT);
-            if idle.elapsed() >= MASK_KEPT {
-                autoreleasepool(|_| shared.with_painter(OverlayPainter::tidy));
-                untidy = false;
+            thread::park_timeout(after);
+            if idle.elapsed() >= after {
+                autoreleasepool(|_| shared.with_painter(put));
+                put_away =
+                    (after == MASK_KEPT).then_some((MASK_AT_REST, OverlayPainter::release_mask));
             }
             continue;
         };
@@ -1419,7 +1420,7 @@ fn run(shared: Arc<Shared>, presentation: &Presentation) {
         }) {
             PresentResult::Submitted => {
                 waiting.restart();
-                untidy = true;
+                put_away = Some((MASK_KEPT, OverlayPainter::tidy));
             }
             PresentResult::Superseded => continue,
             PresentResult::Unavailable => thread::park_timeout(FRESH_FRAME_HEAD_START),
@@ -2249,6 +2250,16 @@ mod tests {
             stage.moved(&frame, x, 0.8);
             assert_eq!(stage.painter.keeps_masks(), kept);
         }
+
+        // One given back at rest is painted again for the next picture.
+        stage.state.set_chrome_for_test(several_selected());
+        stage.paint(0., 0.8);
+        let frame = stage.frame(0., 0.8);
+        let before = stage.moved(&frame, 0., 0.8);
+        stage.painter.release_mask();
+        assert!(!stage.painter.keeps_masks());
+        assert!(before == stage.moved(&frame, 0., 0.8));
+        assert!(stage.painter.keeps_masks());
     }
 
     /// Scene and overlay belong to two contexts, but to one budget.

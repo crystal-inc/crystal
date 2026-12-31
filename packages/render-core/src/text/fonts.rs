@@ -441,10 +441,15 @@ impl FontStore {
     }
 
     /// A store that only paints chrome labels, which are set in the bundled Inter.
+    /// All canvases share one copy of it: the caches of Skia and Core Text keep a
+    /// font that was once used, also when its canvas is gone.
     #[cfg(all(feature = "metal", target_os = "macos"))]
     pub(crate) fn for_labels() -> Self {
+        static INTER: std::sync::OnceLock<Option<Typeface>> = std::sync::OnceLock::new();
         let mut store = Self::new();
-        store.inter_typeface = store.decoder.new_from_bytes(BUNDLED_INTER, None);
+        store.inter_typeface = INTER
+            .get_or_init(|| store.decoder.new_from_bytes(BUNDLED_INTER, None))
+            .clone();
         store
     }
 

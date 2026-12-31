@@ -238,3 +238,34 @@ fn reopening_after_idle_disposal_reproduces_the_retained_scene() {
     settle(&mut state);
     assert!(retained == state.sample_pixels(0, 0, 1024, 768));
 }
+
+/// Also when the canvas holds no more than an ordinary one may: a movement that
+/// needed less memory must not keep more of it than one that needed a lot.
+#[test]
+fn a_rest_gives_back_scratch_of_any_size() {
+    use skia_safe::gpu::{surfaces, Budgeted, SurfaceOrigin};
+    let mut state = fixture();
+    settle(&mut state);
+    let info = skia_safe::ImageInfo::new_n32_premul((1024, 1024), None);
+    let mut scratch: Vec<_> = (0..40)
+        .map(|_| {
+            let origin = SurfaceOrigin::TopLeft;
+            let ctx = &mut state.ctx;
+            surfaces::render_target(ctx, Budgeted::Yes, &info, None, origin, None, false, None)
+                .unwrap()
+        })
+        .collect();
+    // Skia makes the texture of a surface once something is drawn.
+    for surface in &mut scratch {
+        surface.canvas().clear(skia_safe::Color::RED);
+    }
+    state.ctx.flush_submit_and_sync_cpu().unwrap();
+    drop(scratch);
+    let held = |state: &RenderState| state.ctx.resource_cache_usage().resource_bytes;
+    let before = held(&state);
+    assert!(before < crate::budget::VramBudget::desktop().skia_cache_limit_bytes());
+    assert!(state.may_have_excess_scratch());
+    while state.trim_idle_cache_step() {}
+    assert!(held(&state) + (100 << 20) < before);
+    assert!(!state.may_have_excess_scratch());
+}
