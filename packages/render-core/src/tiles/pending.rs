@@ -274,9 +274,10 @@ impl PendingTiles {
 
     /// Pop the next raster unit. A complete aligned 2×2 block is coalesced only
     /// when all four tiles are pending in the same priority class; otherwise the
-    /// head tile remains a one-tile batch. An edited or blank tile takes the rest of its
-    /// block along if that is visible too: painted alone, it would leave the others to be
-    /// painted one by one, and the view would be sharp later. This is one deterministic
+    /// head tile remains a one-tile batch. A blank tile takes the rest of its block along
+    /// if that is visible too, an edited one if it is also as far (all cached, or none):
+    /// painted alone, it would leave the others to be painted one by one, and the view
+    /// would be sharp later. This is one deterministic
     /// algorithm for every scene size and never manufactures work for a clean tile.
     pub fn next_batch(&mut self) -> Option<TileBatch> {
         let anchor = self.ordered.pop_front()?;
