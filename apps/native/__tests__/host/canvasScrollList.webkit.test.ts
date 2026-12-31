@@ -128,6 +128,42 @@ for (const scale of [0.73, 1, 1.52])
     }
   });
 
+/** Waits for the list to come to rest and says where the page has it. */
+const atRest = () =>
+  list().evaluate(
+    (element) =>
+      new Promise<number>((done) => {
+        let last = -1;
+        let still = 0;
+        const look = () => {
+          still = element.scrollTop === last ? still + 1 : 0;
+          last = element.scrollTop;
+          if (still < 12) requestAnimationFrame(look);
+          else done(last);
+        };
+        requestAnimationFrame(look);
+      }),
+  );
+
+it('has the list where it is drawn after a zoom on its way, so that a click meets the row it aims at', async () => {
+  await page.mouse.move(600, 370);
+  const leaps: number[] = [];
+  for (let turn = 0; turn < 24; turn++) {
+    await zoomTo(1);
+    await scrollTo(0);
+    await list().getByRole('checkbox').first().focus();
+    await page.keyboard.press('PageDown');
+    await page.waitForTimeout(5 * turn);
+    await zoomTo(1.27);
+    const before = await atRest();
+    // WebKit answers the wheel from where it draws the list: had the page it elsewhere, it leaps.
+    await page.mouse.wheel(0, 1);
+    await expect.poll(scrolledTo).not.toBe(before);
+    leaps.push((await scrolledTo()) - before);
+  }
+  expect(leaps).toEqual(leaps.map(() => 1));
+}, 60_000);
+
 it('loses no wheel movement to changes on the way', async () => {
   await zoomTo(1.52);
   await scrollTo(0);
