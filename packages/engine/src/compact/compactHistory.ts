@@ -21,10 +21,11 @@
 import {
   decodeBase64,
   ENTITY_KINDS,
-  readPlacement,
-  SYS_PLACEMENT,
+  OWNER_RULES,
+  ownerOf,
   SYS_TOMBSTONE,
   type EntityKind,
+  type EntityRef,
   type JsonValue,
 } from '@repo/document-ops';
 import {
@@ -307,6 +308,14 @@ export function attachCompactHistoryRecorder(
   });
 }
 
+/** The owner that `value`, a `kind`'s owner reference, names. */
+const ownerNamedBy = (kind: EntityKind, value: unknown): EntityRef | null =>
+  ownerOf(
+    { exists: () => true, get: () => value as JsonValue | undefined },
+    kind,
+    '',
+  );
+
 /** Inverts recorded steps on a compact document. */
 export class CompactHistoryTarget implements HistoryTarget {
   private readonly store: CompactDocument;
@@ -315,24 +324,40 @@ export class CompactHistoryTarget implements HistoryTarget {
     this.store = store;
   }
 
-  /** Placements under an entity a later restore in the same inversion
+  /** Owner references to an entity a later restore in the same inversion
    * brings back (see {@link writeProperty}). */
   private deferred: (() => void)[] | null = null;
+
+  /** Token Sets this inversion removes, tombstoned once every token has left
+   * them: the server refuses to move a token out of a deleted Set. */
+  private removedSets = new Set<string>();
 
   transact(origin: object, fn: () => void): void {
     this.store.transact(origin, () => {
       const outer = this.deferred;
+      const outerRemovedSets = this.removedSets;
       const deferred: (() => void)[] = [];
+      const removedSets = new Set<string>();
       this.deferred = deferred;
+      this.removedSets = removedSets;
       try {
         fn();
       } finally {
         this.deferred = outer;
+        this.removedSets = outerRemovedSets;
         // History batches restores until the end of the inversion; a parent
         // restored there must be live before anything is placed under it.
         for (const write of deferred) write();
+        for (const id of removedSets) this.store.tombstone('tokenSet', id);
       }
     });
+  }
+
+  private isLive(kind: EntityKind, id: string): boolean {
+    return (
+      this.store.isLive(kind, id) &&
+      !(kind === 'tokenSet' && this.removedSets.has(id))
+    );
   }
 
   private row(
@@ -347,7 +372,7 @@ export class CompactHistoryTarget implements HistoryTarget {
     if (
       !entity ||
       entity.type === 'body' ||
-      !this.store.isLive(entity.kind, entity.id)
+      !this.isLive(entity.kind, entity.id)
     )
       return UNRESOLVED;
     if (entity.type === 'row') {
@@ -366,7 +391,7 @@ export class CompactHistoryTarget implements HistoryTarget {
     if (
       !entity ||
       entity.type === 'body' ||
-      !this.store.isLive(entity.kind, entity.id)
+      !this.isLive(entity.kind, entity.id)
     )
       return;
     if (entity.type === 'row') {
@@ -382,7 +407,7 @@ export class CompactHistoryTarget implements HistoryTarget {
       return;
     }
     const write = () => {
-      if (this.store.isLive(entity.kind, entity.id))
+      if (this.isLive(entity.kind, entity.id))
         this.store.set(
           entity.kind,
           entity.id,
@@ -390,19 +415,22 @@ export class CompactHistoryTarget implements HistoryTarget {
           value === ABSENT ? undefined : (value as JsonValue),
         );
     };
-    if (key === SYS_PLACEMENT && this.deferred && this.ownerDeleted(value))
+    if (
+      key === OWNER_RULES[entity.kind]?.key &&
+      this.deferred &&
+      this.ownerDeleted(entity.kind, value)
+    )
       this.deferred.push(write);
     else write();
   }
 
-  /** Does a placement value name an owner that exists but is deleted now? */
-  private ownerDeleted(value: HistoryValue): boolean {
-    const placement = readPlacement(value as JsonValue);
-    if (!placement || placement.parentId === null) return false;
-    const kind = placement.parentKind ?? 'node';
+  /** Does an owner reference name an owner that exists but is deleted now? */
+  private ownerDeleted(kind: EntityKind, value: HistoryValue): boolean {
+    const owner = ownerNamedBy(kind, value);
     return (
-      this.store.exists(kind, placement.parentId) &&
-      !this.store.isLive(kind, placement.parentId)
+      owner !== null &&
+      this.store.exists(owner.kind, owner.id) &&
+      !this.isLive(owner.kind, owner.id)
     );
   }
 
@@ -410,7 +438,7 @@ export class CompactHistoryTarget implements HistoryTarget {
     const entity = entityOf(path);
     if (!entity || entity.type === 'body') return UNRESOLVED;
     if (entity.type === 'row') {
-      if (!this.store.isLive(entity.kind, entity.id)) return UNRESOLVED;
+      if (!this.isLive(entity.kind, entity.id)) return UNRESOLVED;
       return this.row(entity) === undefined
         ? null
         : asInstance({
@@ -421,7 +449,7 @@ export class CompactHistoryTarget implements HistoryTarget {
             snapshot: null,
           });
     }
-    if (!this.store.isLive(entity.kind, entity.id)) return null;
+    if (!this.isLive(entity.kind, entity.id)) return null;
     return asInstance({
       kind: entity.kind,
       id: entity.id,
@@ -446,11 +474,12 @@ export class CompactHistoryTarget implements HistoryTarget {
     if (
       !entity ||
       entity.type === 'body' ||
-      !this.store.isLive(entity.kind, entity.id)
+      !this.isLive(entity.kind, entity.id)
     )
       return;
     if (entity.type === 'row')
       this.store.set(entity.kind, entity.id, entity.row, undefined);
+    else if (entity.kind === 'tokenSet') this.removedSets.add(entity.id);
     else this.store.tombstone(entity.kind, entity.id);
   }
 
@@ -480,21 +509,22 @@ export class CompactHistoryTarget implements HistoryTarget {
         changed = true;
         continue;
       }
+      if (entity.kind === 'tokenSet' && this.removedSets.delete(entity.id))
+        this.store.tombstone(entity.kind, entity.id);
       if (this.store.isLive(entity.kind, entity.id)) continue;
       const snapshot = recorded.snapshot as ReadonlyMap<
         string,
         JsonValue
       > | null;
       // Relocate first, while still deleted (see `CompactSceneGraph.recreate`).
-      const placement = snapshot?.get(SYS_PLACEMENT);
+      const ownerKey = OWNER_RULES[entity.kind]?.key;
+      const owner = ownerKey && snapshot?.get(ownerKey);
       if (
-        placement !== undefined &&
-        !jsonEqual(
-          placement,
-          this.store.get(entity.kind, entity.id, SYS_PLACEMENT),
-        )
+        ownerKey &&
+        owner !== undefined &&
+        !jsonEqual(owner, this.store.get(entity.kind, entity.id, ownerKey))
       )
-        this.store.set(entity.kind, entity.id, SYS_PLACEMENT, placement);
+        this.store.set(entity.kind, entity.id, ownerKey, owner);
       this.store.untombstone(entity.kind, entity.id);
       this.store.adoptIncarnation(entity.kind, entity.id, recorded.incarnation);
       changed = true;
@@ -555,15 +585,15 @@ function parentsFirst(restores: readonly InstanceRestore[]): InstanceRestore[] {
   const byKey = new Map<string, InstanceRestore>();
   for (const restore of restores)
     byKey.set(restore.entity.join('\u0001'), restore);
-  const ownerOf = (restore: InstanceRestore): string | null => {
+  const ownerKeyOf = (restore: InstanceRestore): string | null => {
     const instance = restore.instance as CompactInstance;
     if (restore.entity.length !== 2)
       return `${restore.entity[0]}\u0001${restore.entity[1]}`;
     const snapshot =
       instance.snapshot instanceof Map ? instance.snapshot : null;
-    const placement = readPlacement(snapshot?.get(SYS_PLACEMENT));
-    if (!placement || placement.parentId === null) return null;
-    return `${placement.parentKind ?? instance.kind}\u0001${placement.parentId}`;
+    const rule = OWNER_RULES[instance.kind];
+    const owner = rule && ownerNamedBy(instance.kind, snapshot?.get(rule.key));
+    return owner && `${owner.kind}\u0001${owner.id}`;
   };
   const ordered: InstanceRestore[] = [];
   const placed = new Set<string>();
@@ -571,7 +601,7 @@ function parentsFirst(restores: readonly InstanceRestore[]): InstanceRestore[] {
     const key = restore.entity.join('\u0001');
     if (placed.has(key)) return;
     placed.add(key);
-    const owner = ownerOf(restore);
+    const owner = ownerKeyOf(restore);
     const parent = owner === null ? undefined : byKey.get(owner);
     if (parent && depth < restores.length) visit(parent, depth + 1);
     ordered.push(restore);

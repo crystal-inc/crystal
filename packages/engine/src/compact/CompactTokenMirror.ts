@@ -28,7 +28,7 @@
  */
 import * as Y from 'yjs';
 import type { EntityKind, JsonValue } from '@repo/document-ops';
-import { SYS_TOMBSTONE } from '@repo/document-ops';
+import { SYS_TOMBSTONE, TOKEN_SET_ID } from '@repo/document-ops';
 import { TokenStore } from '../tokens/TokenStore';
 import { SET_TOKENS, SYS_ID, TOKENS_ROOT } from '../tokens/keys';
 import { jsonEqual } from '../utils/equality';
@@ -217,7 +217,11 @@ export class CompactTokenMirror {
   // --- mirror → compact ------------------------------------------------------
 
   private forward(transaction: Y.Transaction): void {
+    // The server takes a token only into a live Set and out of a live Set, so
+    // Sets are written before every token and removed after them.
+    const setWrites: (() => void)[] = [];
     const writes: (() => void)[] = [];
+    const setRemovals: (() => void)[] = [];
     const records = new Map<
       string,
       { kind: RecordKind; id: string; keys: Set<string> }
@@ -228,7 +232,9 @@ export class CompactTokenMirror {
         for (const id of keys) {
           if (id === null) continue;
           const record = this.roots[rootKind].get(id);
-          writes.push(() => this.forwardRecord(rootKind, id, record, null));
+          const phase =
+            rootKind !== 'tokenSet' ? writes : record ? setWrites : setRemovals;
+          phase.push(() => this.forwardRecord(rootKind, id, record, null));
         }
         return;
       }
@@ -254,11 +260,12 @@ export class CompactTokenMirror {
       writes.push(() =>
         this.forwardRecord(kind, id, this.roots[kind].get(id), keys),
       );
-    if (writes.length === 0) return;
+    const ordered = [...setWrites, ...writes, ...setRemovals];
+    if (ordered.length === 0) return;
     this.forwarding = true;
     try {
       this.store.transact(transaction.origin, () => {
-        for (const write of writes) write();
+        for (const write of ordered) write();
       });
     } finally {
       this.forwarding = false;
@@ -288,7 +295,14 @@ export class CompactTokenMirror {
       store.create(kind as EntityKind, id, props);
       return;
     }
-    if (!store.isLive(kind, id)) store.untombstone(kind, id, true);
+    if (!store.isLive(kind, id)) {
+      // Into its Set first, while still deleted: the Set it left may be
+      // deleted, and the server restores a token only under a live one.
+      const setId = props[TOKEN_SET_ID];
+      if (kind === 'token' && store.get(kind, id, TOKEN_SET_ID) !== setId)
+        store.set(kind, id, TOKEN_SET_ID, setId);
+      store.untombstone(kind, id, true);
+    }
     const scope =
       keys ?? new Set([...Object.keys(props), ...this.keysOf(kind, id)]);
     for (const key of scope) {
