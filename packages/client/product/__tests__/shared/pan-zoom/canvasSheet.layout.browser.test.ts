@@ -248,6 +248,21 @@ it('keeps the row under the pointer there through a pinch, however far the list 
   expect(scroller().scrollTop).toBe(333);
 });
 
+it('leaves the list where it is painted until the next frame, so that a press meets the row it aims at', async () => {
+  const content = { rows: 10 };
+  await show(content);
+  await zoomTo(1.3);
+  const painted = boxes(scroller());
+  // A pan and a zoom, both before the browser gets to paint.
+  fireEvent.wheel(canvas(), { deltaX: 40, deltaY: 30 });
+  fireEvent.wheel(canvas(), { ctrlKey: true, deltaY: -200, clientX: 431 });
+  await Promise.resolve();
+  expect(view().scale).toBeGreaterThan(1.8);
+  expect(boxes(scroller())).toEqual(painted);
+  await settled();
+  await expectInPlace(content);
+});
+
 it('keeps a scroll of 1 px, and no rounding, through later zooms', async () => {
   await show({ rows: 20 });
   scroller().scrollTop = 79;

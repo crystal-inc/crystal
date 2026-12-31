@@ -43,10 +43,12 @@ afterAll(() => browser?.close());
 
 const list = () => page.getByRole('group', { name: 'Apps' });
 
-/** Zooms about a client point, as a pinch does. */
-const zoomTo = (scale: number, clientY = 370) =>
+/** Zooms about a client point, as a pinch does, on a page first kept busy for `busy` ms. */
+const zoomTo = (scale: number, clientY = 370, busy = 0) =>
   page.evaluate(
-    async ([to, y]) => {
+    async ([to, y, busyFor]) => {
+      const until = performance.now() + busyFor;
+      while (performance.now() < until);
       const sheet = document.querySelector<HTMLElement>('[data-canvas-sheet]')!;
       const from = Number(sheet.style.getPropertyValue('--canvas-scale'));
       document.querySelector('[data-canvas]')!.dispatchEvent(
@@ -63,7 +65,7 @@ const zoomTo = (scale: number, clientY = 370) =>
         requestAnimationFrame(() => requestAnimationFrame(done)),
       );
     },
-    [scale, clientY] as const,
+    [scale, clientY, busy] as const,
   );
 const scrollTo = (top: number) =>
   list().evaluate(async (element, to) => {
@@ -148,13 +150,14 @@ const atRest = () =>
 it('has the list where it is drawn after a zoom on its way, so that a click meets the row it aims at', async () => {
   await page.mouse.move(600, 370);
   const leaps: number[] = [];
-  for (let turn = 0; turn < 24; turn++) {
+  for (let turn = 0; turn < 8; turn++) {
     await zoomTo(1);
     await scrollTo(0);
     await list().getByRole('checkbox').first().focus();
     await page.keyboard.press('PageDown');
-    await page.waitForTimeout(5 * turn);
-    await zoomTo(1.27);
+    await page.waitForTimeout(10 * turn);
+    // WebKit scrolls on while the page is busy, so the page is behind it then.
+    await zoomTo(1.27, 370, 50);
     const before = await atRest();
     // WebKit answers the wheel from where it draws the list: had the page it elsewhere, it leaps.
     await page.mouse.wheel(0, 1);
@@ -162,7 +165,7 @@ it('has the list where it is drawn after a zoom on its way, so that a click meet
     leaps.push((await scrolledTo()) - before);
   }
   expect(leaps).toEqual(leaps.map(() => 1));
-}, 60_000);
+});
 
 it('loses no wheel movement to changes on the way', async () => {
   await zoomTo(1.52);

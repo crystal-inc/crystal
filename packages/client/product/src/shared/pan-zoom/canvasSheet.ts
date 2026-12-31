@@ -20,6 +20,12 @@ function piecesBeside(list: Element, sheet: Element): Set<HTMLElement> {
   return pieces;
 }
 
+/** Gives `list` a copy of the sheet's view, its own until the next one. */
+function showView(list: HTMLElement, sheet: HTMLElement) {
+  for (const name of ['--canvas-x', '--canvas-y', '--canvas-scale'])
+    list.style.setProperty(name, sheet.style.getPropertyValue(name));
+}
+
 /** How much of `box`'s width its scroll bar takes at 100%. */
 function scrollBarWidth(box: HTMLElement): number {
   const now = box.offsetWidth - box.clientWidth;
@@ -45,13 +51,15 @@ export function bindCanvasSheet(sheet: HTMLElement): () => void {
     const offset = scroll.scrollTop;
     scrolled = { top: offset / scale, scale, offset };
   };
-  /** Brings the list to the sheet's scale, with the same row at its top. */
-  const scaleList = () => {
+  /** Brings the list to the sheet's view, with the same row at its top. */
+  const moveList = () => {
+    if (!scroll) return;
     const scale = currentScale();
-    if (!scroll || scale === scrolled.scale) return;
-    takeScrolled();
+    const zoomed = scale !== scrolled.scale;
+    if (zoomed) takeScrolled();
+    showView(scroll, sheet);
+    if (!zoomed) return;
     const { top } = scrolled;
-    scroll.style.setProperty('--canvas-scale', `${scale}`);
     // Engines take whole px, and WebKit would cut the rest off.
     scroll.scrollTop = Math.round(top * scale);
     scrolled = { top, scale, offset: scroll.scrollTop };
@@ -102,7 +110,7 @@ export function bindCanvasSheet(sheet: HTMLElement): () => void {
       sizes.observe(rows);
       scroll = box;
       scrolled = { top: 0, scale: currentScale(), offset: 0 };
-      box.style.setProperty('--canvas-scale', `${scrolled.scale}`);
+      showView(box, sheet);
     }
     measure(list, box, rows);
     for (const piece of pieces) piece.setAttribute('data-canvas-piece', '');
@@ -114,11 +122,12 @@ export function bindCanvasSheet(sheet: HTMLElement): () => void {
   const contents = new MutationObserver(arrange);
   contents.observe(sheet, { childList: true, subtree: true });
   // WebKit scrolls apart from the page. Only while a frame is made does it wait, and does the page
-  // know where the list is. An offset set at another time throws a list on its way back.
+  // know where the list is. An offset set at another time throws a list on its way back. Until then
+  // the list stays whole where it is painted, so that a press meets the row it aims at.
   let frame = 0;
   const views = new MutationObserver(() => {
     cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(scaleList);
+    frame = requestAnimationFrame(moveList);
   });
   views.observe(sheet, { attributes: true, attributeFilter: ['style'] });
   sheet.addEventListener('scroll', takeScrolled, {
