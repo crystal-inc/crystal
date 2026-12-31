@@ -1361,8 +1361,8 @@ impl Waiting {
 
 fn run(shared: Arc<Shared>, presentation: &Presentation) {
     let mut waiting = Waiting::default();
-    // What the painter puts away once nothing was shown for a while.
-    let mut put_away: Option<(Duration, fn(&mut OverlayPainter))> = None;
+    // How long nothing may be shown until the painter puts away more of its masks.
+    let mut put_away = None;
     let device = presentation.queue.device();
     while !shared.stopped.load(Ordering::Acquire) {
         let retired = {
@@ -1376,16 +1376,20 @@ fn run(shared: Arc<Shared>, presentation: &Presentation) {
         let pipeline = shared.pipeline.get().and_then(Option::as_deref);
         let Some(candidate) = shared.candidate(pipeline.is_some()) else {
             waiting.restart();
-            let Some((after, put)) = put_away else {
+            let Some(after) = put_away else {
                 thread::park();
                 continue;
             };
             let idle = Instant::now();
             thread::park_timeout(after);
             if idle.elapsed() >= after {
+                let (put, next) = if after == MASK_KEPT {
+                    (OverlayPainter::tidy as fn(&mut _), Some(MASK_AT_REST))
+                } else {
+                    (OverlayPainter::release_mask as fn(&mut _), None)
+                };
                 autoreleasepool(|_| shared.with_painter(put));
-                put_away =
-                    (after == MASK_KEPT).then_some((MASK_AT_REST, OverlayPainter::release_mask));
+                put_away = next;
             }
             continue;
         };
@@ -1420,7 +1424,7 @@ fn run(shared: Arc<Shared>, presentation: &Presentation) {
         }) {
             PresentResult::Submitted => {
                 waiting.restart();
-                put_away = Some((MASK_KEPT, OverlayPainter::tidy));
+                put_away = Some(MASK_KEPT);
             }
             PresentResult::Superseded => continue,
             PresentResult::Unavailable => thread::park_timeout(FRESH_FRAME_HEAD_START),

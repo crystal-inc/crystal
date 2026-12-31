@@ -661,7 +661,7 @@ mod tests {
     }
 
     #[test]
-    fn a_four_pixel_strip_draws_even_when_the_coverage_samples_miss_it() {
+    fn a_four_pixel_strip_counts_as_blank_and_is_drawn() {
         let vp = Viewport {
             surface_w: 516.,
             surface_h: 512.,
@@ -680,13 +680,13 @@ mod tests {
         prepare(&mut state, true, visible, interest);
         retire_tile(&mut state, (1, 0), 1.);
         install_tile(&mut state, (0, 0), 1., None);
-        let sampled = super::super::tile_space::blank_visible(
+        let blank = super::super::tile_space::blank_visible(
             &visible,
             1.,
             &super::super::tile_space::screen_world_rect(&vp),
             |x, _| x < 512.,
         );
-        assert!(sampled.is_empty());
+        assert_eq!(blank, [(1, 0)].into());
         prepare(&mut state, false, visible, interest);
         state.screen.canvas().clear(Color::WHITE);
         draw_in_view(&mut state, &vp);
