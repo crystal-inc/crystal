@@ -136,6 +136,15 @@ impl VariantBounds {
         self.local.remove(&variant);
     }
 
+    pub(super) fn invalidate_occurrence(&mut self, variant: u32, owner: u32) {
+        if let Some(bounds) = self.local.get_mut(&variant) {
+            bounds.remove(&Some(owner));
+            if bounds.is_empty() {
+                self.local.remove(&variant);
+            }
+        }
+    }
+
     /// A fully decoded edit with unchanged instance ownership has a known
     /// reverse-use closure. Other edits use the scene-revision fallback.
     pub(super) fn advance_scene(

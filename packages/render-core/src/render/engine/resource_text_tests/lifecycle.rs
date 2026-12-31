@@ -694,3 +694,102 @@ fn growing_override_ink_keeps_pending_work_for_the_same_visible_instances() {
         }
     }
 }
+
+#[test]
+fn arriving_instance_owned_text_keeps_an_unrelated_occurrence_clean() {
+    fn scene() -> RenderState {
+        let mut state = fixture_state(2, false);
+        let mut label = state.pool.get(11).unwrap().clone();
+        let label_text = label.text.as_mut().unwrap();
+        label_text.auto_resize = crate::scene::paint_data::AutoResize::AutoBoth;
+        let label_text = label_text.clone();
+        state.pool.upsert(label);
+
+        for (id, x, value) in [
+            (
+                20,
+                350.,
+                "This instance has a caption that grows into the next tile",
+            ),
+            (21, 1536., "Independent caption"),
+        ] {
+            let mut instance = state.pool.get(id).unwrap().clone();
+            instance.x = x;
+            let mut text = label_text.clone();
+            text.paragraphs[0].spans[0].text = value.into();
+            instance.instance_overrides = Some(InstanceOverrides {
+                hash: u64::from(id),
+                records: vec![InstanceNodeOverride {
+                    source_id: 11,
+                    section_mask: crate::delta::generated_layout_v2::SECTION_BIT_TEXT,
+                    text: Some(text),
+                    ..Default::default()
+                }],
+            });
+            state.pool.upsert(instance);
+        }
+        tiles::reindex_grid(&mut state);
+        state
+    }
+
+    let mut state = scene();
+    let clock = InstantClock::new();
+    state.set_viewport(0., 0., 1., 2048., 128., 1.);
+    resource_needs::prepare_resource_needs(&mut state, &clock, f64::MAX);
+    assert!(state.resource_needs.complete);
+    assert_eq!(state.resource_needs.text.jobs.len(), 2);
+
+    // Pay the first observation of both owners, then finish only the first job.
+    resource_text::with_test_layout_limit(0, || {
+        resource_needs::layout_resource_text(&mut state, &clock, f64::MAX);
+    });
+    state.grid.take_dirty();
+    let initial = state.grid.tiles_of(20).unwrap();
+    let independent = state.grid.tiles_of(21).unwrap();
+    resource_text::with_test_layout_limit(1, || {
+        resource_needs::layout_resource_text(&mut state, &clock, f64::MAX);
+    });
+    assert_eq!(state.resource_needs.text.jobs.len(), 1);
+    let extended = state.grid.tiles_of(20).unwrap();
+    assert!(extended.max_col > initial.max_col);
+    let dirtied = state.grid.take_dirty();
+    assert!(dirtied
+        .iter()
+        .any(|&tile| extended.contains(tile) && !initial.contains(tile)));
+    assert!(dirtied.iter().all(|&tile| !independent.contains(tile)));
+    for tile in dirtied {
+        state.grid.mark_tile_dirty(tile);
+    }
+
+    let mut fresh = scene();
+    for x in [-350., -512., -1536.] {
+        for view in [&mut state, &mut fresh] {
+            view.set_viewport(x, 0., 1., 128., 128., 1.);
+            settle(view);
+        }
+        let pixels = state.sample_pixels(0, 0, 128, 128);
+        assert!(pixels.chunks_exact(4).any(|pixel| pixel != &pixels[..4]));
+        assert_eq!(pixels, fresh.sample_pixels(0, 0, 128, 128));
+    }
+}
+
+#[test]
+fn newly_indexed_grid_restarts_even_with_the_same_queued_text_roots() {
+    let mut state = fixture(2);
+    let clock = InstantClock::new();
+    resource_needs::prepare_resource_needs(&mut state, &clock, f64::MAX);
+    assert!(state.resource_needs.complete);
+    assert_eq!(state.resource_needs.text.jobs.len(), 2);
+
+    let old_grid = state.grid.membership_revision();
+    state.grid = crate::tiles::grid::TileGrid::new();
+    tiles::reindex_grid(&mut state);
+    assert!(state.grid.membership_changes_since(old_grid).is_none());
+    resource_text::with_test_discovery_limit(1, || {
+        resource_needs::prepare_resource_needs(&mut state, &clock, f64::MAX);
+    });
+    assert!(!state.resource_needs.complete);
+    assert!(state.resource_needs.text.jobs.is_empty());
+    settle(&mut state);
+    assert!(all_required_ready(&state));
+}

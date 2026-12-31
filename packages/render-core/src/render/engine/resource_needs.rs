@@ -1970,6 +1970,43 @@ pub(super) fn layout_resource_text(state: &mut RenderState, clock: &impl Clock, 
     }
     state.resource_needs = needs;
     if !dirty_roots.is_empty() {
-        invalidate_resource_roots(state, dirty_roots.into_iter().collect());
+        invalidate_effective_text_roots(state, dirty_roots);
+    }
+}
+
+fn invalidate_effective_text_roots(state: &mut RenderState, mut roots: HashSet<u32>) {
+    state.invalidate_paint_commands();
+    if state.resource_needs.failed
+        || state.direct_modifier_paint
+        || state.compositor_translation.is_some()
+    {
+        repaint_resource_roots(state, roots.into_iter().collect());
+        return;
+    }
+
+    let mut inline_roots = Vec::new();
+    roots.retain(|&id| {
+        // An instance-owned paragraph in an inline occurrence can use the
+        // occurrence's own bounds entry. Shared paragraphs and descendants
+        // of a source variant can also feed other copies.
+        if !state.resource_needs.text.uses_only_owned_text(id)
+            || !state.pool.owning_variants_of(id).is_empty()
+        {
+            return true;
+        }
+        let Some(variant) = super::snapshot_variants::variant_below_snapshot_threshold(state, id)
+        else {
+            return true;
+        };
+        state
+            .variant_bounds
+            .get_mut()
+            .invalidate_occurrence(variant, id);
+        inline_roots.push(id);
+        false
+    });
+    repaint_resource_roots(state, roots.into_iter().collect());
+    if !inline_roots.is_empty() {
+        super::tiles::update_subtrees_tiles(state, &inline_roots);
     }
 }
