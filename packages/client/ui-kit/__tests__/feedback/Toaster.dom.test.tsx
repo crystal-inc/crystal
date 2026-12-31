@@ -216,7 +216,6 @@ describe('<Toaster> + notify()', () => {
           text: 'Star on GitHub',
           icon: Star,
           iconWithText: true,
-          variant: 'highlight',
           action: () => undefined,
         },
       });
@@ -226,6 +225,21 @@ describe('<Toaster> + notify()', () => {
     });
     expect(button.textContent).toBe('Star on GitHub');
     expect(button.querySelector('svg')).not.toBeNull();
+  });
+
+  it('keeps an action label in the colour that reads on the primary button', async () => {
+    render(<Toaster />);
+    act(() => {
+      notify('Enjoying it?', {
+        durationMs: 0,
+        button: { text: 'Star on GitHub', action: () => undefined },
+      });
+    });
+    const button = await screen.findByRole('button', {
+      name: 'Star on GitHub',
+    });
+    expect(button.classList).toContain('[background:var(--app-active-bg)]');
+    expect(button.classList).toContain('text-[var(--app-active-fg)]');
   });
 
   it('closes through its text button when given one, and shows a title over the message', async () => {

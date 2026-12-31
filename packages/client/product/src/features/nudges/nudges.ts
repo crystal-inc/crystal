@@ -1,5 +1,5 @@
-import { Star, StarSolid } from '@repo/ui-kit/icons';
 import { getClientHost } from '@/platform';
+import { ButtonStar } from './ButtonStar';
 import type { NudgeDefinition } from './nudge.types';
 
 const HOUR = 60 * 60 * 1000;
@@ -29,11 +29,9 @@ export const NUDGES: readonly NudgeDefinition[] = [
     reminders: [2 * DAY, 30 * DAY],
     title: 'Enjoying Crystal?',
     messages: ['We build it open-source, and every star counts for us'],
-    medal: StarSolid,
     action: {
       text: 'Star on GitHub',
-      icon: Star,
-      variant: 'highlight',
+      icon: ButtonStar,
       run: () => openExternal(GITHUB_REPOSITORY_URL),
     },
   },

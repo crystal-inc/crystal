@@ -505,11 +505,6 @@
   --warning: #d97706;
   /* Full access, the same in both themes (owner decision 2026-12-12) */
   --agent-full-access: #fbbf24;
-  /* Highlight (a warm, filled invitation such as the GitHub star) */
-  --highlight: #fde68a;
-  --highlight-hover: #fcd34d;
-  --highlight-foreground: #0a0a0d;
-  --highlight-glow: rgb(202 138 4 / 0.3);
 
   /* Canvas */
   --canvas-dot: #d3d3d3;
@@ -566,6 +561,9 @@
   --app-active-shadow:
     inset 0 0 0 1px #131315, inset 0 1px 0 1px rgb(255 255 255 / 0.15),
     0 1px 2px rgb(0 0 0 / 0.08);
+  /* The yellow star on the primary button (the GitHub nudge) */
+  --star-top: #fbe7a1;
+  --star-bottom: #e3b341;
   --page-tab-hover-bg: color-mix(
     in srgb,
     var(--foreground) 4%,
@@ -808,11 +806,6 @@
   --success: #4ade80;
   /* Warning (degraded or blocked-but-recoverable states) */
   --warning: #fbbf24;
-  /* Highlight (a warm, filled invitation such as the GitHub star) */
-  --highlight: #fde68a;
-  --highlight-hover: #fef3c7;
-  --highlight-foreground: #0a0a0d;
-  --highlight-glow: rgb(0 0 0 / 0.4);
 
   /* Canvas */
   --canvas-dot: rgba(255, 255, 255, 0.22);
@@ -846,6 +839,9 @@
   --app-active-shadow:
     inset 0 0 0 1px #cbcbcb, inset 0 1px 0 1px #ffffff,
     0 1px 2px rgb(0 0 0 / 0.4);
+  /* Deeper than in light: the primary button is a light one here */
+  --star-top: #e0ab2e;
+  --star-bottom: #b97f06;
   --app-switch-track-off: #747474;
   --app-switch-thumb-off: #f4f4f4;
   --app-switch-thumb-on: #252525;
