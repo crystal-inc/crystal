@@ -80,7 +80,7 @@ for (const path of [
         shown,
       );
       for (const phrase of [
-        'with an AI agent built in.',
+        'agentic design editor.',
         'Design with an agent',
         'Free, unlimited MCP for your own agents',
       ])
