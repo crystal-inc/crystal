@@ -290,6 +290,8 @@ pub struct RenderState {
     last_render_scale: Option<f32>,
     /// What a zoom-out's new tiles are painted for in advance.
     zoom_speed: settle::ZoomSpeed,
+    /// Its tiles were painted for a scale it had not reached.
+    painted_ahead: bool,
     /// Live-scale motion sampled once per `render()` vs `last_render_scale`: the
     /// event-independent zoom settle (`SETTLE_FRAMES` ticks or the quiet time).
     zoom_motion: settle::MotionSettle,
@@ -774,6 +776,7 @@ impl RenderState {
             // the first render. A replacement BULK discards this baseline.
             last_render_scale: Some(viewport.scale),
             zoom_speed: Default::default(),
+            painted_ahead: false,
             zoom_motion: settle::MotionSettle::at_rest(),
             drawn_scale: Some(viewport.scale),
             scale_motion: settle::MotionSettle::at_rest(),

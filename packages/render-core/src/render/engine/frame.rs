@@ -832,11 +832,14 @@ impl RenderState {
         } else {
             retile_due_in_motion
         };
-        if (state.zoom_settled || stretch_over)
+        // An edit shows at once at the scale its tiles are painted for. Those painted
+        // ahead then cover sharper ones: paint for the view again if it is not there yet.
+        let changing = state.retained_prev.is_outdated();
+        let too_coarse = changing && state.painted_ahead && state.bake_scale < state.viewport.scale;
+        if (state.zoom_settled || stretch_over || too_coarse)
             && stale(state.viewport.scale, state.viewport.dpr, state.bake_scale)
         {
-            // Nor while the design changes: every tile then covers a sharper one at once.
-            let ahead = if state.zoom_settled || state.retained_prev.is_outdated() {
+            let ahead = if state.zoom_settled || changing {
                 1.0
             } else {
                 let reached = state.zoom_speed.factor_in(ZOOM_OUT_LEAD_MS);

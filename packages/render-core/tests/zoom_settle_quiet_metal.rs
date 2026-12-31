@@ -373,7 +373,8 @@ fn a_zoom_out_that_stops_short_stays_sharp() {
     assert!(stopped > settled * 0.7, "{stopped} of {settled}");
 }
 
-/// The finer ones only stay while they show the design as it is.
+/// The finer ones only stay while they show the design as it is. From then on tiles
+/// are painted for the view, not ahead of it.
 #[test]
 fn an_edit_during_a_zoom_out_shows_as_soon_as_it_is_painted() {
     use render_core::testing::delta::{header, write_remove};
@@ -389,9 +390,9 @@ fn an_edit_during_a_zoom_out_shows_as_soon_as_it_is_painted() {
         write_remove(&mut gone, id);
     }
     assert_eq!(state.apply_deltas(&gone), 0);
-    let ahead = hold(&mut state, &clock, scale, 4) as f32 / 1000.0;
-    assert!(ahead < scale * 0.7, "the zoom has not come to rest yet");
+    let baked = hold(&mut state, &clock, scale, 4) as f32 / 1000.0;
     assert_eq!(contrast(&mut state), 0.0);
+    assert!((baked - scale).abs() < 0.01, "{baked} for {scale}");
 }
 
 /// While the design changes, a coarser tile covers the sharper one as soon as it is

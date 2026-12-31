@@ -196,6 +196,7 @@ pub(super) fn start_retile(state: &mut RenderState, scale: f32) {
     // B3: clamp to the giant-tile floor so an extreme zoom-out bakes bounded-coverage
     // tiles (the blit stretches them down) instead of scene-spanning monsters.
     state.bake_scale = clamped_bake_scale(scale, state.viewport.dpr);
+    state.painted_ahead = scale < state.viewport.scale;
     state.baked_step = state.zoom_step;
     #[cfg(desktop_zoom_preview)]
     super::zoom_preview::restore(state);
