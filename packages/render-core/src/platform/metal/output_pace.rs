@@ -42,10 +42,9 @@ impl OutputPace {
 
     /// A moved picture handed over at `from` was seen at `at`.
     pub(super) fn answered(&mut self, from: f64, at: f64) {
-        if let Some(interval) = self.display.interval() {
-            let late = at - from >= 2. * interval;
-            self.late = if late { self.late.saturating_add(1) } else { 0 };
-        }
+        let interval = self.display.interval();
+        let late = interval.is_some_and(|interval| at - from >= 2. * interval);
+        self.late = if late { self.late.saturating_add(1) } else { 0 };
     }
 
     /// Pictures on their way at once that show one on every refresh. Two, and the

@@ -704,14 +704,15 @@ impl Shared {
             let painted = paint(painter);
             if painted.is_none() {
                 painter.release_resources();
+                // Another drawable cannot fix this picture. Let the renderer paint future
+                // overlays. Set under the lock that a discard clears it under.
+                self.overlay_failed.store(true, Ordering::Release);
             }
             Ok(painted)
         });
         if painted.transpose()?.flatten().is_some() {
             return Ok(());
         }
-        // Another drawable cannot fix this picture. Let the renderer paint future overlays.
-        self.overlay_failed.store(true, Ordering::Release);
         let failed = self
             .frames
             .lock()
@@ -939,9 +940,11 @@ impl CameraPresenter {
         // Metal commands keep their own texture references until completion.
         drop(retired);
         drop(snapshots);
-        self.shared.with_painter(OverlayPainter::release_resources);
-        // What it had no room for may fit now.
-        self.shared.overlay_failed.store(false, Ordering::Release);
+        self.shared.with_painter(|painter| {
+            painter.release_resources();
+            // What it had no room for may fit now.
+            self.shared.overlay_failed.store(false, Ordering::Release);
+        });
         self.shared.camera.wake();
     }
 
