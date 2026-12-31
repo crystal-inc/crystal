@@ -10,6 +10,10 @@
 
 import * as Y from 'yjs';
 import type { NodePlacement } from './nodePlacement';
+import {
+  readStoredLayoutGrids,
+  readStoredLayoutGridOverrides,
+} from './compatibility/layoutGrids/index';
 import type {
   AppearanceComponent,
   EndpointComponent,
@@ -22,7 +26,6 @@ import type {
   ExportSettingsComponent,
   FillComponent,
   ImageComponent,
-  LayoutGridComponent,
   NodeComponents,
   NodeType,
   PathComponent,
@@ -74,6 +77,7 @@ import {
   IMAGE_FIT,
   IMAGE_SRC,
   IMAGE_TILE_SCALE,
+  IMAGE_SCALING,
   LAYOUT_GRIDS_PRESENT,
   LAYOUT_GRID_ROW_PREFIX,
   LAYOUT_GRID_ORDER_PREFIX,
@@ -301,11 +305,13 @@ const COMPONENT_READERS: ComponentReaders = {
   layoutGrids: (yNode) =>
     yNode.has(LAYOUT_GRIDS_PRESENT)
       ? {
-          grids: readKeyedRows(
-            yNode,
-            LAYOUT_GRID_ROW_PREFIX,
-            LAYOUT_GRID_ORDER_PREFIX,
-          ) as LayoutGridComponent['grids'],
+          grids: readStoredLayoutGrids(
+            readKeyedRows(
+              yNode,
+              LAYOUT_GRID_ROW_PREFIX,
+              LAYOUT_GRID_ORDER_PREFIX,
+            ),
+          ),
         }
       : ABSENT,
   fills: (yNode) => readFills(yNode) ?? ABSENT,
@@ -344,6 +350,9 @@ const COMPONENT_READERS: ComponentReaders = {
     }
     if (yNode.has(IMAGE_TILE_SCALE)) {
       image.tileScale = yNode.get(IMAGE_TILE_SCALE) as number;
+    }
+    if (yNode.has(IMAGE_SCALING)) {
+      image.scaling = yNode.get(IMAGE_SCALING) as ImageComponent['scaling'];
     }
     return image;
   },
@@ -420,7 +429,9 @@ const COMPONENT_READERS: ComponentReaders = {
       : ABSENT,
   instanceOverrides: (yNode) => {
     const properties = readInstanceOverrideProperties(yNode);
-    return properties === undefined ? ABSENT : { properties };
+    return properties === undefined
+      ? ABSENT
+      : { properties: readStoredLayoutGridOverrides(properties) };
   },
   componentPropertyDefs: (yNode) =>
     hasComponentPropertyDefs(yNode) ? readComponentPropertyDefs(yNode) : ABSENT,

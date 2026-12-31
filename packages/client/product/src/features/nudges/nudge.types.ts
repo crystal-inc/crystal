@@ -16,14 +16,10 @@ export interface NudgeDefinition {
   readonly title?: string;
   /** What each show says, first to last; the last one repeats if there are fewer. */
   readonly messages: readonly string[];
-  /** The mark rising out of the card's top edge. */
-  readonly medal?: IconComponent;
   readonly action: {
     readonly text: string;
     /** Shown beside `text`. */
     readonly icon?: IconComponent;
-    /** `highlight` for a warm, filled button; the app's primary button otherwise. */
-    readonly variant?: 'primary' | 'highlight';
     /** Runs on click; the nudge then ends for good. */
     run(): void;
   };

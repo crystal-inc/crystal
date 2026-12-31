@@ -1,4 +1,11 @@
-import type { ExportResult, RasterExportGeometry } from '@repo/engine/export';
+import type { CandidateRenderDiagnosticV1 } from '../candidateRenderContracts';
+import type {
+  ExportElementOutcome,
+  ExportError,
+  ExportReport,
+  ExportResult,
+  RasterExportGeometry,
+} from '@repo/engine/export';
 import type {
   ExportChannel,
   ExportRegionOptions,
@@ -7,6 +14,27 @@ import type { SceneRasterizerViewportV1 } from '../SceneRasterizer';
 import type { DetachedPngComposer } from '../browserCandidateRuntime/detachedPngComposer';
 import { CANDIDATE_RENDER_LIMITS } from '../candidateRenderLimits';
 import type { RasterDeviceSize, RasterOutput } from './rasterOutput';
+
+export function reportDiagnostics(
+  report: ExportReport,
+): readonly CandidateRenderDiagnosticV1[] {
+  return Object.freeze(
+    report.outcomes
+      .filter(
+        (
+          outcome,
+        ): outcome is Exclude<ExportElementOutcome, { kind: 'vector' }> =>
+          outcome.kind !== 'vector',
+      )
+      .map((outcome) =>
+        Object.freeze({
+          kind: 'lossy-rendering' as const,
+          feature: outcome.reason.code,
+          nodeId: outcome.nodeId,
+        }),
+      ),
+  );
+}
 
 interface SelectionCapture {
   readonly kind: 'selection';
@@ -30,15 +58,21 @@ interface RegionCapture {
 
 export type PreparedSceneCapture = SelectionCapture | RegionCapture;
 
+/** Preserve a failed ticket across the asynchronous capture boundary. */
+export class CaptureExportError extends Error {
+  readonly exportError: ExportError;
+
+  constructor(error: ExportError) {
+    const detail = 'detail' in error ? error.detail : undefined;
+    super(`Content export failed: ${error.kind}. ${detail ?? ''}`);
+    this.exportError = error;
+  }
+}
+
 function requireExport(
   result: ExportResult,
 ): asserts result is Extract<ExportResult, { ok: true }> {
-  if (!result.ok) {
-    const detail = 'detail' in result.error ? result.error.detail : undefined;
-    throw new Error(
-      `Content export failed: ${result.error.kind}. ${detail ?? ''}`,
-    );
-  }
+  if (!result.ok) throw new CaptureExportError(result.error);
 }
 
 /** Capture an already prepared source. Never installs a scene, moves a camera, or owns the host. */
@@ -71,6 +105,14 @@ export async function capturePreparedScene(
         scale: viewport.scale,
         format: 'png',
         contentsOnly: viewport.contentsOnly,
+        ...(!viewport.contentsOnly && {
+          previewWindow: [
+            origin?.deviceLeft ?? 0,
+            origin?.deviceTop ?? 0,
+            Math.ceil(viewport.width * viewport.scale),
+            Math.ceil(viewport.height * viewport.scale),
+          ] as const,
+        }),
         bounds: { width: viewport.width, height: viewport.height },
         limits: {
           maxBytes: viewport.maxOutputBytes,
@@ -83,7 +125,11 @@ export async function capturePreparedScene(
       requireExport(result);
       if (!result.geometry)
         throw new Error('Selection export is missing final artifact geometry.');
-      if (result.report.outcomes.length !== 0)
+      // A detached single-root PNG forwards lossy-rendering diagnostics.
+      // Live and multi-root captures require an empty outcome report.
+      const detachedSingle =
+        !viewport.contentsOnly && !origin && input.rootIds.length === 1;
+      if (!detachedSingle && result.report.outcomes.length !== 0)
         throw new Error(
           'Selection PNG export reported unsupported element outcomes.',
         );
@@ -110,7 +156,9 @@ export async function capturePreparedScene(
         mimeType: 'image/png',
         width: composed.width,
         height: composed.height,
-        diagnostics: composed.diagnostics,
+        diagnostics: detachedSingle
+          ? [...reportDiagnostics(result.report), ...composed.diagnostics]
+          : composed.diagnostics,
       };
     }
     case 'region': {

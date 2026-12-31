@@ -5,6 +5,7 @@ import type { Point } from '@repo/engine/geometry';
 import type { CommentThread, WorkspaceDoc } from '@repo/workspace';
 import { useCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { useSceneDependencyRevision } from '@/features/editor/core/hooks/sceneDependencies';
+import { anchorWorldPoint } from './anchors';
 
 /** The canvas view comments are drawn over: its page, graph and screen mapping. */
 export interface CommentCanvas {
@@ -56,20 +57,23 @@ export function useCommentCanvas(): CommentCanvas {
   );
 }
 
+/** Where a thread's pin sits in the world; `detached` once its node is gone. */
+export type CommentPinPoint = ReturnType<typeof anchorWorldPoint>;
+
 /**
- * A revision that moves when a pin's anchor can move: an anchored node or one
- * of its ancestors changes, appears or goes. Other scene writes leave the pins
- * where they are, so the layer does not re-place them.
+ * Where each thread's pin sits, by thread id. Placed anew when an anchor can
+ * have moved: an anchored node or one of its ancestors changes, appears or
+ * goes. Other scene writes leave the pins, and the map, as they are.
  */
-export function useCommentAnchorsRevision(
+export function useCommentPinPoints(
   doc: WorkspaceDoc,
   graph: SceneGraph | null,
   threads: readonly CommentThread[],
-): number {
+): ReadonlyMap<string, CommentPinPoint> {
   const anchored = threads.flatMap((thread) =>
     thread.anchor.kind === 'node' ? [thread.anchor.nodeId] : [],
   );
-  return useSceneDependencyRevision(
+  const revision = useSceneDependencyRevision(
     doc,
     graph,
     anchored.join('\n'),
@@ -80,5 +84,20 @@ export function useCommentAnchorsRevision(
           dependencies.nodes.add(ancestor.id);
       }
     },
+  );
+  return useMemo(
+    () =>
+      new Map(
+        graph
+          ? threads.map((thread) => [
+              thread.id,
+              anchorWorldPoint(graph, thread.anchor),
+            ])
+          : [],
+      ),
+    // The graph stays the same object while its nodes move: `revision` says
+    // when what an anchor reads from it changed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [graph, threads, revision],
   );
 }

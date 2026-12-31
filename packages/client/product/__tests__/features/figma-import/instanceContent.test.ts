@@ -202,6 +202,18 @@ it("keeps Figma's own layout of a resized instance instead of stretching it", ()
   });
 });
 
+/** Makes a layer the slot `property` fills. */
+const slotOf = (property: ReturnType<typeof id>) => ({
+  parameterConsumptionMap: {
+    entries: [
+      {
+        variableField: 'SLOT_CONTENT_ID',
+        variableData: { value: { propRefValue: { defId: property } } },
+      },
+    ],
+  },
+});
+
 /** What `Use` shows of `component`, found among `library`. */
 function placed(
   component: number,
@@ -303,9 +315,7 @@ it('shows what was put in a slot in place of what the component has there', () =
       'Slot',
       {
         guid: id(81),
-        componentPropRefs: [
-          { defID: id(93), componentPropNodeField: 'SLOT_CONTENT_ID' },
-        ],
+        ...slotOf(id(93)),
       },
       [treeNode('RECTANGLE', 'Default', { guid: id(82) })],
     ),
@@ -341,12 +351,7 @@ it('puts slot content in once, whatever slots of the same component it holds its
       ['left', 'right'].map((side, i) =>
         treeNode('FRAME', side, {
           guid: id(300 + level * 2 + i),
-          componentPropRefs: [
-            {
-              defID: id(400 + level),
-              componentPropNodeField: 'SLOT_CONTENT_ID',
-            },
-          ],
+          ...slotOf(id(400 + level)),
         }),
       ),
     ),

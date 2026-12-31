@@ -3070,11 +3070,10 @@ describe('AgentChat compounds', () => {
   it('keeps image inspection separate and only mounts its images after the user expands it', async () => {
     const user = userEvent.setup();
     const chat = value();
-    let firstImageReady = false;
-    const renderLookImage = vi.fn((assetRef: string) => (
+    const renderLookImage = vi.fn((assetRef: string, firstReady: boolean) => (
       <AgentChat.LookThumbnail
         src={
-          assetRef === 'first' && !firstImageReady
+          assetRef === 'first' && !firstReady
             ? null
             : `https://example.test/${assetRef}.png`
         }
@@ -3113,14 +3112,21 @@ describe('AgentChat compounds', () => {
         { ...tool, key: 'guide', name: 'guide', label: 'Guidance' },
       ],
     };
-    const inspection = () => (
+    const inspection = (firstReady: boolean) => (
       <AgentChat.Provider
-        value={{ ...chat, meta: { ...chat.meta, renderLookImage } }}
+        value={{
+          ...chat,
+          meta: {
+            ...chat.meta,
+            renderLookImage: (assetRef) =>
+              renderLookImage(assetRef, firstReady),
+          },
+        }}
       >
         <AgentChat.Turn turn={turn} />
       </AgentChat.Provider>
     );
-    const view = render(inspection());
+    const view = render(inspection(false));
     const preview = screen.getByRole('group', { name: 'Viewed an image' });
     expect(preview.closest('[aria-label="Work between messages"]')).toBeNull();
     expect(
@@ -3138,8 +3144,7 @@ describe('AgentChat compounds', () => {
     );
     const previews = screen.getAllByRole('img', { name: 'Design preview' });
     expect(previews[0]!.getAttribute('aria-busy')).toBe('true');
-    firstImageReady = true;
-    view.rerender(inspection());
+    view.rerender(inspection(true));
     expect(
       screen
         .getAllByRole('img', { name: 'Design preview' })

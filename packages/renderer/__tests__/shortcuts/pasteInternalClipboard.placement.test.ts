@@ -109,6 +109,25 @@ describe('pasteInternalClipboard placement', () => {
     ).toEqual([100, 60]);
   });
 
+  it.each([[['front', 'back', 'inner']], [['inner', 'front', 'back']]])(
+    'keeps layers copied from several parents stacked as they lay: %j',
+    (picked) => {
+      const { graph, paste } = setup();
+      graph.addNode(rect('back', 0, 0, 100));
+      graph.addNode(frame('holder', 200, 200));
+      graph.addNode(rect('inner', 0, 0, 80), 'holder');
+      graph.addNode(rect('front', 0, 0, 60));
+      graph.addNode(frame('target', 2000, 2000));
+      captureInternalClipboard(graph, picked);
+      paste({ selectedIds: ['target'] });
+      expect(
+        graph
+          .getChildIds('target')
+          .map((id) => graph.getNode(id)!.components.transform.width),
+      ).toEqual([100, 80, 60]);
+    },
+  );
+
   it('pastes into a selected auto layout frame as the last item of its flow', () => {
     const { graph, undo, paste } = setup();
     graph.addNode(rect('src', 0, 0));

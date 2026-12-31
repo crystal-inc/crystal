@@ -35,7 +35,11 @@ import { convertVectorPath } from './convertPath';
 import { decodeVectorCommands } from './decodeVectorCommands';
 import { convertEndpoints } from './convertEndpoints';
 import { convertExportSettings } from './convertExportSettings';
-import { instanceContent, type InstanceContent } from './instanceContent';
+import {
+  instanceContent,
+  slotAssignments,
+  type InstanceContent,
+} from './instanceContent';
 import { wrapVariantInComponentSet } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 import {
   resolveInstances,
@@ -83,11 +87,12 @@ export interface ConvertResult {
 }
 
 /**
- * Map every COMPONENT/SYMBOL guid in the document, and every frame filling a
- * slot of an instance, to its Figma tree node, across ALL canvases. Lets a childless INSTANCE on one page resolve a
+ * Map every COMPONENT/SYMBOL guid in the document to its Figma tree node,
+ * across ALL canvases. Lets a childless INSTANCE on one page resolve a
  * component defined on another (e.g. Figma's hidden components page) so its
  * content can be inlined: the renderer can't texture-snapshot a variant that
- * lives on a different page.
+ * lives on a different page. The frames that hold an instance's slot content
+ * are listed too, for the same reason.
  */
 export function buildComponentLibrary(
   canvases: readonly FigmaTreeNode[],
@@ -575,10 +580,22 @@ function resolveImageSrc(
  * How many more layers a page may still come to. Components showing one another multiply, so a
  * few hundred bytes can ask for billions; the largest page seen in a real file has half a million.
  */
-interface LayerBudget {
-  layers: number;
+interface PageProgress {
+  layersLeft: number;
+  /** Layers that fill a slot: no layer of the component whose changes are matched by shape. */
+  readonly inSlots: Set<BaseNode>;
 }
 const MAX_PAGE_LAYERS = 5_000_000;
+
+/** What fills a slot stands outside its component, and may show that component again. */
+function chainInSlot(
+  chain: ReadonlySet<string>,
+  { component, content }: NonNullable<FigmaTreeNode['slot']>,
+): Set<string> {
+  const inside = new Set(chain).add(content);
+  inside.delete(component);
+  return inside;
+}
 
 function processNode(
   treeNode: FigmaTreeNode,
@@ -593,10 +610,10 @@ function processNode(
   componentLibrary: Map<string, FigmaTreeNode>,
   currentCanvasGuids: Set<string>,
   flattenChain: Set<string>,
-  budget: LayerBudget,
+  page: PageProgress,
   push: PushWarning,
 ): string | null {
-  if (budget.layers-- <= 0)
+  if (page.layersLeft-- <= 0)
     throw new FigImportError(
       'limit-exceeded',
       'The design has too many layers',
@@ -853,7 +870,7 @@ function processNode(
               componentLibrary,
               currentCanvasGuids,
               flattenChain,
-              budget,
+              page,
               () => {},
             ),
           )
@@ -930,6 +947,7 @@ function processNode(
         compTree,
         componentLibrary,
         blobs,
+        flattenChain,
       );
       childrenTree = flattenedInstance.children;
       childFlattenChain = new Set(flattenChain).add(compKey);
@@ -957,6 +975,7 @@ function processNode(
     };
     const flattenStart = allNodes.length;
     for (const child of childrenTree) {
+      const childStart = allNodes.length;
       processNode(
         child,
         node.id,
@@ -969,10 +988,14 @@ function processNode(
         ncMap,
         componentLibrary,
         currentCanvasGuids,
-        childFlattenChain,
-        budget,
+        child.slot
+          ? chainInSlot(childFlattenChain, child.slot)
+          : childFlattenChain,
+        page,
         push,
       );
+      if (child.slot)
+        for (const layer of allNodes.slice(childStart)) page.inSlots.add(layer);
     }
     if (flattenedInstance) {
       const flattened = allNodes.slice(flattenStart);
@@ -985,7 +1008,7 @@ function processNode(
       applyUnplacedOverrides(
         nc,
         flattenedInstance.unplaced,
-        flattened,
+        flattened.filter((layer) => !page.inSlots.has(layer)),
         blobs,
         push,
         node.id,
@@ -1037,6 +1060,16 @@ function processNode(
     }
   }
 
+  for (
+    let dropped = flattenedInstance?.droppedSlots ?? slotAssignments(nc).length;
+    dropped > 0;
+    dropped--
+  )
+    pushForNode(
+      'Component property',
+      `A slot override in "${node.name}" was dropped`,
+    );
+
   // Constraints (pin/scale relative to the containing frame). Unknown enums →
   // lossy-report, never silent. `null` for the default MIN/MIN (no component).
   const constraints = convertConstraints(nc, pushForNode);
@@ -1076,7 +1109,10 @@ export function convertFigmaTree(
   const guidMap = new Map<string, string>();
   const ncMap = new Map<string, NodeChange>();
   const currentCanvasGuids = collectComponentGuids(canvasChildren);
-  const budget: LayerBudget = { layers: MAX_PAGE_LAYERS };
+  const page: PageProgress = {
+    layersLeft: MAX_PAGE_LAYERS,
+    inSlots: new Set(),
+  };
 
   // Pass 1: build engine nodes, register Figma guids against engine ids,
   // synthetically wrap standalone COMPONENT/SYMBOL in a ComponentSet.
@@ -1094,7 +1130,7 @@ export function convertFigmaTree(
       componentLibrary,
       currentCanvasGuids,
       new Set(),
-      budget,
+      page,
       push,
     );
     if (id) {

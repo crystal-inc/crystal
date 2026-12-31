@@ -12,6 +12,8 @@ export {
   userPages,
   documentPrograms,
   withNode,
+  withNodes,
+  withNodeValue,
   withoutNode,
   documentFingerprint,
   documentEquals,
@@ -152,7 +154,10 @@ export {
   type PageFingerprintWorkspace,
 } from './fingerprint/pageFingerprint';
 
-export { packWorkspaceDocument } from './scene/packWorkspaceDocument';
+export {
+  bundleWorkspaceDocument,
+  packWorkspaceDocument,
+} from './scene/packWorkspaceDocument';
 export {
   deriveAssetSize,
   type AssetSize,

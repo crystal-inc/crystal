@@ -63,3 +63,12 @@ it.prop([relatedPairArb], { numRuns: 150 })(
   },
   PROPERTY_TIMEOUT_MS,
 );
+
+it.prop([relatedPairArb], { numRuns: 200 })(
+  'the nodes two documents share make no difference to their diff',
+  ([a, b]) => {
+    const nodes = new Map([...b.nodes].map(([id, node]) => [id, { ...node }]));
+    expect(diff(a, b)).toEqual(diff(a, { ...b, nodes }));
+  },
+  PROPERTY_TIMEOUT_MS,
+);

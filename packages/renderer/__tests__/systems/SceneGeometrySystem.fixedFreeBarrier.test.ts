@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { createInstanceNode, createNode } from '@repo/engine/nodes';
 import { SceneGraph } from '@repo/engine/scene';
@@ -191,6 +191,46 @@ describe('fixed FREE parent barrier full-output oracle', () => {
       );
     },
   );
+
+  it('does not repeat the fixed-scene census for each small edit', () => {
+    const owner = fixture(source());
+    const { graph, system } = owner;
+    try {
+      // Preserve the closed native reader and projection identities.
+      const scans = vi.spyOn(
+        system as unknown as {
+          isFixedFreeScene(graph: SceneGraph): boolean;
+        },
+        'isFixedFreeScene',
+      );
+      for (let i = 0; i < 6; i++) {
+        graph.updateComponent('c', 'appearance', { opacity: 0.1 * (i + 1) });
+        system.update(drain(graph));
+        expect(system.takeFrameStats().passes).toBeGreaterThan(0);
+      }
+      expect(scans.mock.calls.length).toBeLessThanOrEqual(1);
+
+      // A missed frame's new solver input still revokes the certificate.
+      const group = createNode('group');
+      graph.addNode(group);
+      drain(graph);
+      graph.updateComponent('s', 'appearance', { opacity: 0.8 });
+      system.update(drain(graph));
+      system.takeFrameStats();
+      graph.updateComponent('c', 'transform', { x: 319 });
+      system.update(drain(graph));
+      expect(system.takeFrameStats().passes).toBeGreaterThan(0);
+
+      graph.removeNode(group.id);
+      system.update(drain(graph));
+      system.takeFrameStats();
+      graph.updateComponent('c', 'transform', { x: 320 });
+      system.update(drain(graph));
+      expect(system.takeFrameStats().passes).toBe(0);
+    } finally {
+      owner.close();
+    }
+  });
 
   it('renews admission between independent non-position invalidations', () => {
     const seed = source();

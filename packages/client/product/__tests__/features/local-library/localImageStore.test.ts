@@ -6,7 +6,9 @@ import {
   installWorkspaceImageStoreProvider,
 } from '@repo/workspace';
 import { createLocalImageStore } from '@/features/local-library/localImageStore';
+import { stageRasterImage } from '@/features/editor/core/images/stageImage';
 import { localLibraryFixture } from '../workspace-runtime/_library';
+import { pngHeader } from '@test/shared/images/_imageBytes';
 
 const bodies = [new Uint8Array([1, 0, 255]), new Uint8Array([2, 0, 255])];
 const cleanup: (() => Promise<void>)[] = [];
@@ -38,8 +40,67 @@ describe('native external images', () => {
     vi.spyOn(lib.values, 'get').mockResolvedValueOnce(bodies[1]);
     await expect(images.load(hash)).rejects.toThrow('checksum');
     expect(images.peek(hash)).toBeNull();
-    expect(() => images.put(hash, bodies[1]!)).toThrow('checksum');
+
+    const written = vi.spyOn(lib.values, 'put');
+    images.put(hash, bodies[1]!);
+    await expect(images.flush()).rejects.toThrow('checksum');
+    expect(written).not.toHaveBeenCalled();
+    expect(images.peek(hash)).toBeNull();
+    expect(images.pending()).toBe(false);
     images.dispose();
+  });
+
+  it('checks each body it writes or reads with the native digest', async () => {
+    const lib = localLibraryFixture();
+    const writer = createLocalImageStore(lib.values, 'same-id');
+    const reader = createLocalImageStore(lib.values, 'same-id');
+    const hash = computeImageHash(bodies[0]!);
+    const digest = vi.spyOn(crypto.subtle, 'digest');
+    writer.put(hash, bodies[0]!);
+    expect(writer.peek(hash)).toEqual(bodies[0]);
+    await writer.flush();
+    expect(digest).toHaveBeenCalledTimes(1);
+    expect(await reader.load(hash)).toEqual(bodies[0]);
+    expect(digest).toHaveBeenCalledTimes(2);
+    digest.mockRestore();
+    writer.dispose();
+    reader.dispose();
+  });
+
+  it('takes a drop of images larger than what it holds unwritten', async () => {
+    const { doc, lib } = await open();
+    const put = lib.values.put.bind(lib.values);
+    // Preparing an image is quicker than writing it.
+    const written = vi
+      .spyOn(lib.values, 'put')
+      .mockImplementation(async (...entry) => {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        await put(...entry);
+      });
+    const files = [1, 2, 3].map((width) => {
+      const bytes = new Uint8Array(30 * 1024 * 1024);
+      bytes.set(pngHeader(width, 1));
+      return new Blob([bytes]);
+    });
+    for (const file of files) await stageRasterImage(doc, file);
+    await doc.flushPersistence();
+    await vi.waitFor(() => expect(written).toHaveBeenCalledTimes(3));
+  });
+
+  it('refuses the next large image while earlier ones cannot be written', async () => {
+    const { doc, lib, images } = await open();
+    const put = vi
+      .spyOn(lib.values, 'put')
+      .mockRejectedValue(new Error('disk full'));
+    const held = new Uint8Array(40 * 1024 * 1024);
+    const key = computeImageHash(held);
+    doc.addImage(key, held);
+    await expect(
+      doc.addImageWhenRoom(computeImageHash(bodies[0]!), held.slice(1)),
+    ).rejects.toThrow('disk full');
+    put.mockRestore();
+    await images.flush();
+    expect(images.pending()).toBe(false);
   });
 
   it('bounds cached durable bodies and can lazily reload an evicted body', async () => {
@@ -49,8 +110,12 @@ describe('native external images', () => {
       const bytes = new Uint8Array([index]);
       return { key: computeImageHash(bytes), bytes };
     });
-    for (const { key, bytes } of entries) images.put(key, bytes);
-    await images.flush();
+    // The oldest body is the first one written. Bodies put together are written
+    // together, and their checksums finish in any order.
+    for (const { key, bytes } of entries) {
+      images.put(key, bytes);
+      await images.flush();
+    }
     const read = vi.spyOn(lib.values, 'get');
     expect(images.peek(entries[0]!.key)).toBeNull();
     expect(images.peek(entries.at(-1)!.key)).toEqual(entries.at(-1)!.bytes);

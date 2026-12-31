@@ -1,6 +1,7 @@
 import type { WritableCrystalWorkspace } from './CrystalWorkspace';
 import {
   canAcceptChildInGraph,
+  carriesComponentCycleInGraph,
   hasComponent,
   createStandaloneTextFragment,
   nodeNameProblem,
@@ -138,6 +139,15 @@ const PLACEMENT_COMPONENTS = new Set<keyof NodeComponents>([
   'instance',
   'componentSet',
   'componentVariant',
+]);
+
+/** What an instance puts into its slots, and what a set's slots show by default. */
+const SWAP_COMPONENTS = new Set<keyof NodeComponents>([
+  'instance',
+  'instanceOverrides',
+  'componentProperties',
+  'componentPropertyDefs',
+  'componentPropertyRefs',
 ]);
 
 /** Reads `components[key][key]`: every collection component nests its array under its own key. */
@@ -501,6 +511,11 @@ class Writer {
         'cannot-accept-child',
         `<${parent.type}> "${parent.id}" cannot contain <${node.type}> "${node.id}"`,
       );
+    if (this.carriesCycle(graph, built.node))
+      return rejectAdd(
+        'cannot-accept-child',
+        `"${node.id}" would show a component inside itself`,
+      );
     if (
       node.parentId === null &&
       this.refusesLibraryRoot(node.pageId, built.node)
@@ -564,6 +579,14 @@ class Writer {
         placeRightOfContent(graph, { width, height }, content),
       );
     }
+  }
+
+  /** An agent may not swap a component into itself; an import keeps what its file holds. */
+  private carriesCycle(graph: SceneGraphLike, node: BaseNode): boolean {
+    return (
+      this.authority.kind === 'agent' &&
+      carriesComponentCycleInGraph(graph, node)
+    );
   }
 
   remove(op: Extract<CrystalPatchOp, { op: 'remove' }>): void {
@@ -690,6 +713,24 @@ class Writer {
           op.id,
         );
       }
+    }
+    if (
+      this.authority.kind === 'agent' &&
+      [...dirty].some((key) => SWAP_COMPONENTS.has(key))
+    ) {
+      const candidate = { ...node, components: built.components };
+      const parent = graph.getParent(op.id);
+      const closesCycle = (changed: BaseNode) =>
+        (parent !== null && !canAcceptChildInGraph(graph, parent, changed)) ||
+        this.carriesCycle(graph, changed);
+      // A node that already holds a cycle stays editable.
+      if (closesCycle(candidate) && !closesCycle(node))
+        return this.reject(
+          op,
+          'cannot-accept-child',
+          `"${op.id}" would show a component inside itself after this change`,
+          op.id,
+        );
     }
     if (built.name !== node.name) graph.updateNode(op.id, { name: built.name });
     if (dirty.has('valueSources') || dirty.has('instanceOverrides')) {

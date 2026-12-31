@@ -1,3 +1,4 @@
+import { WorkspaceDoc, workspaceRefKey } from '@repo/workspace';
 import type {
   WorkspaceId,
   WorkspaceRef,
@@ -20,6 +21,7 @@ import {
 } from '../config';
 import type {
   WorkspacePreviewCheckpoint,
+  WorkspacePreviewDocument,
   WorkspacePreviewGenerationOptions,
   WorkspacePreviewGenerationResult,
   WorkspacePreviewGenerator,
@@ -28,7 +30,10 @@ import type {
 } from './types';
 import { debugWorkspacePreview } from '../debug';
 import { canReplicateForPreview } from '../automaticPreviewBudget';
-import { workspacePreviewCheckpoint } from './workspacePreviewCheckpoint';
+import {
+  workspaceCardTarget,
+  workspacePreviewCheckpoint,
+} from './workspacePreviewCheckpoint';
 
 export interface DefaultWorkspacePreviewGeneratorOptions {
   repository: WorkspacePreviewRepository;
@@ -69,6 +74,40 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
   async generateSnapshot(
     checkpoint: WorkspacePreviewCheckpoint,
     options: WorkspacePreviewGenerationOptions = {},
+  ): Promise<WorkspacePreviewGenerationResult> {
+    return this.generate(checkpoint, options);
+  }
+
+  /**
+   * A repaired card and a closed editor's last picture are asked for once. When
+   * someone keeps writing to the file (an agent in the background), they are
+   * drawn from a detached copy, which no write can move.
+   */
+  private async generate(
+    checkpoint: WorkspacePreviewCheckpoint,
+    options: WorkspacePreviewGenerationOptions,
+    borrowed?: WorkspacePreviewDocument,
+  ): Promise<WorkspacePreviewGenerationResult> {
+    let copy: WorkspacePreviewCheckpoint | undefined;
+    const askedOnce = borrowed !== undefined || options.bypassMinInterval;
+    const result = await this.generateOnce(
+      checkpoint,
+      options,
+      borrowed,
+      askedOnce
+        ? (document) => {
+            copy = workspacePreviewCheckpoint(document);
+          }
+        : undefined,
+    );
+    return copy ? this.generateOnce(copy, options) : result;
+  }
+
+  private async generateOnce(
+    checkpoint: WorkspacePreviewCheckpoint,
+    options: WorkspacePreviewGenerationOptions,
+    borrowed?: WorkspacePreviewDocument,
+    onMoved?: (document: WorkspaceDoc) => void,
   ): Promise<WorkspacePreviewGenerationResult> {
     if (this.closePromise) {
       throw new Error('Workspace preview generator is closed.');
@@ -127,18 +166,70 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
       );
     }
 
+    // Manifest and lease checks precede any borrowing or copying. A dashboard
+    // repair already owns a source lease. A closing editor must reacquire one.
+    let acquired: WorkspacePreviewDocument | undefined;
     try {
-      const asset = await this.options.renderer.render({
-        snapshot: checkpoint.snapshot,
-        ...(checkpoint.imageReader
-          ? { imageReader: checkpoint.imageReader }
-          : {}),
-        width: WORKSPACE_PREVIEW_WIDTH,
-        height: WORKSPACE_PREVIEW_HEIGHT,
-        fillRatio: WORKSPACE_PREVIEW_FILL_RATIO,
-        maxScale: WORKSPACE_PREVIEW_MAX_SCALE,
-        background: workspacePreviewBackgroundColor(theme),
-      });
+      const target = checkpoint.snapshot;
+      let document: WorkspaceDoc | undefined;
+      if ('localRef' in target) {
+        const owner =
+          borrowed ??
+          (acquired = await this.options.source.open(
+            target.localRef,
+            this.controller.signal,
+          ));
+        if (
+          workspaceRefKey(owner.ref) !== workspaceRefKey(target.localRef) ||
+          !(owner.doc instanceof WorkspaceDoc) ||
+          owner.doc.id !== target.workspaceId ||
+          owner.doc.backend !== 'yjs'
+        )
+          throw new Error('Invalid local preview owner');
+        document = owner.doc;
+      }
+      const current = () =>
+        !document ||
+        (this.getTheme() === theme &&
+          !document.isDestroyed &&
+          !document.isAwaitingAuthority() &&
+          document.getRevision() === target.revision &&
+          (document.getUserPages()[0]?.id ?? null) === checkpoint.firstPageId);
+      const superseded =
+        async (): Promise<WorkspacePreviewGenerationResult> => {
+          await this.options.repository.failGeneration({
+            lease,
+            at: Math.max(this.now(), leaseAt),
+          });
+          if (document && !document.isDestroyed) onMoved?.(document);
+          return { status: 'superseded' };
+        };
+      if (!current()) return await superseded();
+      const asset = await this.options.renderer
+        .render({
+          snapshot:
+            'localRef' in target
+              ? {
+                  document: document!,
+                  workspaceId: target.workspaceId,
+                  revision: target.revision,
+                }
+              : target,
+          ...(checkpoint.imageReader
+            ? { imageReader: checkpoint.imageReader }
+            : {}),
+          width: WORKSPACE_PREVIEW_WIDTH,
+          height: WORKSPACE_PREVIEW_HEIGHT,
+          fillRatio: WORKSPACE_PREVIEW_FILL_RATIO,
+          maxScale: WORKSPACE_PREVIEW_MAX_SCALE,
+          background: workspacePreviewBackgroundColor(theme),
+        })
+        .catch((error: unknown) => {
+          // It moved while its render waited in the queue.
+          if (current()) throw error;
+          return null;
+        });
+      if (!asset || !current()) return await superseded();
       const committed = await this.options.repository.commitGeneration({
         lease,
         asset,
@@ -162,6 +253,8 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
         .failGeneration({ lease, at: Math.max(this.now(), leaseAt) })
         .catch(() => undefined);
       throw error;
+    } finally {
+      await acquired?.close();
     }
   }
 
@@ -179,13 +272,13 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
         // hydrated document schedules its own preview afterwards.
         if (document.isAwaitingAuthority() || !canReplicateForPreview(document))
           return;
-        const checkpoint = workspacePreviewCheckpoint(document);
+        const checkpoint = workspaceCardTarget(document, opened.ref);
         debugWorkspacePreview('repair.checkpoint', {
           workspaceId,
           sourceRevision: checkpoint.snapshot.revision,
           firstPageId: checkpoint.firstPageId,
         });
-        await this.generateSnapshot(checkpoint);
+        await this.generate(checkpoint, {}, opened);
       } finally {
         await opened.close();
       }

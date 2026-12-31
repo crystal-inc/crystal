@@ -54,7 +54,9 @@ export function createLocalMcpExecution(input: {
       ]);
       signal.throwIfAborted();
       if (body.action !== 'release')
-        await input.documents.whenReady(body.documentId, signal);
+        await input.documents.whenReady(body.documentId, signal, {
+          mayWait: body.action === 'describe',
+        });
       assertActive();
       captured.assertActive();
       signal.throwIfAborted();

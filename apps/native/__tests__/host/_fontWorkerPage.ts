@@ -19,8 +19,13 @@ function toBase64(bytes: Uint8Array): string {
 Object.assign(globalThis, {
   async __normalizeFont(base64: string, request: NormalizeFontRequest) {
     try {
-      const font = await normalize(fromBase64(base64), request);
-      return { font: font && { ...font, bytes: toBase64(font.bytes) } };
+      let lost: string | undefined;
+      const font = await normalize(fromBase64(base64), request, {
+        onLost: (reason) => (lost = reason),
+      });
+      return font
+        ? { font: { ...font, bytes: toBase64(font.bytes) } }
+        : { error: `the font was lost: ${lost}` };
     } catch (error) {
       return { error: error instanceof Error ? error.name : String(error) };
     }

@@ -217,6 +217,7 @@ describe('DeltaSerializerV2', () => {
       adjust: [0.25, -0.5, 0.5, 0, -0.25, 0.25, -0.5],
       crop: [0.5, 0, 0.25, 0, 0.5, 0.125],
       tileScale: null,
+      pixelated: false,
     });
   });
 
@@ -440,7 +441,7 @@ describe('DeltaSerializerV2', () => {
     const frameReads = childReads.mock.calls.filter(
       ([nodeId]) => nodeId === frame.id,
     );
-    expect(frameReads).toHaveLength(3);
+    expect(frameReads).toHaveLength(2);
   });
 
   it('emits exact child order for middle insertion and reorder, but no redundant append record', () => {

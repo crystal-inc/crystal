@@ -118,19 +118,26 @@ export function resumeGeometryPlan(
 ): Map<string, NodeComponentOverride> {
   const result = new Map<string, NodeComponentOverride>();
   for (const [id, patch] of previous) {
-    const node = read.getNode(id);
-    if (!node || !patch.transform) continue;
-    const resumed = {
-      transform: { ...node.components.transform, ...patch.transform },
-    };
-    result.set(
-      id,
-      isCurrentFlexFractionalTransform(patch)
-        ? markCurrentFlexFractionalTransform(resumed)
-        : resumed,
-    );
+    const resumed = resumeGeometryPatch(read, id, patch);
+    if (resumed) result.set(id, resumed);
   }
   return result;
+}
+
+/** One node of {@link resumeGeometryPlan}. */
+export function resumeGeometryPatch(
+  read: GeometryReadView,
+  id: string,
+  patch: LocalSceneComponentPatch | undefined,
+): NodeComponentOverride | undefined {
+  const node = patch?.transform && read.getNode(id);
+  if (!node) return undefined;
+  const resumed = {
+    transform: { ...node.components.transform, ...patch.transform },
+  };
+  return isCurrentFlexFractionalTransform(patch)
+    ? markCurrentFlexFractionalTransform(resumed)
+    : resumed;
 }
 
 export function graphGeometryRead(graph: SceneGraphLike): GeometryReadView {

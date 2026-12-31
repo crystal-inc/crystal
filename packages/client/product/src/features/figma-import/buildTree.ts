@@ -5,6 +5,8 @@ export interface FigmaTreeNode {
   node: NodeChange;
   type: string;
   children: FigmaTreeNode[];
+  /** By guid: the component this layer is a slot of, and the content an instance fills it with. */
+  slot?: { readonly component: string; readonly content: string };
 }
 
 function guidKey(guid: { sessionID: number; localID: number }): string {

@@ -19,12 +19,14 @@ export interface SetConstraintsInput {
  */
 export function _setConstraints(input: SetConstraintsInput): OperationResult {
   const graph = requireGraph();
-  for (const id of input.nodeIds) {
-    const node = graph.getNode(id);
-    if (!node) continue;
-    const current = getNodeConstraints(node);
-    graph.updateComponent(id, 'constraints', { ...current, ...input.patch });
-  }
+  graph.batchUpdate(() => {
+    for (const id of input.nodeIds) {
+      const node = graph.getNode(id);
+      if (!node) continue;
+      const current = getNodeConstraints(node);
+      graph.updateComponent(id, 'constraints', { ...current, ...input.patch });
+    }
+  });
   return { ok: true };
 }
 

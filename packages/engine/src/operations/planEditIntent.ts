@@ -76,6 +76,8 @@ import {
   parseBindingTargetKey,
   type BindingTarget,
 } from '../tokens/binding/targets';
+import { componentSourceWouldCreateCycle } from '../nodes/typeConfig/wouldCreateComponentCycle';
+import { componentSetsAround } from './componentSetsAround';
 import { permitsInstanceRootLayoutOverride } from './instanceLayoutAuthority';
 
 export interface EditIntentPlanningContext extends Omit<
@@ -539,6 +541,8 @@ function planSetPropertyIntent(
   effectiveNode: BaseNode,
   retainInheritedCollection: boolean,
 ): PlanEditIntentResult {
+  if (swapValueWouldCreateCycle(context, intent, resolved, effectiveNode))
+    return unsupported();
   if (
     intent.property.kind === 'collection-item-field' &&
     resolved.rootInstance !== undefined &&
@@ -638,6 +642,45 @@ function planSetPropertyIntent(
   );
 }
 
+/** Whether the value of a swap property puts a component inside itself. */
+function swapValueWouldCreateCycle(
+  { pageId, graph, components }: EditIntentPlanningContext,
+  { property, value }: SetPropertyIntent,
+  resolved: ResolvedSceneTarget,
+  { components: { instance } }: BaseNode,
+): boolean {
+  if (
+    instance === undefined ||
+    typeof value !== 'string' ||
+    property.kind !== 'component-field' ||
+    property.component !== 'componentProperties' ||
+    property.path[0] !== 'values'
+  )
+    return false;
+  const source = components.resolveComponentSet({
+    pageId,
+    nodeId: instance.componentSetId,
+  });
+  const definition =
+    source?.node.components.componentPropertyDefs?.definitions.find(
+      ({ id }) => id === property.path[1],
+    );
+  if (source === undefined || definition?.type !== 'instanceSwap') return false;
+  return componentSourceWouldCreateCycle({
+    enclosing: componentSetsAround({
+      pageId,
+      graph,
+      components,
+      resolved,
+      of: 'slots',
+    }),
+    // A slot resolves its swap on the page of the component that holds it.
+    source: { pageId: source.address.pageId, nodeId: value },
+    resolveComponentSet: (reference) =>
+      components.resolveComponentSet(reference),
+  });
+}
+
 function planCollectionIntent(
   context: EditIntentPlanningContext,
   intent: CollectionEditIntent,
@@ -658,14 +701,33 @@ function planCollectionIntent(
 
   intent = normalizeEffectTypeChange(current, intent);
   const next = applyCollectionIntent(current, intent);
-  if (next === null || collectionValuesEqual(current, next)) {
+  // An update has already compared the changed item without its reference
+  // id. Insert and remove change the length. Only replacement can still
+  // yield the same list (including a replacement of reference ids alone).
+  if (
+    next === null ||
+    (intent.kind === 'replace-collection' &&
+      collectionValuesEqual(current, next))
+  ) {
     const decision = collectionDecision(context, intent, base);
     return decision.enabled
       ? { ok: true, decision, plan: null }
       : { ok: false, decision };
   }
   const property = COLLECTION_PROPERTIES[intent.collection];
-  return planPropertyValue(context, intent, property, next, resolved, base);
+  // A difference ignoring ids also proves a difference including ids.
+  // Keep the normal policy check, detached write and materialization, but
+  // don't serialize both entire collections again to decide the same thing.
+  return planPropertyValue(
+    context,
+    intent,
+    property,
+    next,
+    resolved,
+    base,
+    undefined,
+    false,
+  );
 }
 
 function collectionDecision(

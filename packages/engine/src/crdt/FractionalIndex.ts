@@ -15,8 +15,25 @@ import { SYS_INDEX } from '../scene/keys';
  * tuple for the residual case.
  */
 
+const DIGITS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+/** Four digits of any value and a last one that is never `0`, which no key may end with. */
+const JITTERS = 62 ** 4 * 61;
+
+/**
+ * The next key with five random digits behind it: 2^29.7 of them, as good as the 30 bits the
+ * library draws. With nothing after `prev` no bound can be crossed, so the jitter is written
+ * down rather than searched for by halving thirty times. Appending is what building a design
+ * does for every element, fill and effect.
+ */
 export function indexAfter(prev: string | null): string {
-  return generateKeyBetween(prev, null);
+  let rest = Math.floor(Math.random() * JITTERS);
+  let jitter = DIGITS[1 + (rest % 61)]!;
+  rest = Math.floor(rest / 61);
+  for (let digit = 0; digit < 4; digit += 1) {
+    jitter = DIGITS[rest % 62]! + jitter;
+    rest = Math.floor(rest / 62);
+  }
+  return generateKeyBetween(prev, null, { jitterBits: 0 }) + jitter;
 }
 
 export function indexBefore(next: string | null): string {
@@ -24,7 +41,7 @@ export function indexBefore(next: string | null): string {
 }
 
 export function indexBetween(prev: string | null, next: string | null): string {
-  return generateKeyBetween(prev, next);
+  return next === null ? indexAfter(prev) : generateKeyBetween(prev, next);
 }
 
 export function indicesBetween(

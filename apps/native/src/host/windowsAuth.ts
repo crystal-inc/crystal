@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invokeCommand';
 
 type AuthReply = Readonly<{ status: number; body: string }>;
 

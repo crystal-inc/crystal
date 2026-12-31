@@ -48,7 +48,7 @@ fn preview_request() -> RegionExportRequest {
     }
 }
 
-fn drain(state: &mut RenderState, id: ExportRequestId) -> ExportOutcome {
+pub(super) fn drain(state: &mut RenderState, id: ExportRequestId) -> ExportOutcome {
     let clock = InstantClock::default();
     for _ in 0..100_000 {
         if state.export_step(8.0, &clock) == FrameType::Full
@@ -188,6 +188,146 @@ fn an_image_that_cannot_fit_degrades_to_a_reported_placeholder() {
         0,
         "header dimensions must refuse the asset before Image::from_encoded",
     );
+}
+
+/// A flat picture of `size` in one colour, encoded as `format`.
+fn encoded_of(size: (i32, i32), format: skia_safe::EncodedImageFormat) -> Vec<u8> {
+    let mut surface = skia_safe::surfaces::raster_n32_premul(size).expect("raster");
+    surface
+        .canvas()
+        .clear(skia_safe::Color::from_rgb(200, 90, 40));
+    let image = surface.image_snapshot();
+    let bytes = image.encode(None, format, 90).expect("encode");
+    bytes.as_bytes().to_vec()
+}
+
+/// What is left out of an export at two device pixels per unit of a page that
+/// shows `photos` pictures of `source` at 400 × 300 units, four in a row.
+fn left_out(photos: u32, source: &[u8]) -> Option<Vec<u32>> {
+    let mut state = state()?;
+    for index in 0..photos {
+        state.register_asset(100 + index, source.to_vec());
+        let (x, y) = ((index % 4) as f32 * 400.0, (index / 4) as f32 * 300.0);
+        state
+            .pool
+            .upsert(image_node(10 + index, 100 + index, x, y, 400.0, 300.0));
+    }
+    let request = RegionExportRequest {
+        scale: 1.0,
+        width: 1600.0,
+        height: 1200.0,
+        dpr: 2.0,
+        ..preview_request()
+    };
+    let id = state.begin_region_export_with_format(request, RegionExportFormat::TransparentPng);
+    let artifact = match drain(&mut state, id) {
+        ExportOutcome::Completed(artifact) => artifact,
+        outcome => panic!("export failed with {outcome:?}"),
+    };
+    let [r, g, b, a] = pixel(&artifact.bytes, 400, 300);
+    let near = |a: u8, b: u8| a.abs_diff(b) <= 3;
+    if artifact.images_omitted.is_empty() {
+        assert!(near(r, 200) && near(g, 90) && near(b, 40) && a == 255);
+    }
+    Some(artifact.images_omitted)
+}
+
+/// Every photo of a page is in its export, however many there are: what one
+/// takes while it is brought to its size is free again before the next.
+#[test]
+fn a_page_of_photos_exports_all_of_them() {
+    let photo = encoded_of((4000, 3000), skia_safe::EncodedImageFormat::JPEG);
+    let Some(left_out) = left_out(16, &photo) else {
+        eprintln!("[skip] no system-default Metal device");
+        return;
+    };
+    assert_eq!(left_out, Vec::<u32>::new());
+}
+
+/// The photos a phone takes now and the screenshot of a long page.
+#[test]
+fn a_photo_of_48_megapixels_and_a_long_screenshot_are_in_the_export() {
+    for (size, format) in [
+        ((8064, 6048), skia_safe::EncodedImageFormat::JPEG),
+        ((2880, 15_000), skia_safe::EncodedImageFormat::PNG),
+    ] {
+        let Some(left_out) = left_out(1, &encoded_of(size, format)) else {
+            eprintln!("[skip] no system-default Metal device");
+            return;
+        };
+        assert_eq!(left_out, Vec::<u32>::new(), "{size:?}");
+    }
+}
+
+/// A PDF holds the photos and the screenshots of its page, one or many.
+#[test]
+fn a_pdf_holds_the_pictures_of_its_page() {
+    use skia_safe::EncodedImageFormat::{JPEG, PNG};
+    let photo = encoded_of((4000, 3000), JPEG);
+    let screenshot = encoded_of((2880, 1800), PNG);
+    for (photos, photo) in [(1, &photo), (6, &photo), (6, &screenshot)] {
+        let Some(mut state) = state() else {
+            eprintln!("[skip] no system-default Metal device");
+            return;
+        };
+        let mut frame = image_node(1, 0, 0.0, 0.0, 1200.0, 600.0);
+        (frame.kind, frame.image) = (Kind::Frame, None);
+        state.pool.upsert(frame);
+        for index in 0..photos {
+            state.register_asset(100 + index, photo.clone());
+            let (x, y) = ((index % 3) as f32 * 400.0, (index / 3) as f32 * 300.0);
+            let mut node = image_node(10 + index, 100 + index, x, y, 400.0, 300.0);
+            node.parent = 1;
+            state.pool.upsert(node);
+        }
+        let exported = state.export_node_pdf(1, true);
+        let (bytes, report) = exported.unwrap_or_else(|error| panic!("{photos}: {error:?}"));
+        assert!(report.degradations.is_empty(), "{photos}: {report:?}");
+        println!("{photos} photos: a PDF of {} kB", bytes.len() / 1024);
+    }
+}
+
+/// Pictures that hardly get smaller as a file, a large one and many, still leave
+/// room for the document they go into.
+#[test]
+fn a_pdf_holds_pictures_as_large_as_the_whole_budget() {
+    use skia_safe::EncodedImageFormat::{JPEG, PNG};
+    let noise = |mut seed: u32, side: i32, format| {
+        let pixels: Vec<u8> = std::iter::repeat_with(|| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed | 0xFF).to_be_bytes()
+        })
+        .take((side * side) as usize)
+        .flatten()
+        .collect();
+        let info = ImageInfo::new((side, side), ColorType::RGBA8888, AlphaType::Unpremul, None);
+        let row_bytes = side as usize * 4;
+        let image = skia_safe::images::raster_from_data(&info, Data::new_copy(&pixels), row_bytes);
+        let encoded = image.expect("noise").encode(None, format, 100);
+        encoded.expect("encode").as_bytes().to_vec()
+    };
+    let photo = noise(1, 2400, JPEG);
+    let count = (100 << 20) / photo.len() as u32 + 1;
+    let photos = std::iter::once(photo).chain((2..=count).map(|seed| noise(seed, 2400, JPEG)));
+    for files in [vec![noise(1, 4350, PNG)], photos.collect()] {
+        let count = files.len();
+        let Some(mut state) = state() else {
+            eprintln!("[skip] no system-default Metal device");
+            return;
+        };
+        let mut frame = image_node(1, 0, 0.0, 0.0, 1400.0, 1400.0);
+        (frame.kind, frame.image) = (Kind::Frame, None);
+        state.pool.upsert(frame);
+        for (index, file) in (0..).zip(files) {
+            state.register_asset(100 + index, file);
+            let mut node = image_node(10 + index, 100 + index, 0.0, 0.0, 1400.0, 1400.0);
+            node.parent = 1;
+            state.pool.upsert(node);
+        }
+        let exported = state.export_node_pdf(1, true);
+        let (_, report) = exported.unwrap_or_else(|error| panic!("{count}: {error:?}"));
+        assert!(report.degradations.is_empty(), "{count}: {report:?}");
+    }
 }
 
 /// A region export prepares only the images it can show: a photo far outside

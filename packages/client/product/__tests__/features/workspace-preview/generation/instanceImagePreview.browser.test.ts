@@ -82,6 +82,29 @@ it.each(['direct', 'nested'] as const)(
         background: '#ffffff',
         format: 'png',
       });
+      // Make the same page the card target. A borrowed render must
+      // resolve the same cross-page image without an embedded clone.
+      doc.reorderPages([
+        page.id,
+        ...doc
+          .getUserPages()
+          .map((p) => p.id)
+          .filter((id) => id !== page.id),
+      ]);
+      const live = await renderer.render({
+        snapshot: {
+          document: doc,
+          workspaceId: doc.id,
+          revision: doc.getRevision(),
+        },
+        width: 128,
+        height: 64,
+        fillRatio: 1,
+        maxScale: 1,
+        background: '#ffffff',
+        format: 'png',
+      });
+      expect(live.bytes).toEqual(preview.bytes);
       const bitmap = await createImageBitmap(
         new Blob([new Uint8Array(preview.bytes)], { type: 'image/png' }),
       );

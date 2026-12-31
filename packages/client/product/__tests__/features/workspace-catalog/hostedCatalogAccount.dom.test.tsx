@@ -140,6 +140,69 @@ describe('hosted account consumers', () => {
     );
     expect(await screen.findByText('shared-file')).not.toBeNull();
   });
+  it.each([
+    ['on this device is read once more', undefined, 2],
+    ['of a hosted catalog is not asked for twice', 2, 1],
+  ] as const)(
+    'after a change during its first read, a list %s',
+    async (_name, version, reads) => {
+      const f = sessionFixture();
+      const scope = transport.createHostedCatalogScope({
+        baseUrl: 'https://crystal.test',
+        session: f.session,
+      });
+      const answer = deferred<[]>();
+      const listWorkspaces = vi.fn(() => answer.promise);
+      let changed = () => {};
+      const catalog = {
+        getLocalIdentity: async () => ({ userId: 'test-user' as UserId }),
+        listWorkspaces,
+        subscribe: (listener: () => void) => {
+          changed = listener;
+          return () => {};
+        },
+        destroy: async () => scope.destroy(),
+      } as unknown as WorkspaceCatalog;
+      const client = new QueryClient();
+      clients.push(client);
+      const policy = {
+        networkMode: 'always' as const,
+        retry: false,
+        staleTime: Infinity,
+        refetchOnWindowFocus: false,
+      };
+      render(
+        <QueryClientProvider client={client}>
+          <WorkspaceCatalogProvider
+            service={{
+              createWorkspaceCatalog: async () => catalog,
+              getHostedRuntime: () =>
+                version && {
+                  scope,
+                  links: createResourceLinkContext({ scope }),
+                  version,
+                  api: hosted.createHostedCatalogApi(scope),
+                },
+              queryOptions: policy,
+              mutationOptions: policy,
+            }}
+          >
+            <RequireWorkspaceCatalog>
+              <Cards />
+            </RequireWorkspaceCatalog>
+          </WorkspaceCatalogProvider>
+        </QueryClientProvider>,
+      );
+      // The list is drawn as loading before its read starts.
+      await waitFor(() => expect(listWorkspaces).toHaveBeenCalledTimes(1));
+      changed();
+      answer.resolve([]);
+      await waitFor(() =>
+        expect(screen.getByTestId('cards').textContent).toBe(''),
+      );
+      expect(listWorkspaces).toHaveBeenCalledTimes(reads);
+    },
+  );
   it('never dispatches old read or mutation with new credentials after A→B→A', async () => {
     expect(transport.createHostedCatalogScope).toBeTypeOf('function');
     const f = sessionFixture();

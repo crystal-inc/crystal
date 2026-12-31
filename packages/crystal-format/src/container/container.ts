@@ -1,4 +1,10 @@
-import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import {
+  strFromU8,
+  strToU8,
+  unzipSync,
+  zipSync,
+  type Zippable,
+} from 'fflate';
 import { IMPORT_ARCHIVE_LIMITS, sha256 } from '@repo/shared';
 import type {
   WorkspaceFontMetadata,
@@ -70,14 +76,32 @@ export function isSafeAssetKey(key: string): boolean {
   return SAFE_KEY.test(key);
 }
 
+/**
+ * Whether the bytes are a picture or font format that is already compressed
+ * (JPEG, PNG, GIF, WebP, AVIF, HEIC, WOFF2). Deflating one again takes most
+ * of an export's time and saves about nothing.
+ */
+function isCompressed(bytes: Uint8Array): boolean {
+  const tag = (at: number) =>
+    String.fromCharCode(...bytes.subarray(at, at + 4));
+  return (
+    (bytes[0] === 0xff && bytes[1] === 0xd8) ||
+    tag(0) === '\x89PNG' ||
+    tag(0) === 'GIF8' ||
+    tag(0) === 'wOF2' ||
+    (tag(0) === 'RIFF' && tag(8) === 'WEBP') ||
+    tag(4) === 'ftyp'
+  );
+}
+
 export function pack(bundle: CrystalBundle): Uint8Array {
   const design = strToU8(bundle.text);
-  const entries: Record<string, Uint8Array> = {};
+  const entries: Zippable = {};
   const fits = entrySizeBudget(MAX_ENTRY_BYTES, MAX_CONTAINER_BYTES);
   const addEntry = (name: string, bytes: Uint8Array) => {
     if (!fits(bytes.byteLength))
       throw new Error(`pack: "${name}" exceeds the .crystal size limit`);
-    entries[name] = bytes;
+    entries[name] = isCompressed(bytes) ? [bytes, { level: 0 }] : bytes;
   };
   addEntry(DESIGN, design);
   const manifest: CrystalManifest = {

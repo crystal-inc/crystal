@@ -5,7 +5,7 @@ import { SelectionReveal } from '@/features/editor/ui/layers/components/Selectio
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
-import { nodeSceneTarget, sceneTargetKey } from '@repo/engine/scene';
+import { nodeSceneTarget } from '@repo/engine/scene';
 import { renderWithDoc } from '../../../_test-utils';
 import { Layers } from '@/features/editor/ui/layers';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
@@ -146,7 +146,7 @@ function revealFixture() {
   if (!attachment) throw new Error('fixture is detached');
   const requestReveal = () =>
     createSelectionRevealRequest(
-      sceneTargetKey(nodeSceneTarget('a')),
+      nodeSceneTarget('a'),
       useSelectionStore.getState().selectionCommitVersion,
       attachment,
     );

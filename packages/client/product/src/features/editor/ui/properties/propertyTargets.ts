@@ -75,6 +75,7 @@ export const PROPERTY_TARGET = {
     fit: componentFieldTarget('image', ['fit']),
     adjustments: componentFieldTarget('image', ['adjustments']),
     tileScale: componentFieldTarget('image', ['tileScale']),
+    scaling: componentFieldTarget('image', ['scaling']),
   },
   path: {
     subPaths: componentFieldTarget('path', ['subPaths']),

@@ -42,6 +42,8 @@ export interface ImportJobDeps {
 
 export interface ImportJobSpec {
   readonly source: ImportSource;
+  /** The onboarding file is imported using the Crystal format, but is not a user import. */
+  readonly creationOrigin?: 'welcome';
   /** Who captured a web page: Crystal's service, or this device. */
   readonly engine?: 'crystal' | 'device';
   readonly workspaceName: string;
@@ -101,6 +103,7 @@ export async function startImportJob(
     generateId: deps.generateId,
     now: deps.now,
     workspaceName: spec.workspaceName,
+    creationOrigin: spec.creationOrigin ?? spec.source,
     populate: async (doc) => {
       created = createdPages(doc);
     },

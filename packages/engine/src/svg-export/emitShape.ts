@@ -14,6 +14,7 @@ import { getGeometryConfig } from '../nodes/typeConfig';
 import { drawnCornerRadii } from '../geometry/borderGeometry';
 import { nodeToSubPaths } from '../paths';
 import { fmt } from './format';
+import { imageRenderingAttr } from './imageRenderingAttr';
 import { escapeXmlAttr } from './escapeXml';
 import {
   fillToAttrs,
@@ -77,7 +78,7 @@ function emitImageBody(node: BaseNode, ctx: SerializeContext): string {
   }
 
   // preserveAspectRatio="none" mirrors the default 'fill' fit (stretch to box).
-  return `<image href="${escapeXmlAttr(resolved ?? img.src)}" x="0" y="0" width="${fmt(t.width, ctx.precision)}" height="${fmt(t.height, ctx.precision)}" preserveAspectRatio="none"/>`;
+  return `<image href="${escapeXmlAttr(resolved ?? img.src)}" x="0" y="0" width="${fmt(t.width, ctx.precision)}" height="${fmt(t.height, ctx.precision)}" preserveAspectRatio="none"${imageRenderingAttr(img.scaling)}/>`;
 }
 
 interface Geometry {

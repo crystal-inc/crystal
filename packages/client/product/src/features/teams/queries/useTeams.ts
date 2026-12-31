@@ -1,4 +1,6 @@
+import { useQuery } from '@tanstack/react-query';
 import {
+  teamsQuery,
   useWorkspaceCatalogResourceQuery,
   useWorkspaceCatalog,
 } from '@/features/workspace-catalog';
@@ -11,12 +13,7 @@ export const teamQueryKeys = {
 
 /** Shares the neutral Team list with route and selection consumers. */
 export function useTeams() {
-  const { catalog, hosted, identity, queryOptions } = useWorkspaceCatalog();
-  return useWorkspaceCatalogResourceQuery({
-    ...queryOptions,
-    key: ['teams', hosted?.scope.key ?? identity.userId],
-    queryFn: () => catalog.listTeams(),
-  });
+  return useQuery(teamsQuery(useWorkspaceCatalog()));
 }
 
 export function useTeamDetails(teamId: string) {

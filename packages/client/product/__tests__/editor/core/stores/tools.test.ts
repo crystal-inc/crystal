@@ -151,9 +151,10 @@ describe('useToolStore tool change clears hover', () => {
       pendingDrop: {
         kind: 'image',
         payload: {
-          src: 'data:image/png;base64,AA==',
-          naturalWidth: 1,
-          naturalHeight: 1,
+          key: 'image-key',
+          bytes: new Uint8Array([0]),
+          width: 1,
+          height: 1,
         },
       },
     });
@@ -180,9 +181,10 @@ describe('useToolStore tool change clears hover', () => {
       pendingDrop: {
         kind: 'image',
         payload: {
-          src: 'data:image/png;base64,AA==',
-          naturalWidth: 1,
-          naturalHeight: 1,
+          key: 'image-key',
+          bytes: new Uint8Array([0]),
+          width: 1,
+          height: 1,
         },
       },
     });

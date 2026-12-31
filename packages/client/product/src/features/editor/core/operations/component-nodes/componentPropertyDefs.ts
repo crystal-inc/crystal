@@ -6,6 +6,7 @@ import type {
   DeleteComponentPropertyInput,
 } from '@repo/workspace/operations';
 import {
+  componentSourceWouldCreateCycle,
   hasComponent,
   type ComponentPropertyDef,
   type ComponentPropertyRefsComponent,
@@ -69,6 +70,36 @@ function readDefs(
     : [];
 }
 
+const COMPONENT_CYCLE: OperationResult<never> = {
+  ok: false,
+  error: {
+    code: 'component-cycle',
+    message: 'a component cannot contain itself',
+  },
+};
+
+/** Whether a slot of the set showing `defaultValue` would show the set inside itself. */
+function swapDefaultWouldCreateCycle(
+  doc: WorkspaceDoc,
+  setId: string,
+  type: ComponentPropertyDef['type'],
+  defaultValue: string | boolean | undefined,
+  context?: WorkspaceSceneContext,
+): boolean {
+  const page = findScenePage(doc, context?.graph ?? requireGraph());
+  return (
+    type === 'instanceSwap' &&
+    typeof defaultValue === 'string' &&
+    page !== undefined &&
+    componentSourceWouldCreateCycle({
+      enclosing: [{ pageId: page.id, nodeId: setId }],
+      source: { pageId: page.id, nodeId: defaultValue },
+      resolveComponentSet: (reference) =>
+        doc.componentRegistry.resolveComponentSet(reference),
+    })
+  );
+}
+
 // ── add ──────────────────────────────────────────────────────────────────
 
 /**
@@ -76,6 +107,7 @@ function readDefs(
  * Use `addComponentProperty` (without underscore) from external callers.
  */
 async function _addComponentProperty(
+  doc: WorkspaceDoc,
   input: AddComponentPropertyInput,
   context?: WorkspaceSceneContext,
 ): Promise<OperationResult<{ defId: string }>> {
@@ -92,6 +124,16 @@ async function _addComponentProperty(
         },
       };
     }
+    if (
+      swapDefaultWouldCreateCycle(
+        doc,
+        input.setId,
+        input.type,
+        input.defaultValue,
+        context,
+      )
+    )
+      return COMPONENT_CYCLE;
     // Stable generated id: a rename edits `name` only, refs never re-key.
     const def: ComponentPropertyDef = {
       id: generateId(),
@@ -135,7 +177,7 @@ export async function addComponentProperty(
   return executeOperationAction(
     doc,
     'Add component property',
-    () => _addComponentProperty(input, context),
+    () => _addComponentProperty(doc, input, context),
     context,
   );
 }
@@ -143,6 +185,7 @@ export async function addComponentProperty(
 // ── edit ─────────────────────────────────────────────────────────────────
 
 async function _editComponentProperty(
+  doc: WorkspaceDoc,
   input: EditComponentPropertyInput,
   context?: WorkspaceSceneContext,
 ): Promise<OperationResult> {
@@ -159,6 +202,16 @@ async function _editComponentProperty(
         },
       };
     }
+    if (
+      swapDefaultWouldCreateCycle(
+        doc,
+        input.setId,
+        defs[idx]!.type,
+        input.patch.defaultValue,
+        context,
+      )
+    )
+      return COMPONENT_CYCLE;
     const next = defs.map((d) =>
       d.id === input.defId
         ? {
@@ -204,7 +257,7 @@ export async function editComponentProperty(
       const before = (context?.graph ?? requireGraph()).getNode(
         input.setId,
       )?.components;
-      const result = await _editComponentProperty(input, context);
+      const result = await _editComponentProperty(doc, input, context);
       if (result.ok)
         settleSetSourceScope(doc, mutation, input.setId, before, context);
       return result;
@@ -233,70 +286,72 @@ async function _deleteComponentProperty(
       };
     }
 
-    // 1. Drop the def from the set's blob.
-    const remainingDefs = readDefs(input.setId, context).filter(
-      (d) => d.id !== input.defId,
-    );
-    if (remainingDefs.length > 0) {
-      scene.updateComponent(input.setId, 'componentPropertyDefs', {
-        definitions: remainingDefs,
-      });
-    } else if (hasComponent(set, 'componentPropertyDefs')) {
-      scene.removeComponent(input.setId, 'componentPropertyDefs');
-    }
-
-    // 2. CASCADE: strip the ref from every child in the set's subtree that
-    //    points at this def (never leave a dangling ref). Preserve any other
-    //    ref field on the same node.
-    for (const desc of graph.getDescendants(input.setId)) {
-      if (!hasComponent(desc, 'componentPropertyRefs')) continue;
-      const refs = desc.components.componentPropertyRefs;
-      const kept: ComponentPropertyRefsComponent = {};
-      let touched = false;
-      for (const field of REF_FIELDS) {
-        const v = refs[field];
-        if (v === undefined) continue;
-        if (v === input.defId) {
-          touched = true;
-          continue;
-        }
-        kept[field] = v;
-      }
-      if (!touched) continue;
-      scene.removeComponent(desc.id, 'componentPropertyRefs');
-      if (Object.keys(kept).length > 0) {
-        scene.updateComponent(desc.id, 'componentPropertyRefs', kept);
-      }
-    }
-
-    // 3. CASCADE: remove this globally unique definition from both concrete
-    //    nested-instance defaults and canonical overrides at every logical
-    //    layer. Other definitions and override groups stay untouched.
-    for (const node of graph.getAllNodes().values()) {
-      if (hasComponent(node, 'instanceOverrides')) {
-        const properties = node.components.instanceOverrides.properties;
-        const next = removeInstancePropertyOverrideGroup(properties, {
-          kind: 'component-property',
-          definitionId: input.defId,
+    graph.batchUpdate(() => {
+      // 1. Drop the def from the set's blob.
+      const remainingDefs = readDefs(input.setId, context).filter(
+        (d) => d.id !== input.defId,
+      );
+      if (remainingDefs.length > 0) {
+        scene.updateComponent(input.setId, 'componentPropertyDefs', {
+          definitions: remainingDefs,
         });
-        if (next.length !== properties.length) {
-          scene.updateComponent(node.id, 'instanceOverrides', {
-            properties: next,
-          });
+      } else if (hasComponent(set, 'componentPropertyDefs')) {
+        scene.removeComponent(input.setId, 'componentPropertyDefs');
+      }
+
+      // 2. CASCADE: strip the ref from every child in the set's subtree that
+      //    points at this def (never leave a dangling ref). Preserve any other
+      //    ref field on the same node.
+      for (const desc of graph.getDescendants(input.setId)) {
+        if (!hasComponent(desc, 'componentPropertyRefs')) continue;
+        const refs = desc.components.componentPropertyRefs;
+        const kept: ComponentPropertyRefsComponent = {};
+        let touched = false;
+        for (const field of REF_FIELDS) {
+          const v = refs[field];
+          if (v === undefined) continue;
+          if (v === input.defId) {
+            touched = true;
+            continue;
+          }
+          kept[field] = v;
+        }
+        if (!touched) continue;
+        scene.removeComponent(desc.id, 'componentPropertyRefs');
+        if (Object.keys(kept).length > 0) {
+          scene.updateComponent(desc.id, 'componentPropertyRefs', kept);
         }
       }
-      if (
-        hasComponent(node, 'instance') &&
-        node.components.instance.componentSetId === input.setId &&
-        hasComponent(node, 'componentProperties') &&
-        Object.prototype.hasOwnProperty.call(
-          node.components.componentProperties.values,
-          input.defId,
-        )
-      ) {
-        scene.removeComponentPropertyValue(node.id, input.defId);
+
+      // 3. CASCADE: remove this globally unique definition from both concrete
+      //    nested-instance defaults and canonical overrides at every logical
+      //    layer. Other definitions and override groups stay untouched.
+      for (const node of graph.getAllNodes().values()) {
+        if (hasComponent(node, 'instanceOverrides')) {
+          const properties = node.components.instanceOverrides.properties;
+          const next = removeInstancePropertyOverrideGroup(properties, {
+            kind: 'component-property',
+            definitionId: input.defId,
+          });
+          if (next.length !== properties.length) {
+            scene.updateComponent(node.id, 'instanceOverrides', {
+              properties: next,
+            });
+          }
+        }
+        if (
+          hasComponent(node, 'instance') &&
+          node.components.instance.componentSetId === input.setId &&
+          hasComponent(node, 'componentProperties') &&
+          Object.prototype.hasOwnProperty.call(
+            node.components.componentProperties.values,
+            input.defId,
+          )
+        ) {
+          scene.removeComponentPropertyValue(node.id, input.defId);
+        }
       }
-    }
+    });
 
     return { ok: true };
   } catch (e) {

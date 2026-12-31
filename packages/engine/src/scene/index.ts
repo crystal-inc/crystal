@@ -1,3 +1,4 @@
+export { inPaintOrder } from './inPaintOrder';
 export { createSceneComponentCollector } from './sceneComponentReferences';
 export {
   ComponentSwapDependencies,
@@ -213,6 +214,12 @@ export {
   resolveInstanceSwapTarget,
 } from './componentProperties';
 export {
+  axesOfVariantValues,
+  readVariantProperties,
+  type VariantProperties,
+  type VariantValues,
+} from './variantProperties';
+export {
   materializeInstanceCollectionOverride,
   resolveEffectiveInstanceBody,
   resolveInstanceAppearanceWrapper,
@@ -259,6 +266,8 @@ export {
   type NamedVariantBoundaryValue,
   type VariantAxis,
   type VariantAxisId,
+  isVariantNamedAfterValues,
+  variantNameFromValues,
 } from './componentIdentity';
 export {
   componentLayerPathsEqual,

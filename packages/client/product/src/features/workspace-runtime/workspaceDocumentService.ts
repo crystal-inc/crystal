@@ -1,10 +1,11 @@
+import { LOCAL_AGENT_LIMITS } from '@repo/api-contracts/local-ai/helper';
 import { openLocalWorkspaceDocument } from '@/features/local-library/openLocalWorkspaceDocument';
 import { createLocalImageStore } from '@/features/local-library/localImageStore';
-import { sceneMirrorHeadStart } from '@/features/editor/core/render-mirror/sceneMirrorPreview';
 import {
+  abandonOpening,
+  afterOpening,
   beginOpening,
   markOpening,
-  abandonOpening,
 } from '@/features/editor/core/opening/openingProgress';
 import { workspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 import {
@@ -267,13 +268,17 @@ export function createWorkspaceDocumentService(
     let transferred = false;
     try {
       beginOpening(openingKey);
-      await sceneMirrorHeadStart(openingKey);
+      // The local lease is admitted. Let its journal load while the
+      // independent preview looks up and presents the last picture.
       markOpening(openingKey, 'document');
       transferred = true;
       owned = await openLocalWorkspaceDocument({
         document: {
           workspaceId: ref.workspaceId,
-          storage: handle.storage.forDocument(ref.workspaceId),
+          storage: handle.storage.forDocument(
+            ref.workspaceId,
+            options.localAgent ? LOCAL_AGENT_LIMITS.documentBytes : undefined,
+          ),
         },
         values: handle.values,
         releaseStorage: () => handle.close(),
@@ -305,10 +310,14 @@ export function createWorkspaceDocumentService(
     if (!existing) bindWorkspaceEditAuthority(doc, authority);
     else resumeLocalWorkspaceEditAuthority(doc);
     bindReference(doc, ref);
-    // Offered to the on-device agent, which mirrors it into its helper only once the AI is
-    // used for it: opening a file costs the helper nothing.
+    // Replica readiness belongs to the first actual editor lease. A
+    // dashboard-only borrower does not attach a helper or need a session query.
     const detachAgent = options.localAgent
-      ? localAgentDocuments.register(doc, options.localAgent)
+      ? localAgentDocuments.register(doc, options.localAgent, undefined, {
+          readyWithEditor: true,
+          // Copying a large file must not come before its picture.
+          prepareWhen: (start) => afterOpening(openingKey, start),
+        })
       : undefined;
     return {
       doc,
@@ -438,9 +447,12 @@ export function createWorkspaceDocumentService(
         try {
           const key = workspaceRefKey(ref);
           let owner = localOwners.get(key);
-          if (owner?.borrowers === 0) {
+          // A card and an editor can both wait for the final close. The
+          // first waiter installs their shared replacement before yielding.
+          while (owner?.borrowers === 0) {
             await closeLocal(key, owner);
-            owner = undefined;
+            signal.throwIfAborted();
+            owner = localOwners.get(key);
           }
           if (!owner) {
             owner = { opening: openLocal(ref, handle), borrowers: 0 };
@@ -546,17 +558,20 @@ export function createWorkspaceDocumentService(
     },
     async flush() {
       for (const opened of hostedBorrowers) await opened.doc.flushPersistence();
+      const libraries = new Set<string>();
       for (const [key, owner] of localOwners) {
+        // An opening reports its own failure and removes itself before it
+        // can hand out a document. Only an acquired document owns edits.
+        const opened = await owner.opening.catch(() => undefined);
+        if (!opened) continue;
+        // The last borrower can leave while hydration or a flush is pending.
+        // Join that close (including a retry) instead of racing its storage.
+        if (owner.borrowers > 0) await opened.flush();
         if (owner.borrowers === 0) await closeLocal(key, owner);
-        else await (await owner.opening).flush();
+        else if (opened.ref.origin.kind === 'local')
+          libraries.add(opened.ref.origin.libraryId);
       }
-      for (const ref of [...localOwners.values()].map(
-        (owner) => owner.opening,
-      )) {
-        const opened = await ref;
-        if (opened.ref.origin.kind === 'local')
-          await flushPendingImports(opened.ref.origin.libraryId);
-      }
+      for (const library of libraries) await flushPendingImports(library);
     },
   };
   return service;

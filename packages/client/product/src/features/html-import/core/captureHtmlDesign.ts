@@ -48,7 +48,7 @@ const DESIGN_LIMITS: CaptureLimits = {
 const normalizeFont = createFontNormalizer({
   decompressWoff2: createBrowserFontWasmLoaders({ harfbuzzSubsetWasm: '' })
     .decompressWoff2,
-  instanceAxes: async () => null,
+  instanceAxes: () => Promise.reject(new Error('no instancer here')),
 });
 
 export async function captureHtmlDesign(

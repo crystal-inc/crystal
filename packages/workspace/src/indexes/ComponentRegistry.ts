@@ -402,6 +402,26 @@ export class ComponentRegistry
     return result;
   }
 
+  /** Component sets whose definition names `componentSet`: a layer shows it, or
+   * a swap default, value or override does. By id for the latter: a superset. */
+  getReferringComponentSets(
+    componentSet: ComponentNodeAddress,
+  ): readonly ComponentNodeAddress[] {
+    const result = new Map<string, ComponentNodeAddress>();
+    for (const { pageId, nodeId } of [
+      ...this.getInstances(componentSet),
+      ...this.getSwapReferences(componentSet.nodeId),
+    ]) {
+      const graph = this.pages.get(pageId)?.graph;
+      if (!graph) continue;
+      for (const id of componentSetAncestors(graph, graph.getNode(nodeId))) {
+        const address = { pageId, nodeId: id };
+        result.set(componentNodeAddressKey(address), address);
+      }
+    }
+    return [...result.values()];
+  }
+
   /** Nodes whose own Theme override, or one they carry for an instance layer,
    * names `themeId` in any Group, on every page whose graph is bound. */
   getThemeReferences(themeId: string): readonly ComponentNodeAddress[] {
@@ -743,7 +763,10 @@ export class ComponentRegistry
   ): void {
     let reverseDirty = false;
     for (const node of nodes) {
-      reverseDirty = this.untrackNode(page, node.id) || reverseDirty;
+      // A component that stays one keeps its place among the page's components.
+      const staysComponent = hasComponent(node, 'componentSet');
+      reverseDirty =
+        this.untrackNode(page, node.id, staysComponent) || reverseDirty;
     }
     for (const node of nodes) {
       reverseDirty = this.indexNode(page, node) || reverseDirty;
@@ -810,12 +833,17 @@ export class ComponentRegistry
     return componentSet || instanceComponentSetId !== undefined;
   }
 
-  private untrackNode(page: PageComponentIndex, nodeId: string): boolean {
+  private untrackNode(
+    page: PageComponentIndex,
+    nodeId: string,
+    staysComponent = false,
+  ): boolean {
     trackRefs(page.swapRefs, nodeId, undefined);
     trackRefs(page.themeRefs, nodeId, undefined);
     const indexed = page.indexedByNodeId.get(nodeId);
     if (!indexed) return false;
-    if (indexed.componentSet) page.componentSetIds.delete(nodeId);
+    if (indexed.componentSet && !staysComponent)
+      page.componentSetIds.delete(nodeId);
     if (indexed.variantId) {
       page.componentSetIdByVariantId.delete(indexed.variantId);
       page.layerNodeIdByVariantIdAndPath.delete(indexed.variantId);
@@ -998,7 +1026,7 @@ function resolvedPageId(
 }
 
 function componentSetAncestors(
-  graph: SceneGraphLike,
+  graph: Pick<SceneGraphLike, 'getNode'>,
   node: BaseNode | undefined,
 ): Set<string> {
   const result = new Set<string>();
@@ -1009,7 +1037,7 @@ function componentSetAncestors(
 }
 
 function addEnclosingComponentSet(
-  graph: SceneGraphLike,
+  graph: Pick<SceneGraphLike, 'getNode'>,
   parentId: string | null,
   result: Set<string>,
 ): void {

@@ -6,6 +6,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { useMountEffect } from '@repo/shared/react';
 import type {
   WorkspaceCatalog,
+  WorkspaceId,
   WorkspacePreviewAsset,
   WorkspacePreviewRepository,
 } from '@repo/workspace';
@@ -16,6 +17,8 @@ import {
   type WorkspaceCatalogContextValue,
   type WorkspaceCatalogState,
 } from '@/features/workspace-catalog';
+import { WorkspacePreviewImage } from '@/features/workspace-dashboard/workspace-collection/workspace-card/WorkspacePreviewImage';
+import { workspacePreviewRendererVersion } from '@/features/workspace-preview/config';
 import { WorkspacePreviewRuntimeProvider } from '@/features/workspace-preview/context/WorkspacePreviewRuntimeProvider';
 import {
   RequireWorkspacePreviewRuntime,
@@ -26,8 +29,12 @@ import type {
   WorkspacePreviewGenerator,
   WorkspacePreviewRenderer,
 } from '@/features/workspace-preview/generation/types';
+import { useAppThemeStore } from '@/shared/stores/theme';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 function fixture(createRenderer: () => WorkspacePreviewRenderer | null) {
   let activeSubscriptions = 0;
@@ -133,6 +140,7 @@ function fixture(createRenderer: () => WorkspacePreviewRenderer | null) {
   return {
     service,
     source,
+    repository,
     subscriptions: () => activeSubscriptions,
     tree,
     renderTree: (
@@ -219,6 +227,60 @@ describe('WorkspacePreviewRuntimeProvider', () => {
     await waitFor(() => expect(publishedGenerator).toBeNull());
     expect(f.subscriptions()).toBe(1);
     expect(f.service.createSource).not.toHaveBeenCalled();
+  });
+
+  it('shows a card its picture again after the runtime is replaced under the same account', async () => {
+    const live = new Set<string>();
+    let urls = 0;
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => {
+      const url = `blob:preview-${++urls}`;
+      live.add(url);
+      return url;
+    });
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation((url) => {
+      live.delete(url);
+    });
+    const f = fixture(() => null);
+    Object.assign(f.repository, {
+      getManifest: vi.fn(async () => ({
+        workspaceId: 'workspace-1',
+        preset: 'workspace-card-v1',
+        rendererVersion: workspacePreviewRendererVersion(
+          useAppThemeStore.getState().theme,
+        ),
+        width: 960,
+        height: 600,
+        targetRevision: 'revision-1',
+        renderedRevision: 'revision-1',
+        firstPageId: 'page-1',
+        reference: 'preview-1',
+        status: 'fresh',
+        generatedAt: 1,
+        lastFailureAt: null,
+        lease: null,
+      })),
+      readAsset: vi.fn(async () => ({
+        bytes: new Uint8Array([1]),
+        mimeType: 'image/jpeg' as const,
+      })),
+    });
+    const card = (
+      <WorkspacePreviewImage workspaceId={'workspace-1' as WorkspaceId} />
+    );
+    const expectLivePicture = (view: { container: HTMLElement }) =>
+      waitFor(() => {
+        const src = view.container.querySelector('img')?.getAttribute('src');
+        expect(live).toContain(src);
+      });
+
+    const first = f.renderTree(card);
+    await expectLivePicture(first);
+    first.unmount();
+    await waitFor(() => expect(live.size).toBe(0));
+
+    // The query cache outlives the runtime: moving from Home, whose address names no library, to
+    // a screen that names one reopens the catalog and everything bound to it.
+    await expectLivePicture(f.renderTree(card));
   });
 
   it('keeps its children running before and after the catalog arrives', async () => {

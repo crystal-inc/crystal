@@ -78,7 +78,12 @@ describe('native Vite runtime dependency boundary', () => {
         expect(dev.server.port).toBe(stack.nativePort);
         expect(dev.server.origin).toBe(stack.nativeOrigin);
         expect(dev.server.cors).toEqual({
-          origin: [stack.nativeOrigin, 'tauri://localhost'],
+          origin: [
+            stack.nativeOrigin,
+            'tauri://localhost',
+            'http://tauri.localhost',
+            'https://tauri.localhost',
+          ],
         });
         expect(dev.server.proxy?.['/auth']).toMatchObject({
           target: stack.apiOrigin,
@@ -94,7 +99,12 @@ describe('native Vite runtime dependency boundary', () => {
           );
           expect(dev.server.origin).toBe('http://localhost:5172');
           expect(dev.server.cors).toEqual({
-            origin: ['http://localhost:5172', 'tauri://localhost'],
+            origin: [
+              'http://localhost:5172',
+              'tauri://localhost',
+              'http://tauri.localhost',
+              'https://tauri.localhost',
+            ],
           });
           expect(dev.server.proxy?.['/auth']).toMatchObject({
             target: 'http://localhost:3011',

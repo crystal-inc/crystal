@@ -44,14 +44,6 @@ impl MotionSettle {
         }
     }
 
-    /// A channel that moved at `now_ms` and has not been sampled since.
-    pub(crate) const fn moved_at(now_ms: f64) -> Self {
-        Self {
-            still_ticks: 0,
-            last_motion_ms: now_ms,
-        }
-    }
-
     /// Record one render tick's motion sample at `now_ms`.
     pub(crate) fn observe(&mut self, motion: bool, now_ms: f64) {
         if motion {

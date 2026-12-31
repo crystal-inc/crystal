@@ -53,10 +53,9 @@ export function instancePluginProperties(
     componentSetId: source.address.nodeId,
     variantId: node.components.instance.variantId,
   });
-  const coordinates = active ? variantValuesFor(active, axes) : {};
-  const variantProperties = Object.fromEntries(
-    axes.map((axis) => [axis.id, coordinates[axis.id] ?? axis.defaultValue]),
-  );
+  const variantProperties = active
+    ? variantValuesFor(active, axes)
+    : Object.fromEntries(axes.map((axis) => [axis.id, axis.defaultValue]));
 
   const definitions = set.components.componentPropertyDefs?.definitions ?? [];
   const effective = materializeInstancePropertyOverrides(

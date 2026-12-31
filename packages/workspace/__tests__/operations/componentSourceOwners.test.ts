@@ -16,6 +16,10 @@ import {
   type InstancePropertyOverride,
   type SceneTarget,
 } from '@repo/engine/scene';
+import {
+  createSwitchComponentIntent,
+  type EditIntent,
+} from '@repo/engine/operations';
 import { parseTokenId } from '@repo/engine/tokens';
 import { WorkspaceTesting } from '../../src/testing';
 import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
@@ -71,6 +75,12 @@ interface Shape {
   readonly swap?: 'value' | 'override' | 'slot';
   /** C's default variant is themed dark; a second, unthemed variant follows it. */
   readonly twoVariants?: boolean;
+  /**
+   * A does not declare the `slot` property its nested slot follows, as when the
+   * layer was copied from another set and `i` then swapped to A: `i`'s value
+   * still picks what the slot shows.
+   */
+  readonly undeclared?: boolean;
 }
 
 /**
@@ -134,7 +144,7 @@ async function build(workspaceId: string, shape: Shape): Promise<Doc> {
         Object.assign(
           createTestNode('frame', {
             componentSet: { defaultVariantId: `${id}-v`, variantAxes: [] },
-            ...(id === 'a'
+            ...(id === 'a' && !shape.undeclared
               ? {
                   componentPropertyDefs: {
                     definitions: [
@@ -340,6 +350,105 @@ describe('a write that changes what a slot renders settles it', () => {
     );
     expect(result.full).toBe(0.2);
     expect(result.scoped).toBe(0.2);
+  });
+
+  it.each(['value', 'override'] as const)(
+    'a removal of a set only an undeclared swap %s names',
+    async (swap) => {
+      const result = await compare(
+        `remove-undeclared-${swap}`,
+        { bound: true, undeclared: true, swap },
+        (doc, mutation) => {
+          removeNodesPreservingComponentInstances(doc, mutation, {
+            pageId: doc.getPages()[0]!.id,
+            nodeIds: ['c'],
+          });
+        },
+      );
+      expect(result.full).toBe(0.2);
+      expect(result.scoped).toBe(0.2);
+    },
+  );
+
+  it('a removal after the slot moved to another set and the instance was swapped to it', async () => {
+    const doc = await build('owners-moved-slot', { bound: true });
+    try {
+      const page = doc.getPages()[0]!;
+      const graph = page.sceneGraph;
+      const edit = (intent: EditIntent) =>
+        run(doc, (mutation) => {
+          applyEditIntents(doc, mutation, {
+            pageId: page.id,
+            intents: [intent],
+          });
+        });
+      await edit(
+        resolveSetInstancePropertyIntent(
+          graph,
+          doc.componentRegistry,
+          page.id,
+          { instanceId: 'i', defId: 'slot', value: 'c' },
+        ),
+      );
+      await doc.atomic('Move the slot to D', () => {
+        graph.addNode(
+          Object.assign(
+            createTestNode('frame', {
+              componentSet: { defaultVariantId: 'd-v', variantAxes: [] },
+            }),
+            { id: 'd' },
+          ),
+        );
+        graph.addNode(
+          Object.assign(
+            createTestNode('frame', { componentVariant: { coordinates: {} } }),
+            { id: 'd-v' },
+          ),
+          'd',
+        );
+        graph.moveNode('nested', 'd-v');
+      });
+      await edit(
+        createSwitchComponentIntent(
+          { kind: 'node', nodeId: 'i' },
+          { pageId: page.id, componentSetId: 'd', variantId: 'd-v' },
+        ),
+      );
+      expect(opacity(doc)).toBe(0.6);
+      await run(doc, (mutation) =>
+        removeNodesPreservingComponentInstances(doc, mutation, {
+          pageId: page.id,
+          nodeIds: ['c'],
+        }),
+      );
+      expect(opacity(doc)).toBe(0.2);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('undoes and redoes that removal with the value it settled', async () => {
+    const doc = await build('owners-undeclared-undo', {
+      bound: true,
+      undeclared: true,
+      swap: 'value',
+    });
+    try {
+      expect(opacity(doc)).toBe(0.6);
+      await run(doc, (mutation) =>
+        removeNodesPreservingComponentInstances(doc, mutation, {
+          pageId: doc.getPages()[0]!.id,
+          nodeIds: ['c'],
+        }),
+      );
+      expect(opacity(doc)).toBe(0.2);
+      await doc.undo.undo();
+      expect(opacity(doc)).toBe(0.6);
+      await doc.undo.redo();
+      expect(opacity(doc)).toBe(0.2);
+    } finally {
+      await doc.destroy();
+    }
   });
 
   it("a removal of the swapped set's default variant", async () => {

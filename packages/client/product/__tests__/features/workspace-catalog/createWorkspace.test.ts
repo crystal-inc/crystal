@@ -17,6 +17,15 @@ import {
   fakeUserId,
 } from './_fakeCatalog';
 
+const createdEvents = vi.hoisted(() => [] as unknown[]);
+vi.mock(
+  '@/features/product-analytics/core/productAnalytics',
+  async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    bindProductTracker: () => (data: unknown) => createdEvents.push(data),
+  }),
+);
+
 const userId = fakeUserId;
 const teamId = fakeTeamId;
 const projectId = 'website-project' as ProjectId;
@@ -57,6 +66,7 @@ afterEach(async () => {
     ),
   );
   createdWorkspaceIds.clear();
+  createdEvents.length = 0;
 });
 
 describe('workspace catalog application creation', () => {
@@ -73,6 +83,9 @@ describe('workspace catalog application creation', () => {
 
     expect(workspace.id).toBe('canonical-workspace-id');
     expect(generateId).toHaveBeenCalledOnce();
+    expect(createdEvents).toEqual([
+      { type: 'document.created', origin: 'blank' },
+    ]);
     expect(fake.catalog.createWorkspace).toHaveBeenCalledWith({
       id: 'canonical-workspace-id',
       name: 'Untitled',

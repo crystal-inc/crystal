@@ -1,3 +1,4 @@
+import { workspaceCardTarget } from '../generation/workspacePreviewCheckpoint';
 import { workspaceRefKey } from '@repo/workspace';
 import { useOptionalWorkspaceDocumentBinding } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useLayoutEffect } from 'react';
@@ -5,7 +6,6 @@ import { useWorkspacePreviewRuntime } from '../context/WorkspacePreviewRuntimeCo
 import type { WorkspacePreviewGenerator } from '../generation/types';
 import {
   connectWorkspacePreviewLifecycle,
-  workspacePreviewCheckpoint,
   type ConnectWorkspacePreviewLifecycleOptions,
 } from './connectWorkspacePreviewLifecycle';
 import { WorkspacePreviewCheckpointScheduler } from './WorkspacePreviewCheckpointScheduler';
@@ -59,7 +59,7 @@ function WorkspacePreviewCheckpoints({
         workspace,
         scheduler: new WorkspacePreviewCheckpointScheduler({
           generator,
-          captureCheckpoint: () => workspacePreviewCheckpoint(workspace),
+          captureCheckpoint: () => workspaceCardTarget(workspace),
         }),
       }),
     [generator, workspace],

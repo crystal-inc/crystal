@@ -104,6 +104,7 @@ export const IMAGE_FIT = 'image:fit';
 export const IMAGE_ADJUSTMENTS = 'image:adjustments';
 export const IMAGE_CROP = 'image:crop';
 export const IMAGE_TILE_SCALE = 'image:tileScale';
+export const IMAGE_SCALING = 'image:scaling';
 
 // --- Components / variants / instances ---
 

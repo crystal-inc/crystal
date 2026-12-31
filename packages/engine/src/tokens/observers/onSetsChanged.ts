@@ -18,6 +18,7 @@ import {
   ownershipSource,
   rebuildSetState,
 } from '../tokenSetState';
+import { KeyRanks } from '../tokenPositions';
 import type { TokenStoreInternals } from '../tokenStoreInternals';
 import { TokenShadowBatch } from './tokenShadowBatch';
 
@@ -29,11 +30,7 @@ export function onSetsChanged(
   const replaceSetState = (setId: string, ySet: Y.Map<unknown>): void => {
     const previous = internals.setStates.get(setId);
     if (previous) batch.ownershipChanges.push({ kind: 'remove', setId });
-    const next = rebuildSetState(
-      ySet,
-      setId,
-      internals.flatTokens.membersOf(setId),
-    );
+    const next = rebuildSetState(ySet, setId, internals.flatTokens);
     batch.shadowTokensDecoded += next.tokens.size;
     internals.setStates.set(setId, next);
     batch.changedSetSnapshots.add(setId);
@@ -132,6 +129,9 @@ export function onSetsChanged(
     if (!yTokens) continue;
 
     if (event.path.length === 2) {
+      (state.nestedRanks ??= new KeyRanks()).note(
+        (event as Y.YMapEvent<Y.Map<unknown>>).keysChanged,
+      );
       for (const rawTokenId of event.changes.keys.keys()) {
         const tokenId = rawTokenId as TokenId;
         batch.setToken(

@@ -1,3 +1,4 @@
+import { packCrystalFileTask } from '@/features/crystal-file/background/packCrystalFile';
 import { prepareCrystalImportTask } from '@/features/crystal-file/background/prepareCrystalImport';
 import { convertFigFileTask } from '@/features/figma-import/background/convertFigFile';
 import {
@@ -26,6 +27,7 @@ export const BACKGROUND_TASKS: readonly BackgroundTask<
   figmaClipboardLeadTask,
   figmaPictureRefsTask,
   convertImageTask,
+  packCrystalFileTask,
   prepareCrystalImportTask,
   parsePenpotFileTask,
 ];

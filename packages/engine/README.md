@@ -69,8 +69,13 @@ src/
 │   │                              ever mutating it
 │   ├── NodeLifecycleHooks.ts  # per-graph hook contract (index maintenance)
 │   ├── shadow.ts              # POJO rebuild from Y.Map with structural sharing
+│   ├── compatibility/         # stored shapes of earlier releases read into the current model (layoutGrids)
 │   ├── keys.ts                # Y.Map key constants (sys:*, transform:*, fills, …)
 │   ├── componentHelpers.ts    # resolveChildrenIds, deepCloneSubtree, …
+│   ├── variantProperties.ts   # readVariantProperties: a set's axes with the values its
+│   │                              variants have (a merge can leave the two apart; the
+│   │                              variants decide), and the variant an instance shows
+│   │                              once a value is picked
 │   ├── hierarchy.ts           # findInsertionTarget (where a new node goes), top-level filters
 │   ├── shapeHit.ts            # nodeHitContour: THE contour a node draws, or null;
 │   │                              nodeShapeDistance: how far a world point is from
@@ -108,7 +113,7 @@ src/
 │   ├── binding/               # BindingTarget + canBindToken + writeResolvedValue + textFields (TEXT_FIELD_SCHEMA single source of truth) + collection
 │   ├── serialization/         # valueCodec (per-value DTCG ↔ internal) + dtcgProjection (read-only DTCG JSON view of one Set) + COLOR_MODIFY_EXTENSION_KEY
 │   ├── rename.ts              # rewriteRefsInTokenValue / rewriteExpression + RemapReport
-│   ├── apply.ts               # defaultTargetsForToken / compatibleTargetsForToken (single source of truth for left-click apply fan-out)
+│   ├── apply.ts               # defaultTargetsForToken / compatibleTargetsForToken / matchingTargetForToken (single source of truth for left-click apply fan-out)
 │   ├── usage.ts, validation.ts, narrowing.ts
 │   └── index.ts               # the one public subpath surface
 ├── selection/             # one affine per selection scope, per gesture frame
@@ -144,6 +149,7 @@ src/
 │   ├── distributeNodes.ts     # distributeNodes (equal spacing on either axis)
 │   ├── resolveAlignmentSet.ts # the layers align / distribute move: the selection
 │   │                            without layers whose ancestor is also selected
+│   ├── writeVariantProperties.ts # a set's axes and its variants' values, written together
 │   └── shiftAlongAxis.ts      # visual world bounds + world offset → local x/y,
 │                                shared by align and distribute
 ├── compact/               # the compact document model's client core (see "Compact store")
@@ -789,7 +795,7 @@ section: defineNodeTypeWithoutCreationProperties(
 - `hoverBehaviorOverride`: forces `'body'` or `'label-only'` hover behavior for nodes carrying the component; `null` leaves the node-type behavior in control.
 - `suppressesHoverOverride`: suppresses sibling component hover overrides so the node-type behavior wins (currently `componentSet`).
 
-Three components carry validators: `component` (variants must live inside a componentSet, gated on the child actually being a variant), `componentSet` (only the set's own variants pass through; foreign drops blocked), `instance` (cycle prevention: a subtree containing instance(s) cannot enter its source set's tree).
+Three components carry validators: `component` (variants must live inside a componentSet, gated on the child actually being a variant), `componentSet` (only the set's own variants pass through; foreign drops blocked), `instance` (cycle prevention: a subtree cannot enter the tree of a set it shows, through any instance, swap or bound swap default). A change of what a slot shows (a component swap, a swap property's value or default, a binding) asks the same rule through `componentSourceWouldCreateCycle`, with `componentSetsAround` naming the sets the slot is drawn in.
 
 **Precomputed indices** (built once from `COMPONENT_CONFIG`):
 

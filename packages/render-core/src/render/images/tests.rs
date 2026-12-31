@@ -389,9 +389,139 @@ fn image_sampling_follows_the_draw_scale() {
         (false, 1.5, false, MipmapMode::None),
         (true, f32::INFINITY, false, MipmapMode::Linear),
     ] {
-        let sampling = image_sampling(mipmapped, texels_per_px);
+        let sampling = image_sampling(mipmapped, texels_per_px, false);
         assert_eq!(sampling.use_cubic, cubic, "{mipmapped} at {texels_per_px}");
         assert_eq!(sampling.mipmap, mip, "{mipmapped} at {texels_per_px}");
+    }
+}
+
+#[test]
+fn hard_edges_sample_the_nearest_texel_until_the_image_is_minified() {
+    for texels_per_px in [0.02, 0.5, 0.95, 1.0] {
+        let sampling = image_sampling(true, texels_per_px, true);
+        assert!(!sampling.use_cubic, "at {texels_per_px}");
+        assert_eq!(sampling.filter, FilterMode::Nearest, "at {texels_per_px}");
+        assert_eq!(sampling.mipmap, MipmapMode::None, "at {texels_per_px}");
+    }
+    for texels_per_px in [1.05, 2.0, f32::INFINITY] {
+        assert_eq!(
+            image_sampling(true, texels_per_px, true),
+            image_sampling(true, texels_per_px, false),
+            "minified at {texels_per_px}"
+        );
+    }
+}
+
+/// How many pixels of `surface` are neither pure red nor pure blue: where an
+/// enlarged `checker_png` was blended.
+fn blended_px(surface: &mut Surface) -> usize {
+    let (w, h) = (surface.width(), surface.height());
+    (0..h)
+        .flat_map(|y| (0..w).map(move |x| (x, y)))
+        .filter(|&(x, y)| !matches!(read_px(surface, x, y), [255, 0, 0, 255] | [0, 0, 255, 255]))
+        .count()
+}
+
+#[test]
+fn a_pixelated_image_is_enlarged_in_solid_blocks_in_every_fit() {
+    let img = decode(&checker_png());
+    let eff = box_eff(14.0, 14.0, [0.0; 4]);
+    for fit in [
+        ImageFit::Fill,
+        ImageFit::Contain,
+        ImageFit::Cover,
+        ImageFit::Crop,
+        ImageFit::Tile,
+    ] {
+        let smooth = ImageRef {
+            fit,
+            tile_scale: Some(7.0),
+            ..Default::default()
+        };
+        let pixelated = ImageRef {
+            pixelated: true,
+            ..smooth
+        };
+        let paint = |image_ref| {
+            paint_ref_to_surface(14, 14, &eff, Some((&img, false)), image_ref, 0.0, 1.0)
+        };
+        assert!(blended_px(&mut paint(&smooth)) > 0, "{fit:?} smooth");
+        let mut blocks = paint(&pixelated);
+        assert_eq!(blended_px(&mut blocks), 0, "{fit:?} pixelated");
+        // Each source pixel is one 7 px block: red | blue over blue | red.
+        assert_eq!(read_px(&mut blocks, 6, 6), [255, 0, 0, 255], "{fit:?}");
+        assert_eq!(read_px(&mut blocks, 7, 6), [0, 0, 255, 255], "{fit:?}");
+        assert_eq!(read_px(&mut blocks, 7, 7), [255, 0, 0, 255], "{fit:?}");
+    }
+}
+
+#[test]
+fn a_texture_smaller_than_the_source_is_never_shown_as_blocks() {
+    // The 2 × 2 texture stands in for an 8 × 8 source while a zoom settles.
+    let img = decode(&checker_png());
+    let eff = box_eff(16.0, 16.0, [0.0; 4]);
+    let mut surface = surfaces::raster_n32_premul((16, 16)).expect("raster surface");
+    draw_image(
+        surface.canvas(),
+        ImageDraw {
+            detail: None,
+            eff: &eff,
+            image: Some((&img, false, (8, 8))),
+            image_ref: &ImageRef {
+                pixelated: true,
+                ..Default::default()
+            },
+            smoothing: 0.0,
+            opacity: 1.0,
+        },
+    );
+    assert!(blended_px(&mut surface) > 0);
+}
+
+/// A photo past the texture cap: its whole-image texture is a stand-in, and the
+/// enlarged part comes from `detail` at the source's own resolution.
+struct DetailProvider(Image);
+
+impl ImageProvider for DetailProvider {
+    fn image(&self, _asset_id: u32) -> Option<(&Image, bool, (u32, u32))> {
+        None
+    }
+
+    fn detail(&self, _asset_id: u32) -> Option<ImageDetail<'_>> {
+        Some(ImageDetail {
+            image: &self.0,
+            region: Rect::from_wh(2.0, 2.0),
+            texels_per_source_px: 1.0,
+        })
+    }
+}
+
+#[test]
+fn a_pixelated_image_drawn_from_a_detail_is_enlarged_in_solid_blocks() {
+    let stand_in = decode(&solid_png(1, 1, Color::from_rgb(128, 0, 128)));
+    let provider = DetailProvider(decode(&checker_png()));
+    let eff = box_eff(14.0, 14.0, [0.0; 4]);
+    for (pixelated, blended) in [(false, true), (true, false)] {
+        let mut surface = surfaces::raster_n32_premul((14, 14)).expect("raster surface");
+        draw_image(
+            surface.canvas(),
+            ImageDraw {
+                detail: Some(&provider),
+                eff: &eff,
+                image: Some((&stand_in, false, (2, 2))),
+                image_ref: &ImageRef {
+                    pixelated,
+                    ..Default::default()
+                },
+                smoothing: 0.0,
+                opacity: 1.0,
+            },
+        );
+        assert_eq!(
+            blended_px(&mut surface) > 0,
+            blended,
+            "pixelated {pixelated}"
+        );
     }
 }
 

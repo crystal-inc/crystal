@@ -1,11 +1,12 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 import {
+  AUTO_LOCALE_COOKIE,
   DEFAULT_LOCALE,
   ENGLISH_ONLY_PATHS,
   LOCALE_COOKIE,
   isLocale,
-  localeForCountry,
+  localeForLanguages,
   localizePath,
   splitLocale,
   type Locale,
@@ -18,14 +19,10 @@ import {
 /** Every page; not the API, the build's files or anything with an extension. */
 export const config = { matcher: ['/((?!api/|_next/|@|.*\\.).*)'] };
 
-/**
- * The language of a page without a prefix: the reader's own choice from the
- * footer, else the one read in the country Cloudflare places them in.
- */
-function preferredLocale(request: NextRequest): Locale {
+/** The reader's own choice of language, from the footer or the prompt. */
+function chosenLocale(request: NextRequest): Locale | undefined {
   const chosen = request.cookies.get(LOCALE_COOKIE)?.value;
-  if (isLocale(chosen)) return chosen;
-  return localeForCountry(request.headers.get('cf-ipcountry'));
+  return isLocale(chosen) ? chosen : undefined;
 }
 
 /**
@@ -34,6 +31,10 @@ function preferredLocale(request: NextRequest): Locale {
  * is another, when it redirects to that language's page (`/ja/pricing`).
  * `/en/…` redirects to the unprefixed page. A page in English only (the
  * legal documents) is English in every language's links.
+ *
+ * The reader's language is their own choice, else their browser's. That one
+ * they did not ask us for, so its redirect says so to the page, which offers
+ * the way back to English (language-prompt.tsx).
  */
 function route(request: NextRequest): NextResponse {
   const { pathname, search } = request.nextUrl;
@@ -50,13 +51,21 @@ function route(request: NextRequest): NextResponse {
       : NextResponse.next();
   }
 
+  const chosen = chosenLocale(request);
   const preferred = ENGLISH_ONLY_PATHS.includes(pathname)
     ? DEFAULT_LOCALE
-    : preferredLocale(request);
+    : (chosen ?? localeForLanguages(request.headers.get('accept-language')));
   if (preferred !== DEFAULT_LOCALE) {
     // The choice is the reader's: never cache it for anyone else.
     const response = redirect(localizePath(preferred, pathname), 307);
     response.headers.set('cache-control', 'private, no-store');
+    if (!chosen) {
+      response.cookies.set(AUTO_LOCALE_COOKIE, preferred, {
+        secure: true,
+        sameSite: 'lax',
+        path: '/',
+      });
+    }
     return response;
   }
   return NextResponse.rewrite(

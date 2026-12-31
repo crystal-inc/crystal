@@ -1,5 +1,8 @@
 import { SYS_PARENT_ID, SYS_PLACEMENT } from './keys';
-import type { NodeOp } from './observerBatch';
+import type { ObserverBatch } from './observerBatch';
+import type { NodeIndex } from './NodeIndex';
+import type { RecentChanges } from './RecentChanges';
+import type { SceneShadow } from './SceneShadow';
 
 /** Wire keys whose changes can affect the effective hierarchy: the legacy
  * parent link and the composite placement that carries it (see
@@ -8,52 +11,83 @@ export function affectsHierarchy(key: string): boolean {
   return key === SYS_PARENT_ID || key === SYS_PLACEMENT;
 }
 
-/** A removal keeps a canonical forest canonical when it orphans nobody: every
- * child the node had is removed by the same batch (a whole subtree goes). */
-export function removalOrphansNone(
-  changes: ReadonlyMap<string, { readonly op: NodeOp }>,
-  children: Iterable<string>,
-): boolean {
-  for (const child of children)
-    if (changes.get(child)?.op !== 'removed') return false;
-  return true;
-}
-
-/** Added subtrees can attach to a canonical forest without reprojecting the
- * page. Follow each new link once, accepting a chain only when it reaches a
- * root, a surviving old node, or a previously checked chain. */
-export function preservesCanonicalForest(
-  changes: ReadonlyMap<string, { readonly op: NodeOp }>,
-  nodes: ReadonlyMap<string, unknown>,
+/**
+ * When the committed forest has no projected links, only a new or moved
+ * link can close a cycle. Follow the FINAL links (including newly inserted
+ * wrappers) once per ancestor. Any uncertainty sends the batch through the
+ * ordinary cycle/orphan projection. Added nodes already index their own
+ * links, so only existing nodes need an explicit move after publication.
+ */
+export function canonicalMoves(
+  changes: ObserverBatch['nodeChanges'],
+  nodes: SceneShadow,
   readParent: (id: string) => unknown,
   childrenOf: (id: string) => Iterable<string>,
   canMaterialize: (id: string) => boolean,
-): boolean {
-  const visited = new Map<string, string>();
-  for (const [start, { op }] of changes) {
+): ReadonlyMap<string, string | null> | null {
+  const links = new Map<string, string | null>();
+  for (const [id, { op }] of changes) {
+    if (op === 'recreated') return null;
     if (op === 'removed') {
-      if (!removalOrphansNone(changes, childrenOf(start))) return false;
+      // Unwrapping can remove a parent and move its children out together.
+      for (const child of childrenOf(id)) {
+        const childOp = changes.get(child)?.op;
+        if (childOp !== 'removed' && childOp !== 'touched') return null;
+      }
       continue;
     }
-    if (op !== 'added') return false;
-    let id = start;
-    while (!visited.has(id)) {
-      visited.set(id, start);
-      const parent = readParent(id);
-      if (parent === null) break;
-      if (typeof parent !== 'string' || parent === id) return false;
+    const parent = readParent(id);
+    if (parent !== null) {
+      if (typeof parent !== 'string' || parent === id) return null;
       const parentOp = changes.get(parent)?.op;
-      if (nodes.has(parent) && parentOp !== 'removed') break;
       if (
-        parentOp !== 'added' ||
-        visited.get(parent) === start ||
-        !canMaterialize(parent)
+        parentOp === 'removed' ||
+        (!nodes.has(parent) && parentOp !== 'added')
       )
-        return false;
-      id = parent;
+        return null;
     }
+    if (op === 'added') {
+      if (!canMaterialize(id)) return null;
+    } else {
+      const previous = nodes.get(id);
+      if (!previous) return null;
+      if (parent === previous.parentId) continue;
+    }
+    links.set(id, parent);
   }
-  return true;
+  const visited = new Map<string, string>();
+  for (const start of links.keys()) {
+    let id: string | null = start;
+    while (id !== null && !visited.has(id)) {
+      visited.set(id, start);
+      const parent = links.get(id);
+      id = parent === undefined ? nodes.get(id)!.parentId : parent;
+    }
+    if (id !== null && visited.get(id) === start) return null;
+  }
+  return links;
+}
+
+export function applyCanonicalMoves(
+  batch: ObserverBatch,
+  moves: ReadonlyMap<string, string | null>,
+  shadow: SceneShadow,
+  index: NodeIndex,
+  recentChanges: RecentChanges,
+): void {
+  for (const [id, parentId] of moves) {
+    const node = shadow.get(id);
+    if (!node) continue;
+    const previousParentId = node.parentId;
+    if (previousParentId === parentId) continue;
+    index.indexMove(id, previousParentId, parentId);
+    shadow.set(id, { ...node, parentId });
+    batch.parentChanges.add(id);
+    batch.parentsAffected.add(previousParentId);
+    batch.parentsAffected.add(parentId);
+    batch.reparented.set(id, { previousParentId, parentId });
+    recentChanges.recordFullChange(id, node);
+  }
 }
 
 /**

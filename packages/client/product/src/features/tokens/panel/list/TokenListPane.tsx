@@ -6,6 +6,7 @@ import { useAppliedTokenPaths } from '../../shared/hooks';
 import { buildTokenSections } from '../domain/tokenSections';
 import type { TokenEditorController } from '../editor/useTokenEditor';
 import { useEffectiveTokens } from '../hooks/useEffectiveTokens';
+import { TokenListMenus } from './TokenListMenus';
 import { TokenSections } from './TokenSections';
 import type { TokenGroupActions, TokenSetOption } from './types';
 import { useApplyMenuFor } from './useApplyMenuFor';
@@ -51,6 +52,10 @@ export function TokenListPane({
         .map(({ id, name }) => ({ id, name })),
     [orderedSets],
   );
+  const menus = useMemo(
+    () => ({ applyMenuFor, moveTargetsFor }),
+    [applyMenuFor, moveTargetsFor],
+  );
   const pathsInSet = useCallback(
     (setId: string): readonly string[] =>
       [
@@ -71,7 +76,7 @@ export function TokenListPane({
 
   const trimmed = query.trim();
   return (
-    <>
+    <TokenListMenus value={menus}>
       {entries.length === 0 && trimmed === '' ? (
         <p className={MESSAGE}>No tokens apply. Switch theme or open Manage</p>
       ) : null}
@@ -86,8 +91,6 @@ export function TokenListPane({
         }
         hasSelection={targets.length > 0}
         appliedPaths={appliedPaths}
-        applyMenuFor={applyMenuFor}
-        moveTargetsFor={moveTargetsFor}
         pathsInSet={pathsInSet}
         pillActions={pillActions}
         groupActions={groupActions}
@@ -100,6 +103,6 @@ export function TokenListPane({
           })
         }
       />
-    </>
+    </TokenListMenus>
   );
 }

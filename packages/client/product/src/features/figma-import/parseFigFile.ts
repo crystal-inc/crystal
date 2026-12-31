@@ -285,6 +285,7 @@ export interface FigmaComponentPropAssignment {
   value?: FigmaComponentPropValue;
   /** The same in newer files, some of which leave `value` empty (`assignedPropValue`). */
   varValue?: {
+    dataType?: string;
     value?: {
       boolValue?: boolean;
       textDataValue?: FigmaTextData;
@@ -325,6 +326,15 @@ export interface FigmaNodeChange {
   name?: string;
   /** A canvas Figma keeps for itself (library component copies), hidden in its UI. */
   internalOnly?: boolean;
+  /** A frame on the internal canvas holding what one instance put in a slot. */
+  isSlotContent?: boolean;
+  /** Fields bound to a property. `SLOT_CONTENT_ID` makes a frame that slot. */
+  parameterConsumptionMap?: {
+    entries?: {
+      variableField?: string;
+      variableData?: { value?: { propRefValue?: { defId?: FigmaGUID } } };
+    }[];
+  };
   visible?: boolean;
   locked?: boolean;
   opacity?: number;
@@ -468,8 +478,6 @@ export interface FigmaNodeChange {
   overriddenSymbolID?: FigmaGUID;
   /** The id a component's layer is known by in its instances' changes; `guid` where absent. */
   overrideKey?: FigmaGUID;
-  /** A frame holding what an instance put in a slot of its component. */
-  isSlotContent?: boolean;
   /**
    * What Figma derived for the layers inside an instance: their size and place at its size, and
    * their drawn outlines. A nested instance's entries may hold the outlines alone.

@@ -18,6 +18,8 @@ export interface InstanceContent {
   readonly isStretched: boolean;
   /** Changes whose layer is not found, from a source whose layers do not carry their ids. */
   readonly unplaced: readonly FigmaInstanceChange[];
+  /** How many slots it fills that the component lacks, or with content the file lacks. */
+  readonly droppedSlots: number;
 }
 
 /**
@@ -35,6 +37,8 @@ export function instanceContent(
   /** Every component of the file, and every frame that fills a slot. */
   library: ReadonlyMap<string, FigmaTreeNode>,
   blobs: FigmaBlob[],
+  /** What is being shown already around this instance, by guid: content may not hold itself. */
+  shownAround: ReadonlySet<string>,
 ): InstanceContent {
   const { layers, isKeyed } = layersByKey(component);
   const changed = new Map<FigmaTreeNode, FigmaNodeChange>();
@@ -82,16 +86,20 @@ export function instanceContent(
     ]),
   );
   if (values.size > 0)
-    for (const layer of new Set(layers.values()))
+    for (const layer of new Set(layers.values())) {
+      const slot = guidKey(values.get(slotOf(layer.node) ?? '')?.slotContent);
+      const content = slot && !shownAround.has(slot) && library.get(slot);
+      if (content) {
+        slots.set(layer, content);
+        // The content's frame is the slot's as this instance has it.
+        edit(layer, () => content.node);
+      }
       for (const ref of layer.node.componentPropRefs ?? []) {
         const value = values.get(guidKey(ref.defID));
-        if (!value || ref.isDeleted) continue;
-        const slot =
-          ref.componentPropNodeField === 'SLOT_CONTENT_ID' &&
-          library.get(guidKey(value.slotContent) ?? '');
-        if (slot) slots.set(layer, slot);
-        else edit(layer, (node) => withPropValue(node, ref, value));
+        if (value && !ref.isDeleted)
+          edit(layer, (node) => withPropValue(node, ref, value));
       }
+    }
 
   for (const override of instance.symbolData?.symbolOverrides ?? []) {
     const { guidPath, ...change } = override;
@@ -112,7 +120,9 @@ export function instanceContent(
   const isSized = derived.some(({ size, transform }) => size || transform);
   const resized = isResized(instance, component.node);
   // Where Figma gives no sizes, auto layout works them out again; anything else is stretched.
-  const isStretched = resized && !isSized && !hasAutoLayout(component.node);
+  // An instance has the size that what fills its slots gives it.
+  const isStretched =
+    resized && !isSized && slots.size === 0 && !hasAutoLayout(component.node);
   // Outlines at the instance's size beside layers still at the component's would be stretched twice.
   if (!isStretched)
     for (const entry of derived) {
@@ -161,16 +171,51 @@ export function instanceContent(
     return children;
   };
   const shown = (layer: FigmaTreeNode): FigmaTreeNode => {
-    const slot = slots.get(layer);
-    const children = slot ? filled(slot) : layer.children.map(shown);
+    const content = slots.get(layer);
     const node = scaled(changed.get(layer) ?? layer.node, scale);
+    if (content)
+      return {
+        ...layer,
+        node,
+        children: filled(content),
+        slot: {
+          component: guidKey(component.node.guid) ?? '',
+          content: guidKey(content.node.guid) ?? '',
+        },
+      };
+    const children = layer.children.map(shown);
     return node !== layer.node ||
-      slot ||
       children.some((child, i) => child !== layer.children[i])
       ? { ...layer, node, children }
       : layer;
   };
-  return { children: component.children.map(shown), isStretched, unplaced };
+  const filledSlots = new Set(
+    [...slots.keys()].map((layer) => slotOf(layer.node)),
+  );
+  return {
+    children: component.children.map(shown),
+    isStretched,
+    unplaced,
+    droppedSlots: slotAssignments(instance).filter(
+      ({ defID }) => !filledSlots.has(guidKey(defID)),
+    ).length,
+  };
+}
+
+/** The slots an instance fills with content of its own. */
+export const slotAssignments = ({
+  componentPropAssignments,
+}: FigmaNodeChange) =>
+  (componentPropAssignments ?? []).filter(
+    ({ varValue }) => varValue?.dataType === 'SLOT_CONTENT_ID',
+  );
+
+/** The property that makes this layer a slot, by guid. */
+function slotOf({ parameterConsumptionMap }: FigmaNodeChange): string | null {
+  const bound = parameterConsumptionMap?.entries?.find(
+    ({ variableField }) => variableField === 'SLOT_CONTENT_ID',
+  );
+  return guidKey(bound?.variableData?.value?.propRefValue?.defId);
 }
 
 /** A layer at an instance's scale, which an instance inside it takes over. */

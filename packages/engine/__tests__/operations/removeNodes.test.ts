@@ -14,6 +14,7 @@ import {
 } from '@repo/engine/testing';
 import {
   SceneGraph,
+  variantAxisId,
   type ComponentIndexReader,
   type SceneGraphLike,
 } from '@repo/engine/scene';
@@ -294,6 +295,84 @@ describe('removeNodesPreservingComponentInstances', () => {
     expect(graph.getChildren(instance.id)).toHaveLength(1);
   });
 
+  describe('the variant properties of a set that loses variants', () => {
+    const STATE = variantAxisId('state');
+
+    function setWithStates(values: readonly string[]) {
+      const graph = createStandaloneSceneGraph();
+      const { set, variants } = addSet(graph, values.length);
+      graph.updateComponent(set.id, 'componentSet', {
+        variantAxes: [
+          {
+            id: STATE,
+            name: 'State',
+            values: [...new Set(values)],
+            defaultValue: values[0]!,
+          },
+        ],
+      });
+      variants.forEach(({ id }, index) =>
+        graph.updateComponent(id, 'componentVariant', {
+          coordinates: { [STATE]: values[index]! },
+        }),
+      );
+      return {
+        graph,
+        variants,
+        state: () =>
+          graph.getNode(set.id)!.components.componentSet!.variantAxes[0],
+      };
+    }
+
+    it('lose the values only the deleted variants had', () => {
+      const { graph, variants, state } = setWithStates([
+        'Default',
+        'Hover',
+        'Focus',
+        'Hover',
+      ]);
+
+      removeNodes(graph, [variants[1]!.id, variants[2]!.id]);
+
+      expect(state()).toMatchObject({
+        values: ['Default', 'Hover'],
+        defaultValue: 'Default',
+      });
+    });
+
+    it('default to the variant that takes over from a deleted default', () => {
+      const { graph, variants, state } = setWithStates([
+        'Default',
+        'Hover',
+        'Default',
+      ]);
+
+      removeNodes(graph, [variants[0]!.id]);
+
+      expect(state()).toMatchObject({
+        values: ['Default', 'Hover'],
+        defaultValue: 'Hover',
+      });
+    });
+
+    it('leaves a variant that only shows the default with what it shows', () => {
+      const { graph, variants, state } = setWithStates([
+        'Default',
+        'Hover',
+        'Default',
+      ]);
+      const [first, , third] = variants;
+      graph.updateComponent(third!.id, 'componentVariant', { coordinates: {} });
+
+      removeNodes(graph, [first!.id]);
+
+      expect(state()!.defaultValue).toBe('Hover');
+      expect(
+        graph.getNode(third!.id)!.components.componentVariant!.coordinates,
+      ).toEqual({ [STATE]: 'Default' });
+    });
+  });
+
   it('detaches every external instance before deleting its whole ComponentSet', () => {
     const graph = createStandaloneSceneGraph();
     const { set, variants } = addSet(graph);
@@ -457,12 +536,20 @@ describe('removeNodesPreservingComponentInstances', () => {
     }
     let fullGraphScans = 0;
     let fullNameScans = 0;
+    let nameSnapshots = 0;
     const instrumented = new Proxy(graph, {
       get(target, property) {
         if (property === 'getAllNodes') {
           return () => {
             fullGraphScans++;
             return target.getAllNodes();
+          };
+        }
+        if (property === 'acquireNodeNames') {
+          return () => {
+            const names = target.acquireNodeNames();
+            if (names) nameSnapshots++;
+            return names;
           };
         }
         if (property === 'getNodeNames') {
@@ -483,7 +570,7 @@ describe('removeNodesPreservingComponentInstances', () => {
     );
 
     expect(fullGraphScans).toBeLessThanOrEqual(6);
-    expect(fullNameScans).toBe(1);
+    expect(fullNameScans + nameSnapshots).toBe(1);
     const children = [...graph.getAllNodes().values()].filter(
       (node) => node.type === 'rect',
     );

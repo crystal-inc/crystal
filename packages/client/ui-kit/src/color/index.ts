@@ -9,6 +9,7 @@ export {
 export { PaintTypeSelect } from './PaintTypeSelect';
 export { paintTypeLabel } from './paintTypeLabel';
 export { ImagePaintEditor } from './ImagePaintEditor';
+export { ImageScalingControl } from './ImageScalingControl';
 export {
   PaintCategoryControl,
   paintCategory,

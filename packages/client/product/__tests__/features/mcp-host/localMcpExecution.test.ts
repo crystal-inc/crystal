@@ -72,6 +72,7 @@ it('waits for the exact replica and carries the native proof library on executio
     'doc',
     expect.any(Uint8Array),
     'library',
+    undefined,
   );
   expect(host.bindPrincipal).toHaveBeenCalledWith('user');
   await execution.fetch(request({ action: 'release' }));

@@ -14,13 +14,13 @@ editor open
    editor hidden + 20s idle, │
        or the editor is left │
                              ▼
-                        captureCheckpoint()   full Yjs update bytes + revision + first page id
-                             │
+                        captureCheckpoint()   revision + first page id, and for a hosted file
+                             │                its full Yjs update bytes
                              ▼
                     generator (CAS)           aim the manifest at this revision, take a lease
                              │
                              ▼
-                    renderer (offscreen)      rebuild → register resources → delta → export
+                    renderer (offscreen)      document → register resources → delta → export
                              │
                              ▼
                      JPEG ──► CustomValueStore + manifest reference
@@ -46,10 +46,14 @@ contract in the `@repo/workspace` README.
 
 **The bake renders a scene, not pixels.** `WebWorkspacePreviewRenderer`:
 
-1. `WorkspaceDoc.createEphemeralFromSnapshot(...)` rebuilds a throwaway document
-   from the captured bytes. The live document is never read during a bake, so a
-   preview cannot observe the editor's viewport, gestures or selection, and
-   cannot mutate what the user is editing.
+1. It takes the document to draw. A local file is drawn from its live document,
+   borrowed for the bake: only committed content is read, never the editor's
+   viewport, gestures or selection, and nothing is written. The bake holds for
+   one revision; a picture whose document moved meanwhile is dropped. A repaired
+   card and a closed editor's last picture are asked for once, so when the
+   document moved they are drawn again from a detached copy. A hosted file is
+   always drawn from one: `WorkspaceDoc.createEphemeralFromSnapshot(...)`
+   rebuilds a throwaway document from the captured bytes.
 2. It allocates its OWN offscreen canvas and render-core instance. The editor's
    renderer owns the on-screen surface and its scene mirror; borrowing it would
    mean overwriting what is on screen.
@@ -73,7 +77,7 @@ in it.
 - **Images are required.** A preview that silently substitutes a missing bitmap
   misrepresents the document, so a missing asset fails the bake.
 - **Fonts are optional.** A bundled fallback is degraded but honest output.
-- **The clone's own fonts win.** A document was laid out with the binary it
+- **The document's own fonts win.** A document was laid out with the binary it
   carries; a same-tuple face registered by whatever else is running is not
   guaranteed to be that binary.
 - Making an absent face resident goes through the editor's

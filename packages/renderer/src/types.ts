@@ -98,6 +98,17 @@ export interface SelectionInteractionCompletion {
   isCurrent?(): boolean;
 }
 
+/** A new camera, or a step computed from the exact current one. */
+export type ViewportUpdate =
+  Partial<ViewportState> | ((camera: ViewportState) => Partial<ViewportState>);
+
+/**
+ * `zooming`: one step of a scale that is still changing (a pinch, a wheel zoom).
+ * Such a camera is shown exactly as given; it goes onto device pixels once the
+ * steps stop.
+ */
+export type ViewportMotion = 'zooming';
+
 export interface CanvasStateProvider {
   /** Current host permission; read-only navigation and remote updates remain available. */
   isEditable(): boolean;
@@ -127,6 +138,7 @@ export interface CanvasStateProvider {
     (ProgramDefinitionLookup & ProgramDefinitionSource) | null;
 
   // Other reads
+  /** The camera as shown: everything on screen is placed and hit-tested by it. */
   getViewport(): ViewportState;
   /** Session-local Pen/Pencil preferences. Only a live draft subscribes. */
   readonly drawingStroke?: {
@@ -291,7 +303,14 @@ export interface CanvasStateProvider {
   setDropTargetFrame(id: string | null): void;
 
   // Other mutations
-  setViewport(viewport: Partial<ViewportState>): void;
+  /**
+   * Move the camera. `getViewport` answers the camera as shown, on whole device
+   * pixels at rest; a step relative to the current position therefore passes a
+   * function, which is given the exact camera and loses nothing to rounding.
+   */
+  setViewport(update: ViewportUpdate, motion?: ViewportMotion): void;
+  /** A change of display density is not a request to stop an animation. */
+  refreshViewportDensity?(): void;
   setActiveTool(tool: string): void;
   setActiveSubTool(tool: string, subTool: string): void;
   setCursor(cursor: string | null): void;

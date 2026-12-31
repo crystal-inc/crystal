@@ -7,11 +7,15 @@ import {
   type TokenType,
   compositePropertySourceTargetForToken,
   isPropertySourceTarget,
+  matchingTargetForToken,
   nodeAcceptsCompositePropertySource,
   type PropertySourceTarget,
 } from '@repo/engine/tokens';
 import { sceneTargetKey, type ResolvedSceneTarget } from '@repo/engine/scene';
-import { setPropertySource, type ConsumerAddress } from '@repo/workspace';
+import {
+  setPropertySource,
+  type ValueSourcePropagationOptions,
+} from '@repo/workspace';
 import type { BaseNode } from '@repo/engine/nodes';
 import {
   applyToken,
@@ -21,10 +25,7 @@ import { useScenePageId } from '@/features/editor/core/hooks';
 import { useTokenTargetSelection } from './useTokenTargetSelection';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
-import {
-  materializeTokenDrivenGeometry,
-  TOKEN_GEOMETRY_PROPAGATION,
-} from '@/features/editor/core/tokens/tokenGeometryPropagation';
+import { writePropertySources } from '@/features/editor/core/tokens/tokenGeometryPropagation';
 import { countNoun } from '@/shared/utils/countNoun';
 import { hasPropertySource } from '../domain/hasPropertySource';
 
@@ -41,7 +42,9 @@ export interface ApplyOptions {
    * Override the default binding target for atomic token types. Ignored
    * for composite types (typography, border, effect), which fan out to
    * fixed sub-field targets. Use to surface an "Apply as..." submenu where
-   * the user picks a specific fill/stroke/etc. on a node with several.
+   * the user picks a specific fill/stroke/etc. on the first selected node.
+   * Each layer gets its own item in that place, counting those that take the
+   * token; one without it is left alone.
    */
   target?: (node: BaseNode) => BindingTarget | undefined;
   /** Apply several explicit compatible targets in one labeled transaction. */
@@ -77,6 +80,8 @@ export function useApplyToken() {
       // For composite types: the per-type plan must be non-empty (e.g.
       // typography needs a text node, border needs at least one stroke).
       const explicitTarget = opts?.target;
+      // The menu describes the first selected layer, so a choice is one of its.
+      const chosenOn = selectedTargets[0]!.node;
       const applicable: Array<{
         resolved: ResolvedSceneTarget;
         targetOverride:
@@ -111,7 +116,10 @@ export function useApplyToken() {
           continue;
         }
         if (opts?.targets) {
-          const targets = opts.targets;
+          const targets = opts.targets.flatMap(
+            (chosen) =>
+              matchingTargetForToken(node, token.type, chosen, chosenOn) ?? [],
+          );
           if (targets.length > 0) {
             applicable.push({
               resolved,
@@ -122,7 +130,10 @@ export function useApplyToken() {
           }
           continue;
         }
-        const targetOverride = explicitTarget?.(node);
+        const chosen = explicitTarget?.(node);
+        const targetOverride =
+          chosen && matchingTargetForToken(node, token.type, chosen, chosenOn);
+        if (chosen && !targetOverride) continue;
         const targets = targetOverride
           ? [targetOverride]
           : defaultTargetsForToken(node, token.type);
@@ -184,79 +195,81 @@ export function useApplyToken() {
       try {
         outcome = await runWorkspaceAction(doc, label, (mutation) => {
           const succeeded = new Set<string>();
-          const resolvedConsumers: ConsumerAddress[] = [];
           const errors: string[] = [];
-          for (const {
-            resolved,
-            targetOverride,
-            targets: explicitTargets,
-            propertyTargets: preparedPropertyTargets,
-          } of applicable) {
-            const { node, target: sceneTarget } = resolved;
-            const targets =
-              explicitTargets ??
-              (targetOverride
-                ? [targetOverride]
-                : defaultTargetsForToken(node, token.type));
-            const propertyTargets =
-              preparedPropertyTargets ?? targets.filter(isPropertySourceTarget);
-            if (propertyTargets.length > 0) {
-              if (!pageId) {
+          const write = (options: ValueSourcePropagationOptions) => {
+            for (const {
+              resolved,
+              targetOverride,
+              targets: explicitTargets,
+              propertyTargets: preparedPropertyTargets,
+            } of applicable) {
+              const { node, target: sceneTarget } = resolved;
+              const targets =
+                explicitTargets ??
+                (targetOverride
+                  ? [targetOverride]
+                  : defaultTargetsForToken(node, token.type));
+              const propertyTargets =
+                preparedPropertyTargets ??
+                targets.filter(isPropertySourceTarget);
+              if (propertyTargets.length > 0) {
+                if (!pageId) {
+                  errors.push(
+                    'Property source target is not in the active workspace',
+                  );
+                  continue;
+                }
+                for (const target of propertyTargets) {
+                  const result = setPropertySource(
+                    doc,
+                    mutation,
+                    {
+                      pageId,
+                      sceneTarget,
+                      bindingTarget: target,
+                      authoredSource: `{${token.name}}`,
+                    },
+                    options,
+                  );
+                  if (result.ok) {
+                    succeeded.add(sceneTargetKey(sceneTarget));
+                  } else {
+                    errors.push(result.error.message);
+                  }
+                }
+                continue;
+              }
+              if (sceneTarget.kind !== 'node') {
                 errors.push(
-                  'Property source target is not in the active workspace',
+                  'Instance Property is not supported by this target',
                 );
                 continue;
               }
-              for (const target of propertyTargets) {
-                const result = setPropertySource(
-                  doc,
-                  mutation,
-                  {
+              const nodeId = sceneTarget.nodeId;
+              const changed = applyToken(
+                nodeId,
+                token,
+                { tokenStore: doc.tokenStore },
+                { target: targetOverride },
+              );
+              if (changed) {
+                succeeded.add(nodeId);
+                if (pageId) {
+                  options.onConsumersResolved?.(
                     pageId,
-                    sceneTarget,
-                    bindingTarget: target,
-                    authoredSource: `{${token.name}}`,
-                  },
-                  TOKEN_GEOMETRY_PROPAGATION,
-                );
-                if (result.ok) {
-                  succeeded.add(sceneTargetKey(sceneTarget));
-                } else {
-                  errors.push(result.error.message);
+                    mutation.scene(pageId),
+                    targets.map((bindingTarget) => ({
+                      pageId,
+                      sceneTarget,
+                      bindingTarget,
+                    })),
+                  );
                 }
               }
-              continue;
             }
-            if (sceneTarget.kind !== 'node') {
-              errors.push('Instance Property is not supported by this target');
-              continue;
-            }
-            const nodeId = sceneTarget.nodeId;
-            const changed = applyToken(
-              nodeId,
-              token,
-              { tokenStore: doc.tokenStore },
-              { target: targetOverride },
-            );
-            if (changed) {
-              succeeded.add(nodeId);
-              if (pageId) {
-                resolvedConsumers.push(
-                  ...targets.map((bindingTarget) => ({
-                    pageId,
-                    sceneTarget,
-                    bindingTarget,
-                  })),
-                );
-              }
-            }
-          }
-          if (pageId) {
-            materializeTokenDrivenGeometry(
-              mutation.scene(pageId),
-              resolvedConsumers,
-            );
-          }
+          };
+          if (pageId) writePropertySources(mutation.scene(pageId), write);
+          else write({});
           return { succeeded, errors };
         });
       } catch (error) {

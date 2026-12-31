@@ -157,3 +157,26 @@ pub(crate) fn web_content_process_did_terminate(
     on_web_content_process_terminate();
   }
 }
+
+#[cfg(target_os = "macos")]
+thread_local! {
+  static TERMINATION_REASON: std::cell::Cell<Option<isize>> = const { std::cell::Cell::new(None) };
+}
+
+/// Crystal patch: WebKit's `_WKProcessTerminationReason`, while the handler set with
+/// `with_on_web_content_process_terminate_handler` runs; `None` at any other time.
+#[cfg(target_os = "macos")]
+pub fn web_content_process_termination_reason() -> Option<isize> {
+  TERMINATION_REASON.get()
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn web_content_process_did_terminate_with_reason(
+  this: &WryNavigationDelegate,
+  webview: &WKWebView,
+  reason: isize,
+) {
+  TERMINATION_REASON.set(Some(reason));
+  web_content_process_did_terminate(this, webview);
+  TERMINATION_REASON.set(None);
+}

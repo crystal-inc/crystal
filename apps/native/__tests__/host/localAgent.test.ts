@@ -1,4 +1,5 @@
 import { LOCAL_AGENT_LIMITS } from '@repo/api-contracts/local-ai/helper';
+import { readDocumentRecords } from './_documentRecords';
 import { expect, it, vi } from 'vitest';
 import { LocalAgentEditorRequestError } from '@repo/product/platform';
 import { installDevTrace } from '@repo/shared';
@@ -325,6 +326,48 @@ it('refuses oversized raw document inputs before encoding or sending them', asyn
   expect(invoke).not.toHaveBeenCalled();
 });
 
+/** The document handed over by the last call to the shell. */
+function openedWith(invoke: { mock: { lastCall?: unknown[] } }) {
+  const [command, body] = invoke.mock.lastCall!;
+  expect(command).toBe('local_agent_document_open');
+  return readDocumentRecords(body as Uint8Array);
+}
+
+it('hands a document over as its records, with no text made of them', async () => {
+  const { host, invoke } = nativeBridge((command) =>
+    command === 'local_agent_document_open' ? { kind: 'ok' } : undefined,
+  );
+  const checkpoint = new Uint8Array([1, 2, 3]);
+  const encode = vi.fn(() => {
+    throw new Error('unexpected encoding');
+  });
+  Object.defineProperty(checkpoint, 'toBase64', { value: encode });
+  await host.openDocument('doc-ż', checkpoint, 'library', {
+    unused: true,
+    updates: [new Uint8Array([4]), new Uint8Array([5, 6])],
+  });
+  expect(encode).not.toHaveBeenCalled();
+  expect(openedWith(invoke)).toEqual({
+    documentId: 'doc-ż',
+    libraryId: 'library',
+    unused: true,
+    records: [
+      new Uint8Array([1, 2, 3]),
+      new Uint8Array([4]),
+      new Uint8Array([5, 6]),
+    ],
+  });
+});
+
+it('refuses records that together pass the document limit', async () => {
+  const { host, invoke } = nativeBridge();
+  const half = new Uint8Array(LOCAL_AGENT_LIMITS.documentBytes / 2 + 1);
+  await expect(
+    host.openDocument('doc', half, undefined, { updates: [half] }),
+  ).rejects.toMatchObject({ code: 'TOO_LARGE' });
+  expect(invoke).not.toHaveBeenCalled();
+});
+
 it('preserves replica frame bytes, helper error codes and the sync state vector', async () => {
   const replies: unknown[] = [
     { kind: 'error', code: 'TOO_LARGE' },
@@ -335,7 +378,7 @@ it('preserves replica frame bytes, helper error codes and the sync state vector'
     { kind: 'error', code: 'NOT_OPEN' },
   ];
   const { host, invoke } = nativeBridge((command) =>
-    command === 'local_agent_document' ? replies.shift() : undefined,
+    command.startsWith('local_agent_document') ? replies.shift() : undefined,
   );
   await expect(
     host.openDocument('rejected', new Uint8Array([1])),
@@ -343,13 +386,15 @@ it('preserves replica frame bytes, helper error codes and the sync state vector'
     code: 'TOO_LARGE',
     message: 'LOCAL_AGENT_TOO_LARGE',
   });
-  expect(invoke).toHaveBeenLastCalledWith('local_agent_document', {
-    frame: { kind: 'document-open', documentId: 'rejected', snapshot: 'AQ==' },
+  expect(openedWith(invoke)).toEqual({
+    documentId: 'rejected',
+    records: [new Uint8Array([1])],
   });
 
   await host.openDocument('doc-1', new Uint8Array([1, 2, 3]));
-  expect(invoke).toHaveBeenLastCalledWith('local_agent_document', {
-    frame: { kind: 'document-open', documentId: 'doc-1', snapshot: 'AQID' },
+  expect(openedWith(invoke)).toEqual({
+    documentId: 'doc-1',
+    records: [new Uint8Array([1, 2, 3])],
   });
   await expect(
     host.pushEditorUpdate('doc-1', new Uint8Array([4])),
@@ -492,7 +537,7 @@ it('rebinds the subscription for a new or retired principal but keeps the live s
 
 it('a subscription that ends while anyone listens is reopened and every document seen resynced', async () => {
   const { host, invoke, channels } = nativeBridge((command) =>
-    command === 'local_agent_document' ? { kind: 'ok' } : undefined,
+    command.startsWith('local_agent_document') ? { kind: 'ok' } : undefined,
   );
   const listener = vi.fn();
   host.subscribeAgentUpdates(listener);
@@ -1359,7 +1404,7 @@ it('a failed close clears only its own incomplete delivery state and preserves i
 
 it('cancels a token and then a distinct document request without abandoning the subscription', async () => {
   const { host, invoke, channels } = nativeBridge((command) =>
-    command === 'local_agent_document' ? { kind: 'ok' } : undefined,
+    command.startsWith('local_agent_document') ? { kind: 'ok' } : undefined,
   );
   const listener = vi.fn();
   host.subscribeAgentUpdates(listener);
@@ -1416,7 +1461,7 @@ it('cancels a token and then a distinct document request without abandoning the 
 });
 it('preserves library identity for same-ID multipart delivery and cancels editor work only in its owning library', async () => {
   const { host, invoke, channels } = nativeBridge((command) =>
-    command === 'local_agent_document' ? { kind: 'ok' } : undefined,
+    command.startsWith('local_agent_document') ? { kind: 'ok' } : undefined,
   );
   const listener = vi.fn();
   host.subscribeAgentUpdates(listener);
@@ -1514,7 +1559,7 @@ it('preserves library identity for same-ID multipart delivery and cancels editor
 
 it('carries captured library scope on session-only RPC and legacy-history diagnostics', async () => {
   const { host, invoke, channels } = nativeBridge((command) =>
-    command === 'local_agent_document'
+    command.startsWith('local_agent_document')
       ? { kind: 'ok', legacyHistoryRetained: true }
       : undefined,
   );

@@ -270,6 +270,8 @@ describe('createTauriRenderCoreHost: void fire-and-forget + dead latch', () => {
 });
 
 describe('createTauriRenderCoreHost: binary payloads', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   it('sends group membership once and scalar updates as fixed-size records', async () => {
     const invoke = vi.fn<TauriInvoke>().mockResolvedValue(0);
     const host = make(invoke);
@@ -455,6 +457,67 @@ describe('createTauriRenderCoreHost: binary payloads', () => {
     await expect(Promise.resolve(applied)).resolves.toBe(5);
     expect(host.render(124, 16)).toBe(0);
     expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends the resources waiting before a frame together, in order, and nothing past it', async () => {
+    vi.stubGlobal('__CRYSTAL_RESOURCE_BATCHES__', true);
+    let acknowledge!: (status: number) => void;
+    const invoke = vi
+      .fn<TauriInvoke>()
+      .mockReturnValueOnce(new Promise((resolve) => (acknowledge = resolve)))
+      .mockResolvedValue(0);
+    const host = make(invoke);
+    host.registerAsset(1, new Uint8Array([1]));
+    host.registerFont(7, 99, new Uint8Array([9, 10]), {
+      weight: 700,
+      italic: false,
+    });
+    host.registerAnimationClip(2, new Uint8Array([2]));
+    host.registerAssetRgba!(3, new Uint8Array([1, 2, 3, 4]), 1, 1);
+    void host.applyDeltas(new Uint8Array([5]).buffer);
+    host.render(0, 16);
+    host.registerAsset(4, new Uint8Array([4]));
+    // The first is on its way at once, alone and under its own name.
+    expect(invoke.mock.calls).toEqual([
+      ['register_asset', new Uint8Array([1, 0, 0, 0, 1])],
+    ]);
+    acknowledge(0);
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(4));
+    expect(invoke.mock.calls.map(([command]) => command)).toEqual([
+      'register_asset',
+      'register_resources',
+      'frame_commit',
+      'register_asset',
+    ]);
+    const u32 = (...values: number[]) => [
+      ...new Uint8Array(new Uint32Array(values).buffer),
+    ];
+    expect([...(invoke.mock.calls[1]![1] as Uint8Array)]).toEqual([
+      ...u32(0, 22, 7, 99, 700, 0, 0),
+      ...[9, 10],
+      ...u32(2, 5, 2),
+      2,
+      ...u32(3, 16, 3, 1, 1),
+      ...[1, 2, 3, 4],
+    ]);
+  });
+
+  it('never gathers a file full of images into one body', async () => {
+    vi.stubGlobal('__CRYSTAL_RESOURCE_BATCHES__', true);
+    const invoke = vi.fn<TauriInvoke>().mockResolvedValue(0);
+    const host = make(invoke);
+    const image = new Uint8Array(6 * 1024 * 1024);
+    for (let id = 0; id < 8; id++) host.registerAsset(id, image);
+    await vi.waitFor(() =>
+      expect(
+        invoke.mock.calls.reduce(
+          (bytes, [, body]) => bytes + (body as Uint8Array).byteLength,
+          0,
+        ),
+      ).toBeGreaterThan(8 * image.byteLength),
+    );
+    for (const [, body] of invoke.mock.calls)
+      expect((body as Uint8Array).byteLength).toBeLessThan(17 * 1024 * 1024);
   });
 
   it('registers font and image bytes in native order without waiting for a frame', async () => {
@@ -1457,6 +1520,37 @@ describe('createTauriRenderCoreHost: read-back cache + background refresh', () =
     });
     expect(pixel).toEqual({ r: 1, g: 128 / 255, b: 0, a: 192 / 255 });
     host.teardown();
+  });
+
+  it('reads a still of the settled screen beside the frame queue', async () => {
+    const reply = new Uint8Array(8 + 2 * 1 * 4);
+    new DataView(reply.buffer).setUint32(0, 2, true);
+    new DataView(reply.buffer).setUint32(4, 1, true);
+    reply.set([1, 2, 3, 4, 5, 6, 7, 8], 8);
+    // An ordered call that never answers must not hold the still back.
+    const invoke = vi.fn<TauriInvoke>((command) =>
+      command === 'read_screen_still'
+        ? Promise.resolve(reply)
+        : new Promise(() => {}),
+    );
+    const host = make(invoke);
+    void host.samplePixel(1, 1);
+    expect(await host.readScreenStill!(384)).toEqual({
+      width: 2,
+      height: 1,
+      pixels: new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]),
+    });
+    expect(invoke).toHaveBeenLastCalledWith('read_screen_still', {
+      maxSide: 384,
+    });
+    invoke.mockResolvedValueOnce(new Uint8Array());
+    expect(await host.readScreenStill!(384)).toBeNull();
+    invoke.mockResolvedValueOnce(reply.slice(0, 12));
+    expect(await host.readScreenStill!(384)).toBeNull();
+    invoke.mockRejectedValueOnce(new Error('an older binary'));
+    expect(await host.readScreenStill!(384)).toBeNull();
+    host.teardown();
+    expect(await host.readScreenStill!(384)).toBeNull();
   });
 });
 

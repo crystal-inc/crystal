@@ -1,3 +1,4 @@
+import { NodeNames } from './NodeNames';
 import type { BaseNode } from '../nodes/types';
 
 /**
@@ -11,6 +12,12 @@ export class SceneShadow extends Map<string, BaseNode> {
    * writes outgrew `limit` and a full copy is cheaper anyway. */
   #writes: Map<string, boolean> | null = null;
   #limit = 0;
+  #names?: NodeNames;
+
+  acquireNodeNames() {
+    this.#names ??= new NodeNames(this.values());
+    return this.#names.acquire();
+  }
 
   /** Start a fresh record of at most `limit` ids. */
   track(limit: number): void {
@@ -34,16 +41,22 @@ export class SceneShadow extends Map<string, BaseNode> {
         if (writes.size > this.#limit) this.#writes = null;
       }
     }
+    if (this.#names && !this.#names.update(super.get(id), node))
+      this.#names = undefined;
     return super.set(id, node);
   }
 
   override delete(id: string): boolean {
     if (this.#writes) this.#moved(this.#writes, id);
+    if (this.#names && !this.#names.update(super.get(id)))
+      this.#names = undefined;
     return super.delete(id);
   }
 
   override clear(): void {
     this.#writes = null;
+    this.#names?.dispose();
+    this.#names = undefined;
     super.clear();
   }
 

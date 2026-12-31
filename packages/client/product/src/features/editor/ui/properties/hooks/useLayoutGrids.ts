@@ -4,19 +4,18 @@ import {
   type LayoutGrid,
   type LayoutGridPattern,
 } from '@repo/engine/nodes';
-import { getNodeLayoutGrids } from '@repo/engine/layout';
-import type { RGBA } from '@repo/paint';
+import {
+  DEFAULT_LAYOUT_GRID_COLOR,
+  getNodeLayoutGrids,
+} from '@repo/engine/layout';
 import type { ResolvedSceneTarget } from '@repo/engine/scene';
 import { createSetPropertyIntent } from '@repo/engine/operations';
 import { useEditSelection } from './useEditSelection';
 import { PROPERTY_TARGET } from '../propertyTargets';
 
-/** Default overlay tint: red at 10% alpha (the conventional layout-grid color). */
-const DEFAULT_GRID_COLOR: RGBA = { r: 1, g: 0, b: 0, a: 0.1 };
-
 /** A sensible starting grid per pattern (columns defaults to a 12-column layout). */
 function makeDefaultGrid(pattern: LayoutGridPattern): LayoutGrid {
-  const color = { ...DEFAULT_GRID_COLOR };
+  const color = { ...DEFAULT_LAYOUT_GRID_COLOR };
   if (pattern === 'grid') {
     return {
       pattern,

@@ -25,6 +25,11 @@ export interface TokenPillActions {
   readonly copyName: (entry: EffectiveTokenEntry) => void;
 }
 
+/** The same for a pill of the list, whose plain press depends on the selection. */
+export interface TokenListPillActions extends TokenPillActions {
+  readonly hasSelection: () => boolean;
+}
+
 export interface TokenCreateRequest {
   readonly type: TokenType | null;
   readonly prefix: string | null;

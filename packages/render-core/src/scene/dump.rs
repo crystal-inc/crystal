@@ -350,6 +350,9 @@ fn write_image(out: &mut String, image: &ImageRef) {
         Some(s) => push_bits(out, s),
         None => out.push_str("null"),
     }
+    if image.pixelated {
+        out.push_str(",\"pixelated\":true");
+    }
     out.push('}');
 }
 

@@ -197,5 +197,25 @@ describe('properties panel component toggle', () => {
         description: /1 instance/,
       }),
     ).toBeTruthy();
+
+    // Copies made and removed by someone else, with the component selected.
+    const { sceneGraph } = doc.getPages()[0]!;
+    const placed = sceneGraph.getNode(instance.data!.instanceId)!;
+    act(() => sceneGraph.addNode({ ...placed, id: 'copy' }));
+    expect(
+      screen.getByRole('group', {
+        name: 'Remove component',
+        description: /2 instances/,
+      }),
+    ).toBeTruthy();
+    act(() => {
+      sceneGraph.removeNode('copy');
+      sceneGraph.removeNode(placed.id);
+    });
+    await waitFor(() =>
+      expect(
+        (componentToggle('Remove component') as HTMLButtonElement).disabled,
+      ).toBe(false),
+    );
   });
 });

@@ -22,6 +22,7 @@ import {
   type FlexLayout,
 } from '@repo/engine/layout';
 import {
+  IMAGE_SCALINGS,
   createDefaultStroke,
   hexToRgba,
   rgbaToHex,
@@ -34,6 +35,7 @@ import {
 import { createCacheScope, perCornerValue, uniformValue } from '@repo/shared';
 import { behaviorSpec } from './behaviorAttr';
 import { instanceOverridesSpec } from './instanceOverridesAttr';
+import { layoutGridsSpec } from './layoutGridsAttr';
 import { sameDocumentJson } from './canonical';
 import {
   BLEND_MODE_NAMES,
@@ -280,7 +282,6 @@ const seeds = {
   componentProperties: () => ({ values: {} }),
   valueSources: () => ({ sources: {} }),
   themeOverrides: () => ({ overrides: {} }),
-  layoutGrids: () => ({ grids: [] }),
   exportSettings: () => ({ settings: [] }),
   points: () => ({ points: [] }),
   effects: () => ({ effects: [] }),
@@ -1116,13 +1117,7 @@ export const ATTR_SPECS = [
     oneOf(['min', 'max', 'center', 'stretch', 'scale'] as const),
     seeds.constraints,
   ),
-  field(
-    'grids',
-    'layoutGrids',
-    'grids',
-    (v) => isArr(v) && v.every(isObj),
-    seeds.layoutGrids,
-  ),
+  layoutGridsSpec,
   field(
     'autoResize',
     'text',
@@ -1203,6 +1198,9 @@ export const ATTR_SPECS = [
     seeds.image,
     { geometryNeutral: true },
   ),
+  field('scaling', 'image', 'scaling', oneOf(IMAGE_SCALINGS), seeds.image, {
+    geometryNeutral: true,
+  }),
   {
     attr: 'subPaths',
     component: 'path',

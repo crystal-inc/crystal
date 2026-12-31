@@ -47,8 +47,8 @@ async function openBoundCard(backend: 'yjs' | 'compact') {
   expect(bound.ok).toBe(true);
   doc.undo.clear();
   reconcileAllPropertySourceDiagnostics(doc);
-  // Only a check of every binding lists them all outside page changes.
-  const checks = vi.spyOn(doc.valueSourceIndex, 'getAllConsumers');
+  // Every binding a check visits is asked for its source.
+  const checks = vi.spyOn(doc.valueSourceIndex, 'getSource');
   const move = (x: number) =>
     doc.atomic('Move', () => graph.updateComponent('card', 'transform', { x }));
   return { doc, graph, address, setSize, checks, move };
@@ -75,20 +75,58 @@ describe.each(['yjs', 'compact'] as const)(
       }
     });
 
-    it('checks every binding once after a scene or Token change, then stops', async () => {
-      const { doc, graph, setSize, checks, move } =
+    it('visits only the bindings a changed layer can reach', async () => {
+      const { doc, graph, address, checks, move } =
         await openBoundCard(backend);
       try {
+        const changes: Record<string, [() => void, boolean]> = {
+          'another layer': [
+            () =>
+              graph.updateComponent('neighbour', 'appearance', {
+                opacity: 0.5,
+              }),
+            false,
+          ],
+          'an added layer': [
+            () => graph.addNode({ ...createTestNode('frame'), id: 'frame' }),
+            false,
+          ],
+          'the bound layer': [
+            () => graph.updateComponent('card', 'appearance', { opacity: 0.5 }),
+            true,
+          ],
+          'its parent': [() => graph.moveNode('card', 'frame'), true],
+          'what it does not inherit': [
+            () =>
+              graph.updateComponent('frame', 'appearance', { opacity: 0.5 }),
+            false,
+          ],
+          'what it inherits': [
+            () =>
+              graph.updateComponent('frame', 'themeOverrides', {
+                overrides: { scheme: 'dark' },
+              }),
+            true,
+          ],
+        };
+        for (const [index, [name, [change, reaches]]] of Object.entries(
+          changes,
+        ).entries()) {
+          await move(index + 1);
+          doc.writeOutsideHistory(change);
+          checks.mockClear();
+          await doc.undo.undoAsync();
+          expect(checks.mock.calls, name).toEqual(reaches ? [[address]] : []);
+        }
+      } finally {
+        await doc.destroy();
+      }
+    });
+
+    it('checks every binding once after a Token or page change, then stops', async () => {
+      const { doc, setSize, checks, move } = await openBoundCard(backend);
+      try {
         const changes: Record<string, () => void> = {
-          'another component': () =>
-            graph.updateComponent('neighbour', 'appearance', { opacity: 0.5 }),
-          'an added layer': () =>
-            graph.addNode({ ...createTestNode('rect'), id: 'late' }),
-          'a new parent': () => {
-            graph.addNode({ ...createTestNode('frame'), id: 'frame' });
-            graph.moveNode('neighbour', 'frame');
-          },
-          'a removed layer': () => graph.removeNode('late'),
           'a Token': () => setSize('48px'),
           'the base font size': () => doc.tokenStore.setBaseFontSize(20),
           'an added page': () => void doc.addPage('Second'),
@@ -141,7 +179,7 @@ describe.each(['yjs', 'compact'] as const)(
         await expect(
           doc.atomic('Fails', async () => {
             for (const opacity of [0.2, 0.4, 0.6]) {
-              graph.updateComponent('neighbour', 'appearance', { opacity });
+              graph.updateComponent('card', 'appearance', { opacity });
               doc.undo.stopCapturing();
               await Promise.resolve();
             }
@@ -150,9 +188,7 @@ describe.each(['yjs', 'compact'] as const)(
         ).rejects.toThrow('rejected');
         expect(popped.mock.calls.length).toBeGreaterThan(0);
         expect(checks).toHaveBeenCalledTimes(1);
-        expect(graph.getNode('neighbour')?.components.appearance.opacity).toBe(
-          1,
-        );
+        expect(graph.getNode('card')?.components.appearance.opacity).toBe(1);
       } finally {
         await doc.destroy();
       }

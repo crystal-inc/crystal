@@ -12,7 +12,9 @@ import type { WorkspaceDoc } from '@repo/workspace';
 import { WorkSpaceComponents } from '@/features/editor/templates/primary/WorkSpaceComponents';
 import { renderWithProductData } from '../../../_test-utils';
 import { useComponentFoldersStore } from '@/features/editor/core/stores/componentFolders';
+import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { createComponentFromSelection } from '@/features/editor/core/operations/interactive/createComponentFromSelection';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { nodeSceneTarget } from '@repo/engine/scene';
 import type { NodeId } from '@repo/engine/nodes';
@@ -131,6 +133,28 @@ describe('Components panel', () => {
     expect(screen.getByRole('button', { name: /^Primary/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Ghost/ })).toBeNull();
     expect(screen.getByRole('region', { name: 'Shared' })).toBeTruthy();
+  });
+
+  it('marks a component made from the selected frame', async () => {
+    const { doc } = await render();
+    const page = doc.getPages()[0]!;
+    const frame = {
+      ...createTestNode('frame', { children: { clipContent: false } }),
+      name: 'Banner',
+    };
+    act(() => {
+      attachSceneGraph(page.sceneGraph);
+      useActivePageStore.getState().setActivePageId(page.id);
+      page.sceneGraph.addNode(frame);
+      useSelectionStore
+        .getState()
+        .setSelection([nodeSceneTarget(frame.id as NodeId)]);
+    });
+    await act(async () => {
+      expect((await createComponentFromSelection()).ok).toBe(true);
+    });
+    const row = await screen.findByRole('button', { name: /^Banner/ });
+    expect(row.getAttribute('aria-current')).toBe('true');
   });
 
   it('files a component in the folder it is dragged onto', async () => {

@@ -13,6 +13,17 @@ pub fn golden_update_requested() -> bool {
     matches!(std::env::var("UPDATE_GOLDEN").as_deref(), Ok(v) if !v.is_empty() && v != "0")
 }
 
+/// `jpeg` with an EXIF header that says its pixels are stored turned: shown, the
+/// picture is rotated by a quarter clockwise.
+pub fn turned_jpeg(jpeg: &[u8]) -> Vec<u8> {
+    let exif = b"Exif\0\0MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+    let mut out = vec![0xFF, 0xD8, 0xFF, 0xE1];
+    out.extend_from_slice(&(exif.len() as u16 + 2).to_be_bytes());
+    out.extend_from_slice(exif);
+    out.extend_from_slice(&jpeg[2..]);
+    out
+}
+
 /// The four world corners of an upright-or-rotated chrome box, as the hover
 /// CONTOUR the wire now carries.
 ///
@@ -1928,10 +1939,8 @@ pub fn draw_chrome_corner_radius(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 /// L2b: the LAYOUT-GRID overlay chrome; a frame's column/row grid drawn as
 /// low-alpha world-space bands. Paints TWO `ChromeState`s via the production
 /// `paint_chrome` at dpr 2: a 2-COLUMN grid (two vertical red bands with a gap
-/// between them) and a single ROW band below it. The COMPUTE lives in the engine
-/// (`computeGridLines`) + the TS producer (`collectLayoutGridsChrome`, which walks
-/// EVERY frame-with-grids: mainstream-tool parity); here we feed the projected world bands
-/// directly. EXPECT: two translucent red vertical bands (with a white gap) + one
+/// between them) and a single ROW band below it, fed as projected world bands.
+/// EXPECT: two translucent red vertical bands (with a white gap) + one
 /// translucent red horizontal band, all scaling with the world (not constant-px).
 pub fn draw_chrome_layout_grids(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::chrome::paint_chrome;

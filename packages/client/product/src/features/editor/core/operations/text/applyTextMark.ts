@@ -22,11 +22,13 @@ export function _applyTextMark(
     const graph = context?.graph ?? requireGraph();
     if (input.nodeIds.length === 0) return { ok: true };
     const options = { tokenRef: input.tokenRef, range: input.range };
-    for (const id of input.nodeIds) {
-      graph.editTextBody(id, (body) =>
-        body.applyMark(input.markName, input.value, options),
-      );
-    }
+    graph.batchUpdate(() => {
+      for (const id of input.nodeIds) {
+        graph.editTextBody(id, (body) =>
+          body.applyMark(input.markName, input.value, options),
+        );
+      }
+    });
     return { ok: true };
   } catch (e) {
     return {

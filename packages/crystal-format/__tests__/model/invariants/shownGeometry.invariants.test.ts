@@ -22,7 +22,35 @@ import {
 const coordinate = fc.double({ min: -5000, max: 5000, noNaN: true });
 const size = fc.double({ min: 0, max: 5000, noNaN: true });
 
-/** A layout result for some of the document's nodes: anything a projection could report. */
+type Field = 'x' | 'y' | 'w' | 'h';
+
+/** `stored` as a projection built through the write path holds it: whole, an extent at least 1. */
+const snapped = (field: Field, stored: number): number => {
+  const whole = Math.round(stored);
+  const isExtent = field === 'w' || field === 'h';
+  return isExtent && stored > 0 ? Math.max(1, whole) : whole;
+};
+
+const resolvedField = (
+  doc: CrystalDocument,
+  id: string,
+  field: Field,
+  laidOut: fc.Arbitrary<number>,
+) =>
+  fc.oneof(
+    { weight: 3, arbitrary: laidOut },
+    {
+      weight: 1,
+      arbitrary: fc.constant(
+        snapped(field, doc.nodes.get(id)!.attrs[field] as number),
+      ),
+    },
+  );
+
+/**
+ * A layout result for some of the document's nodes: anything a projection could report. Often
+ * the stored value only snapped to whole pixels, which arbitrary numbers almost never hit.
+ */
 const resolvedArb = (doc: CrystalDocument) =>
   fc
     .subarray([...doc.nodes.keys()])
@@ -30,7 +58,12 @@ const resolvedArb = (doc: CrystalDocument) =>
       fc.tuple(
         ...ids.map((id) =>
           fc
-            .record({ x: coordinate, y: coordinate, width: size, height: size })
+            .record({
+              x: resolvedField(doc, id, 'x', coordinate),
+              y: resolvedField(doc, id, 'y', coordinate),
+              width: resolvedField(doc, id, 'w', size),
+              height: resolvedField(doc, id, 'h', size),
+            })
             .map((box) => [id, box] as const),
         ),
       ),
@@ -48,21 +81,27 @@ const echoOf = (doc: CrystalDocument): CrystalDocument => {
 };
 
 it.prop([shownArb], { numRuns: 200 })(
-  'every printed box is the resolved one, in hundredths, wherever the stored one differs',
+  'every printed box is the resolved one, in hundredths, or the stored one where it was only snapped',
   ([doc, boxes]) => {
     const read = echoOf(withShownGeometry(doc, shownGeometry(doc, boxes)));
     for (const [id, box] of boxes) {
       const attrs = read.nodes.get(id)!.attrs;
-      const stored = doc.nodes.get(id)!.attrs;
+      const storedAttrs = doc.nodes.get(id)!.attrs;
       for (const [field, value] of [
         ['x', box.x],
         ['y', box.y],
         ['w', box.width],
         ['h', box.height],
-      ] as const)
+      ] as const) {
+        const stored = storedAttrs[field] as number;
+        if (value === snapped(field, stored)) {
+          expect(attrs[field]).toBe(stored);
+          continue;
+        }
         expect(Math.abs((attrs[field] as number) - value)).toBeLessThan(
-          Math.abs((stored[field] as number) - value) < 0.01 ? 0.01 : 0.0051,
+          Math.abs(stored - value) < 0.01 ? 0.01 : 0.0051,
         );
+      }
     }
   },
   PROPERTY_TIMEOUT_MS,

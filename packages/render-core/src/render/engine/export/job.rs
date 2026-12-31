@@ -146,6 +146,7 @@ pub(crate) enum ExportFramingPlan {
     Selection {
         scale: f32,
         contents_only: bool,
+        preview_window: Option<[i32; 4]>,
     },
     Node {
         id: u32,

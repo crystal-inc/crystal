@@ -187,3 +187,25 @@ describe('reconcileWithSource', () => {
     ).toEqual({ radius: [8, 8, 8, 8] });
   });
 });
+
+describe('agent dialect: attribute names of other tools on a Star', () => {
+  const messages = (tag: string) =>
+    read(`<${tag} x={0} y={0} w={8} h={8} />`, 'lenient').diagnostics.map(
+      (d) => d.message,
+    );
+
+  it.each([
+    ['pointCount={4}', 'sides'],
+    ['points={4}', 'sides'],
+    ['innerRadius={0.4}', 'innerRatio'],
+    ['innerRadiusRatio={0.4}', 'innerRatio'],
+  ])('names the attribute to write instead of %s', (written, wanted) => {
+    expect(messages(`Star id="s" ${written}`)).toEqual([
+      expect.stringContaining(`Use "${wanted}" on <Star>`),
+    ]);
+  });
+
+  it('suggests nothing on another element', () => {
+    expect(messages('Rect id="r" pointCount={4}').join()).not.toContain('Use ');
+  });
+});

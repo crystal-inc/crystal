@@ -1331,3 +1331,97 @@ fn native_clock_resumes_after_resize_while_older_drawables_remain_held() {
     drop(second_clock);
     drop(viewport_frame);
 }
+
+#[test]
+fn a_window_nobody_sees_draws_no_animation_and_returns_at_the_current_moment() {
+    use render_core::native_api::{
+        FramePresentOutcome, FrameTarget, HostConfig, OffscreenTarget, PresentedFrameCallback,
+        RenderDrivePolicy, RenderHost,
+    };
+    use skia_safe::gpu::DirectContext;
+    use std::sync::mpsc::{channel, Sender};
+    use std::time::Duration;
+
+    /// Counts frames and drops each unshown, as macOS does for a hidden window.
+    struct HiddenDisplay(Sender<()>);
+    impl FrameTarget for HiddenDisplay {
+        fn observes_display(&self) -> bool {
+            true
+        }
+        fn begin_frame(&mut self, _: &mut DirectContext, _: &mut RenderState) -> bool {
+            true
+        }
+        fn end_frame(&mut self, _: &mut DirectContext) -> FramePresentOutcome {
+            panic!("autonomous display submissions must observe their drawable");
+        }
+        fn end_frame_observed(
+            &mut self,
+            ctx: &mut DirectContext,
+            _unshown: PresentedFrameCallback,
+        ) -> FramePresentOutcome {
+            ctx.flush_and_submit().expect("Skia flush");
+            let _ = self.0.send(());
+            FramePresentOutcome::Presented
+        }
+    }
+
+    let (send, frames) = channel();
+    let host = RenderHost::spawn(
+        move || {
+            let mut built = OffscreenTarget::build_metal(128, 96)?;
+            built.target = Box::new(HiddenDisplay(send));
+            Some(built)
+        },
+        HostConfig {
+            viewport: Viewport {
+                surface_w: 128.,
+                surface_h: 96.,
+                ..Viewport::default()
+            },
+            budget: None,
+            frame_budget_ms: 100.,
+            render_drive: RenderDrivePolicy::Autonomous,
+        },
+    )
+    .expect("real Metal device required");
+    // Red gains a twentieth of its range every second.
+    let ramp = "half4 main(float2 p) { return half4(time / 20.0, 0, 0, 1); }";
+    host.register_program(definition(LIVE, ramp, None)).unwrap();
+    host.apply_deltas(bulk(&[node(1, (12., 12., 60., 60.), LIVE)]))
+        .unwrap();
+    host.set_background(0, 0, 0).unwrap();
+    for _ in 0..12 {
+        frames.recv_timeout(Duration::from_secs(2)).unwrap();
+    }
+
+    // A read is answered after everything sent before it.
+    let red = || i32::from(host.sample_pixels(40, 40, 1, 1).unwrap()[0]);
+    host.set_window_seen(false).unwrap();
+    let left_at = red();
+    while frames.try_recv().is_ok() {}
+    std::thread::sleep(Duration::from_millis(1_000));
+    assert_eq!(frames_until_quiet(&frames), 0, "nobody sees these");
+    assert!(!host.export_node(1, 1., 0, 1, false).unwrap().is_empty());
+    // Told again, as when a display wakes while the app is still hidden.
+    host.set_window_seen(false).unwrap();
+    assert_eq!(frames_until_quiet(&frames), 0, "still nobody sees these");
+    // An edit is drawn, once, so the scene is complete on return.
+    host.apply_deltas(incremental(&[node(1, (12., 12., 70., 70.), LIVE)]))
+        .unwrap();
+    let edited = frames_until_quiet(&frames);
+    assert!((1..=3).contains(&edited), "{edited} frames for one edit");
+
+    std::thread::sleep(Duration::from_millis(1_000));
+    let before = red();
+    host.set_window_seen(true).unwrap();
+    frames.recv_timeout(Duration::from_secs(2)).unwrap();
+    let now = red();
+    // More than two seconds since the window was left, one since the edit.
+    assert!(now - left_at >= 25, "{left_at} -> {now}: time stood still");
+    assert!(now - before >= 12, "{before} -> {now}: an old picture");
+    // And it moves again by itself.
+    for _ in 0..12 {
+        frames.recv_timeout(Duration::from_secs(2)).unwrap();
+    }
+    host.shutdown();
+}

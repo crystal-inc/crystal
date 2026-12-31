@@ -1521,6 +1521,12 @@ export class WorkspaceDoc {
   ): Promise<WorkspaceWriteReceipt | null> {
     return (await this.persistence?.finishAtomic(operationId, outcome)) ?? null;
   }
+  /** Verified records this doc was opened from can seed one replica of it as it is now. */
+  takeOpeningRecords(): readonly Uint8Array[] | null {
+    return this.destroyed || this.backend !== 'yjs'
+      ? null
+      : (this.persistence?.takeOpeningRecords?.() ?? null);
+  }
   get persistenceDurability(): 'browser' | 'disk' {
     return this.persistence?.durability ?? 'browser';
   }
@@ -2391,6 +2397,20 @@ export class WorkspaceDoc {
   addImage(hash: string, bytes: Uint8Array): void {
     const entry = this.imageRegistryEntry(hash, bytes);
     if (entry) transact(this.ydoc, this, () => this.yImages.set(hash, entry));
+  }
+
+  /**
+   * {@link addImage} for a producer that can wait. Images can arrive faster
+   * than their store writes them, and a store holds only so many unwritten.
+   */
+  async addImageWhenRoom(hash: string, bytes: Uint8Array): Promise<void> {
+    for (
+      let wait = this.imageStore?.room?.(bytes.byteLength);
+      wait;
+      wait = this.imageStore?.room?.(bytes.byteLength)
+    )
+      await wait;
+    this.addImage(hash, bytes);
   }
 
   /** Restoring a known placeholder leaves a durable body reference so subsequent loss is detected. */

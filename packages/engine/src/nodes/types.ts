@@ -6,6 +6,7 @@ import type {
   BlendMode,
   RGBA,
   ImageAdjustments,
+  ImageScaling,
 } from '@repo/paint';
 import type { FlexItemLayout, FlexLayout } from '../layout/types';
 import type { ExportResourceLimits } from '../export/ExportPlan';
@@ -268,6 +269,8 @@ export interface ImageComponent {
   cropTransform?: ImageCropTransform;
   /** Tile repetition scale (`> 0`). Absent = 1. Consumed when `fit === 'tile'`. */
   tileScale?: number;
+  /** How the image is drawn enlarged. Absent = `smooth`. Applied to every fit mode. */
+  scaling?: ImageScaling;
 }
 
 export interface EffectsComponent {

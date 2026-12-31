@@ -18,6 +18,19 @@ import { workspaceViewIdentity } from '@/features/editor/core/workspace/workspac
 
 // Main's saved view of the file, as the editor space would hand it over.
 const savedViews = vi.hoisted(() => new Map<string, unknown>());
+const warm = vi.hoisted(() => ({
+  fonts: vi.fn(async () => {}),
+  measurement: vi.fn(async () => {}),
+}));
+vi.mock('@/features/editor/core/fonts/bootstrapBundledFonts', () => ({
+  bootstrapBundledFonts: warm.fonts,
+}));
+vi.mock('@/platform/clientHostRegistry', async (original) => ({
+  ...(await original<object>()),
+  getOptionalClientHost: () => ({
+    renderer: { kind: 'native', prepareTextMeasurement: warm.measurement },
+  }),
+}));
 // Account authentication is covered by ProductApp.
 vi.mock('@/features/auth/account-menu/AccountMenu', () => ({
   AccountMenu: () => null,
@@ -65,6 +78,24 @@ afterEach(() => {
 });
 
 describe('EditorLoadingSurface', () => {
+  it('starts shared fonts and measurement code before the local document exists', () => {
+    warm.fonts.mockClear();
+    warm.measurement.mockClear();
+    const view = render(
+      <EditorLoadingSurface
+        onBack={() => {}}
+        workspaceId='cold'
+        reference={{
+          workspaceId: 'cold',
+          origin: { kind: 'local', libraryId: 'lib', accountId: 'reader' },
+        }}
+      />,
+    );
+    expect(warm.fonts).toHaveBeenCalledOnce();
+    expect(warm.measurement).toHaveBeenCalledOnce();
+    view.unmount();
+  });
+
   it('reads only the selected native library picture when document ids coincide', async () => {
     const reference = {
       workspaceId: 'same-id',
@@ -82,6 +113,8 @@ describe('EditorLoadingSurface', () => {
     const release = installSceneMirrorStore({
       read,
       write: async () => {},
+      readStill: async () => null,
+      writeStill: async () => {},
       close: () => {},
     });
     const view = render(
@@ -115,6 +148,8 @@ describe('EditorLoadingSurface', () => {
         recording,
       }),
       write: async () => {},
+      readStill: async () => null,
+      writeStill: async () => {},
       close: () => {},
     });
     const view = render(
@@ -149,6 +184,8 @@ describe('EditorLoadingSurface', () => {
     const release = installSceneMirrorStore({
       read,
       write: async () => {},
+      readStill: async () => null,
+      writeStill: async () => {},
       close: () => {},
     });
     const view = render(
@@ -177,6 +214,8 @@ describe('EditorLoadingSurface', () => {
     const release = installSceneMirrorStore({
       read,
       write: async () => {},
+      readStill: async () => null,
+      writeStill: async () => {},
       close: () => {},
     });
     const view = render(
@@ -204,6 +243,8 @@ describe('EditorLoadingSurface', () => {
         recording,
       }),
       write: async () => {},
+      readStill: async () => null,
+      writeStill: async () => {},
       close: () => {},
     });
     const view = render(

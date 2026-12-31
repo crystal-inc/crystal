@@ -649,13 +649,14 @@ against `mixed-1506` and `mixed-4506` (a ~2.99x node-count separation:
 | `framesSignalled`     | `pan`           | `O(1)`   | `12 / 12` = 1.000  |
 | `deltaRecords`        | `variant-edit`  | `O(1)`   | `10 / 10` = 1.000  |
 | `framesSignalled`     | `variant-edit`  | `O(1)`   | `2 / 2` = 1.000    |
-| `deltaRecords`        | `flex-edit`     | `O(1)`   | `22 / 22` = 1.000  |
-| `deltaRecords`        | `depart-remove` | `O(n)`   | `205 / 85` = 2.412 |
+| `deltaRecords`        | `flex-edit`     | `O(1)`   | `10 / 10` = 1.000  |
+| `deltaRecords`        | `depart-remove` | `O(n)`   | `191 / 71` = 2.690 |
 
 `depart-remove` is `O(n)` because the removed section itself grows with the
-scene; what the gate refuses is per-part cost growing too. Re-solving the Flex
-islands around each removed part measured `260 → 1180` (`4.54`), outside the
-band.
+scene; what the gate refuses is per-part cost growing too. That a removed part
+sends nothing but its own nodes is pinned by the renderer's
+`departureReflow.test.ts`: solving the layouts around each part again measures
+`345 / 125` (`2.76`), inside the band.
 
 Each gate uses a tolerance of 1.3. Resize replaces hover for the resolver gate because the
 parent-entry fast path now correctly handles every hit in the hover script

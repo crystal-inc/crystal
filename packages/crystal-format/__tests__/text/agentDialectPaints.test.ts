@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { sameCanonical } from '../../src/model/canonical';
 import { emptyDocument, withNode } from '../../src/model/document';
 import type {
@@ -6,6 +6,7 @@ import type {
   CrystalDocument,
   CrystalNode,
 } from '../../src/model/types';
+import * as layerCodec from '../../src/text/agentDialect/paints/layers';
 import { parse } from '../../src/text/parse';
 import { print } from '../../src/text/print';
 
@@ -146,6 +147,45 @@ describe('agent dialect: fill', () => {
       `fill='linear-gradient(to right, #ff0000, #0000ff)'`,
     );
     expect(echo(doc).fill).toEqual([gradient]);
+  });
+
+  it('reads and prints a pixelated image layer', () => {
+    const image = 'asset:image/png;sha256=abcabcabcabcabcabcabcabc;bytes=10';
+    const fillOf = (fill: string) =>
+      attrsOf(`<Rect id="n" x={0} y={0} w={1} h={1} fill="${fill}" />`).fill;
+    const layer = (scaleMode: string, rest: object, opacity = 1) => ({
+      paint: { type: 'image', imageHash: image, scaleMode, ...rest },
+      opacity,
+      visible: true,
+    });
+    const pixelated = { scaling: 'pixelated' };
+
+    expect(fillOf(`url(${image}) contain pixelated 50%`)).toEqual([
+      layer('fit', pixelated, 0.5),
+    ]);
+    expect(fillOf(`url(${image}) pixelated`)).toEqual([
+      layer('fill', pixelated),
+    ]);
+    expect(fillOf(`url(${image}) cover`)).toEqual([layer('fill', {})]);
+
+    const doc = docWith({ fill: [layer('fit', pixelated, 0.5)] });
+    expect(agentLine(doc)).toContain(
+      `fill='url(${image}) contain pixelated 50%'`,
+    );
+    expect(echo(doc).fill).toEqual([layer('fit', pixelated, 0.5)]);
+  });
+
+  it('refuses a scaling no image has', () => {
+    const paint = (scaling: string) =>
+      `{"type":"image","imageHash":"abc","scaleMode":"fill","scaling":"${scaling}"}`;
+    const rect = (scaling: string) =>
+      read(
+        `<Rect id="n" x={0} y={0} w={1} h={1} fill={[{"paint":${paint(scaling)},"opacity":1,"visible":true}]} />`,
+      );
+    expect(rect('pixelated').diagnostics).toEqual([]);
+    expect(rect('crisp').diagnostics).toMatchObject([
+      { message: expect.stringContaining('smooth | pixelated') },
+    ]);
   });
 
   it('reads {token} and url() layers, the token keeping the identity it was read with', () => {
@@ -419,5 +459,77 @@ describe('agent dialect: effects', () => {
         message: expect.stringContaining('effects="{token}"'),
       },
     ]);
+  });
+});
+
+describe('source-backed gradient spellings', () => {
+  const gradient = (id: string, angle = 45) => ({
+    opacity: 1,
+    visible: true,
+    paint: {
+      type: 'linear-gradient',
+      angle,
+      stops: [
+        { id: id + '-a', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+        { id: id + '-b', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+      ],
+    },
+  });
+  const shadow = (radius: number) =>
+    attrsOf(
+      `<Rect id="n" x={0} y={0} w={1} h={1} effects="0 4px ${radius}px #00000040" />`,
+    ).effects!;
+
+  it('proves once, then reconciles each set of stop ids with its own source', () => {
+    const layers = vi.spyOn(layerCodec, 'printLayers');
+    try {
+      const first = docWith({ fill: [gradient('first')], effects: shadow(12) });
+      const second = docWith({
+        fill: [gradient('second')],
+        effects: shadow(12),
+      });
+      const line = agentLine(first);
+      expect(line).toContain('linear-gradient(');
+      expect(agentLine(second)).toBe(line);
+      expect(layers).toHaveBeenCalledTimes(1);
+      expect(echo(second)).toEqual(second.nodes.get('n')!.attrs);
+      expect(echo(first)).toEqual(first.nodes.get('n')!.attrs);
+      const changed = docWith({
+        fill: [gradient('second')],
+        effects: shadow(15),
+      });
+      expect(agentLine(changed)).not.toBe(line);
+      expect(echo(changed)).toEqual(changed.nodes.get('n')!.attrs);
+      const rotated = docWith({
+        fill: [gradient('third', 50)],
+        effects: shadow(12),
+      });
+      expect(agentLine(rotated)).not.toBe(line);
+      expect(echo(rotated)).toEqual(rotated.nodes.get('n')!.attrs);
+    } finally {
+      layers.mockRestore();
+    }
+  });
+
+  it('does not lend an earlier proof to bindings, stroke companions or a source-free view', () => {
+    const fill = [gradient('base', 15)];
+    const doc = docWith({ fill });
+    const line = agentLine(doc);
+    expect(line).toContain('linear-gradient(');
+    const layers = vi.spyOn(layerCodec, 'printLayers');
+    try {
+      const bound = docWith({
+        fill: [{ ...fill[0]!, referenceId: 'color' }],
+        bind: { 'fill:color:paint': { source: '{accent}' } },
+      });
+      expect(agentLine(bound)).toContain('{accent}');
+      expect(echo(bound)).toEqual(bound.nodes.get('n')!.attrs);
+      const stroke = docWith({ fill, stroke: '#ff00ff', strokeWidth: 3 });
+      expect(agentLine(stroke)).toContain('strokeWidth=');
+      print(doc, { agentSyntax: 'css' });
+      expect(layers.mock.calls.length).toBeGreaterThanOrEqual(4);
+    } finally {
+      layers.mockRestore();
+    }
   });
 });

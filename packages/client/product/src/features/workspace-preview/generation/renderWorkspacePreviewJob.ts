@@ -94,6 +94,30 @@ export async function renderWorkspacePreviewJob({
       workspaceId: input.snapshot.workspaceId,
       sourceRevision: input.snapshot.revision,
     });
+    if ('document' in input.snapshot) {
+      // The generator owns the source lease through export and revalidates
+      // before commit. No live LocalScene or editor projection is shared.
+      const { document, revision, workspaceId } = input.snapshot;
+      if (
+        document.isDestroyed ||
+        document.id !== workspaceId ||
+        document.getRevision() !== revision
+      )
+        throw new Error('Workspace preview changed while queued.');
+      const page = document.getUserPages()[0];
+      if (!page || (input.pageId !== undefined && input.pageId !== page.id))
+        throw new Error('Workspace preview page is unavailable.');
+      return await renderPreviewPage({
+        document,
+        page,
+        framing: input,
+        background: input.background,
+        format: input.format,
+        dependencies,
+        hostLease,
+        signal,
+      });
+    }
     clone = await acquireOwned(
       input.imageReader
         ? dependencies.createEphemeralFromSnapshot(input.snapshot, {

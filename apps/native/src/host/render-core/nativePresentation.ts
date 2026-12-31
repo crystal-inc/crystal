@@ -31,6 +31,14 @@ function parse(value: unknown): State | null {
   return state as State;
 }
 
+/** How long the page waits for a complete frame before it uncovers the canvas anyway. */
+const PRESENTATION_WAIT_MS = 5000;
+/**
+ * The renderer shows its partial frames again this long before the page gives up, so a scene
+ * that takes longer uncovers on what is drawn of it, never on the page shown before it.
+ */
+const COVER_END_LEAD_MS = 250;
+
 /** Short reads leave mutations unblocked; only the native presented callback can satisfy a capture. */
 export function createNativePresentationReader(
   invoke: NativeInvoke,
@@ -38,23 +46,49 @@ export function createNativePresentationReader(
 ) {
   return async (
     signal: AbortSignal,
+    visibility?: 'covered',
   ): Promise<RenderCorePresentedScene | null> => {
     if (signal.aborted || !isAlive()) return null;
+    let covered = visibility === 'covered';
+    // The host serializes these reads. End the grant before revealing on a
+    // failed receipt, or before a replacement watcher can enqueue its grant.
+    const releaseCover = async () => {
+      if (!covered || !isAlive()) return;
+      covered = false;
+      await invoke('read_presentation_state', { coveredUntilMs: 0 });
+    };
     let abort!: () => void;
     const cancelled = new Promise<null>((resolve) => {
-      abort = () => resolve(null);
+      abort = () => {
+        void releaseCover().catch(() => undefined);
+        resolve(null);
+      };
       signal.addEventListener('abort', abort, { once: true });
     });
-    const deadline = Date.now() + 5000;
+    const deadline = Date.now() + PRESENTATION_WAIT_MS;
+    let timedOut = false;
     let timeout: ReturnType<typeof setTimeout>;
     const expired = new Promise<null>((resolve) => {
-      timeout = setTimeout(() => resolve(null), 5000);
+      timeout = setTimeout(() => {
+        timedOut = true;
+        resolve(null);
+      }, PRESENTATION_WAIT_MS);
     });
+    let pause: ReturnType<typeof setTimeout> | undefined;
     let target: State | null = null;
     try {
-      while (!signal.aborted && isAlive() && Date.now() < deadline) {
+      while (
+        !signal.aborted &&
+        !timedOut &&
+        isAlive() &&
+        Date.now() < deadline
+      ) {
         const raw = await Promise.race([
-          invoke('read_presentation_state'),
+          visibility === 'covered' && target === null
+            ? invoke('read_presentation_state', {
+                coveredUntilMs: deadline - COVER_END_LEAD_MS,
+              })
+            : invoke('read_presentation_state'),
           cancelled,
           expired,
         ]);
@@ -72,20 +106,35 @@ export function createNativePresentationReader(
           BigInt(state.presentedSceneGeneration) >=
             BigInt(target.sceneGeneration) &&
           target.sceneGeneration !== '0'
-        )
+        ) {
+          // A Full receipt ends suppression on the render thread.
+          covered = false;
           return {
             hostInstance: state.hostInstance,
             sceneGeneration: state.presentedSceneGeneration,
           };
+        }
         await Promise.race([
-          new Promise((resolve) => setTimeout(resolve, 32)),
+          new Promise<void>((resolve) => {
+            pause = setTimeout(resolve, 32);
+          }),
           cancelled,
+          expired,
         ]);
       }
       return null;
     } catch {
       return null;
     } finally {
+      clearTimeout(pause);
+      if (covered && isAlive() && !timedOut) {
+        // The original timeout still bounds a stalled or broken transport.
+        await Promise.race([
+          releaseCover().catch(() => expired),
+          cancelled,
+          expired,
+        ]);
+      }
       clearTimeout(timeout!);
       signal.removeEventListener('abort', abort);
     }

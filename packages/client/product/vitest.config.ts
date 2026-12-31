@@ -9,7 +9,8 @@ import { defineConfig } from 'vitest/config';
 import { playwright } from '@vitest/browser-playwright';
 import { excludeVendor, testTimeouts } from '@repo/vitest-config';
 import { resolve } from 'node:path';
-import react from '@vitejs/plugin-react';
+import react, { reactCompilerPreset } from '@vitejs/plugin-react';
+import babel from '@rolldown/plugin-babel';
 import { previewNetworkCommands } from './__tests__/_setup/previewNetwork';
 import { chatSelectionCommands } from './__tests__/_setup/chatSelection';
 
@@ -17,6 +18,39 @@ const include = ['__tests__/**/*.test.{ts,tsx}'];
 const typesInclude = ['__tests__/**/*.types.test.ts'];
 const includeProfilerBenchmarks =
   typeof (globalThis as { gc?: unknown }).gc === 'function';
+
+// Browser globals and stand-ins every test in jsdom starts with.
+const domSetupFiles = [
+  'fake-indexeddb/auto',
+  './__tests__/_setup/testingLibrary.ts',
+  './__tests__/_setup/localStorage.ts',
+  './__tests__/_setup/webLocks.ts',
+  './__tests__/_setup/clientHost.ts',
+  './__tests__/_setup/resizeObserver.ts',
+  './__tests__/_setup/elementBox.ts',
+  './__tests__/_setup/rangeGeometry.ts',
+  './__tests__/_setup/selectionModify.ts',
+  './__tests__/_setup/pointerEvents.ts',
+  './__tests__/_setup/scrubPixels.ts',
+  // jsdom ships no canvas, so the in-thread caret/selection layout
+  // has nothing to measure with. The deterministic stand-in lives in
+  // test setup rather than in production source.
+  './__tests__/_setup/canvasTextMeasurement.ts',
+];
+
+// Both apps compile Product with the React Compiler, which keeps what a render
+// read from a live object for as long as that object is the same one. Plain
+// React reads it again, so a value nobody subscribes to is only found stale
+// here. These files run in the `dom` project too.
+const compiledInclude = [
+  '__tests__/editor/core/hooks/useCanvasEffectiveGraph.dom.test.tsx',
+  '__tests__/editor/ui/layers/stagedLayers.dom.test.tsx',
+  '__tests__/editor/ui/properties/PropertiesPanel.componentRefresh.dom.test.tsx',
+  '__tests__/editor/ui/properties/componentSection.dom.test.tsx',
+  '__tests__/editor/ui/properties/sections/CanvasColorControl.dom.test.tsx',
+  '__tests__/features/agent/queries/agentMetadataQueries.dom.test.tsx',
+  '__tests__/features/comments/CommentLayer.anchors.dom.test.tsx',
+];
 
 // Every project below inherits this root config: the aliases, the React
 // plugin and the timeouts. A project's own arrays (plugins, setupFiles,
@@ -83,23 +117,22 @@ export default defineConfig({
           // ENVIRONMENT a file needs, and the extension says whether it has JSX.
           include: ['__tests__/**/*.dom.test.{ts,tsx}'],
           exclude: [...excludeVendor, '**/*.browser.test.ts'],
-          setupFiles: [
-            'fake-indexeddb/auto',
-            './__tests__/_setup/testingLibrary.ts',
-            './__tests__/_setup/localStorage.ts',
-            './__tests__/_setup/webLocks.ts',
-            './__tests__/_setup/clientHost.ts',
-            './__tests__/_setup/resizeObserver.ts',
-            './__tests__/_setup/elementBox.ts',
-            './__tests__/_setup/rangeGeometry.ts',
-            './__tests__/_setup/selectionModify.ts',
-            './__tests__/_setup/pointerEvents.ts',
-            './__tests__/_setup/scrubPixels.ts',
-            // jsdom ships no canvas, so the in-thread caret/selection layout
-            // has nothing to measure with. The deterministic stand-in lives in
-            // test setup rather than in production source.
-            './__tests__/_setup/canvasTextMeasurement.ts',
-          ],
+          setupFiles: domSetupFiles,
+        },
+      },
+      {
+        plugins: [
+          // The sources only, as in the apps: never the tests themselves.
+          babel({
+            exclude: [/[/\\]node_modules[/\\]/, /[/\\]__tests__[/\\]/],
+            presets: [reactCompilerPreset()],
+          }),
+        ],
+        test: {
+          name: 'compiled',
+          environment: 'jsdom',
+          include: compiledInclude,
+          setupFiles: domSetupFiles,
         },
       },
       {
