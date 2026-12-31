@@ -432,62 +432,104 @@ fn an_edit_is_painted_before_the_empty_rim() {
     panic!("the edit never showed");
 }
 
+/// A square of the design around the world's origin, where four tiles meet: a frame
+/// without a budget paints one quarter of it.
+struct Quarters {
+    state: RenderState,
+    clock: ManualClock,
+    side: f32,
+}
+
+impl Quarters {
+    const SIDE: usize = 512;
+
+    /// A red square `side` wide, settled at `scale`.
+    fn new(side: f32, scale: f32) -> Option<Self> {
+        let mut view = Self {
+            state: make_state_of(Self::SIDE as i32)?,
+            clock: ManualClock(Cell::new(0.0)),
+            side,
+        };
+        view.paint(0xFF00_00FF);
+        for _ in 0..8 {
+            view.render(scale, 1.0, 1000.0);
+        }
+        Some(view)
+    }
+
+    fn paint(&mut self, color: u32) {
+        use render_core::delta::generated_layout_v2::{KIND_RECT, SECTION_BIT_FILLS};
+        use render_core::testing::delta::{core_bytes, header, solid_fills, write_upsert};
+        let (at, side) = (-self.side / 2.0, self.side);
+        let mut edit = header(1, 0);
+        let core = core_bytes(900, 0, KIND_RECT, at, at, side, side, SECTION_BIT_FILLS);
+        write_upsert(&mut edit, &core, &solid_fills(color));
+        assert_eq!(self.state.apply_deltas(&edit), 0);
+    }
+
+    fn render(&mut self, scale: f32, dpr: f32, budget_ms: f64) {
+        self.clock.0.set(self.clock.0.get() + 16.0);
+        let (side, pan) = (Self::SIDE as f32, Self::SIDE as f32 / 2.0 / (scale * dpr));
+        self.state.set_viewport(pan, pan, scale, side, side, dpr);
+        self.state.render(budget_ms, &self.clock);
+    }
+
+    /// The quarters that still show red. The pixel grid lies over them.
+    fn red(&mut self) -> usize {
+        let pixels = self.state.read_screen_rgba_for_test();
+        [(226, 226), (286, 226), (226, 286), (286, 286)]
+            .into_iter()
+            .map(|(x, y)| &pixels[(y * Self::SIDE + x) * 4..][..3])
+            .filter(|pixel| pixel[0] > pixel[2])
+            .count()
+    }
+}
+
 /// A fast zoom-in changes the scale before every tile of the last one is painted. What
 /// an edit changed must not wait at the end of the line again at each new scale.
 #[test]
 fn an_edit_that_waits_keeps_its_place_at_the_next_scale() {
-    use render_core::delta::generated_layout_v2::{KIND_RECT, SECTION_BIT_FILLS};
-    use render_core::testing::delta::{core_bytes, header, solid_fills, write_upsert};
-    // The world's origin is in the middle, so four tiles meet there and each frame
-    // without a budget paints one of them.
-    const SIDE: usize = 512;
-    let Some(mut state) = make_state_of(SIDE as i32) else {
+    let Some(mut view) = Quarters::new(200.0, 0.5) else {
         eprintln!("zoom_settle_quiet: no system-default Metal device, skipping");
         return;
     };
-    let clock = ManualClock(Cell::new(0.0));
-    let render = |state: &mut RenderState, scale: f32, budget_ms: f64| {
-        clock.0.set(clock.0.get() + 16.0);
-        let pan = SIDE as f32 / 2.0 / scale;
-        state.set_viewport(pan, pan, scale, SIDE as f32, SIDE as f32, 1.0);
-        state.render(budget_ms, &clock);
-    };
-    let paint = |state: &mut RenderState, color: u32| {
-        let mut edit = header(1, 0);
-        let core = core_bytes(
-            900,
-            0,
-            KIND_RECT,
-            -100.0,
-            -100.0,
-            200.0,
-            200.0,
-            SECTION_BIT_FILLS,
-        );
-        write_upsert(&mut edit, &core, &solid_fills(color));
-        assert_eq!(state.apply_deltas(&edit), 0);
-    };
-    paint(&mut state, 0xFF00_00FF);
-    for _ in 0..8 {
-        render(&mut state, 0.5, 1000.0);
-    }
-
-    paint(&mut state, 0x0000_FFFF);
+    view.paint(0x0000_FFFF);
     let mut scale = 0.5;
-    for _ in 0..4 {
+    for left in (0..4).rev() {
         scale *= 2.1;
-        render(&mut state, scale, 0.0);
-        assert_eq!(frame_metrics().tiles_painted, 1);
+        view.render(scale, 1.0, 0.0);
+        assert_eq!(view.red(), left);
     }
-    let pixels = state.read_screen_rgba_for_test();
-    // Red before, blue after; the pixel grid lies over both.
-    let old = [(226, 226), (286, 226), (226, 286), (286, 286)]
-        .into_iter()
-        .map(|(x, y)| &pixels[(y * SIDE + x) * 4..][..3])
-        .filter(|pixel| pixel[0] > pixel[2])
-        .count();
-    assert_eq!(
-        old, 0,
-        "quarters of the view that still show the old colour"
-    );
+}
+
+/// A new scale and a new display density can come to the same tiles as before. The ones
+/// an edit still waits for are painted all the same.
+#[test]
+fn an_edit_that_waits_is_painted_when_the_tiles_stay_the_same() {
+    let Some(mut view) = Quarters::new(4000.0, 0.0298) else {
+        eprintln!("zoom_settle_quiet: no system-default Metal device, skipping");
+        return;
+    };
+    view.paint(0x0000_FFFF);
+    view.render(0.026, 1.0, 0.0);
+    assert_eq!(view.red(), 3);
+    for _ in 0..40 {
+        view.render(0.0149, 2.0, 1000.0);
+    }
+    assert_eq!(view.red(), 0);
+}
+
+/// The sharper pictures of the last scale stay on top of the tiles painted ahead in a
+/// zoom-out, but not when an edit has changed what they show.
+#[test]
+fn an_edit_that_waits_shows_in_a_zoom_out_as_soon_as_it_is_painted() {
+    let Some(mut view) = Quarters::new(4000.0, 0.0298) else {
+        eprintln!("zoom_settle_quiet: no system-default Metal device, skipping");
+        return;
+    };
+    view.paint(0x0000_FFFF);
+    view.render(0.026, 1.0, 0.0);
+    assert_eq!(view.red(), 3);
+    view.render(0.018, 1.0, 1000.0);
+    assert_eq!(view.red(), 0);
 }

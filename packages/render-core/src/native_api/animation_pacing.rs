@@ -98,9 +98,8 @@ struct DisplayCredit {
 struct Credits {
     /// Unresolved submissions by ordinal, with when each was submitted.
     unresolved: BTreeMap<u64, DisplayCredit>,
-    /// The scene submitted last, with when that was. It stays known after its
-    /// credit is gone.
-    newest_scene: Option<(u64, Instant)>,
+    /// The scene submitted last. It stays known after its credit is gone.
+    newest_scene: Option<u64>,
     /// A refused demand waiting for a wake.
     waiting: Option<FrameDemand>,
     /// A scene is painted on the way to the display, a moved picture is not.
@@ -139,7 +138,7 @@ impl DisplayAnswer {
 impl Credits {
     fn submit(&mut self, ordinal: u64, at: Instant, queue: OutputQueue) {
         if queue == OutputQueue::Scene {
-            self.newest_scene = Some((ordinal, at));
+            self.newest_scene = Some(ordinal);
         }
         self.unresolved
             .insert(ordinal, DisplayCredit { since: at, queue });
@@ -175,10 +174,10 @@ impl Credits {
     /// Until when an animation waits for the next moved picture. Each takes the
     /// newest finished scene, so a second one painted before it is seen by nobody.
     fn next_moved_picture(&self, stale_after: Duration) -> Option<Instant> {
-        let (scene, painted) = self.newest_scene?;
+        let scene = self.newest_scene?;
         let mut queued = self.unresolved.iter().rev();
-        let (picture, _) = queued.find(|(_, entry)| entry.queue == OutputQueue::Camera)?;
-        (*picture < scene).then(|| painted + stale_after)
+        let (picture, entry) = queued.find(|(_, entry)| entry.queue == OutputQueue::Camera)?;
+        (*picture < scene).then(|| entry.since + stale_after)
     }
 
     fn admission(
@@ -842,6 +841,21 @@ mod tests {
             assert_eq!(paint_all(), 1);
         }
         drop((on_display, ready, moved));
+    }
+
+    /// Core Animation can keep the callback of a moved picture past a resize. An animation
+    /// that goes on after it waits for that picture once, not again after every scene.
+    #[test]
+    fn an_animation_does_not_wait_for_a_moved_picture_that_went_stale() {
+        let start = Instant::now();
+        let ms = |ms: u64| start + Duration::from_millis(ms);
+        let mut credits = Credits::default();
+        credits.submit(1, ms(0), OutputQueue::Camera);
+        credits.submit(2, ms(90), OutputQueue::Scene);
+        credits.resolve(2, OutputQueue::Scene, true);
+        let clock = |now| credits.admission(FrameDemand::Clock, now, STALE_DRAWABLE);
+        assert_eq!(clock(ms(95)), FrameAdmission::WaitUntil(ms(100)));
+        assert_eq!(clock(ms(101)).ready(), Some(FrameDemand::Clock));
     }
 
     /// The time of a scene includes its painting, so it says nothing about how many

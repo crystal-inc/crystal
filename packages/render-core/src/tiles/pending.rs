@@ -50,6 +50,7 @@ struct ScheduledTile {
     tile: Tile,
     priority: TilePriority,
     edited: bool,
+    cached: bool,
 }
 
 /// One rectangular unit of raster work. A batch is either one tile or a full,
@@ -256,6 +257,7 @@ impl PendingTiles {
                 tile,
                 priority,
                 edited,
+                cached: is_cached(tile),
             };
             scheduled.push((dist, tiebreak, entry));
         }
@@ -288,13 +290,17 @@ impl PendingTiles {
             (origin.0 + 1, origin.1),
             (origin.0 + 1, origin.1 + 1),
         ];
-        let last_class = match anchor.priority {
-            TilePriority::VisibleEdited | TilePriority::VisibleBlank => {
-                TilePriority::VisibleUncached
+        let joins = |entry: &ScheduledTile| match anchor.priority {
+            // The first paint of a tile can take several frames, which a repaint of what
+            // is on screen does not wait for: the next edit would start it again.
+            TilePriority::VisibleEdited => {
+                entry.priority <= TilePriority::VisibleUncached && entry.cached == anchor.cached
             }
-            class => class,
+            TilePriority::VisibleBlank => (TilePriority::VisibleBlank
+                ..=TilePriority::VisibleUncached)
+                .contains(&entry.priority),
+            class => entry.priority == class,
         };
-        let classes = anchor.priority..=last_class;
         let mut remove = Vec::with_capacity(3);
         for tile in required {
             if tile == anchor.tile {
@@ -303,7 +309,7 @@ impl PendingTiles {
             let Some(index) = self
                 .ordered
                 .iter()
-                .position(|entry| entry.tile == tile && classes.contains(&entry.priority))
+                .position(|entry| entry.tile == tile && joins(entry))
             else {
                 return Some(TileBatch {
                     origin: anchor.tile,
@@ -631,6 +637,21 @@ mod tests {
         );
         assert!(pending.next().is_some_and(rim));
         assert_eq!(pending.edited().collect::<Vec<_>>(), [(4, 0), (5, 0)]);
+    }
+
+    #[test]
+    fn an_edited_tile_does_not_wait_for_neighbours_that_were_never_painted() {
+        // Their first paint can take several frames, and the next edit starts it again.
+        let block = rect(0, 0, 1, 1);
+        let one = |tile: Tile| tile == (0, 0);
+        let sizes = |cached: fn(Tile) -> bool| {
+            let mut pending =
+                PendingTiles::new(block.tiles(), block, block, one, |_| false, cached, (0, 0));
+            pending.batches().map(|b| b.len()).collect::<Vec<_>>()
+        };
+        assert_eq!(sizes(|tile| tile == (0, 0)), [1, 1, 1, 1]);
+        assert_eq!(sizes(|_| true), [4]);
+        assert_eq!(sizes(|_| false), [4]);
     }
 
     #[test]

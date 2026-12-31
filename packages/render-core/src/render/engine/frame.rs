@@ -1060,19 +1060,32 @@ impl RenderState {
                     retained.covers_point(x, y)
                 })
         };
-        // Tiles of this scale whose content an edit changed and that still wait.
+        // The carried remainder, and the tiles in it whose content an edit changed.
+        let mut dirty: std::collections::HashSet<Tile> = std::collections::HashSet::new();
         let mut edited: std::collections::HashSet<Tile> = std::collections::HashSet::new();
-        for region in std::mem::take(&mut state.edited_before_retile) {
-            let range = crate::tiles::grid::world_to_tiles(&region, bake_vp.scale, bake_vp.dpr);
-            edited.extend(range.intersection(&window).tiles());
-        }
-        let carried: Vec<Tile> = match state.pending.take() {
-            Some(p) => {
-                edited.extend(p.edited());
-                p.collect()
+        let pending_factor = std::mem::replace(&mut state.pending_factor, bake_vp.factor());
+        match state.pending.take() {
+            Some(carried) if pending_factor == bake_vp.factor() => {
+                edited.extend(carried.edited());
+                dirty.extend(carried);
             }
-            None => Vec::new(),
-        };
+            // The scale moved on. What an edit changed is still owed, and ahead of the
+            // rest, or a fast zoom would put it off at every scale. The pictures of the
+            // last scale show what was there before it.
+            Some(carried) => {
+                for tile in carried.edited() {
+                    let region = crate::tiles::grid::tile_baked_world_rect(tile, pending_factor);
+                    let tiles =
+                        crate::tiles::grid::world_to_tiles(&region, bake_vp.scale, bake_vp.dpr);
+                    edited.extend(tiles.intersection(&window).tiles());
+                }
+                if !edited.is_empty() {
+                    state.retained_prev.scene_changed();
+                }
+                dirty.extend(&edited);
+            }
+            None => {}
+        }
         let mut pending = {
             {
                 // Dirty tiles since the last drain, UNION the carried remainder,
@@ -1083,8 +1096,6 @@ impl RenderState {
                 // re-bakes the right tiles (the schedule paints in bake space). The
                 // map is over-inclusive but bounded: off-screen over-dirty is
                 // dropped below (with its stale texture, see the out-of-range drop).
-                let mut dirty: std::collections::HashSet<Tile> = std::collections::HashSet::new();
-                dirty.extend(carried);
                 let canonical = state.grid.take_dirty();
                 if !canonical.is_empty() {
                     state.retained_prev.scene_changed();

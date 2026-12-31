@@ -202,14 +202,6 @@ pub(super) fn start_retile(state: &mut RenderState, scale: f32) {
     // Held reveal pixels belong to the outgoing band; the settle shows the
     // new one as it bakes.
     state.reveal_hold.release();
-    // The carried schedule was built in the OLD bake space. What an edit changed and still
-    // waits keeps its place in the new one, or a fast zoom would put it off at every scale.
-    state.edited_before_retile = state.pending.take().map_or_else(Vec::new, |pending| {
-        pending
-            .edited()
-            .map(|tile| crate::tiles::grid::tile_baked_world_rect(tile, outgoing_factor))
-            .collect()
-    });
 }
 
 /// Re-derive tile ranges for `root` and every descendant, at the stable BAKE

@@ -340,9 +340,9 @@ pub struct RenderState {
     /// A continuation `PendingTiles` carried across `Partial` frames. `None` when
     /// the last frame returned `Full` (the next frame rebuilds the schedule).
     pending: Option<PendingTiles>,
-    /// World regions an edit changed that were still to be painted when the bake scale
-    /// moved on. The frame that moved it schedules them at the new scale.
-    edited_before_retile: Vec<crate::tiles::grid::Bounds>,
+    /// The bake factor `pending` was built at: at another one, its tiles are other parts
+    /// of the world.
+    pending_factor: f32,
     /// Cached BAKE tiles to re-bake in place, with the bake factor each was
     /// marked under. Kept in bake space: routing a bake tile through the
     /// canonical index dirtied every canonical cell it covers, which at a far
@@ -793,7 +793,7 @@ impl RenderState {
             #[cfg(all(feature = "native-driver", not(target_os = "emscripten")))]
             viewport_event_ms: None,
             pending: None,
-            edited_before_retile: Vec::new(),
+            pending_factor: 0.0,
             rebake_tiles: std::collections::HashMap::new(),
             assets: AssetStore::with_pin_registry(pin_registry),
             raster_prep: {
