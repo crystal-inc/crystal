@@ -394,6 +394,47 @@ fn an_edit_during_a_zoom_out_shows_as_soon_as_it_is_painted() {
     assert_eq!(contrast(&mut state), 0.0);
 }
 
+/// While the design changes, a coarser tile covers the sharper one as soon as it is
+/// painted. So a zoom-out over it is painted for the scale it has.
+#[test]
+fn a_zoom_out_over_a_changing_design_is_not_painted_ahead() {
+    use render_core::delta::generated_layout_v2::{KIND_RECT, SECTION_BIT_FILLS};
+    use render_core::testing::delta::{core_bytes, header, solid_fills, write_upsert};
+    let Some(mut state) = make_state() else {
+        eprintln!("zoom_settle_quiet: no system-default Metal device, skipping");
+        return;
+    };
+    state.set_settle_quiet_ms(120.0);
+    let clock = ManualClock(Cell::new(0.0));
+    // How much coarser than the view its tiles are at the most.
+    let mut coarsest = |changing: bool| {
+        hold(&mut state, &clock, 1.0, 4);
+        clock.0.set(clock.0.get() + 200.0);
+        assert_eq!(hold(&mut state, &clock, 1.0, 4), 1000);
+        let (mut scale, mut coarsest) = (1.0f32, 1.0f32);
+        for step in 0..40 {
+            if changing {
+                let mut edit = header(1, 0);
+                let x = (step % 2) as f32;
+                let core = core_bytes(900, 0, KIND_RECT, x, 0.0, 9.0, 9.0, SECTION_BIT_FILLS);
+                write_upsert(&mut edit, &core, &solid_fills(0x0000_FFFF));
+                assert_eq!(state.apply_deltas(&edit), 0);
+            }
+            clock.0.set(clock.0.get() + 16.0);
+            scale *= 0.95;
+            let baked = hold(&mut state, &clock, scale, 1) as f32 / 1000.0;
+            coarsest = coarsest.max(scale / baked);
+        }
+        clock.0.set(clock.0.get() + 200.0);
+        hold(&mut state, &clock, scale, 4);
+        clock.0.set(clock.0.get() + 200.0);
+        coarsest
+    };
+    assert!(coarsest(false) > 1.4);
+    assert!(coarsest(true) < 1.01);
+    assert!(coarsest(false) > 1.4, "the next zoom starts afresh");
+}
+
 /// An old picture of the design misleads, an empty rim does not: an edit made while
 /// a zoom-out still fills the rim is painted before it.
 #[test]

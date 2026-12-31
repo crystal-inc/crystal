@@ -60,7 +60,7 @@ impl<I> RetainedGeneration<I> {
 /// Oldest generation first.
 pub(super) struct RetainedTiles<I> {
     generations: Vec<RetainedGeneration<I>>,
-    /// The scene has changed since they were painted.
+    /// The scene has changed since they were painted, or since the zoom began.
     outdated: bool,
 }
 
@@ -87,10 +87,20 @@ impl<I> RetainedTiles<I> {
         *self = Self::default();
     }
 
-    /// An edit shows as soon as it is painted, at whatever scale: from now on
-    /// nothing newer waits for these.
+    /// An edit shows as soon as it is painted, at whatever scale: until the zoom
+    /// rests, nothing newer waits for these.
     pub(super) fn scene_changed(&mut self) {
-        self.outdated = !self.is_empty();
+        self.outdated = true;
+    }
+
+    pub(super) fn is_outdated(&self) -> bool {
+        self.outdated
+    }
+
+    /// The next zoom starts afresh, unless some of these still show what was there
+    /// before an edit.
+    pub(super) fn zoom_rests(&mut self) {
+        self.outdated &= !self.is_empty();
     }
 
     /// A zoom-out paints its tiles for the scale it is about to reach. Until it is
@@ -102,7 +112,6 @@ impl<I> RetainedTiles<I> {
 
     fn forget_empty(&mut self) {
         self.generations.retain(|g| !g.tiles.is_empty());
-        self.outdated &= !self.is_empty();
     }
 
     pub(super) fn generations(&self) -> &[RetainedGeneration<I>] {
@@ -269,6 +278,8 @@ mod tests {
         assert!(!retained.stands_in(0.5, 1.5));
         retained.drain(1.5, 0.5, |_, _| true, |_| true);
         assert!(retained.is_empty());
+        assert!(!retained.stands_in(0.5, 1.5), "it is still the same zoom");
+        retained.zoom_rests();
         assert!(retained.stands_in(0.5, 1.5), "the next zoom starts afresh");
     }
 

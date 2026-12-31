@@ -777,6 +777,7 @@ impl RenderState {
         // and then what is painted for a scale beyond it is thrown away.
         if state.zoom_settled {
             state.zoom_speed = Default::default();
+            state.retained_prev.zoom_rests();
         }
         state.zoom_speed.observe(state.viewport.scale, now_ms);
         state.zoom_settled = !state
@@ -834,7 +835,8 @@ impl RenderState {
         if (state.zoom_settled || stretch_over)
             && stale(state.viewport.scale, state.viewport.dpr, state.bake_scale)
         {
-            let ahead = if state.zoom_settled {
+            // Nor while the design changes: every tile then covers a sharper one at once.
+            let ahead = if state.zoom_settled || state.retained_prev.is_outdated() {
                 1.0
             } else {
                 let reached = state.zoom_speed.factor_in(ZOOM_OUT_LEAD_MS);
