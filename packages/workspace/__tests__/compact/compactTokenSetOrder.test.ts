@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { decodeSnapshot, encodeSnapshot } from '@repo/document-ops';
+import {
+  decodeSnapshot,
+  encodeSnapshot,
+  SYS_TOMBSTONE,
+} from '@repo/document-ops';
+import { CompactDocument, CompactTokenMirror } from '@repo/engine/compact';
 import {
   parseTokenId,
   serializeTokenStore,
@@ -12,7 +17,10 @@ import { WorkspaceTesting } from '../../src/testing';
 const TOKEN = parseTokenId('t1');
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
-function token(setId: string): Token & { readonly path: string } {
+function token(
+  setId: string,
+  description: string,
+): Token & { readonly path: string } {
   return {
     id: TOKEN,
     setId,
@@ -20,6 +28,7 @@ function token(setId: string): Token & { readonly path: string } {
     name: 'space.s',
     type: 'dimension',
     value: { type: 'dimension', source: '4px' },
+    description,
   };
 }
 
@@ -61,6 +70,11 @@ describe('token sets against a validating server', () => {
     const add = (id: string) => () =>
       void store.addSet({ id, name: id, tokens: {} });
     const remove = (id: string) => () => store.removeSet(id);
+    const put = (setId: string, description: string) => () =>
+      expect(store.setToken(setId, TOKEN, token(setId, description)).ok).toBe(
+        true,
+      );
+    const drop = () => void store.removeToken(TOKEN);
     const move = (from: string, to: string) => () =>
       expect(
         store.moveToken({
@@ -71,22 +85,47 @@ describe('token sets against a validating server', () => {
       ).toBe(true);
     await act(add('A'));
     await act(add('B'));
-    await act(() => void store.setToken('A', TOKEN, token('A')));
+    await act(put('A', 'original'));
     const exported = JSON.parse(JSON.stringify(serializeTokenStore(store)));
+    /** The tokens everyone holds, after checking that nothing was refused, that
+     * both clients match the server and that it keeps no token they hide. */
+    const contents = () => {
+      expect(server.rejections).toEqual([]);
+      const state = server.state!;
+      const mirror = new CompactTokenMirror(
+        new CompactDocument(state.clone(), { clientID: 9 }),
+      );
+      const held = serializeTokenStore(mirror.tokenStore);
+      mirror.destroy();
+      expect(serializeTokenStore(store)).toEqual(held);
+      expect(serializeTokenStore(peer.tokenStore)).toEqual(held);
+      const live = [...state.entities.token.keys()].filter(
+        (id) => state.get('token', id, SYS_TOMBSTONE) !== true,
+      );
+      expect(live.sort()).toEqual(Object.keys(held.tokens).sort());
+      return held;
+    };
+    const undo = async () => {
+      await doc.undo.undo();
+      await flush();
+    };
+    const redo = async () => {
+      await doc.undo.redo();
+      await flush();
+    };
     return {
       doc,
+      peer,
+      server,
+      contents,
       act,
+      put,
+      drop,
       add,
       remove,
       move,
-      undo: async () => {
-        await doc.undo.undo();
-        await flush();
-      },
-      redo: async () => {
-        await doc.undo.redo();
-        await flush();
-      },
+      undo,
+      redo,
       load: async (mode: 'append' | 'replace') => {
         const result = await importTokenStore(doc, {
           format: 'native',
@@ -96,13 +135,23 @@ describe('token sets against a validating server', () => {
         expect(result.ok).toBe(true);
         await flush();
       },
-      /** Nothing was refused, and both clients hold `sets` and the token in `owner`. */
+      /** Everyone holds `sets`, and the token in `owner`. */
       expectState: (sets: string[], owner: string | undefined) => {
-        expect(server.rejections).toEqual([]);
-        for (const { tokenStore } of [doc, peer]) {
-          expect(tokenStore.getSetOrder()).toEqual(sets);
-          expect(tokenStore.getToken(TOKEN)?.setId).toBe(owner);
-        }
+        const held = contents();
+        expect(held.tokenSetOrder).toEqual(sets);
+        expect(held.tokens[TOKEN]?.tokenSetId).toBe(owner);
+      },
+      /** Run one action; undo, redo and undo again give the exact contents. */
+      roundTrip: async (...steps: (() => void)[]) => {
+        const before = contents();
+        await act(...steps);
+        const after = contents();
+        await undo();
+        expect(contents()).toEqual(before);
+        await redo();
+        expect(contents()).toEqual(after);
+        await undo();
+        expect(contents()).toEqual(before);
       },
     };
   }
@@ -149,7 +198,7 @@ describe('token sets against a validating server', () => {
   it('restores a token to its own set after its id was used in another', async () => {
     const t = await setup();
     await t.act(t.remove('A'));
-    await t.act(() => void t.doc.tokenStore.setToken('B', TOKEN, token('B')));
+    await t.act(t.put('B', 'reused'));
     t.expectState(['B'], 'B');
     await t.act(t.remove('B'));
     await t.undo();
@@ -200,5 +249,82 @@ describe('token sets against a validating server', () => {
     await t.act(t.remove('A'), t.remove('B'), t.remove('C'));
     await t.load('append');
     t.expectState(['A', 'B'], 'A');
+  });
+
+  it.each(['A', 'C'])(
+    'restores the original token after another with its id moved to %s',
+    async (destination) => {
+      const t = await setup();
+      await t.act(t.add('C'));
+      await t.roundTrip(
+        t.drop,
+        t.put('B', 'replacement'),
+        t.move('B', destination),
+        t.remove('B'),
+      );
+      t.expectState(['A', 'B', 'C'], 'A');
+    },
+  );
+
+  it('restores a token removed with a set the same action added', async () => {
+    const t = await setup();
+    await t.roundTrip(t.add('C'), t.move('A', 'C'), t.remove('C'));
+    t.expectState(['A', 'B'], 'A');
+  });
+
+  it('restores a token removed with a set the same action added again', async () => {
+    const t = await setup();
+    await t.roundTrip(
+      t.remove('B'),
+      t.add('B'),
+      t.move('A', 'B'),
+      t.remove('B'),
+    );
+    t.expectState(['A', 'B'], 'A');
+  });
+
+  it.each(['replace', 'append'] as const)(
+    'brings back a token hidden under a set a peer removed (%s)',
+    async (mode) => {
+      const t = await setup();
+      await t.act(t.drop);
+      await t.act(t.add('C'));
+      await t.peer.atomic('Edit', () =>
+        t.peer.tokenStore.setToken('C', TOKEN, token('C', 'hidden')),
+      );
+      await flush();
+      // Undo removes C, not the token the peer put there.
+      await t.undo();
+      expect(t.doc.tokenStore.getToken(TOKEN)).toBeUndefined();
+      expect(t.server.state!.get('token', TOKEN, SYS_TOMBSTONE)).not.toBe(true);
+      if (mode === 'append') await t.act(t.remove('A'), t.remove('B'));
+      await t.load(mode);
+      t.expectState(['A', 'B'], 'A');
+      await t.undo();
+      t.expectState(mode === 'append' ? [] : ['A', 'B'], undefined);
+      await t.redo();
+      t.expectState(['A', 'B'], 'A');
+    },
+  );
+
+  it('undoes and redoes ungrouping pages', async () => {
+    const t = await setup();
+    const group = t.doc.addPageGroup('Group', 'blue', [
+      t.doc.getPages()[0]!.id,
+      t.doc.addPage('Two'),
+    ]);
+    await flush();
+    const expectGroups = (id: string | null) => {
+      expect(t.server.rejections).toEqual([]);
+      for (const doc of [t.doc, t.peer])
+        expect(doc.getPages().map((page) => page.groupId)).toEqual([id, id]);
+    };
+    expectGroups(group);
+    await t.act(() => t.doc.ungroupPageGroup(group));
+    expectGroups(null);
+    await t.undo();
+    expectGroups(group);
+    await t.redo();
+    expectGroups(null);
   });
 });

@@ -24,6 +24,7 @@ import {
   OWNER_RULES,
   ownerOf,
   SYS_TOMBSTONE,
+  TOKEN_SET_ID,
   type EntityKind,
   type EntityRef,
   type JsonValue,
@@ -113,7 +114,7 @@ function entityOf(path: HistoryEntityPath): Entity | null {
 /** Properties an entity had before `entry`'s change. */
 function snapshotBefore(
   store: CompactDocument,
-  entry: EntityChange,
+  entry: Pick<EntityChange, 'kind' | 'id' | 'keys'>,
 ): Map<string, JsonValue> {
   const snapshot = new Map<string, JsonValue>();
   store.forEachProp(entry.kind, entry.id, (key, value) => {
@@ -184,6 +185,19 @@ export function compactHistorySteps(
   const removals: HistoryStep[] = [];
   const done = new Set<string>();
   const sameIncarnation = new Map<string, boolean>();
+  // A token a peer left under a deleted Set was hidden: once replaced or
+  // removed it cannot go back there.
+  const restorable = (entry: EntityChange): boolean => {
+    if (!entry.liveBefore || entry.kind !== 'token') return entry.liveBefore;
+    const setId = entry.keys.has(TOKEN_SET_ID)
+      ? entry.keys.get(TOKEN_SET_ID)
+      : store.get('token', entry.id, TOKEN_SET_ID);
+    if (typeof setId !== 'string') return true;
+    return (
+      change.entities.get(entityKey('tokenSet', setId))?.liveBefore ??
+      (store.isLive('tokenSet', setId) || !store.exists('tokenSet', setId))
+    );
+  };
   const lifecycleOf = (entry: EntityChange): void => {
     const key = entityKey(entry.kind, entry.id);
     if (done.has(key)) return;
@@ -193,14 +207,16 @@ export function compactHistorySteps(
     const same =
       entry.liveBefore && live && incarnation === entry.incarnationBefore;
     sameIncarnation.set(key, same);
-    if (same || (!entry.liveBefore && !live)) return;
+    if (same) return;
+    const liveBefore = restorable(entry);
+    if (!liveBefore && !live) return;
     // A removal happened after everything else the change wrote into the
     // entity, so its step comes last: undo restores it first, then reverts
     // the rest (a body edit made just before the node went).
-    (entry.liveBefore && !live ? removals : steps).push({
+    (liveBefore && !live ? removals : steps).push({
       kind: 'lifecycle',
       entity: [entry.kind, entry.id],
-      before: entry.liveBefore
+      before: liveBefore
         ? asInstance({
             kind: entry.kind,
             id: entry.id,
@@ -316,6 +332,23 @@ const ownerNamedBy = (kind: EntityKind, value: unknown): EntityRef | null =>
     '',
   );
 
+/** A Token or Token Set as an open inversion leaves it. */
+interface StagedEntity {
+  live: boolean;
+  /** The incarnation it was restored as; null while it is the store's own. */
+  restored: {
+    incarnation: number;
+    props: ReadonlyMap<string, JsonValue>;
+  } | null;
+  /** Properties written over what that holds. */
+  readonly writes: Map<string, JsonValue | undefined>;
+}
+
+interface StagedEntities {
+  readonly token: Map<string, StagedEntity>;
+  readonly tokenSet: Map<string, StagedEntity>;
+}
+
 /** Inverts recorded steps on a compact document. */
 export class CompactHistoryTarget implements HistoryTarget {
   private readonly store: CompactDocument;
@@ -328,36 +361,101 @@ export class CompactHistoryTarget implements HistoryTarget {
    * brings back (see {@link writeProperty}). */
   private deferred: (() => void)[] | null = null;
 
-  /** Token Sets this inversion removes, tombstoned once every token has left
-   * them: the server refuses to move a token out of a deleted Set. */
-  private removedSets = new Set<string>();
+  /** Tokens and Token Sets the open inversion touched. Only where they end up
+   * is written: the server refuses a token under a deleted Set even between
+   * two writes, and an action can pass one through Sets it adds and removes. */
+  private staged: StagedEntities | null = null;
 
   transact(origin: object, fn: () => void): void {
     this.store.transact(origin, () => {
       const outer = this.deferred;
-      const outerRemovedSets = this.removedSets;
+      const outerStaged = this.staged;
       const deferred: (() => void)[] = [];
-      const removedSets = new Set<string>();
+      const staged: StagedEntities = outerStaged ?? {
+        token: new Map(),
+        tokenSet: new Map(),
+      };
       this.deferred = deferred;
-      this.removedSets = removedSets;
+      this.staged = staged;
       try {
         fn();
       } finally {
         this.deferred = outer;
-        this.removedSets = outerRemovedSets;
+        this.staged = outerStaged;
         // History batches restores until the end of the inversion; a parent
         // restored there must be live before anything is placed under it.
         for (const write of deferred) write();
-        for (const id of removedSets) this.store.tombstone('tokenSet', id);
+        if (!outerStaged) this.writeStaged(staged);
       }
     });
   }
 
-  private isLive(kind: EntityKind, id: string): boolean {
-    return (
-      this.store.isLive(kind, id) &&
-      !(kind === 'tokenSet' && this.removedSets.has(id))
-    );
+  /** The staged state of a Token or Token Set; null for any other entity. */
+  private stage({ kind, id }: Entity): StagedEntity | null {
+    if (!this.staged || (kind !== 'token' && kind !== 'tokenSet')) return null;
+    let entity = this.staged[kind].get(id);
+    if (!entity) {
+      entity = {
+        live: this.store.isLive(kind, id),
+        restored: null,
+        writes: new Map(),
+      };
+      this.staged[kind].set(id, entity);
+    }
+    return entity;
+  }
+
+  /** Live Sets, then tokens, then the Sets that go: a token enters a live Set
+   * and leaves a live Set. */
+  private writeStaged({ token, tokenSet }: StagedEntities): void {
+    for (const [id, set] of tokenSet)
+      if (set.live) this.writeEntity('tokenSet', id, set);
+    for (const [id, entity] of token) this.writeEntity('token', id, entity);
+    for (const [id, set] of tokenSet)
+      if (!set.live) this.writeEntity('tokenSet', id, set);
+  }
+
+  private writeEntity(
+    kind: EntityKind,
+    id: string,
+    { live, restored, writes }: StagedEntity,
+  ): void {
+    const { store } = this;
+    if (!live) {
+      if (store.isLive(kind, id)) store.tombstone(kind, id);
+      return;
+    }
+    if (restored) this.writeRestored(kind, id, restored, writes);
+    for (const [key, value] of writes) store.set(kind, id, key, value);
+  }
+
+  private writeRestored(
+    kind: EntityKind,
+    id: string,
+    { incarnation, props }: NonNullable<StagedEntity['restored']>,
+    writes: StagedEntity['writes'],
+  ): void {
+    const { store } = this;
+    const write = (key: string, value: JsonValue | undefined) => {
+      if (!jsonEqual(store.get(kind, id, key), value))
+        store.set(kind, id, key, value);
+    };
+    const live = store.isLive(kind, id);
+    if (!live || store.incarnationOf(kind, id) !== incarnation) {
+      if (live) store.tombstone(kind, id);
+      // Relocate first, while still deleted (see `CompactSceneGraph.recreate`).
+      const ownerKey = OWNER_RULES[kind]?.key;
+      if (ownerKey)
+        write(ownerKey, writes.get(ownerKey) ?? props.get(ownerKey));
+      store.untombstone(kind, id);
+      store.adoptIncarnation(kind, id, incarnation);
+    }
+    const stale: string[] = [];
+    store.forEachProp(kind, id, (key) => {
+      if (key !== SYS_TOMBSTONE && !props.has(key)) stale.push(key);
+    });
+    for (const key of stale) if (!writes.has(key)) write(key, undefined);
+    for (const [key, value] of props) if (!writes.has(key)) write(key, value);
   }
 
   private row(
@@ -369,10 +467,20 @@ export class CompactHistoryTarget implements HistoryTarget {
 
   readProperty(path: HistoryEntityPath, key: string): HistoryValue {
     const entity = entityOf(path);
+    const staged = entity && this.stage(entity);
+    if (staged) {
+      if (!staged.live) return UNRESOLVED;
+      if (staged.writes.has(key)) return valueOrAbsent(staged.writes.get(key));
+      return valueOrAbsent(
+        staged.restored
+          ? staged.restored.props.get(key)
+          : this.store.get(entity.kind, entity.id, key),
+      );
+    }
     if (
       !entity ||
       entity.type === 'body' ||
-      !this.isLive(entity.kind, entity.id)
+      !this.store.isLive(entity.kind, entity.id)
     )
       return UNRESOLVED;
     if (entity.type === 'row') {
@@ -388,10 +496,19 @@ export class CompactHistoryTarget implements HistoryTarget {
     value: HistoryValue,
   ): void {
     const entity = entityOf(path);
+    const staged = entity && this.stage(entity);
+    if (staged) {
+      if (staged.live)
+        staged.writes.set(
+          key,
+          value === ABSENT ? undefined : (value as JsonValue),
+        );
+      return;
+    }
     if (
       !entity ||
       entity.type === 'body' ||
-      !this.isLive(entity.kind, entity.id)
+      !this.store.isLive(entity.kind, entity.id)
     )
       return;
     if (entity.type === 'row') {
@@ -406,8 +523,12 @@ export class CompactHistoryTarget implements HistoryTarget {
       this.store.set(entity.kind, entity.id, entity.row, next);
       return;
     }
+    const incarnation = this.store.incarnationOf(entity.kind, entity.id);
     const write = () => {
-      if (this.isLive(entity.kind, entity.id))
+      if (
+        this.store.isLive(entity.kind, entity.id) &&
+        this.store.incarnationOf(entity.kind, entity.id) === incarnation
+      )
         this.store.set(
           entity.kind,
           entity.id,
@@ -430,7 +551,7 @@ export class CompactHistoryTarget implements HistoryTarget {
     return (
       owner !== null &&
       this.store.exists(owner.kind, owner.id) &&
-      !this.isLive(owner.kind, owner.id)
+      !this.store.isLive(owner.kind, owner.id)
     );
   }
 
@@ -438,7 +559,7 @@ export class CompactHistoryTarget implements HistoryTarget {
     const entity = entityOf(path);
     if (!entity || entity.type === 'body') return UNRESOLVED;
     if (entity.type === 'row') {
-      if (!this.isLive(entity.kind, entity.id)) return UNRESOLVED;
+      if (!this.store.isLive(entity.kind, entity.id)) return UNRESOLVED;
       return this.row(entity) === undefined
         ? null
         : asInstance({
@@ -449,11 +570,15 @@ export class CompactHistoryTarget implements HistoryTarget {
             snapshot: null,
           });
     }
-    if (!this.isLive(entity.kind, entity.id)) return null;
+    const staged = this.stage(entity);
+    if (!(staged?.live ?? this.store.isLive(entity.kind, entity.id)))
+      return null;
     return asInstance({
       kind: entity.kind,
       id: entity.id,
-      incarnation: this.store.incarnationOf(entity.kind, entity.id),
+      incarnation:
+        staged?.restored?.incarnation ??
+        this.store.incarnationOf(entity.kind, entity.id),
       snapshot: null,
     });
   }
@@ -471,15 +596,19 @@ export class CompactHistoryTarget implements HistoryTarget {
 
   removeInstance(path: HistoryEntityPath): void {
     const entity = entityOf(path);
+    const staged = entity && this.stage(entity);
+    if (staged) {
+      staged.live = false;
+      return;
+    }
     if (
       !entity ||
       entity.type === 'body' ||
-      !this.isLive(entity.kind, entity.id)
+      !this.store.isLive(entity.kind, entity.id)
     )
       return;
     if (entity.type === 'row')
       this.store.set(entity.kind, entity.id, entity.row, undefined);
-    else if (entity.kind === 'tokenSet') this.removedSets.add(entity.id);
     else this.store.tombstone(entity.kind, entity.id);
   }
 
@@ -509,13 +638,25 @@ export class CompactHistoryTarget implements HistoryTarget {
         changed = true;
         continue;
       }
-      if (entity.kind === 'tokenSet' && this.removedSets.delete(entity.id))
-        this.store.tombstone(entity.kind, entity.id);
-      if (this.store.isLive(entity.kind, entity.id)) continue;
       const snapshot = recorded.snapshot as ReadonlyMap<
         string,
         JsonValue
       > | null;
+      const staged = this.stage(entity);
+      if (staged) {
+        if (staged.live) continue;
+        staged.live = true;
+        staged.restored = {
+          incarnation: recorded.incarnation,
+          props:
+            snapshot ??
+            snapshotBefore(this.store, { ...entity, keys: new Map() }),
+        };
+        staged.writes.clear();
+        changed = true;
+        continue;
+      }
+      if (this.store.isLive(entity.kind, entity.id)) continue;
       // Relocate first, while still deleted (see `CompactSceneGraph.recreate`).
       const ownerKey = OWNER_RULES[entity.kind]?.key;
       const owner = ownerKey && snapshot?.get(ownerKey);

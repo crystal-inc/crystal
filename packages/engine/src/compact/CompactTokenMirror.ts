@@ -260,12 +260,12 @@ export class CompactTokenMirror {
       writes.push(() =>
         this.forwardRecord(kind, id, this.roots[kind].get(id), keys),
       );
-    const ordered = [...setWrites, ...writes, ...setRemovals];
-    if (ordered.length === 0) return;
+    const phases = [setWrites, writes, setRemovals];
+    if (phases.every((phase) => phase.length === 0)) return;
     this.forwarding = true;
     try {
       this.store.transact(transaction.origin, () => {
-        for (const write of ordered) write();
+        for (const phase of phases) for (const write of phase) write();
       });
     } finally {
       this.forwarding = false;
@@ -295,11 +295,22 @@ export class CompactTokenMirror {
       store.create(kind as EntityKind, id, props);
       return;
     }
+    const setBefore =
+      kind === 'token' ? store.get(kind, id, TOKEN_SET_ID) : undefined;
+    // A token a peer left under a deleted Set takes no writes: it comes back
+    // as a new one.
+    if (
+      typeof setBefore === 'string' &&
+      !store.isLive('tokenSet', setBefore) &&
+      store.exists('tokenSet', setBefore) &&
+      store.isLive(kind, id)
+    )
+      store.tombstone(kind, id);
     if (!store.isLive(kind, id)) {
       // Into its Set first, while still deleted: the Set it left may be
       // deleted, and the server restores a token only under a live one.
       const setId = props[TOKEN_SET_ID];
-      if (kind === 'token' && store.get(kind, id, TOKEN_SET_ID) !== setId)
+      if (kind === 'token' && setBefore !== setId)
         store.set(kind, id, TOKEN_SET_ID, setId);
       store.untombstone(kind, id, true);
     }
