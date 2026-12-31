@@ -2,14 +2,14 @@
 //! "Program definition registration"), little-endian:
 //!
 //! ```text
-//! wireId u32 | role u8 (0 fill, 1 effect) | flags u8 (bit0 hasPass) | pad u16 | bleed f32 |
+//! wireId u32 | role u8 (0 fill, 1 effect) | flags u8 (bit0 hasPass) | stillCount u16 | bleed f32 |
 //! sourceLen u32 | source utf8 | inputCount u16 | inputCount × (nameLen u16 | name utf8 | floatCount u8) |
-//! [if hasPass] passLen u32 | pass utf8 | resolutionScale f32
+//! [if hasPass] passLen u32 | pass utf8 | resolutionScale f32 | stillCount × (set u16)
 //! ```
 //!
 //! Decoding checks only the SHAPE of the bytes (lengths, UTF-8, known role and
 //! flags, nothing trailing). What a definition may contain (source size, knob
-//! count, bleed, reserved names) is the store's to refuse, so one rule is
+//! count, bleed, reserved names, which inputs hold it still) is the store's to refuse, so one rule is
 //! stated once.
 
 use super::{PassDef, ProgramDef, Role};
@@ -80,7 +80,7 @@ pub fn decode_program_definition(bytes: &[u8]) -> Result<(u32, ProgramDef), Stri
     if flags & !FLAG_HAS_PASS != 0 {
         return Err(format!("unknown flags {flags:#04x}"));
     }
-    r.u16("pad")?;
+    let still_count = r.u16("stillCount")?;
     let bleed = r.f32("bleed")?;
     let source_len = r.u32("sourceLen")? as usize;
     let source = r.utf8(source_len, "source")?;
@@ -103,6 +103,9 @@ pub fn decode_program_definition(bytes: &[u8]) -> Result<(u32, ProgramDef), Stri
     } else {
         None
     };
+    let still = (0..still_count)
+        .map(|_| r.u16("still set"))
+        .collect::<Result<_, _>>()?;
     if r.at != bytes.len() {
         return Err(format!("{} trailing bytes", bytes.len() - r.at));
     }
@@ -114,6 +117,7 @@ pub fn decode_program_definition(bytes: &[u8]) -> Result<(u32, ProgramDef), Stri
             inputs,
             pass,
             bleed,
+            still,
         },
     ))
 }
@@ -144,6 +148,7 @@ mod tests {
                 resolution_scale: 0.5,
             }),
             bleed: 0.0,
+            still: vec![0b01],
         }
     }
 

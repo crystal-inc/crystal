@@ -1214,7 +1214,7 @@ describe('RenderCoreCanvasEngine', () => {
         {
           kind: 'registerProgram',
           wireId,
-          bytes: [...encodeProgramDefinition(edited, wireId!)],
+          bytes: [...encodeProgramDefinition(edited, wireId!, [0])],
         },
       ]);
       expect(events.some((e) => e.kind === 'unregisterProgram')).toBe(false);

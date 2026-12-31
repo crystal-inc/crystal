@@ -525,7 +525,7 @@ fn a_speed_of_zero_costs_no_frames_and_an_edit_starts_and_stops_it() {
     let mut state = make_state();
     let mut def = Vec::new();
     def.extend_from_slice(&9u32.to_le_bytes());
-    def.extend_from_slice(&[0, 0, 0, 0]);
+    def.extend_from_slice(&[0, 0, 1, 0]);
     def.extend_from_slice(&0.0f32.to_le_bytes());
     def.extend_from_slice(&(SOURCE.len() as u32).to_le_bytes());
     def.extend_from_slice(SOURCE.as_bytes());
@@ -533,6 +533,8 @@ fn a_speed_of_zero_costs_no_frames_and_an_edit_starts_and_stops_it() {
     def.extend_from_slice(&5u16.to_le_bytes());
     def.extend_from_slice(b"speed");
     def.push(1);
+    // One set holds it still: its only input.
+    def.extend_from_slice(&1u16.to_le_bytes());
     assert_eq!(state.register_program(&def), REGISTER_PROGRAM_OK);
     assert_eq!(state.apply_deltas(&delta(true, &[speed_record(0.0)])), 0);
     let clock = TestClock::new();

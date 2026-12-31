@@ -14,7 +14,7 @@ import {
 } from '@repo/paint';
 import { programSourceHash } from '@repo/engine/programs';
 import { glslToSksl, SKSL_WORDS } from '../shaders/glslToSksl';
-import { ShaderUnsupportedError } from '../shaders/glslSyntax';
+import { ShaderUnsupportedError } from '@repo/paint/glsl-syntax';
 import { paperVertexShader } from './paperVertexShader';
 import type { PreparedPicture } from './preparePaperPicture';
 
@@ -198,10 +198,12 @@ function program(
     min,
     max: Math.max(2, max!),
   });
+  // A compiler moves no factor past `min`: at speed 0 whatever follows starts from the same 0,
+  // which is how `stillInputs` knows that these shaders hold still.
   values.u_time =
     rate === 0 && speedInput === glsl(0)
       ? start
-      : `time*${speedInput}+${start}`;
+      : `min(1e6,time*${speedInput})+${start}`;
   for (const [name, value] of entries)
     if (isNumber(value))
       values[name] =

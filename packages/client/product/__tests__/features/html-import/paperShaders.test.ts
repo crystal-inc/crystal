@@ -37,6 +37,7 @@ it.each(DRAWN)('converts %s with its settings', (name) => {
 });
 
 const image = 'https://a.b/c.png';
+const prepared = { url: 'data:image/png;base64,', width: 1750, height: 1250 };
 
 it.each(['PaperTexture', ...PICTURE.filter((name) => name !== 'Heatmap')])(
   'converts %s to an effect on the picture it draws over',
@@ -52,12 +53,7 @@ it.each(['Heatmap', 'LiquidMetal', 'GemSmoke'])(
   'draws %s over the picture it prepares, and never over the one it was given',
   (name) => {
     expect(paperShaderProgram(name, name, { image })).toBeNull();
-    const program = paperShaderProgram(
-      name,
-      name,
-      { image },
-      { url: 'data:image/png;base64,', width: 1750, height: 1250 },
-    );
+    const program = paperShaderProgram(name, name, { image }, prepared);
     expect(program?.role).toBe('effect');
     expect(program!.source).toContain('content.eval(');
     // Its texels are the prepared picture's, whatever the layer's size.
@@ -93,15 +89,24 @@ it('takes the settings a layer has, and offers them for editing', () => {
   expect(program!.source).toMatch(/\btime\b/);
 });
 
-it.each(DRAWN)('holds %s still at speed 0, and lets it be started', (name) => {
-  const program = paperShaderProgram(name, name, { speed: 0 })!;
-  expect(programMoves(program)({})).toBe(false);
-  const speed = program.inputs.find((input) => input.name === 'speed');
+it.each([
+  ...DRAWN.map((name) => [name, 'drawn'] as const),
+  ...PICTURE.concat('PaperTexture', 'LiquidMetal', 'GemSmoke').map(
+    (name) => [name, 'over a picture'] as const,
+  ),
+])('holds %s, %s, still at speed 0, and lets it be started', (name, how) => {
+  const props = how === 'drawn' ? { speed: 0 } : { speed: 0, image };
+  const program =
+    paperShaderProgram(name, name, props) ??
+    paperShaderProgram(name, name, props, prepared);
+  expect(program!.role).toBe(how === 'drawn' ? 'fill' : 'effect');
+  expect(programMoves(program!)({})).toBe(false);
+  const speed = program!.inputs.find((input) => input.name === 'speed');
   // Some never move, at any speed.
-  expect(speed !== undefined).toBe(/\btime\b/.test(program.source));
+  expect(speed !== undefined).toBe(/\btime\b/.test(program!.source));
   if (!speed) return;
   expect(speed).toMatchObject({ default: 0, min: 0, max: 2, step: 0.01 });
-  expect(programMoves(program)({ speed: 1 })).toBe(true);
+  expect(programMoves(program!)({ speed: 1 })).toBe(true);
 });
 
 it('names the same shader the same, and answers null for what is none', () => {

@@ -38,9 +38,9 @@ const fixtureDefinition: ProgramDefinition = {
 describe('programDefinitionCodec', () => {
   it('programDefinitionCodec matches the Rust fixture byte for byte', () => {
     const expected = new Uint8Array(readFileSync(FIXTURE));
-    expect(Array.from(encodeProgramDefinition(fixtureDefinition, 7))).toEqual(
-      Array.from(expected),
-    );
+    expect(
+      Array.from(encodeProgramDefinition(fixtureDefinition, 7, [0b01])),
+    ).toEqual(Array.from(expected));
   });
 
   it('encodes an effect without a pass: role 1, no flag, its bleed, no knobs', () => {
@@ -53,6 +53,7 @@ describe('programDefinitionCodec', () => {
     expect(view.getUint32(0, true)).toBe(3);
     expect(view.getUint8(4)).toBe(1);
     expect(view.getUint8(5)).toBe(0);
+    expect(view.getUint16(6, true)).toBe(0);
     expect(view.getFloat32(8, true)).toBe(12.5);
     expect(view.getUint32(12, true)).toBe(source.length);
     expect(view.getUint16(16 + source.length, true)).toBe(0);

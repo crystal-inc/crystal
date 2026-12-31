@@ -230,13 +230,18 @@ PDF export keeps its own full-resolution image budget.
 
 ## Programs that hold still
 
-A node whose program reads `time` is painted again every frame. It is not while
-its own knobs multiply every read by zero (`time * speed`, `speed * 0.1 * time`):
-such a use is drawn once, like any other content, until an edit starts it. The
-rule (`programs::clock_rates`) reads the source and asks neither where the program
-came from nor what the knob is called; a source it cannot be sure about stays
-live, and so does a program with a state pass. The video export decides what
-moves by the same rule (`programMoves` in `@repo/product`): change both.
+A node whose program reads `time` is painted again every frame, unless its own
+knobs keep the clock out of it: `sin(time * speed)` at speed 0 is drawn once, like
+any other content, until an edit starts it. Which inputs do that is read from the
+source by `stillInputs` of `@repo/paint` and registered with the definition, as
+sets of inputs. `ProgramStore::animates_with` asks whether a use has every input of
+one set at 0, and no knob, when not 0, beyond 1e-6 to 1e6: the sets are worked out
+for such numbers. A program registered without sets stays live while it reads the
+clock, and one with a state pass is always live.
+
+The video export decides what moves by the same sets (`programMoves` in
+`@repo/product`). Its test of a use is `holdsStill` of `@repo/paint`: change it and
+`animates_with` together.
 
 ## Programs in exports
 

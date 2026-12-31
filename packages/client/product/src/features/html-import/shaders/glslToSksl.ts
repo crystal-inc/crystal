@@ -20,7 +20,7 @@ import {
   type Func,
   type Shader,
   type Stmt,
-} from './glslSyntax';
+} from '@repo/paint/glsl-syntax';
 import { simplifyShader } from './simplifyShader';
 
 export interface ShaderSource {

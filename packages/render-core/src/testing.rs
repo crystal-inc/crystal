@@ -2823,6 +2823,7 @@ pub fn draw_program_fill_solid(canvas: &skia_safe::Canvas, w: f32, h: f32) {
                 inputs: Vec::new(),
                 pass: None,
                 bleed: 0.0,
+                still: Vec::new(),
             },
         )
         .expect("the red program compiles");

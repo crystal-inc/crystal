@@ -24,6 +24,7 @@ fn fill(source: &str, inputs: Vec<(&str, u8)>) -> ProgramDef {
             .collect(),
         pass: None,
         bleed: 0.0,
+        still: Vec::new(),
     }
 }
 
@@ -306,61 +307,46 @@ fn time_and_pointer_reads_are_told_apart() {
 }
 
 #[test]
-fn a_usage_holds_the_clock_only_when_every_read_is_multiplied_by_zero() {
-    let stops = |body: &str| {
-        let source = format!("uniform float2 at; uniform float speed; uniform float other; {body}");
-        let inputs = [("at", 2), ("speed", 1), ("other", 1)].map(|(n, c)| (n.to_string(), c));
-        super::clock_rates(&source, &inputs)
+fn a_usage_holds_still_while_every_input_of_a_set_is_zero() {
+    const SOURCE: &str = "uniform float2 at; uniform float speed; uniform float drift; half4 main(float2 p) { return half4(fract(time * speed * drift)); }";
+    let inputs = || vec![("at", 2), ("speed", 1), ("drift", 1)];
+    let still = |sets: &[u16]| ProgramDef {
+        still: sets.to_vec(),
+        ..fill(SOURCE, inputs())
     };
-    let main = |e: &str| format!("half4 main(float2 p) {{ return half4({e}); }}");
-    assert_eq!(stops(&main("fract(time*speed+1.)")), Some(vec![vec![2]]));
-    assert_eq!(
-        stops(&main("sin(.1 * time /* s */ * speed) + -time * other")),
-        Some(vec![vec![2], vec![3]]),
-        "each of several"
-    );
-    for (e, rates) in [
-        ("speed * time", vec![2]),
-        ("time * 0.1 * speed", vec![2]),
-        ("time / 10. * speed", vec![2]),
-        ("speed * .5 * time", vec![2]),
-        ("p.x * time * other * speed / p.y", vec![3, 2]),
-    ] {
-        assert_eq!(stops(&main(e)), Some(vec![rates]), "{e}");
-    }
-    for live in [
-        "time",
-        "time * speed + time",
-        "1. / speed * time",
-        "at.speed * time",
-        "time / other",
-        "time * sin(speed)",
-        "1. / time * speed",
-        "time * (speed + 1.)",
-        "time * at.x",
-        "time * speed2",
-        "p.x",
-    ] {
-        assert_eq!(stops(&main(live)), None, "{live}");
-    }
-    // The name may mean something else where it is read.
-    assert_eq!(
-        stops("half4 main(float2 p) { float speed = 1.; return half4(time * speed); }"),
-        None
-    );
-
-    assert_eq!(
-        stops("half4 main(float2 p) { float a, speed; set(speed); return half4(time * speed); }"),
-        None
-    );
-    assert_eq!(stops(&main("time /** a **/ * speed /* b */")), None);
-
     let mut store = ProgramStore::default();
-    let source = "uniform float speed; half4 main(float2 p) { return half4(fract(time * speed)); }";
-    store.register(1, fill(source, vec![("speed", 1)])).unwrap();
-    assert!(store.animates(1));
-    assert!(store.animates_with(1, &[0.5]) && !store.animates_with(1, &[0.0]));
-    assert!(store.animates_with(1, &[]), "a usage it cannot read");
+    store.register(1, still(&[0b010, 0b100])).unwrap();
+    store.register(2, still(&[0b110])).unwrap();
+    store.register(3, still(&[])).unwrap();
+    let pass = PassDef {
+        source: RED_FILL.into(),
+        resolution_scale: 1.0,
+    };
+    store
+        .register(
+            4,
+            ProgramDef {
+                pass: Some(pass),
+                ..still(&[0b010])
+            },
+        )
+        .unwrap();
+    let live = |knobs: &[f32]| [1, 2, 3, 4].map(|id| store.animates_with(id, knobs));
+
+    assert_eq!(live(&[0.5, 0.5, 1.0, 1.0]), [true; 4]);
+    assert_eq!(live(&[0.5, 0.5, 0.0, 1.0]), [false, true, true, true]);
+    assert_eq!(live(&[0.5, 0.5, 1.0, -0.0]), [false, true, true, true]);
+    assert_eq!(live(&[0.5, 0.5, 0.0, 0.0]), [false, false, true, true]);
+    // A usage it cannot read, or whose numbers may overflow.
+    assert_eq!(live(&[0.0, 0.0]), [true; 4]);
+    for knob in [2.0e6, 1.0e-7, f32::INFINITY, f32::NAN] {
+        assert_eq!(live(&[knob, 0.0, 0.0, 0.0]), [true; 4], "{knob}");
+    }
+
+    // An input of two floats, one that does not exist, more sets than any program has.
+    for sets in [&[0b001][..], &[0b1000], &[0b010; 9]] {
+        assert!(store.register(5, still(sets)).is_err(), "{sets:?}");
+    }
 }
 
 #[test]

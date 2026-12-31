@@ -175,7 +175,7 @@ describe('exportHasMotion', () => {
     doc.programs.upsert({
       ...program(
         'speed',
-        'uniform float speed; half4 main(float2 p) { return half4(time * speed); }',
+        'uniform float speed; half4 main(float2 p) { return half4(sin(time * speed)); }',
       ),
       inputs: [
         {

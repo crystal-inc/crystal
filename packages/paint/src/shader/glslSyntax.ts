@@ -1,7 +1,7 @@
 /**
- * The syntax of a GLSL ES 3.00 fragment or vertex shader: reads the subset picture shaders are
- * written in (functions, plain types, arrays; no structs) into a tree, and prints a tree as the
- * shortest source it can.
+ * The syntax of a GLSL ES 3.00 shader or an SkSL program: reads the subset picture shaders are
+ * written in (functions, plain types, arrays; no structs, no prototypes) into a tree, and prints a
+ * tree as the shortest source it can.
  */
 
 export type Expr =
@@ -21,7 +21,7 @@ export type Expr =
       readonly a: Expr;
       readonly b: Expr;
     }
-  /** A call or a constructor; `int[4](…)` is called `int[]`. */
+  /** A call or a constructor; `int[4](…)` is called `int[]`, `a.eval(…)` is `.eval(a, …)`. */
   | { readonly k: 'call'; readonly f: string; readonly a: readonly Expr[] }
   | { readonly k: 'at'; readonly e: Expr; readonly i: Expr }
   | { readonly k: 'dot'; readonly e: Expr; readonly n: string };
@@ -87,7 +87,8 @@ export class ShaderUnsupportedError extends Error {}
 
 const TOKEN =
   /\s+|((?:\d+\.\d*|\.\d+|\d+)(?:[eE][+-]?\d+)?)[fu]?|([A-Za-z_]\w*)|(\+\+|--|<<|>>|[-+*/%<>=!]=|&&|\|\||\^\^|[-+*/%<>=!?:;,.(){}[\]&|^~])/gy;
-const TYPE = /^(?:void|float|int|bool|vec[234]|ivec[234]|mat[234]|sampler2D)$/;
+const TYPE =
+  /^(?:void|sampler2D|(?:float|half|int|short|bool)(?:[234](?:x[234])?)?|[ib]?vec[234]|mat[234])$/;
 const PRECISION = /^(?:lowp|mediump|highp)$/;
 
 /** How tightly each operator binds. */
@@ -102,15 +103,14 @@ const POSTFIX = 15;
 
 function tokenize(source: string): string[] {
   let text = source
-    .replace(/\/\*[^]*?\*\//g, ' ')
-    .replace(/\/\/.*$/gm, '')
+    .replace(/\/\/[^\n]*|\/\*[^]*?\*\//g, ' ')
     // No condition of a picture shader's preprocessor is set here.
-    .replace(/^\s*#ifdef[^]*?^\s*#endif.*$/gm, '')
-    .replace(/^\s*#(?:version|extension).*$/gm, '')
+    .replace(/^[^\S\n]*#ifdef[^]*?^[^\S\n]*#endif.*$/gm, '')
+    .replace(/^[^\S\n]*#(?:version|extension).*$/gm, '')
     .replace(/\blayout\s*\([^)]*\)/g, '');
   const macros: [string, string][] = [];
   text = text.replace(
-    /^\s*#define\s+(\w+)\s+(.+)$/gm,
+    /^[^\S\n]*#define\s+(\w+)\s+(.+)$/gm,
     (_, name: string, value: string) => {
       macros.push([name, value.trim()]);
       return '';
@@ -167,7 +167,17 @@ class Parser {
   private type(): string {
     const type = this.take();
     if (!TYPE.test(type)) throw new ShaderUnsupportedError(`type ${type}`);
-    return type;
+    return this.length() ? `${type}[]` : type;
+  }
+
+  /** Skips an array's length, whether or not it is written; answers whether there is one. */
+  private length(): boolean {
+    if (!this.skip('[')) return false;
+    if (!this.skip(']')) {
+      this.expression();
+      this.expect(']');
+    }
+    return true;
   }
 
   shader(): Shader {
@@ -212,6 +222,8 @@ class Parser {
       });
       this.skip(',');
     }
+    // Its names may be other than the definition's.
+    if (this.next === ';') throw new ShaderUnsupportedError('prototype');
     return { t, n, params, body: this.body() };
   }
 
@@ -356,8 +368,12 @@ class Parser {
     }
     let e = this.primary();
     for (;;) {
-      if (this.skip('.')) e = { k: 'dot', e, n: this.take() };
-      else if (this.skip('[')) {
+      if (this.skip('.')) {
+        const n = this.take();
+        e = this.skip('(')
+          ? { k: 'call', f: `.${n}`, a: [e, ...this.list()] }
+          : { k: 'dot', e, n };
+      } else if (this.skip('[')) {
         e = { k: 'at', e, i: this.expression() };
         this.expect(']');
       } else if (this.next === '++' || this.next === '--')
@@ -376,18 +392,19 @@ class Parser {
     if (/^[\d.]/.test(token)) return { k: 'num', v: token };
     if (!/^[A-Za-z_]/.test(token))
       throw new ShaderUnsupportedError(`unexpected ${token || 'end'}`);
-    let f = token;
-    if (TYPE.test(token) && this.skip('[')) {
-      while (!this.skip(']')) this.take();
-      f = `${token}[]`;
-    }
+    const f = TYPE.test(token) && this.length() ? `${token}[]` : token;
     if (!this.skip('(')) return { k: 'id', n: token };
+    return { k: 'call', f, a: this.list() };
+  }
+
+  /** The values up to the end of a call. */
+  private list(): Expr[] {
     const a: Expr[] = [];
     while (!this.skip(')')) {
       a.push(this.expression(1));
       this.skip(',');
     }
-    return { k: 'call', f, a };
+    return a;
   }
 }
 

@@ -11,7 +11,7 @@ import {
   type Expr,
   type Func,
   type Stmt,
-} from './glslSyntax';
+} from '@repo/paint/glsl-syntax';
 
 /** Assignment binds loosest; every such operator ends in `=` and compares nothing. */
 const ASSIGNS = /^(?:[-+*/%])?=$/;
