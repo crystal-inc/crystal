@@ -25,6 +25,8 @@ export interface HeldImportPlace {
   fill(ir: SourceImportIR): Promise<ReadonlyMap<string, string> | null>;
   /** Give the place up: the frames go, and anything written behind them. */
   cancel(): void;
+  /** Aborted once the user takes the import away by deleting its frame. */
+  readonly takenAway: AbortSignal;
 }
 
 /**
@@ -66,17 +68,22 @@ export async function holdImportPlace(target: {
     job.cancel();
     tracking.end();
   };
+  const takenAway = new AbortController();
   // A frame the user deleted is no longer listed; deleting the page's frame gives the import up.
   const stopWatching = graph.subscribeStructure(() => {
     if (done) return;
     if (!job.abandoned()) return track();
     // Subscribers must not write synchronously.
     tracking.end();
-    queueMicrotask(cancel);
+    queueMicrotask(() => {
+      cancel();
+      takenAway.abort();
+    });
   });
   return {
     placeholderIds: () => job.placeholderIds(),
     cancel,
+    takenAway: takenAway.signal,
     async fill(ir) {
       if (done) return null;
       try {

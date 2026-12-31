@@ -1,6 +1,7 @@
 import type { BaseNode } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
 import { findEnclosingComponentSet } from '@repo/engine/scene';
+import type { FigmaTreeNode } from './buildTree';
 import type { FigmaGUID, FigmaNodeChange } from './parseFigFile';
 
 export function guidKey(guid: FigmaGUID | undefined): string | null {
@@ -9,14 +10,25 @@ export function guidKey(guid: FigmaGUID | undefined): string | null {
 }
 
 /**
- * The main-component reference of an INSTANCE. Figma stores it on
- * `symbolData.symbolID` (Sketch-era naming); we fall back to a top-level
- * `componentID` for any source format that uses it.
+ * The main-component references of an INSTANCE, the one that counts first: the
+ * component it was swapped to (`overriddenSymbolID`), `symbolData.symbolID`
+ * (Sketch-era naming), or a top-level `componentID` for any source format that
+ * uses it.
  */
-export function instanceComponentGuid(
-  nc: FigmaNodeChange | undefined,
-): FigmaGUID | undefined {
-  return nc?.symbolData?.symbolID ?? nc?.componentID;
+function componentGuids(nc: FigmaNodeChange | undefined) {
+  return [nc?.overriddenSymbolID, nc?.symbolData?.symbolID, nc?.componentID];
+}
+
+/** The component an INSTANCE shows; one the file does not have gives way to the next. */
+export function instanceComponent(
+  nc: FigmaNodeChange,
+  library: ReadonlyMap<string, FigmaTreeNode>,
+): FigmaTreeNode | undefined {
+  for (const guid of componentGuids(nc)) {
+    const component = library.get(guidKey(guid) ?? '');
+    if (component) return component;
+  }
+  return undefined;
 }
 
 /**
@@ -35,7 +47,7 @@ export function resolveInstances(
   for (const node of nodes) {
     if (!hasComponent(node, 'instance')) continue;
     const nc = ncMap.get(node.id);
-    const targetKey = guidKey(instanceComponentGuid(nc));
+    const targetKey = guidKey(componentGuids(nc).find(Boolean));
     if (!targetKey) continue;
     const variantId = guidMap.get(targetKey);
     if (!variantId) continue;

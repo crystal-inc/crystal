@@ -29,15 +29,18 @@ import { convertBlendMode } from './convertBlendMode';
 import { importFigmaAutoLayout } from './normalizeAutoLayout';
 import { convertConstraints } from './convertConstraints';
 import { convertLayoutGrids } from './convertLayoutGrids';
+import { isArc } from './arcSubPaths';
+import { FigImportError } from './FigImportError';
 import { convertVectorPath } from './convertPath';
 import { decodeVectorCommands } from './decodeVectorCommands';
 import { convertEndpoints } from './convertEndpoints';
 import { convertExportSettings } from './convertExportSettings';
+import { instanceContent, type InstanceContent } from './instanceContent';
 import { wrapVariantInComponentSet } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 import {
   resolveInstances,
   guidKey,
-  instanceComponentGuid,
+  instanceComponent,
 } from './resolveInstances';
 import { establishImportedComponentIdentity } from './establishImportedComponentIdentity';
 import {
@@ -56,13 +59,21 @@ import {
   type CornerRadius,
   type ImageComponent,
   type NodeType,
+  type PathComponent,
   type RadialShapeComponent,
   type SubPath,
 } from '@repo/engine/nodes';
 import {
+  concatAffine,
+  nodeLocalAffine,
   RADIAL_MAX_POINT_COUNT,
   RADIAL_MIN_POINT_COUNT,
 } from '@repo/engine/geometry';
+import {
+  combineShapes,
+  nodeToSubPaths,
+  transformSubPath,
+} from '@repo/engine/paths';
 
 // figma variables not yet imported
 
@@ -72,8 +83,8 @@ export interface ConvertResult {
 }
 
 /**
- * Map every COMPONENT/SYMBOL guid in the document to its Figma tree node,
- * across ALL canvases. Lets a childless INSTANCE on one page resolve a
+ * Map every COMPONENT/SYMBOL guid in the document, and every frame filling a
+ * slot of an instance, to its Figma tree node, across ALL canvases. Lets a childless INSTANCE on one page resolve a
  * component defined on another (e.g. Figma's hidden components page) so its
  * content can be inlined: the renderer can't texture-snapshot a variant that
  * lives on a different page.
@@ -83,7 +94,7 @@ export function buildComponentLibrary(
 ): Map<string, FigmaTreeNode> {
   const lib = new Map<string, FigmaTreeNode>();
   const walk = (t: FigmaTreeNode): void => {
-    if (t.type === 'COMPONENT' || t.type === 'SYMBOL') {
+    if (t.type === 'COMPONENT' || t.type === 'SYMBOL' || t.node.isSlotContent) {
       const key = guidKey(t.node.guid);
       if (key && !lib.has(key)) lib.set(key, t);
     }
@@ -209,17 +220,14 @@ function geomSignature(subPaths: readonly SubPath[]): string {
 }
 
 /**
- * Apply an instance's per-descendant fill overrides onto its freshly-flattened
- * subtree (e.g. an icon tinted white on a coloured button, a clock whose ring
- * is recoloured while its hands keep the base colour).
+ * Apply the overrides `instanceContent` found no layer for: a source whose
+ * components do not carry the ids their instances know the layers by
+ * (`overrideKey`). Fill and visibility are matched by shape; the rest is lost.
  *
- * The matching is INDIRECT by necessity: an override targets a node by a
- * `guidPath` in the INSTANCE's derived guid space (`0:3966`, `16162:…`), which
- * is NOT the component definition's own guid space (`1:119`). The bridge is
- * `derivedSymbolData`: each derived entry shares the override guid space AND
- * carries the matching node's resolved GEOMETRY (a `commandsBlob`). We decode
- * that geometry to a position-independent shape signature and match it against
- * the flattened path node with the same signature, then recolor.
+ * The bridge is `derivedSymbolData`: each derived entry shares the override guid
+ * space AND carries the matching node's resolved GEOMETRY (a `commandsBlob`). We
+ * decode that geometry to a position-independent shape signature and match it
+ * against the flattened path node with the same signature.
  *
  * Why geometry, not transform: nested-instance derived entries carry the
  * geometry blob but NO transform/size, so a transform key can't be built for
@@ -227,23 +235,18 @@ function geomSignature(subPaths: readonly SubPath[]): string {
  *
  * Operand overrides (a boolean op's input vectors) resolve to a signature no
  * flattened node has (the boolean renders as its result only) → no target,
- * correct: the operands aren't drawn.
- *
- * Beyond fill recolor, a `visible: false` override hides the matched node. Text
- * (`characters`) and component-swap overrides target nodes the geometry bridge
- * can't match to flattened content (a text node has no path signature; a swap
- * repoints a nested subtree), so, never-silent, they warn: faithful
- * per-instance text/swap resolution is the Layer B renderer rework.
+ * correct: the operands aren't drawn. Text (`characters`) and component-swap
+ * overrides target nodes without a shape, so, never-silent, they warn.
  */
-function applyInstanceOverrides(
+function applyUnplacedOverrides(
   instanceNc: NodeChange,
+  overrides: InstanceContent['unplaced'],
   flattenedDescendants: BaseNode[],
   blobs: FigmaBlob[],
   push: PushWarning,
   instanceId: string,
 ): void {
-  const overrides = instanceNc.symbolData?.symbolOverrides;
-  if (!overrides || overrides.length === 0) return;
+  if (overrides.length === 0) return;
 
   // Attach the instance id to any loss recorded while recoloring its overrides.
   const pushForInstance: PushWarning = (feature, reason) =>
@@ -439,9 +442,10 @@ function mapNodeType(
   if (figmaType === 'RECTANGLE' || figmaType === 'ROUNDED_RECTANGLE')
     return 'rect';
   // A plain ellipse renders via the ellipse primitive; an arc/donut ellipse
-  // (progress ring, pie) has its real shape only in `fillGeometry`, so route
-  // it to a path. The primitive can't express the inner radius / partial sweep.
-  if (figmaType === 'ELLIPSE') return isArcEllipse(nc) ? 'path' : 'ellipse';
+  // (progress ring, pie) goes to a path: the primitive can't express the inner
+  // radius / partial sweep.
+  if (figmaType === 'ELLIPSE')
+    return nc.arcData && isArc(nc.arcData) ? 'path' : 'ellipse';
   // Arrowheads render only on `arrow` nodes.
   // convertEndpoints is the single source of truth: non-null = there is
   // something visible to render.
@@ -461,17 +465,47 @@ function mapNodeType(
 }
 
 /**
- * An ellipse is an arc/donut (not a plain disc) when its `arcData` carries a
- * non-zero inner radius or a sweep narrower than a full turn. Such shapes only
- * exist faithfully in `fillGeometry`, so they import as paths. A small epsilon
- * absorbs float noise on the full-circle angles Figma stores by default.
+ * A boolean's shape worked out from the layers it combines, for a source that
+ * leaves out the flattened result (Figma's clipboard).
  */
-function isArcEllipse(nc: NodeChange): boolean {
-  const arc = nc.arcData;
-  if (!arc) return false;
-  const FULL_TURN = Math.PI * 2;
-  const sweep = arc.endingAngle - arc.startingAngle;
-  return arc.innerRadius > 1e-4 || Math.abs(sweep - FULL_TURN) > 1e-3;
+function combined(
+  { node, children }: FigmaTreeNode,
+  convert: (child: FigmaTreeNode, into: BaseNode[]) => unknown,
+): ReturnType<typeof convertVectorPath> {
+  const shapes = children
+    .filter((child) => child.node.visible !== false)
+    .map((child) => {
+      const nodes: BaseNode[] = [];
+      convert(child, nodes);
+      return enclosedBy(nodes);
+    });
+  const path = combineShapes(
+    shapes,
+    COMBINE[node.booleanOperation ?? ''] ?? 'union',
+  );
+  return { path, geometrySource: path.subPaths.length > 0 ? 'fill' : 'none' };
+}
+const COMBINE: Readonly<
+  Record<string, Parameters<typeof combineShapes>[1] | undefined>
+> = { SUBTRACT: 'subtract', INTERSECT: 'intersect', XOR: 'exclude' };
+
+/** The one shape a converted subtree encloses, where its root's parent has it. */
+function enclosedBy(nodes: readonly BaseNode[]): PathComponent {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const shapes = nodes.flatMap((node): PathComponent[] => {
+    if (node.components.children || !node.components.appearance.visible)
+      return [];
+    let place = nodeLocalAffine(node);
+    let parent = byId.get(node.parentId ?? '');
+    for (; parent; parent = byId.get(parent.parentId ?? ''))
+      place = concatAffine(nodeLocalAffine(parent), place);
+    const subPaths = nodeToSubPaths(node)
+      .filter(({ closed }) => closed)
+      .map((subPath) => transformSubPath(subPath, place));
+    const fillRule = node.components.path?.fillRule ?? 'nonzero';
+    return subPaths.length > 0 ? [{ subPaths, fillRule }] : [];
+  });
+  return combineShapes(shapes, 'union');
 }
 
 function resolveCornerRadius(nc: NodeChange): CornerRadius {
@@ -537,6 +571,15 @@ function resolveImageSrc(
   return null;
 }
 
+/**
+ * How many more layers a page may still come to. Components showing one another multiply, so a
+ * few hundred bytes can ask for billions; the largest page seen in a real file has half a million.
+ */
+interface LayerBudget {
+  layers: number;
+}
+const MAX_PAGE_LAYERS = 5_000_000;
+
 function processNode(
   treeNode: FigmaTreeNode,
   parentId: string | null,
@@ -550,8 +593,14 @@ function processNode(
   componentLibrary: Map<string, FigmaTreeNode>,
   currentCanvasGuids: Set<string>,
   flattenChain: Set<string>,
+  budget: LayerBudget,
   push: PushWarning,
 ): string | null {
+  if (budget.layers-- <= 0)
+    throw new FigImportError(
+      'limit-exceeded',
+      'The design has too many layers',
+    );
   const nc = treeNode.node;
   const nodeType = mapNodeType(treeNode.type, nc, treeNode.children.length > 0);
   if (!nodeType) {
@@ -787,7 +836,28 @@ function processNode(
   // blob (covers VECTOR icons, stroke-only outline icons, and pre-flattened
   // boolean ops).
   if (nodeType === 'path') {
-    const { path, geometrySource } = convertVectorPath(nc, blobs);
+    const converted = convertVectorPath(nc, blobs);
+    const { path, geometrySource } =
+      converted.geometrySource === 'none' && treeNode.children.length > 0
+        ? combined(treeNode, (child, nodes) =>
+            processNode(
+              child,
+              null,
+              { x: 0, y: 0 },
+              treeNode.type,
+              blobs,
+              images,
+              nodes,
+              new Map(),
+              new Map(),
+              componentLibrary,
+              currentCanvasGuids,
+              flattenChain,
+              budget,
+              () => {},
+            ),
+          )
+        : converted;
     node.components.path = path;
     if (geometrySource === 'none' && path.subPaths.length === 0) {
       pushForNode(
@@ -803,6 +873,15 @@ function processNode(
       };
       if (node.components.strokes) node.components.strokes = { strokes: [] };
     }
+    // An open line has no inside to fill or to keep a stroke in.
+    if (geometrySource === 'lines') node.components.fills = { fills: [] };
+    if (geometrySource === 'lines' || geometrySource === 'fill-and-lines')
+      node.components.strokes = {
+        strokes: (node.components.strokes?.strokes ?? []).map((stroke) => ({
+          ...stroke,
+          position: 'center',
+        })),
+      };
   }
 
   // Arrowheads (arrow nodes: mapNodeType promotes LINE to 'arrow' when there
@@ -840,18 +919,21 @@ function processNode(
   // `flattenChain` breaks component-references-itself cycles.
   let childrenTree: readonly FigmaTreeNode[] = treeNode.children;
   let childFlattenChain = flattenChain;
-  let flattenedInstance = false;
+  let flattenedInstance: InstanceContent | undefined;
   let componentSize: { x: number; y: number } | undefined;
   if (figmaType === 'INSTANCE' && treeNode.children.length === 0) {
-    const compKey = guidKey(instanceComponentGuid(nc));
-    if (compKey && !flattenChain.has(compKey)) {
-      const compTree = componentLibrary.get(compKey);
-      if (compTree) {
-        childrenTree = compTree.children;
-        childFlattenChain = new Set(flattenChain).add(compKey);
-        flattenedInstance = true;
-        componentSize = compTree.node.size;
-      }
+    const compTree = instanceComponent(nc, componentLibrary);
+    const compKey = guidKey(compTree?.node.guid);
+    if (compTree && compKey && !flattenChain.has(compKey)) {
+      flattenedInstance = instanceContent(
+        nc,
+        compTree,
+        componentLibrary,
+        blobs,
+      );
+      childrenTree = flattenedInstance.children;
+      childFlattenChain = new Set(flattenChain).add(compKey);
+      componentSize = compTree.node.size;
     }
   }
 
@@ -888,17 +970,26 @@ function processNode(
         componentLibrary,
         currentCanvasGuids,
         childFlattenChain,
+        budget,
         push,
       );
     }
     if (flattenedInstance) {
       const flattened = allNodes.slice(flattenStart);
-      // The component's content is authored in the component's own size; if this
-      // instance resized it, the inlined content must scale to match or it
-      // overflows (the engine doesn't scale a frame's children). Uniform per-axis
-      // ratio applied to every descendant's local transform + path geometry.
-      scaleFlattenedSubtree(flattened, nc.size, componentSize);
-      applyInstanceOverrides(nc, flattened, blobs, push, node.id);
+      // Content still authored in the component's own size must scale to match
+      // this instance's or it overflows (the engine doesn't scale a frame's
+      // children). Uniform per-axis ratio applied to every descendant's local
+      // transform + path geometry.
+      if (flattenedInstance.isStretched)
+        scaleFlattenedSubtree(flattened, nc.size, componentSize);
+      applyUnplacedOverrides(
+        nc,
+        flattenedInstance.unplaced,
+        flattened,
+        blobs,
+        push,
+        node.id,
+      );
     }
 
     if (isBoxlessContainer) {
@@ -985,6 +1076,7 @@ export function convertFigmaTree(
   const guidMap = new Map<string, string>();
   const ncMap = new Map<string, NodeChange>();
   const currentCanvasGuids = collectComponentGuids(canvasChildren);
+  const budget: LayerBudget = { layers: MAX_PAGE_LAYERS };
 
   // Pass 1: build engine nodes, register Figma guids against engine ids,
   // synthetically wrap standalone COMPONENT/SYMBOL in a ComponentSet.
@@ -1002,6 +1094,7 @@ export function convertFigmaTree(
       componentLibrary,
       currentCanvasGuids,
       new Set(),
+      budget,
       push,
     );
     if (id) {

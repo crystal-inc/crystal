@@ -37,13 +37,14 @@ import type {
 } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
 import { getVariantsOf, findEnclosingComponentSet } from '@repo/engine/scene';
-import type {
-  FigmaGUID,
-  FigmaNodeChange,
-  FigmaComponentPropDef,
-  FigmaComponentPropRef,
-  FigmaComponentPropAssignment,
-  FigmaComponentPropValue,
+import {
+  assignedPropValue,
+  type FigmaGUID,
+  type FigmaNodeChange,
+  type FigmaComponentPropDef,
+  type FigmaComponentPropRef,
+  type FigmaComponentPropAssignment,
+  type FigmaComponentPropValue,
 } from './parseFigFile';
 import { guidKey } from './resolveInstances';
 import type { PushWarning } from './importWarnings';
@@ -351,8 +352,9 @@ export function applyComponentPropertyAssignments(
       if (!id) continue;
       // An unresolved swap is the only case `extractPropValue` returns null for a
       // populated value (a swap guid that maps to no set): warn on exactly that.
-      const isSwap = assignment.value?.guidValue != null;
-      const value = extractPropValue(assignment.value, resolveSwap);
+      const assigned = assignedPropValue(assignment);
+      const isSwap = assigned.guidValue != null;
+      const value = extractPropValue(assigned, resolveSwap);
       if (value === null) {
         if (isSwap) {
           push(

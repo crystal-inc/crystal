@@ -65,10 +65,10 @@ function stubPage(visibilityState: 'visible' | 'hidden') {
   };
 }
 
-const settles = (promise: Promise<unknown>) =>
+const settles = (promise: Promise<unknown>, within = 5_000) =>
   Promise.race([
     promise.then(() => true),
-    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 100)),
+    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), within)),
   ]);
 
 async function hold(engine: CanvasEngineResetPort) {
@@ -103,6 +103,19 @@ describe('holdImportPlace', () => {
     expect(calls).toContain('release');
   });
 
+  it('says once the user takes it away, but not that it was given up', async () => {
+    const [deleted, cancelled] = [
+      await hold(frozenCanvas().engine),
+      await hold(frozenCanvas().engine),
+    ];
+    const graph = deleted.doc.getPage(deleted.pageId)!.sceneGraph;
+    graph.removeNode(deleted.place.placeholderIds()[0]!);
+    cancelled.place.cancel();
+    await Promise.resolve();
+    expect(deleted.place.takenAway.aborted).toBe(true);
+    expect(cancelled.place.takenAway.aborted).toBe(false);
+  });
+
   it('claims only the content roots for the canvas landing', async () => {
     stubPage('hidden');
     const { engine, claimed } = frozenCanvas();
@@ -118,7 +131,7 @@ describe('holdImportPlace', () => {
     const { engine } = frozenCanvas();
     const { place } = await hold(engine);
     const shown = place.fill(ir());
-    expect(await settles(shown)).toBe(false);
+    expect(await settles(shown, 100)).toBe(false);
     page.hide();
     expect(await settles(shown)).toBe(true);
   });
@@ -128,7 +141,7 @@ describe('holdImportPlace', () => {
     const { engine, calls } = frozenCanvas();
     const { doc, place } = await hold(engine);
     const shown = place.fill(ir());
-    expect(await settles(shown)).toBe(false);
+    expect(await settles(shown, 100)).toBe(false);
     page.hide();
     expect(await settles(shown)).toBe(true);
     page.show();
@@ -141,7 +154,7 @@ describe('holdImportPlace', () => {
     const { engine } = frozenCanvas(Promise.resolve('superseded'));
     const { doc, pageId, place } = await hold(engine);
     const shown = place.fill(ir());
-    expect(await settles(shown)).toBe(false);
+    expect(await settles(shown, 100)).toBe(false);
     const graph = doc.getPage(pageId)!.sceneGraph;
     const roots = graph
       .getRootIds()

@@ -19,7 +19,7 @@ import {
   sendSourceIR,
   type SourceIRNodesPart,
 } from '@/shared/background/sourceIRParts';
-import { buildTree } from '../buildTree';
+import { buildTree, type FigmaTreeNode } from '../buildTree';
 import { buildComponentLibrary } from '../convertNode';
 import { convertFigmaTreeToSourceIR } from '../convertToSourceIR';
 import { FigImportError, type FigImportErrorCode } from '../FigImportError';
@@ -35,22 +35,31 @@ export type ConvertFigFileResult =
 
 type Emit = BackgroundTaskContext<SourceIRNodesPart>['emit'];
 
-/** Converts what `read` answers, a `.fig` file or a file of Figma's API read as one. */
+/** Whether Figma shows a canvas to people: a page, not where it keeps used components. */
+export const isShownCanvas = ({ type, node }: FigmaTreeNode): boolean =>
+  type === 'CANVAS' && node.internalOnly !== true;
+
+/**
+ * Converts what `read` answers, a `.fig` file or a file of Figma's API read as one. Only the
+ * canvases `wanted` become pages; components are found on all of them.
+ */
 export async function convertParsedFig(
   read: () => Promise<ParsedFigFile>,
   emit: Emit,
+  wanted: (canvas: FigmaTreeNode) => boolean = () => true,
 ): Promise<BackgroundTaskResult<ConvertFigFileResult>> {
   try {
     const { nodeChanges, blobs, zipImages, warnings = [] } = await read();
     const tree = buildTree(nodeChanges);
     // The tree's root is the DOCUMENT; its CANVAS children are the pages.
     const canvasNodes = tree.children.filter((c) => c.type === 'CANVAS');
-    if (canvasNodes.length === 0)
+    const pages = canvasNodes.filter(wanted);
+    if (pages.length === 0)
       throw new FigImportError('no-pages', 'No pages found in .fig file');
     // One component library across every canvas, so an instance on one page
     // resolves a component kept on another (Figma's "Internal Only" canvas).
     const ir = convertFigmaTreeToSourceIR(
-      canvasNodes,
+      pages,
       blobs,
       zipImages,
       buildComponentLibrary(canvasNodes),

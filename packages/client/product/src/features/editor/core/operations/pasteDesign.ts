@@ -1,8 +1,9 @@
 import type { PlaceDesign } from '@repo/renderer';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { notify } from '@repo/ui-kit/feedback/notify';
+import { FigImportError } from '@/features/figma-import/FigImportError';
 import { HtmlImportError } from '@/features/html-import/HtmlImportError';
-import type { RecognizedDesign } from '@/features/html-import/core/recognizeDesign';
+import type { PastedDesign } from '@/features/import-jobs/core/pastedDesign';
 import { reportImportFailure } from '@/features/import-jobs/core/reportImportFailure';
 import { observeImportWarnings } from '@/features/product-analytics/core/observeImportWarnings';
 import { holdImportPlace } from './landing/holdImportPlace';
@@ -15,11 +16,12 @@ export const PASTE_DESIGN_LABEL = 'Paste design';
  */
 export async function pasteDesign(
   doc: WorkspaceDoc,
-  { format, text, name, size }: RecognizedDesign,
+  { source, name, size, convert }: PastedDesign,
   { pageId, center, signal }: Parameters<PlaceDesign>[0],
 ): Promise<readonly string[]> {
   if (signal.aborted) return [];
   let giveUp = () => {};
+  let ended = signal;
   try {
     const held = await holdImportPlace({
       doc,
@@ -36,44 +38,32 @@ export async function pasteDesign(
     giveUp = () => held.cancel();
     signal.addEventListener('abort', giveUp, { once: true });
     if (signal.aborted) giveUp();
-    const { convertHtmlDesign } =
-      await import('@/features/html-import/core/importHtmlDesign');
-    return await reportImportFailure(
-      signal,
-      { source: format.source },
-      async (reached) => {
-        reached((error) =>
-          error instanceof HtmlImportError
-            ? error.code === 'limit-exceeded'
-              ? 'too-large'
-              : 'invalid-page'
-            : 'conversion-failed',
-        );
-        const ir = await convertHtmlDesign(
-          format,
-          new File([text], name),
-          name,
-          signal,
-        );
-        reached(() => 'write-failed');
-        const shown = await held.fill(ir);
-        if (!shown) return [];
-        // What could not come in is never shown, only counted, as for a file.
-        observeImportWarnings(
-          format.source,
-          ir.warnings.map(({ feature }) => ({ kind: feature })),
-        );
-        return [...shown.values()];
-      },
-    );
+    ended = AbortSignal.any([signal, held.takenAway]);
+    return await reportImportFailure(ended, { source }, async (reached) => {
+      reached((error) =>
+        isImportError(error)
+          ? TOO_LARGE.has(error.code)
+            ? 'too-large'
+            : 'invalid-page'
+          : 'conversion-failed',
+      );
+      const ir = await convert(ended);
+      reached(() => 'write-failed');
+      const shown = await held.fill(ir);
+      if (!shown) return [];
+      // What could not come in is never shown, only counted, as for a file.
+      observeImportWarnings(
+        source,
+        ir.warnings.map(({ feature }) => ({ kind: feature })),
+      );
+      return [...shown.values()];
+    });
   } catch (error) {
     giveUp();
-    if (signal.aborted) return [];
+    if (ended.aborted) return [];
     console.error('[paste] design failed:', error);
     notify(
-      error instanceof HtmlImportError
-        ? error.userMessage
-        : 'Could not paste this design.',
+      isImportError(error) ? error.userMessage : 'Could not paste this design.',
       { severity: 'error' },
     );
     return [];
@@ -81,3 +71,9 @@ export async function pasteDesign(
     signal.removeEventListener('abort', giveUp);
   }
 }
+
+const isImportError = (
+  error: unknown,
+): error is HtmlImportError | FigImportError =>
+  error instanceof HtmlImportError || error instanceof FigImportError;
+const TOO_LARGE = new Set<string>(['limit-exceeded', 'figma-copy-too-large']);

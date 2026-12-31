@@ -184,6 +184,12 @@ export interface FigmaVectorData {
     tangentEnd?: { x: number; y: number };
   }>;
   regions?: Array<{ loops: number[][]; windingRule?: string }>;
+  /** The same as bytes (`decodeVectorNetwork`): an index into the parsed `blobs`. */
+  vectorNetworkBlob?: number;
+  /** The size the network was drawn at; the layer's own `size` stretches it. */
+  normalizedSize?: FigmaVector;
+  /** What single points change, by the style number they carry. */
+  styleOverrideTable?: Array<{ styleID?: number; strokeCap?: string }>;
 }
 
 export interface FigmaNumberValue {
@@ -242,7 +248,11 @@ export type FigmaComponentPropType =
 
 /** Which node field a child binds to its property. */
 export type FigmaComponentPropNodeField =
-  'VISIBLE' | 'TEXT_DATA' | 'OVERRIDDEN_SYMBOL_ID' | 'INHERIT_FILL_STYLE_ID';
+  | 'VISIBLE'
+  | 'TEXT_DATA'
+  | 'OVERRIDDEN_SYMBOL_ID'
+  | 'INHERIT_FILL_STYLE_ID'
+  | 'SLOT_CONTENT_ID';
 
 /** A property value: exactly one of the three fields is populated per the kiwi
  *  union (bool → BOOL, text → TEXT, guid → INSTANCE_SWAP / COLOR-style). */
@@ -273,6 +283,36 @@ export interface FigmaComponentPropRef {
 export interface FigmaComponentPropAssignment {
   defID?: FigmaGUID;
   value?: FigmaComponentPropValue;
+  /** The same in newer files, some of which leave `value` empty (`assignedPropValue`). */
+  varValue?: {
+    value?: {
+      boolValue?: boolean;
+      textDataValue?: FigmaTextData;
+      symbolIdValue?: { guid?: FigmaGUID };
+      /** A frame kept elsewhere in the file whose layers fill the slot. */
+      slotContentIdValue?: { guid?: FigmaGUID };
+    };
+  };
+}
+
+export function assignedPropValue({
+  value,
+  varValue,
+}: FigmaComponentPropAssignment): FigmaComponentPropValue & {
+  slotContent?: FigmaGUID;
+} {
+  const newer = varValue?.value;
+  return {
+    boolValue: value?.boolValue ?? newer?.boolValue,
+    textValue: value?.textValue ?? newer?.textDataValue,
+    guidValue: value?.guidValue ?? newer?.symbolIdValue?.guid,
+    slotContent: newer?.slotContentIdValue?.guid,
+  };
+}
+
+/** A change to one layer inside an instance: the fields it sets, and the way to the layer. */
+export interface FigmaInstanceChange extends FigmaNodeChange {
+  guidPath?: { guids?: FigmaGUID[] };
 }
 
 export interface FigmaNodeChange {
@@ -419,31 +459,22 @@ export interface FigmaNodeChange {
   // (Sketch-era "symbol" naming), NOT a top-level `componentID`.
   symbolData?: {
     symbolID?: FigmaGUID;
-    // Per-descendant overrides applied on this instance. Each entry is a (sparse)
-    // NodeChange keyed by `guidPath.guids` (the path of source guids to the
-    // overridden node; we match the deepest). We type only the fields we read:
-    // fill recolor (`fillPaints`), child visibility (`visible`), text content
-    // (`textData.characters`), and a nested-instance swap (`symbolData.symbolID`).
-    symbolOverrides?: Array<{
-      guidPath?: { guids?: FigmaGUID[] };
-      fillPaints?: FigmaPaint[];
-      visible?: boolean;
-      textData?: FigmaTextData;
-      symbolData?: { symbolID?: FigmaGUID };
-    }>;
+    /** How many times larger Figma's Scale tool made this instance. */
+    uniformScaleFactor?: number;
+    /** What this instance changes in its component's layers (`instanceContent`). */
+    symbolOverrides?: FigmaInstanceChange[];
   };
-  // Figma's RESOLVED per-descendant instance content (flattened through nesting):
-  // each entry shares the override `guidPath` space AND carries the same LOCAL
-  // `transform` + `size` as the matching component-definition node. That makes it
-  // the bridge that maps an override (derived guid space) to the flattened engine
-  // node (matched by local transform + size); see `applyInstanceOverrides`.
-  derivedSymbolData?: Array<{
-    guidPath?: { guids?: FigmaGUID[] };
-    size?: FigmaVector;
-    transform?: FigmaMatrix;
-    fillGeometry?: Array<{ commandsBlob?: number; windingRule?: string }>;
-    strokeGeometry?: Array<{ commandsBlob?: number; windingRule?: string }>;
-  }>;
+  /** The component an instance shows in place of `symbolData.symbolID`. */
+  overriddenSymbolID?: FigmaGUID;
+  /** The id a component's layer is known by in its instances' changes; `guid` where absent. */
+  overrideKey?: FigmaGUID;
+  /** A frame holding what an instance put in a slot of its component. */
+  isSlotContent?: boolean;
+  /**
+   * What Figma derived for the layers inside an instance: their size and place at its size, and
+   * their drawn outlines. A nested instance's entries may hold the outlines alone.
+   */
+  derivedSymbolData?: FigmaInstanceChange[];
   // Flattened render geometry: Figma stores the resolved fill path (incl.
   // boolean-op results) as a command stream in a blob. `commandsBlob` indexes
   // into the parsed `blobs` array.
@@ -461,6 +492,8 @@ export interface FigmaNodeChange {
   // Arc/donut parameters on ellipses. Full disc = { 0, 2π, 0 }; a ring has
   // innerRadius > 0 and/or a partial angular sweep (progress indicators).
   arcData?: { startingAngle: number; endingAngle: number; innerRadius: number };
+  /** 'UNION' | 'INTERSECT' | 'SUBTRACT' | 'XOR', of the layers inside, the bottom one first. */
+  booleanOperation?: string;
   // Parametric radial shapes (REGULAR_POLYGON / STAR). `count` is the number of
   // outer points; `starInnerScale` (STAR only) is the inner-radius ratio in
   // [0,1]. Figma ALSO pre-flattens the shape into `fillGeometry`, so a shape

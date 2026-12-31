@@ -1,6 +1,10 @@
 import { prepareCrystalImportTask } from '@/features/crystal-file/background/prepareCrystalImport';
 import { convertFigFileTask } from '@/features/figma-import/background/convertFigFile';
 import {
+  convertFigmaClipboardTask,
+  figmaClipboardLeadTask,
+} from '@/features/figma-import/background/convertFigmaClipboard';
+import {
   convertFigmaLinkTask,
   figmaPictureRefsTask,
 } from '@/features/figma-import/background/convertFigmaLink';
@@ -17,7 +21,9 @@ export const BACKGROUND_TASKS: readonly BackgroundTask<
 >[] = [
   convertCapturedPageTask,
   convertFigFileTask,
+  convertFigmaClipboardTask,
   convertFigmaLinkTask,
+  figmaClipboardLeadTask,
   figmaPictureRefsTask,
   convertImageTask,
   prepareCrystalImportTask,

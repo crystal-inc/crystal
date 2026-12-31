@@ -17,7 +17,9 @@ export type FigImportErrorCode =
   | 'figma-link'
   | 'figma-no-access'
   | 'figma-disconnected'
-  | 'figma-unavailable';
+  | 'figma-unavailable'
+  | 'figma-copy-unreadable'
+  | 'figma-copy-too-large';
 const MESSAGES = {
   'invalid-format': 'This .fig file uses an unsupported format.',
   'invalid-archive': 'This .fig file is incomplete or damaged.',
@@ -39,6 +41,9 @@ const MESSAGES = {
   'figma-no-access': 'Your Figma account cannot open this file.',
   'figma-disconnected': 'Connect Figma again to import this file.',
   'figma-unavailable': 'Figma cannot be reached now. Please try again.',
+  'figma-copy-unreadable': 'These Figma layers could not be read.',
+  'figma-copy-too-large':
+    'This is too much to paste at once. Copy fewer frames, or import the file as .fig.',
 } satisfies Record<FigImportErrorCode, string>;
 
 /** Stable failure category and owned user copy, separate from parser diagnostics. */

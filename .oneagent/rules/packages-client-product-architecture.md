@@ -974,12 +974,24 @@ ordinary layers, from both. Without Figma set up on the server there is only the
 without it, or as plain layers where they stood, and the loss is an `ImportWarning`:
 counted by kind (`import.warning`), never shown. The same holds for a pasted design.
 
-**Pasting a design onto the canvas.** `core/recognizeDesign` knows layers copied
-in Paper and HTML written as code; everything else (words of a web page, SVG,
-React code) stays an ordinary paste. `editor/core/operations/pasteDesign` holds
+**Pasting a design onto the canvas.** `editor/core/operations/recognizePastedDesign`
+knows layers copied in Figma or in Paper and HTML written as code; everything else
+(words of a web page, SVG, React code) stays an ordinary paste. Each answers a
+`PastedDesign` (`import-jobs/core/pastedDesign`): its name and size at once, and the
+conversion after. `editor/core/operations/pasteDesign` holds
 the place with a frame around the middle of the view (`holdImportPlace`) and
 lands the design there with its shaders and tokens, as one undo step. Deleting
 the frame, or leaving the file, gives it up.
+
+**Layers copied in Figma** (`figma-import/clipboard`). The copy is a small `.fig`
+archive in the clipboard's HTML, an undocumented format, so a paste needs no account
+and shares every conversion rule with the file. Its pictures are addresses Figma keeps
+for some days: only Figma's own are asked, and one that does not answer is left out. The
+copy carries no flattened outlines, so a shape is drawn from what it was made of:
+`vectorNetwork` for a vector, `arcSubPaths` for a pie or a ring, and its layers for a
+boolean (`combineShapes` in `@repo/engine/paths`). An instance lands as plain layers
+showing its own property values, slots, overrides, swaps, scale and layout
+(`instanceContent`, the file's rule too).
 
 Known gaps. FONTS: `restoreAssets` registers a bundle's fonts, but the editor
 loads fonts by family from its cache / CDN and the product never calls

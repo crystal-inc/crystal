@@ -99,7 +99,7 @@ function figKiwiArchive(chunks: readonly Uint8Array[]): Uint8Array {
   return archive;
 }
 
-export function currentLayoutFigFile(): File {
+export function currentLayoutFigArchive(): Uint8Array {
   const schema = parseSchema(CURRENT_LAYOUT_FIXTURE_SCHEMA);
   // kiwi-schema's text parser limits source-level IDs to 21, although its
   // binary decoder/compiler correctly supports the larger IDs found in Figma.
@@ -204,6 +204,12 @@ export function currentLayoutFigFile(): File {
       })),
     ],
   });
-  const archive = figKiwiArchive([encodeBinarySchema(schema), data]);
-  return new File([new Uint8Array(archive)], 'current-auto-layout.fig');
+  return new Uint8Array(figKiwiArchive([encodeBinarySchema(schema), data]));
+}
+
+export function currentLayoutFigFile(): File {
+  return new File(
+    [new Uint8Array(currentLayoutFigArchive())],
+    'current-auto-layout.fig',
+  );
 }

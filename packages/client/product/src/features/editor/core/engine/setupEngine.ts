@@ -28,8 +28,8 @@ import {
   useCanvasViewportSizeStore,
 } from '../stores/canvasViewportSize';
 import { getCurrentDoc } from './currentDoc';
-import { recognizeDesign } from '@/features/html-import/core/recognizeDesign';
 import { pasteDesign } from '../operations/pasteDesign';
+import { recognizePastedDesign } from '../operations/recognizePastedDesign';
 import { createWorkspaceClipboardTransfer } from '../clipboard/createWorkspaceClipboardTransfer';
 
 /**
@@ -114,7 +114,7 @@ export function createRenderCoreEngine(
       },
       readDesign: (pasted) => {
         const doc = document ?? getCurrentDoc();
-        const design = doc && recognizeDesign(pasted);
+        const design = doc && recognizePastedDesign(pasted);
         if (!design) return null;
         return design.then(
           (found) => found && ((at) => pasteDesign(doc, found, at)),

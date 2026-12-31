@@ -3,7 +3,8 @@ import { WorkspaceTesting } from '@repo/workspace/testing';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import { pasteDesign } from '@/features/editor/core/operations/pasteDesign';
 import { pendingImports } from '@/features/editor/core/operations/landing/pendingImports';
-import { recognizeDesign } from '@/features/html-import/core/recognizeDesign';
+import { recognizePastedDesign } from '@/features/editor/core/operations/recognizePastedDesign';
+import { currentLayoutFigArchive } from '../figma-import/_currentLayoutFigFile';
 
 vi.mock('@repo/ui-kit/feedback/notify', () => ({ notify: vi.fn() }));
 const observed = vi.hoisted(() => vi.fn());
@@ -39,7 +40,7 @@ async function open() {
   const page = doc.getPages()[0]!;
   const gone = new AbortController();
   const paste = async (html: string, plain = '') =>
-    pasteDesign(doc, (await recognizeDesign({ html, plain }))!, {
+    pasteDesign(doc, (await recognizePastedDesign({ html, plain }))!, {
       pageId: page.id,
       center: { x: 500, y: 400 },
       signal: gone.signal,
@@ -95,6 +96,31 @@ it('counts what it left out, and why nothing came', async () => {
   expect(observed.mock.calls.map(([event]) => event)).toEqual([
     { type: 'import.failed', source: 'paper', code: 'invalid-page' },
   ]);
+  await doc.destroy();
+});
+
+it('lands layers from Figma as themselves, as one undo step', async () => {
+  const { doc, graph, paste } = await open();
+  const copied = (archive: Uint8Array) =>
+    `<span data-buffer="<!--(figma)${btoa(String.fromCharCode(...archive))}(/figma)-->"></span>`;
+  const [id, ...others] = await paste(copied(currentLayoutFigArchive()));
+  expect(others).toEqual([]);
+  const frame = graph.getNode(id!)!;
+  expect(frame.name).toBe('Wrapped frame');
+  expect(frame.components.transform).toMatchObject({
+    x: 450,
+    y: 360,
+    width: 100,
+    height: 80,
+  });
+  expect(graph.getChildIds(id!)).toHaveLength(3);
+  expect(notify).not.toHaveBeenCalled();
+  doc.undo.undo();
+  expect(graph.getAllNodes().size).toBe(0);
+
+  expect(await paste(copied(new Uint8Array([1, 2, 3])))).toEqual([]);
+  expect(notify).toHaveBeenCalledTimes(1);
+  expect(graph.getAllNodes().size).toBe(0);
   await doc.destroy();
 });
 
