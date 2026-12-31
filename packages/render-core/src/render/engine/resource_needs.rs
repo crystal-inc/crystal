@@ -595,6 +595,13 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
         let geometry_only = !may_hold_roots
             && state.pool.text_count() == 0
             && state.program_users.nodes().next().is_none();
+        let same_window = needs.key.as_ref().is_some_and(|old| {
+            old.visible == key.visible
+                && old.interest == key.interest
+                && old.factor == key.factor
+                && old.modifier_mode == key.modifier_mode
+                && old.modifiers == key.modifiers
+        });
         if geometry_only {
             needs.query = None;
             needs.edits = None;
@@ -606,13 +613,6 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
             } else {
                 needs.catch_up_query(&state.grid, &state.pool, &state.modifiers, &key)
             };
-            let same_window = needs.key.as_ref().is_some_and(|old| {
-                old.visible == key.visible
-                    && old.interest == key.interest
-                    && old.factor == key.factor
-                    && old.modifier_mode == key.modifier_mode
-                    && old.modifiers == key.modifiers
-            });
             let admitted = |pool: &ShapesPool, id: u32| {
                 pool.get(id).is_some_and(|shape| {
                     shape.text.is_some()
@@ -749,10 +749,23 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
                 && old.modifiers == key.modifiers
                 && old.modifier_mode == key.modifier_mode
         });
-        let same_inputs = !direct_translation
-            && same_raster_inputs
-            && needs.key.as_ref().is_some_and(|old| old.grid == key.grid);
-        if !same_inputs {
+        let same_inputs = !direct_translation && same_raster_inputs;
+        let same_roots =
+            same_inputs && roots == needs.roots && visible_roots == needs.visible_roots;
+        let compatible_grid = needs.key.as_ref().is_some_and(|old| {
+            // Measuring a label can extend its ink into another tile between
+            // slices. Layout jobs can outlive the walk that queued them.
+            // Keep pending work only while the same roots have the same
+            // priority and the grid can account for the intervening changes.
+            old.grid == key.grid
+                || (same_roots
+                    && same_window
+                    && !compositor_only
+                    && (!needs.complete || !needs.text.jobs.is_empty())
+                    && !needs.failed
+                    && state.grid.membership_changes_since(old.grid).is_some())
+        });
+        if !same_inputs || !compatible_grid {
             // What any root discovered may have changed: discover them all.
             needs.text.restart(
                 &state.pool,
@@ -765,7 +778,7 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
             needs.images.clear();
             needs.variants.clear();
             needs.start_walk(roots, visible_roots);
-        } else if roots != needs.roots || visible_roots != needs.visible_roots {
+        } else if !same_roots {
             // Only the camera moved. A root already discovered under these same
             // inputs found exactly what it would find again: keep its images,
             // variants and text, and walk only the roots that are new.

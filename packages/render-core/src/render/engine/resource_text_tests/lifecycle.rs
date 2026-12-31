@@ -641,3 +641,56 @@ fn an_expired_copy_budget_preserves_pixels_and_valid_hits() {
     assert_eq!(state.snapshot_pool.variant_count(), 0);
     assert_eq!(state.sample_pixels(0, 0, 128, 128), before);
 }
+
+#[test]
+fn growing_override_ink_keeps_pending_work_for_the_same_visible_instances() {
+    fn scene() -> RenderState {
+        let mut state = fixture(2);
+        let mut label = state.pool.get(11).unwrap().clone();
+        label.text.as_mut().unwrap().auto_resize = crate::scene::paint_data::AutoResize::AutoBoth;
+        state.pool.upsert(label);
+        replace_value(&mut state, &"A long label ".repeat(12));
+        state
+    }
+
+    for finish_walk in [false, true] {
+        let mut state = scene();
+        let clock = InstantClock::new();
+        resource_text::with_test_discovery_limit(1, || {
+            for _ in 0..512 {
+                resource_needs::prepare_resource_needs(&mut state, &clock, f64::MAX);
+                if state.resource_needs.complete
+                    || (!finish_walk && state.resource_needs.text.jobs.len() == 2)
+                {
+                    break;
+                }
+            }
+            assert_eq!(state.resource_needs.complete, finish_walk);
+            assert_eq!(state.resource_needs.text.jobs.len(), 2);
+
+            // Measuring the first label extends its ink into another tile.
+            let grid = state.grid.membership_revision();
+            resource_text::with_test_layout_limit(1, || {
+                resource_needs::layout_resource_text(&mut state, &clock, f64::MAX);
+            });
+            assert_ne!(state.grid.membership_revision(), grid);
+            assert_eq!(state.resource_needs.text.jobs.len(), 1);
+            resource_needs::prepare_resource_needs(&mut state, &clock, f64::MAX);
+            assert_eq!(state.resource_needs.text.jobs.len(), 1);
+            assert!(state.resource_needs.text.required.contains_key(&20));
+        });
+
+        let mut fresh = scene();
+        for x in [0., -512.] {
+            for view in [&mut state, &mut fresh] {
+                view.set_viewport(x, 0., 1., 128., 128., 1.);
+                settle(view);
+                assert!(all_required_ready(view));
+            }
+            assert_eq!(
+                state.sample_pixels(0, 0, 128, 128),
+                fresh.sample_pixels(0, 0, 128, 128)
+            );
+        }
+    }
+}
