@@ -17,7 +17,7 @@ function subPathToGeom(subPath: SubPath): Geom {
   return [[ring]] as unknown as Geom;
 }
 
-function linearizeSubPath(subPath: SubPath, samplesPerCurve = 16): Ring {
+export function linearizeSubPath(subPath: SubPath, samplesPerCurve = 16): Ring {
   const { vertices, closed } = subPath;
   if (vertices.length === 0) return [];
 
@@ -74,20 +74,18 @@ function sampleSegment(
   }
 }
 
-function resultToSubPaths(result: Polygon[][]): SubPath[] {
+export function resultToSubPaths(result: Polygon[]): SubPath[] {
   const subPaths: SubPath[] = [];
   for (const polygon of result) {
     for (const ring of polygon) {
       if (ring.length < 3) continue;
-      const vertices: PathVertex[] = (ring as unknown as Coord[]).map(
-        ([x, y]) => ({
-          x,
-          y,
-          handleIn: null,
-          handleOut: null,
-          vertexType: 'straight' as const,
-        }),
-      );
+      const vertices: PathVertex[] = ring.map(([x, y]) => ({
+        x,
+        y,
+        handleIn: null,
+        handleOut: null,
+        vertexType: 'straight' as const,
+      }));
       subPaths.push({ vertices, closed: true });
     }
   }
@@ -101,14 +99,14 @@ export function booleanUnion(subPaths: SubPath[]): SubPath[] {
   for (let i = 1; i < geoms.length; i++) {
     result = union(result, geoms[i]!) as unknown as Geom;
   }
-  return resultToSubPaths(result as unknown as Polygon[][]);
+  return resultToSubPaths(result as unknown as Polygon[]);
 }
 
 export function booleanSubtract(base: SubPath, clip: SubPath): SubPath[] {
   const baseGeom = subPathToGeom(base);
   const clipGeom = subPathToGeom(clip);
   const result = difference(baseGeom, clipGeom);
-  return resultToSubPaths(result as unknown as Polygon[][]);
+  return resultToSubPaths(result as unknown as Polygon[]);
 }
 
 export function booleanIntersect(subPaths: SubPath[]): SubPath[] {
@@ -118,7 +116,7 @@ export function booleanIntersect(subPaths: SubPath[]): SubPath[] {
   for (let i = 1; i < geoms.length; i++) {
     result = intersection(result, geoms[i]!) as unknown as Geom;
   }
-  return resultToSubPaths(result as unknown as Polygon[][]);
+  return resultToSubPaths(result as unknown as Polygon[]);
 }
 
 export function booleanExclude(subPaths: SubPath[]): SubPath[] {
@@ -128,5 +126,5 @@ export function booleanExclude(subPaths: SubPath[]): SubPath[] {
   for (let i = 1; i < geoms.length; i++) {
     result = xor(result, geoms[i]!) as unknown as Geom;
   }
-  return resultToSubPaths(result as unknown as Polygon[][]);
+  return resultToSubPaths(result as unknown as Polygon[]);
 }

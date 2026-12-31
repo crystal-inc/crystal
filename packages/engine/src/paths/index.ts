@@ -14,6 +14,7 @@ export {
   booleanIntersect,
   booleanExclude,
 } from './boolean';
+export { combineShapes } from './combineShapes';
 export {
   computeVertexBounds,
   computeSubPathsBounds,
