@@ -1535,6 +1535,8 @@ export class DeltaSerializerV2 {
         structure.reparents === 0 &&
         structure.hidden === 0 &&
         structure.reorders === 0;
+      // Asked for every dragged root: one scan answers until an install.
+      let foreignRoots: boolean | undefined;
       const result = serializeOverlayIncremental({
         encodeContext: this.encodeCtx(),
         localScene: this.localScene,
@@ -1550,9 +1552,12 @@ export class DeltaSerializerV2 {
         ...(this.overlayPrevCarriable && this.overlayPrev.size > 0
           ? { overlayChanged: effectiveChanged }
           : {}),
-        installForeignSource: (node, records) =>
-          this.emitForeignDependency(node, records),
-        hasForeignRoots: () => this.hasLiveForeignRoots(),
+        installForeignSource: (node, records) => {
+          const before = records.length;
+          this.emitForeignDependency(node, records);
+          if (records.length !== before) foreignRoots = undefined;
+        },
+        hasForeignRoots: () => (foreignRoots ??= this.hasLiveForeignRoots()),
         ...(this.stagedArrivals
           ? {
               stagedSlice,

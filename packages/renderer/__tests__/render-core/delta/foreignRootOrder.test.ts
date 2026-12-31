@@ -9,6 +9,7 @@ import { ComponentRegistry as ActualRootRegistry } from '@repo/workspace';
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
 import * as RootMembershipWire from '../../../src/render-core/delta/deltaWireRegistry';
 import { DecodedPoolV2, applyDeltaV2ToPool } from './_deltaDecodeV2';
+import { drainNodeChanges } from '../../_nodeChanges';
 function foreignRootReceiverFixture(count = 1, withLeaf = true) {
   const components = new ActualRootRegistry();
   const consumer = createStandaloneSceneGraph();
@@ -435,6 +436,73 @@ describe('foreign roots and overlay ghost identity', () => {
       f.local.forOwner('ghost-first').clear();
       f.apply(f.serializer.serializeIncremental(new Set()));
       expect(f.serializer.internedId(first.id)).toBeUndefined();
+      f.assertRoots();
+    } finally {
+      f.destroy();
+    }
+  });
+});
+
+describe('foreign roots while root layers are dragged', () => {
+  function addRoots(f: ReturnType<typeof foreignRootReceiverFixture>) {
+    return Array.from({ length: 12 }, (_, i) => {
+      const node = createTestNode('rect');
+      node.id = 'dragged-' + i;
+      f.consumer.addNode(node);
+      return node.id;
+    });
+  }
+
+  function dragFrame(
+    f: ReturnType<typeof foreignRootReceiverFixture>,
+    ids: readonly string[],
+    x: number,
+  ) {
+    const preview = f.local.forOwner('drag');
+    for (const id of ids) preview.replaceOverride(id, { transform: { x } });
+    const changes = drainNodeChanges(f.consumer);
+    f.apply(
+      f.serializer.serializeIncremental(changes.nodes, {
+        ...changes,
+        tokens: false,
+      }),
+    );
+    for (const id of ids)
+      expect(f.pool.get(f.serializer.internedId(id)!)?.x).toBe(x);
+  }
+
+  it('looks for a live definition once per frame, not once per root', () => {
+    const f = foreignRootReceiverFixture(3);
+    const ids = addRoots(f);
+    f.apply(f.serializer.serializeBulk());
+    for (const { pageId } of f.families) f.components.removePage(pageId);
+    f.apply(f.serializer.serializeIncremental(new Set()));
+    dragFrame(f, ids, 10);
+    const scan = vi.spyOn(
+      f.serializer as unknown as { hasLiveForeignRoots(): boolean },
+      'hasLiveForeignRoots',
+    );
+    try {
+      dragFrame(f, ids, 20);
+      expect(scan).toHaveBeenCalledTimes(1);
+    } finally {
+      scan.mockRestore();
+      f.destroy();
+    }
+  });
+
+  it('keeps a definition first installed by an instance revealed in the same frame', () => {
+    const f = foreignRootReceiverFixture();
+    const ids = addRoots(f);
+    const { instance, set } = f.families[0]!;
+    try {
+      f.local.forOwner('hide').setHidden(instance.id, true);
+      f.apply(f.serializer.serializeBulk());
+      dragFrame(f, ids, 10);
+      expect(f.serializer.internedId(set.id)).toBeUndefined();
+      f.local.forOwner('hide').clear();
+      dragFrame(f, ids, 20);
+      expect(f.serializer.internedId(set.id)).toBeDefined();
       f.assertRoots();
     } finally {
       f.destroy();
