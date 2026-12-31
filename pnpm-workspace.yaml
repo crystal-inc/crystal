@@ -141,6 +141,14 @@ overrides:
   "cheerio>parse5": ^8.1.1
   "cheerio>parse5-htmlparser2-tree-adapter": ^8.0.2
   "cheerio>parse5-parser-stream": ^8.1.1
+  # The landing's Cloudflare tools pin ws 8.23.1, which a client can crash or stall
+  # (fixed in 8.23.4). Drop these once both ask for 8.23.4 or newer.
+  "@cloudflare/vite-plugin>ws": ^8.23.4
+  "miniflare>ws": ^8.23.4
+  # The e2e runner (WebdriverIO 10.2, Mocha 12) asks for glob 13 and 14, which get no
+  # fix for their ignore-pattern alerts. Drop these once both ask for glob 15.
+  "@wdio/config>glob": ^15.0.14
+  "mocha>glob": ^15.0.14
   "@types/react": "catalog:react-19"
   "@types/react-dom": "catalog:react-19"
 
