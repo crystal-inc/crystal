@@ -334,13 +334,12 @@ impl RenderState {
             // Full reset: new id space, new scene; rebuild the grid wholesale
             // and drop any Partial continuation (it was scheduled against the
             // previous scene's dirty set).
-            // The text-layout cache (B.1): a BULK is a new id space,
-            // so every cached paragraph is stale. The pre-pass would prune
-            // these anyway (the pool's text versions reset), but clearing here
-            // is the explicit new-scene reset.
             *self.variant_bounds.get_mut() = Default::default();
+            // A BULK starts a new id space. Resetting resource_needs also
+            // drops the consumers used to prune old override layouts.
             self.text_layout.clear();
             self.retained_text_layout.clear();
+            self.text_override_layout.clear();
             // A new id space: every cached fact describes a subtree that no
             // longer exists under that id.
             self.variant_facts.clear();
