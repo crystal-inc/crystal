@@ -61,11 +61,7 @@ mkdir -p "$(dirname "$app_icon_dark_source")"
 ditto "$app_icon_source" "$app_icon_dark_source"
 
 app_icon_dark_json="$app_icon_dark_source/icon.json"
-app_icon_dark_background=$(plutil -extract 'fill-specializations.1.value' json -o - "$app_icon_dark_json")
-app_icon_dark_foreground=$(plutil -extract 'groups.0.layers.0.fill-specializations.1.value' json -o - "$app_icon_dark_json")
-
-plutil -replace 'fill-specializations.0.value' -json "$app_icon_dark_background" "$app_icon_dark_json"
-plutil -replace 'groups.0.layers.0.fill-specializations.0.value' -json "$app_icon_dark_foreground" "$app_icon_dark_json"
+jq -f "$app_icon_script_dir/dark-icon-fills.jq" "$app_icon_source/icon.json" > "$app_icon_dark_json"
 
 compile_icon \
   "$app_icon_dark_source" \
