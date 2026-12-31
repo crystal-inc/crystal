@@ -1,6 +1,6 @@
 //! Keep the dynamically resolved entry points valid through instance teardown.
 
-use std::{ffi::CStr, path::Path};
+use std::{error::Error, ffi::CStr, path::Path};
 
 use ash::{vk, Entry};
 use libloading::Library;
@@ -34,7 +34,8 @@ impl Loader {
         };
         #[cfg(target_os = "linux")]
         let library = unsafe { Library::new(path.unwrap_or(Path::new("libvulkan.so.1"))) };
-        let library = library.map_err(|e| format!("Vulkan loader unavailable: {e}"))?;
+        let library =
+            library.map_err(|e| format!("Vulkan loader unavailable: {}", describe(&e)))?;
 
         let lookup = |symbol: &CStr| unsafe {
             library.get::<vk::PFN_vkGetInstanceProcAddr>(symbol.to_bytes_with_nul())
@@ -45,7 +46,7 @@ impl Loader {
                 Some(_) => lookup(c"vk_icdGetInstanceProcAddr"),
                 None => Err(e),
             })
-            .map_err(|e| format!("Vulkan loader entry point unavailable: {e}"))?;
+            .map_err(|e| format!("Vulkan loader entry point unavailable: {}", describe(&e)))?;
         let entry = unsafe {
             Entry::from_static_fn(ash::StaticFn {
                 get_instance_proc_addr,
@@ -55,5 +56,13 @@ impl Loader {
             entry,
             _library: library,
         })
+    }
+}
+
+/// The system's reason (e.g. which file is missing) is only in the error's source.
+fn describe(error: &libloading::Error) -> String {
+    match error.source() {
+        Some(source) => format!("{error}: {source}"),
+        None => error.to_string(),
     }
 }

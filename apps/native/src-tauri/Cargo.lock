@@ -4058,7 +4058,7 @@ dependencies = [
  "hex",
  "imagesize 0.15.0",
  "krilla",
- "libloading 0.8.9",
+ "libloading 0.9.1",
  "objc2",
  "objc2-core-foundation",
  "objc2-foundation",

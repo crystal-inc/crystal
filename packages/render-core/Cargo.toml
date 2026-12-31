@@ -42,7 +42,7 @@ skia-safe = { version = "0.159", features = ["ganesh", "metal"] }
 
 [target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
 ash = { version = "0.38", optional = true }
-libloading = { version = "0.8", optional = true }
+libloading = { version = "0.9", optional = true }
 ash-window = { version = "0.13", optional = true }
 raw-window-handle = { version = "0.6", optional = true }
 
