@@ -763,6 +763,53 @@
   display: none;
 }
 
+/* A canvas's content (`shared/pan-zoom/canvasSheet`): one sheet, moved and scaled about its
+   centre, that comes apart around a list scrolling on it. */
+[data-canvas-sheet],
+[data-canvas-piece] {
+  transform: translate(var(--canvas-x), var(--canvas-y))
+    scale(var(--canvas-scale));
+}
+[data-canvas-sheet][data-canvas-apart] {
+  transform: none;
+}
+[data-canvas-piece] {
+  transform-origin: calc(-1 * var(--canvas-from-centre-x))
+    calc(-1 * var(--canvas-from-centre-y));
+}
+[data-canvas-list] {
+  position: relative;
+  height: var(--canvas-list-height);
+}
+/* Over what it touches, or WebKit gives the neighbours a layer, drawn at 100%, too. */
+[data-canvas-list-scroll] {
+  position: absolute;
+  z-index: 1;
+  left: calc(
+    var(--canvas-x) + var(--canvas-from-centre-x) * (var(--canvas-scale) - 1)
+  );
+  top: calc(
+    var(--canvas-y) + var(--canvas-from-centre-y) * (var(--canvas-scale) - 1)
+  );
+  width: calc(100% * var(--canvas-scale));
+  height: calc(100% * var(--canvas-scale));
+  overflow-y: auto;
+}
+[data-canvas-list-scroll]::-webkit-scrollbar {
+  width: calc(8px * var(--canvas-scale));
+}
+[data-canvas-list-scroll]::-webkit-scrollbar-thumb {
+  border-width: calc(2px * var(--canvas-scale));
+}
+[data-canvas-list-size] {
+  height: calc(var(--canvas-list-height) * var(--canvas-scale));
+}
+[data-canvas-list-content] {
+  width: var(--canvas-list-width);
+  transform: scale(var(--canvas-scale));
+  transform-origin: 0 0;
+}
+
 .dark {
   color-scheme: dark;
   /* Background */

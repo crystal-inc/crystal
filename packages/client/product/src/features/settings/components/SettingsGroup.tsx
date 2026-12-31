@@ -59,8 +59,29 @@ export function SettingsSubsection({
   );
 }
 
-/** The card a section's rows sit on, with the edge and corners of every card. */
-export function SettingsGroup({ children }: { children: ReactNode }) {
+/**
+ * The card a section's rows sit on, with the edge and corners of every card. On a canvas
+ * (`onCanvas`) the card's paint is an element of its own beside the rows, so the canvas can scale
+ * it without a transform above a list that scrolls inside the card (`shared/pan-zoom/canvasSheet`).
+ */
+export function SettingsGroup({
+  onCanvas = false,
+  children,
+}: {
+  onCanvas?: boolean;
+  children: ReactNode;
+}) {
+  if (onCanvas)
+    return (
+      <div className='relative isolate flex flex-col px-5 py-1'>
+        <div
+          aria-hidden='true'
+          className='absolute inset-0 -z-10 bg-[var(--dashboard-surface)] [box-shadow:var(--app-card-shadow)]'
+          style={{ borderRadius: WORK_SURFACE_CORNER_RADIUS }}
+        />
+        {children}
+      </div>
+    );
   return (
     <div
       className='flex flex-col bg-[var(--dashboard-surface)] px-5 py-1 [box-shadow:var(--app-card-shadow)]'
