@@ -71,7 +71,7 @@ function Step() {
 document.head.append(
   Object.assign(document.createElement('style'), {
     textContent:
-      '.canvas-list{max-height:200px}.canvas-rows{display:flex;flex-direction:column}',
+      '.canvas-list{max-height:var(--room,200px)}.canvas-rows{display:flex;flex-direction:column}',
   }),
 );
 createRoot(document.body.appendChild(document.createElement('div'))).render(

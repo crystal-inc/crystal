@@ -185,3 +185,42 @@ it('shows no scroll bar, down or across, while every row fits', async () => {
     expect(bars, `at ${scale}`).toEqual([0, 0]);
   }
 });
+
+for (const [room, scrolls] of [
+  [175.6, false],
+  [175.4, true],
+] as const)
+  it(`${scrolls ? 'scrolls' : 'does not scroll'} four rows of 176 px in ${room} px, whatever the zoom rounds them to`, async () => {
+    await zoomTo(1);
+    await page.evaluate((px) => {
+      document.documentElement.style.setProperty('--room', `${px}px`);
+      (globalThis as unknown as Fixture).__setRows(4);
+      // What changes a list's room in the app is the window.
+      dispatchEvent(new Event('resize'));
+    }, room);
+    for (const scale of [1, 0.55, 0.73, 1.52, 3.17]) {
+      await zoomTo(scale);
+      const [bar, row] = await list().evaluate((element) => [
+        element.offsetWidth - element.clientWidth,
+        element.querySelector('button')!.getBoundingClientRect().width,
+      ]);
+      expect(bar! > 0, `scroll bar at ${scale}`).toBe(scrolls);
+      expect(row! / scale, `row at ${scale}`).toBeCloseTo(
+        scrolls ? 352 : 360,
+        1,
+      );
+    }
+    if (scrolls) return;
+    // The wheel is the canvas's then.
+    const canvasY = () =>
+      page.evaluate(() =>
+        document
+          .querySelector<HTMLElement>('[data-canvas-sheet]')!
+          .style.getPropertyValue('--canvas-y'),
+      );
+    const before = await canvasY();
+    await page.mouse.move(600, 370);
+    await page.mouse.wheel(0, 1);
+    await expect.poll(canvasY).not.toBe(before);
+    expect(await scrolledTo()).toBe(0);
+  });

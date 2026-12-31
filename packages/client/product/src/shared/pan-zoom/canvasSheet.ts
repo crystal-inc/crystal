@@ -38,20 +38,30 @@ export function bindCanvasSheet(sheet: HTMLElement): () => void {
 
   const currentScale = () =>
     Number(sheet.style.getPropertyValue('--canvas-scale'));
-  /** Keeps the same row at the top of the list at a new scale. */
-  const keepScrolled = () => {
-    const scale = currentScale();
-    if (!scroll || scale === scrolled.scale) return;
-    // Engines take whole px, and WebKit would cut the rest off.
-    scroll.scrollTop = Math.round(scrolled.top * scale);
-    scrolled = { top: scrolled.top, scale, offset: scroll.scrollTop };
-  };
   /** Only an offset other than the one last set says anything new: that one was rounded. */
   const takeScrolled = () => {
     if (!scroll || scroll.scrollTop === scrolled.offset) return;
     const { scale } = scrolled;
     const offset = scroll.scrollTop;
     scrolled = { top: offset / scale, scale, offset };
+  };
+  /** Keeps the same row at the top of the list at a new scale. */
+  const keepScrolled = () => {
+    const scale = currentScale();
+    if (!scroll || scale === scrolled.scale) return;
+    const { style } = scroll;
+    const resize = () => style.setProperty('--canvas-scale', `${scale}`);
+    takeScrolled();
+    const { top } = scrolled;
+    // Larger rows first make room to scroll, and smaller ones only once the list has scrolled:
+    // held back by its end in between, it would lose its place.
+    if (scale > scrolled.scale) resize();
+    // By a distance, not to an offset: WebKit scrolls apart from the page, and an offset taken from
+    // where the page last knew the list would throw a moving one back there.
+    const by = Math.round(top * scale) - scroll.scrollTop;
+    scroll.scrollBy({ top: by, behavior: 'instant' });
+    resize();
+    scrolled = { top, scale, offset: scroll.scrollTop };
   };
 
   /** Lays the rows out in `width` at 100%, and says whether that makes them scroll. */
@@ -66,8 +76,10 @@ export function bindCanvasSheet(sheet: HTMLElement): () => void {
   /** Measures while no piece is transformed. The list itself never is, only its rows. */
   const measure = (list: HTMLElement, box: HTMLElement, rows: HTMLElement) => {
     const { width } = list.getBoundingClientRect();
-    if (layOut(list, rows, width))
-      layOut(list, rows, width - scrollBarWidth(box));
+    // Decided here for every zoom: rounded at some of them, rows that fit can be a px too tall.
+    const scrolls = layOut(list, rows, width);
+    box.toggleAttribute('data-canvas-list-scrolls', scrolls);
+    if (scrolls) layOut(list, rows, width - scrollBarWidth(box));
     const whole = sheet.getBoundingClientRect();
     for (const element of [list, ...pieces]) {
       const { x, y } = element.getBoundingClientRect();
@@ -97,6 +109,7 @@ export function bindCanvasSheet(sheet: HTMLElement): () => void {
       sizes.observe(rows);
       scroll = box;
       scrolled = { top: 0, scale: currentScale(), offset: 0 };
+      box.style.setProperty('--canvas-scale', `${scrolled.scale}`);
     }
     // The scale may have changed along with the content.
     keepScrolled();

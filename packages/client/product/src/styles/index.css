@@ -793,8 +793,10 @@
   );
   width: calc(100% * var(--canvas-scale));
   height: calc(100% * var(--canvas-scale));
-  /* Rows are laid out before it is known whether a bar takes some of their width. */
-  overflow: hidden auto;
+  overflow: hidden;
+}
+[data-canvas-list-scroll][data-canvas-list-scrolls] {
+  overflow-y: scroll;
 }
 /* The bar every list has, scaled with the rows. */
 @supports selector(::-webkit-scrollbar) {
