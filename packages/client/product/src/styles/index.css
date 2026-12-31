@@ -793,10 +793,17 @@
   );
   width: calc(100% * var(--canvas-scale));
   height: calc(100% * var(--canvas-scale));
-  overflow-y: auto;
+  /* Rows are laid out before it is known whether a bar takes some of their width. */
+  overflow: hidden auto;
+}
+/* The bar every list has, scaled with the rows. */
+@supports selector(::-webkit-scrollbar) {
+  [data-canvas-list-scroll] {
+    --canvas-scroll-bar: 8px;
+  }
 }
 [data-canvas-list-scroll]::-webkit-scrollbar {
-  width: calc(8px * var(--canvas-scale));
+  width: calc(var(--canvas-scroll-bar) * var(--canvas-scale));
 }
 [data-canvas-list-scroll]::-webkit-scrollbar-thumb {
   border-width: calc(2px * var(--canvas-scale));

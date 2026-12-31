@@ -165,8 +165,13 @@ for (const card of [false, true])
     }
   });
 
-for (const card of [false, true])
-  it(`measures a step${card ? ' with a card' : ''} again when its content or the window changes while zoomed`, async () => {
+for (const [card, scale] of [
+  [false, 0.55],
+  [false, 1.52],
+  [true, 0.55],
+  [true, 1.52],
+] as const)
+  it(`measures a step${card ? ' with a card' : ''} again when its content or the window changes at ${scale}`, async () => {
     let content: Content = { rows: 10, card };
     const change = async (next: Partial<Content>) => {
       content = { ...content, ...next };
@@ -175,7 +180,7 @@ for (const card of [false, true])
       await expectInPlace(content);
     };
     await show(content);
-    await zoomTo(1.52);
+    await zoomTo(scale);
     await change({ error: true });
     await change({ rows: 2 });
     await change({ rows: 0 });
@@ -241,6 +246,23 @@ it('keeps the row under the pointer there through a pinch, however far the list 
     ).toBeLessThan(0.6);
   }
   expect(scroller().scrollTop).toBe(333);
+});
+
+it('keeps a scroll of 1 px, and no rounding, through later zooms', async () => {
+  await show({ rows: 20 });
+  scroller().scrollTop = 79;
+  await settled();
+  await zoomTo(0.73);
+  await zoomTo(1.52);
+  await zoomTo(1);
+  expect(scroller().scrollTop).toBe(79);
+  // 79 is 57.67 there, so 58, and 57 is 78.08.
+  await zoomTo(0.73);
+  scroller().scrollTop -= 1;
+  await settled();
+  await zoomTo(1.52);
+  await zoomTo(1);
+  expect(scroller().scrollTop).toBe(78);
 });
 
 it('scrolls the list with the wheel and the keyboard while zoomed, not the canvas', async () => {
