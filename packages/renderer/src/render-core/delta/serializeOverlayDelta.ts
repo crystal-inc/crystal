@@ -6,11 +6,7 @@ import {
   type EncodeContext,
   type RecordV2,
 } from './encodeDeltaBuffer';
-import {
-  arraysEqual,
-  preserveReceiverRootOrder,
-  type DeltaWireRegistry,
-} from './deltaWireRegistry';
+import { arraysEqual, preserveReceiverRootOrder } from './deltaWireRegistry';
 import { DeltaArrivals } from './DeltaArrivals';
 import { orderedEffectiveChildEntries } from '../preview/mergeLocalScene';
 
@@ -232,8 +228,16 @@ export interface OverlayContext {
    * forward (no snapshot yet, a rebind), which re-keys the whole overlay.
    */
   overlayChanged?: ReadonlySet<string>;
-  /** Foreign definitions contribute live receiver roots outside this scene. */
-  hasForeignRoots: boolean;
+  /**
+   * Put the component an instance draws on the wire when another page owns it
+   * and the mirror does not hold it yet. Called ahead of every UPSERT.
+   */
+  installForeignSource: (node: BaseNode, records: RecordV2[]) => void;
+  /**
+   * Whether foreign definitions contribute live receiver roots outside this
+   * scene. Asked where it matters: this diff may install the first one.
+   */
+  hasForeignRoots: () => boolean;
   /** Acknowledged prior publication, unchanged source revision and no structural previews. */
   allowRootPositions?: boolean;
   /** Staged nodes to send now, parents first (see `core/arrivalStaging`). */
@@ -329,6 +333,7 @@ export function serializeOverlayIncremental(
     if (node === undefined || registry.isEmitted(id)) continue;
     const parent = localScene.getEffectiveParentId(id) ?? null;
     if (parent !== null && !registry.isEmitted(parent)) continue;
+    ctx.installForeignSource(node, records);
     records.push({ op: OPS.UPSERT, node, parentId: parent });
     arrivals.record(id, parent);
     affectedParents.add(parent);
@@ -353,14 +358,14 @@ export function serializeOverlayIncremental(
     }
     if (
       ctx.allowRootPositions &&
-      !ctx.hasForeignRoots &&
       prev?.position &&
       state.position &&
       prev.parent === null &&
       state.parent === null &&
       prev.key === state.key &&
       registry.isEmitted(id) &&
-      registry.parentOf.get(id) === null
+      registry.parentOf.get(id) === null &&
+      !ctx.hasForeignRoots()
     ) {
       const node = localScene.getEffectiveNode(id);
       if (
@@ -372,15 +377,7 @@ export function serializeOverlayIncremental(
         continue;
       }
     }
-    emitEffectiveUpsert(
-      localScene,
-      registry,
-      id,
-      records,
-      arrivals,
-      affectedParents,
-      departed,
-    );
+    emitEffectiveUpsert(ctx, id, records, arrivals, affectedParents, departed);
   }
 
   // ── 2. Ids that LEFT the overlay-affected set this frame. ──────────────
@@ -395,15 +392,7 @@ export function serializeOverlayIncremental(
       affectedParents.add(node.parentId);
       continue;
     }
-    emitEffectiveUpsert(
-      localScene,
-      registry,
-      id,
-      records,
-      arrivals,
-      affectedParents,
-      departed,
-    );
+    emitEffectiveUpsert(ctx, id, records, arrivals, affectedParents, departed);
   }
 
   // ── 3. Committed-graph dirty-pull (a committed edit landing mid-overlay).
@@ -412,8 +401,7 @@ export function serializeOverlayIncremental(
     if (plan.has(nodeId) || left.has(nodeId)) continue;
     if (ctx.isWithheld?.(nodeId)) continue;
     emitEffectiveUpsert(
-      localScene,
-      registry,
+      ctx,
       nodeId,
       records,
       arrivals,
@@ -434,12 +422,10 @@ export function serializeOverlayIncremental(
 
   for (const parent of affectedParents) {
     reconcileEffectiveChildOrder(
-      localScene,
-      registry,
+      ctx,
       parent,
       arrivals.childrenOf(parent),
       records,
-      ctx.hasForeignRoots,
     );
   }
 
@@ -463,8 +449,7 @@ export function serializeOverlayIncremental(
  * re-emitted (an unhide / reparent-back surfaces only the root).
  */
 function emitEffectiveUpsert(
-  localScene: LocalScene,
-  registry: DeltaWireRegistry,
+  ctx: OverlayContext,
   id: string,
   records: RecordV2[],
   arrivals: DeltaArrivals,
@@ -472,6 +457,8 @@ function emitEffectiveUpsert(
   departed: string[],
 ): void {
   if (arrivals.includes(id)) return;
+  const { localScene } = ctx;
+  const { registry } = ctx.encodeContext;
   const node = localScene.getEffectiveNode(id);
   if (node === undefined) {
     // Hidden (or otherwise gone from the merged view).
@@ -482,6 +469,7 @@ function emitEffectiveUpsert(
   const wasEmitted = registry.isEmitted(id);
   const oldParent = registry.parentOf.get(id) ?? null;
 
+  ctx.installForeignSource(node, records);
   records.push({ op: OPS.UPSERT, node, parentId: parent });
 
   if (!wasEmitted || oldParent !== parent) {
@@ -490,8 +478,7 @@ function emitEffectiveUpsert(
     arrivals.record(id, parent);
     if (!wasEmitted)
       emitUninternedEffectiveDescendants(
-        localScene,
-        registry,
+        ctx,
         id,
         records,
         arrivals,
@@ -512,18 +499,20 @@ function emitEffectiveUpsert(
  * children are honored). The overlay mirror of `emitUninternedDescendants`.
  */
 function emitUninternedEffectiveDescendants(
-  localScene: LocalScene,
-  registry: DeltaWireRegistry,
+  ctx: OverlayContext,
   parentId: string,
   records: RecordV2[],
   arrivals: DeltaArrivals,
   affectedParents: Set<string | null>,
 ): void {
+  const { localScene } = ctx;
+  const { registry } = ctx.encodeContext;
   visitSceneHierarchy(
     orderedEffectiveChildEntries(localScene, parentId),
     (entry, parent) => {
       const effectiveParent = parent?.id ?? parentId;
       if (!registry.isEmitted(entry.id)) {
+        ctx.installForeignSource(entry.node, records);
         records.push({
           op: OPS.UPSERT,
           node: entry.node,
@@ -544,13 +533,13 @@ function emitUninternedEffectiveDescendants(
  * reorder / hide) instead of the committed `getChildIds`.
  */
 function reconcileEffectiveChildOrder(
-  localScene: LocalScene,
-  registry: DeltaWireRegistry,
+  ctx: OverlayContext,
   parent: string | null,
   arrived: readonly string[] | undefined,
   records: RecordV2[],
-  hasForeignRoots: boolean,
 ): void {
+  const { localScene } = ctx;
+  const { registry } = ctx.encodeContext;
   if (parent !== null && !registry.isEmitted(parent)) {
     registry.childOrder.delete(parent);
     return;
@@ -575,7 +564,7 @@ function reconcileEffectiveChildOrder(
   }
 
   const receiverOrder =
-    parent === null && hasForeignRoots
+    parent === null && ctx.hasForeignRoots()
       ? preserveReceiverRootOrder(actual, predicted)
       : actual;
   if (!arraysEqual(receiverOrder, predicted)) {

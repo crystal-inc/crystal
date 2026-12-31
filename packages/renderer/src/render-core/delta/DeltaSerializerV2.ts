@@ -1037,7 +1037,7 @@ export class DeltaSerializerV2 {
   ): void {
     if (
       pageId === this.instanceResolution?.pageId &&
-      this.graph.getNode(node.id) === node
+      this.graph.getNode(node.id) !== undefined
     ) {
       this.installedDependencies
         .get(dependencyKey(source.address.pageId, source.address.nodeId))
@@ -1550,8 +1550,9 @@ export class DeltaSerializerV2 {
         ...(this.overlayPrevCarriable && this.overlayPrev.size > 0
           ? { overlayChanged: effectiveChanged }
           : {}),
-        hasForeignRoots:
-          this.installedDependencies.size > 0 && this.hasLiveForeignRoots(),
+        installForeignSource: (node, records) =>
+          this.emitForeignDependency(node, records),
+        hasForeignRoots: () => this.hasLiveForeignRoots(),
         ...(this.stagedArrivals
           ? {
               stagedSlice,
