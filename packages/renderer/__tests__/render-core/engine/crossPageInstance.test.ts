@@ -182,6 +182,62 @@ describe('an instance of a component on a page never shown', () => {
     await design.destroy();
   });
 
+  it.each([false, true])(
+    'retires the last foreign use on undo (received layout: %s)',
+    async (receivedLayout) => {
+      const design = await openDesign();
+      const { doc, pageId, live } = design;
+      try {
+        await doc.atomic('Component', () => addComponent(doc));
+        if (receivedLayout) {
+          await agentWrites(design, (agent) =>
+            addList(agent, pageId, box('row')),
+          );
+        }
+        expect(live.context().localScene!.isEmpty()).toBe(!receivedLayout);
+        const graph = doc.getPage(pageId)!.sceneGraph;
+        await doc.atomic('Place', () =>
+          graph.addNode(structuredClone(lib.instance), null),
+        );
+        flushFrames(6);
+        expectDrawn(live);
+        const oldRoot = live.serializer().internedId(set)!;
+        await doc.undo.undoAsync();
+        flushFrames(6);
+        expect(graph.getNode(lib.instance.id)).toBeUndefined();
+        expect(live.serializer().internedId(set)).toBeUndefined();
+        expect(live.pool.get(oldRoot)).toBeUndefined();
+        expect(live.context().localScene!.isEmpty()).toBe(!receivedLayout);
+
+        await doc.undo.redoAsync();
+        flushFrames(6);
+        expectDrawn(live);
+        expect(live.serializer().internedId(set)).not.toBe(oldRoot);
+        await doc.undo.undoAsync();
+        flushFrames(6);
+
+        const wakes = live.wakes.length;
+        await doc.atomic('Resize former source', () =>
+          doc
+            .getPage(LIBRARY)!
+            .sceneGraph.updateComponent(leaf, 'transform', { width: 60 }),
+        );
+        flushFrames(6);
+        expect(live.wakes.slice(wakes)).toEqual([]);
+        expect(held(live, set)).toBeUndefined();
+
+        await doc.atomic('Place again', () =>
+          graph.addNode(structuredClone(lib.instance), null),
+        );
+        flushFrames(6);
+        expectDrawn(live);
+        expect(held(live, leaf)?.w).toBe(60);
+      } finally {
+        await design.destroy();
+      }
+    },
+  );
+
   it('is re-derived alone when a component nested in its own changes', async () => {
     const design = await openDesign();
     const { doc, pageId, live } = design;

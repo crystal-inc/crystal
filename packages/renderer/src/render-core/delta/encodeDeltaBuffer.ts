@@ -99,6 +99,12 @@ export interface EncodeContext {
    * mirror may hold now. Absent: every emitted node may.
    */
   admitsReflow?: (nodeId: string) => boolean;
+  /** Observe the exact references the encoded UPSERT leaves in the mirror. */
+  recordVariantUsers?: (
+    id: string,
+    variant: number,
+    sections: NodeSections,
+  ) => void;
 }
 
 /**
@@ -116,7 +122,7 @@ function writeCore(
   sectionMask: number,
   ctx: EncodeContext,
   sourcePageId?: string,
-): void {
+): number {
   const { registry, graph, coreBlendMode } = ctx;
   // C.7: instance kind override. An instance is
   // a `frame`-typed node carrying the `instance` component; on the wire it is
@@ -136,6 +142,7 @@ function writeCore(
     true,
   );
   view.setUint8(off + CORE_OFFSETS.kind, kind);
+  let variant = 0;
   if (instance !== undefined) {
     const blocked = ctx.instanceResolution?.blockedInstanceIds?.has(node.id);
     const dependency =
@@ -146,15 +153,13 @@ function writeCore(
             node,
           )
         : undefined;
-    view.setUint32(
-      off + CORE_OFFSETS._reserved,
+    variant =
       ctx.instanceResolution === undefined
         ? variantRef(graph, registry, instance.variantId)
         : dependency === undefined
           ? 0
-          : variantRef(dependency.source.scene, registry, instance.variantId),
-      true,
-    );
+          : variantRef(dependency.source.scene, registry, instance.variantId);
+    view.setUint32(off + CORE_OFFSETS._reserved, variant, true);
   }
 
   let flags = 0;
@@ -190,6 +195,7 @@ function writeCore(
     true,
   );
   view.setUint16(off + CORE_OFFSETS.sectionMask, sectionMask, true);
+  return variant;
 }
 
 /**
@@ -394,7 +400,7 @@ function encodeMeasuredRecords(
     const bodyOff = off + RECORD_TAG_V2_SIZE;
 
     if (plan.record.op === OPS.UPSERT && plan.sections !== undefined) {
-      writeCore(
+      const variant = writeCore(
         view,
         bodyOff,
         plan.record.node,
@@ -404,6 +410,7 @@ function encodeMeasuredRecords(
         plan.record.sourcePageId,
       );
       const sections = plan.sections;
+      ctx.recordVariantUsers?.(plan.record.node.id, variant, sections);
       const end = ctx.registry.recordNodeResources(plan.record.node.id, () =>
         encodeNodeSections(
           view,
@@ -468,4 +475,26 @@ function encodeMeasuredRecords(
     );
   }
   return buf;
+}
+
+/** Definitions are retired only after the new instance records establish
+ * which variants the receiver still draws. Append their REMOVE records last. */
+export function appendDefinitionRemovals(
+  delta: ArrayBuffer,
+  removals: readonly number[],
+): ArrayBuffer {
+  const stride = RECORD_TAG_V2_SIZE + REMOVE_SIZE;
+  const buffer = new ArrayBuffer(delta.byteLength + stride * removals.length);
+  new Uint8Array(buffer).set(new Uint8Array(delta));
+  const view = new DataView(buffer);
+  const count = view.getUint32(HEADER_OFFSETS.count, true);
+  view.setUint32(HEADER_OFFSETS.count, count + removals.length, true);
+  let offset = delta.byteLength;
+  for (const id of removals) {
+    view.setUint8(offset, OPS.REMOVE);
+    view.setUint32(offset + 4, REMOVE_SIZE, true);
+    view.setUint32(offset + RECORD_TAG_V2_SIZE, id, true);
+    offset += stride;
+  }
+  return buffer;
 }

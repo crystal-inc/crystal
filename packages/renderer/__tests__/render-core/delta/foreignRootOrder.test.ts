@@ -10,6 +10,10 @@ import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerialize
 import * as RootMembershipWire from '../../../src/render-core/delta/deltaWireRegistry';
 import { DecodedPoolV2, applyDeltaV2ToPool } from './_deltaDecodeV2';
 import { drainNodeChanges } from '../../_nodeChanges';
+import {
+  HEADER_SIZE,
+  OPS,
+} from '../../../src/render-core/generated/deltaLayoutV2';
 function foreignRootReceiverFixture(count = 1, withLeaf = true) {
   const components = new ActualRootRegistry();
   const consumer = createStandaloneSceneGraph();
@@ -212,6 +216,79 @@ describe('foreign wire root membership receiver regressions', () => {
     }
   });
 
+  it('keeps a nested definition until the last foreign path to it is removed', () => {
+    const f = foreignRootReceiverFixture(2);
+    try {
+      const [outer, inner] = f.families;
+      const nested = { ...inner!.instance, id: 'foreign-nested' };
+      outer!.source.addNode(nested, outer!.variant.id);
+      f.apply(f.serializer.serializeBulk());
+      f.consumer.removeNode(inner!.instance.id);
+      f.apply(f.serializer.serializeIncremental());
+      const oldRoot = f.serializer.internedId(inner!.set.id)!;
+      expect(f.pool.get(oldRoot)).toBeDefined();
+
+      outer!.source.removeNode(nested.id);
+      f.apply(f.serializer.serializeIncremental());
+      expect(f.pool.get(oldRoot)).toBeUndefined();
+      expect(f.serializer.internedId(inner!.set.id)).toBeUndefined();
+      f.assertRoots();
+
+      outer!.source.addNode(nested, outer!.variant.id);
+      f.apply(f.serializer.serializeIncremental());
+      expect(
+        f.pool.get(f.serializer.internedId(nested.id)!)?.instanceVariant,
+      ).toBe(f.serializer.internedId(inner!.variant.id));
+      expect(f.serializer.internedId(inner!.set.id)).not.toBe(oldRoot);
+      f.assertRoots();
+    } finally {
+      f.destroy();
+    }
+  });
+
+  it('keeps a definition referenced by a live instance swap', () => {
+    const f = foreignRootReceiverFixture(3);
+    try {
+      const [outer, fallback, target] = f.families;
+      const nested = createInstanceNode({
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        componentSetId: fallback!.set.id,
+        variantId: fallback!.variant.id,
+      });
+      nested.components.componentPropertyRefs = { mainComponent: 'swap' };
+      outer!.source.updateComponent(outer!.set.id, 'componentPropertyDefs', {
+        definitions: [
+          {
+            id: 'swap',
+            name: 'Swap',
+            type: 'instanceSwap',
+            defaultValue: target!.set.id,
+          },
+        ],
+      });
+      outer!.source.addNode(nested, outer!.variant.id);
+      f.consumer.removeNode(target!.instance.id);
+      f.apply(f.serializer.serializeBulk());
+      f.consumer.addNode(target!.instance);
+      f.apply(f.serializer.serializeIncremental());
+      const root = f.serializer.internedId(target!.set.id)!;
+      f.consumer.removeNode(target!.instance.id);
+      f.apply(f.serializer.serializeIncremental());
+      expect(f.pool.get(root)).toBeDefined();
+      target!.source.updateComponent(target!.leaf.id, 'transform', {
+        width: 72,
+      });
+      f.apply(f.serializer.serializeIncremental());
+      expect(f.pool.get(f.serializer.internedId(target!.leaf.id)!)?.w).toBe(72);
+      f.consumer.removeNode(outer!.instance.id);
+      f.apply(f.serializer.serializeIncremental());
+      expect(f.pool.get(root)).toBeUndefined();
+      f.assertRoots();
+    } finally {
+      f.destroy();
+    }
+  });
+
   it('retires a removed definition and applies explicit instance rebinding to a colliding source', () => {
     const f = foreignRootReceiverFixture();
     const collision = createStandaloneSceneGraph();
@@ -401,6 +478,66 @@ describe('foreign root membership boundary controls', () => {
 });
 
 describe('foreign roots and overlay ghost identity', () => {
+  it('keeps a shared definition through overlapping direct and preview uses', () => {
+    const f = foreignRootReceiverFixture();
+    try {
+      const { instance, set, variant, source, leaf } = f.families[0]!;
+      f.apply(f.serializer.serializeBulk());
+      const preview = f.local.forOwner('ghost');
+      preview.addGhost({ ...instance, id: 'foreign-ghost' }, null, 'zzz');
+      f.apply(f.serializer.serializeIncremental());
+      f.consumer.removeNode(instance.id);
+      f.apply(f.serializer.serializeIncremental());
+      expect(
+        f.pool.get(f.serializer.internedId('foreign-ghost')!)?.instanceVariant,
+      ).toBe(f.serializer.internedId(variant.id));
+      source.updateComponent(leaf.id, 'transform', { width: 73 });
+      f.apply(f.serializer.serializeIncremental());
+      expect(f.pool.get(f.serializer.internedId(leaf.id)!)?.w).toBe(73);
+
+      const root = f.serializer.internedId(set.id)!;
+      preview.clear();
+      f.apply(f.serializer.serializeIncremental());
+      expect(f.pool.get(root)).toBeUndefined();
+      f.wake.mockClear();
+      source.updateComponent(leaf.id, 'transform', { width: 82 });
+      expect(f.wake).not.toHaveBeenCalled();
+    } finally {
+      f.destroy();
+    }
+  });
+
+  it('retires the abandoned target of a cancelled same-id retarget', () => {
+    const f = foreignRootReceiverFixture(2);
+    try {
+      const [original, target] = f.families;
+      f.consumer.removeNode(target!.instance.id);
+      f.apply(f.serializer.serializeBulk());
+      const preview = f.local.forOwner('retarget');
+      preview.overrideNode(original!.instance.id, {
+        instance: {
+          componentSetId: target!.set.id,
+          variantId: target!.variant.id,
+        },
+      });
+      f.apply(f.serializer.serializeIncremental());
+      const targetRoot = f.serializer.internedId(target!.set.id)!;
+      expect(f.pool.get(targetRoot)).toBeDefined();
+      preview.clear();
+      f.apply(f.serializer.serializeIncremental());
+      expect(f.pool.get(targetRoot)).toBeUndefined();
+      expect(
+        f.pool.get(f.serializer.internedId(original!.instance.id)!)
+          ?.instanceVariant,
+      ).toBe(f.serializer.internedId(original!.variant.id));
+      expect(
+        f.pool.get(f.serializer.internedId(original!.set.id)!),
+      ).toBeDefined();
+    } finally {
+      f.destroy();
+    }
+  });
+
   it('keeps one live root per ghost ID across overlapping owners and restoration', () => {
     const f = foreignRootReceiverFixture(2);
     try {
@@ -461,7 +598,7 @@ describe('foreign roots while root layers are dragged', () => {
     const preview = f.local.forOwner('drag');
     for (const id of ids) preview.replaceOverride(id, { transform: { x } });
     const changes = drainNodeChanges(f.consumer);
-    f.apply(
+    const delta = f.apply(
       f.serializer.serializeIncremental(changes.nodes, {
         ...changes,
         tokens: false,
@@ -469,7 +606,26 @@ describe('foreign roots while root layers are dragged', () => {
     );
     for (const id of ids)
       expect(f.pool.get(f.serializer.internedId(id)!)?.x).toBe(x);
+    return delta;
   }
+
+  it('sends position-only updates again after the last foreign use leaves', () => {
+    const f = foreignRootReceiverFixture();
+    try {
+      const ids = addRoots(f);
+      f.apply(f.serializer.serializeBulk());
+      const root = f.serializer.internedId(f.families[0]!.set.id)!;
+      dragFrame(f, ids, 10);
+      f.consumer.removeNode(f.families[0]!.instance.id);
+      dragFrame(f, ids, 20);
+      const delta = dragFrame(f, ids, 30);
+      expect(new DataView(delta).getUint8(HEADER_SIZE)).toBe(OPS.POSITION);
+      expect(f.pool.get(root)).toBeUndefined();
+      f.assertRoots();
+    } finally {
+      f.destroy();
+    }
+  });
 
   it('looks for a live definition once per frame, not once per root', () => {
     const f = foreignRootReceiverFixture(3);
