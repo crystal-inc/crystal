@@ -196,6 +196,11 @@ the installers of the current stable release. It recommends the installer for th
 visitor's chip and keeps the other under **Other version**. The Dock's icons
 in `public/download/dock/` are each app's own icon as macOS renders it.
 
+The release comes from the update manifest (`latest.json`) of the latest stable
+release (`src/server/downloads/current-stable-release.ts`), never from the
+GitHub API, whose anonymous limit a Worker shares with others. When the lookup
+fails, the page offers the pinned `FALLBACK_RELEASE`.
+
 ## Toolkit
 
 The toolkit section (`src/components/toolkit-tiles.tsx`) shows what Crystal

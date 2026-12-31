@@ -89,6 +89,28 @@ describe('WorkspaceDoc on the compact store', () => {
     await doc.destroy();
   });
 
+  it('restores a node where it was after another with its id passed through a removed frame', async () => {
+    const doc = await WorkspaceTesting.openCompact({ workspaceId: 'c3b' });
+    const graph = doc.getPages()[0]!.sceneGraph;
+    await doc.atomic('Add', () => {
+      for (const id of ['f', 'g']) graph.addNode(node('frame', id));
+      graph.addNode(rect('a'));
+    });
+    await doc.atomic('Replace', () => {
+      graph.removeNode('a');
+      graph.addNode(rect('a'), 'f');
+      graph.moveNode('a', 'g');
+      graph.removeNode('f');
+    });
+    await doc.undo.undoAsync();
+    expect(graph.getNode('f')).toBeDefined();
+    expect(graph.getNode('a')?.parentId).toBeNull();
+    await doc.undo.redoAsync();
+    expect(graph.getNode('f')).toBeUndefined();
+    expect(graph.getNode('a')?.parentId).toBe('g');
+    await doc.destroy();
+  });
+
   it('page CRUD, groups, duplicate and cross-page moves', async () => {
     const doc = await WorkspaceTesting.openCompact({ workspaceId: 'c4' });
     const first = doc.getPages()[0]!;

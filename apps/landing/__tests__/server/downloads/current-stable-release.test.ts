@@ -6,18 +6,22 @@ import {
 
 const fallback = FALLBACK_RELEASE;
 
-const base =
-  'https://github.com/crystal-inc/crystal-releases/releases/download/stable-42543014888';
-const blob = (arch: string) => ({
-  name: `Crystal_1.0.1_darwin-${arch}.dmg`,
-  state: 'uploaded',
-  browser_download_url: `${base}/Crystal_1.0.1_darwin-${arch}.dmg`,
+const downloads =
+  'https://github.com/crystal-inc/crystal-releases/releases/download';
+const base = `${downloads}/stable-42543014888`;
+const update = (arch: string, version = '1.0.1', from = base) => ({
+  url: `${from}/Crystal_${version}_darwin-${arch}.app.tar.gz`,
+  signature: 'signature',
+  sha256: 'hash',
+  size: 1,
 });
-const stable = {
-  tag_name: 'stable-42543014888',
-  draft: false,
-  prerelease: false,
-  assets: [blob('aarch64'), blob('x86_64')],
+const manifest = {
+  schemaVersion: 1,
+  version: '1.0.1',
+  platforms: {
+    'darwin-aarch64': update('aarch64'),
+    'darwin-x86_64': update('x86_64'),
+  },
 };
 
 beforeEach(() => {
@@ -30,23 +34,39 @@ afterEach(() => {
 });
 
 describe('currentStableRelease', () => {
+  it('offers both installers of the release the update manifest names', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(manifest)));
+
+    expect(await currentStableRelease()).toEqual({
+      version: '1.0.1',
+      appleSilicon: `${base}/Crystal_1.0.1_darwin-aarch64.dmg`,
+      intel: `${base}/Crystal_1.0.1_darwin-x86_64.dmg`,
+    });
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it('never asks the GitHub API, whose limit the Worker shares with others', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json(manifest));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await currentStableRelease();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(new URL(fetchMock.mock.calls[0]![0]).host).toBe('github.com');
+  });
+
   it.each([403, 404, 429, 500])(
     'returns pinned installers and logs HTTP %s with GitHub diagnostics',
     async (status) => {
       vi.stubGlobal(
         'fetch',
         vi.fn().mockResolvedValue(
-          Response.json(
-            { message: 'API rate limit exceeded' },
-            {
-              status,
-              headers: {
-                'x-github-request-id': 'github-request',
-                'x-ratelimit-remaining': '0',
-                'x-ratelimit-reset': '1794680840',
-              },
+          new Response('Too many requests', {
+            status,
+            headers: {
+              'x-github-request-id': 'github-request',
+              'retry-after': '60',
             },
-          ),
+          }),
         ),
       );
 
@@ -57,8 +77,7 @@ describe('currentStableRelease', () => {
         fallbackVersion: fallback.version,
         status,
         githubRequestId: 'github-request',
-        rateLimitRemaining: '0',
-        rateLimitReset: '1794680840',
+        retryAfter: '60',
       });
     },
   );
@@ -93,38 +112,42 @@ describe('currentStableRelease', () => {
     );
   });
 
-  it('rejects incompatible installer pairs and unverified release metadata', async () => {
+  it('rejects a manifest that does not name one stable release for both chips', async () => {
+    const withIntel = (intel: unknown) => ({
+      ...manifest,
+      platforms: { ...manifest.platforms, 'darwin-x86_64': intel },
+    });
     const releases = [
-      ['missing Intel asset', { ...stable, assets: [blob('aarch64')] }],
-      ['nightly release', { ...stable, tag_name: 'nightly-42543014888' }],
-      ['prerelease', { ...stable, prerelease: true }],
+      ['missing Intel build', withIntel(undefined)],
       [
-        'unverified URL',
+        'nightly release',
         {
-          ...stable,
-          assets: [
-            blob('aarch64'),
-            {
-              ...blob('x86_64'),
-              browser_download_url: 'https://example.com/file.dmg',
-            },
-          ],
+          ...manifest,
+          platforms: {
+            'darwin-aarch64': update(
+              'aarch64',
+              '1.0.1',
+              `${downloads}/nightly-1`,
+            ),
+            'darwin-x86_64': update(
+              'x86_64',
+              '1.0.1',
+              `${downloads}/nightly-1`,
+            ),
+          },
         },
       ],
       [
-        'mismatched version',
-        {
-          ...stable,
-          assets: [
-            blob('aarch64'),
-            {
-              ...blob('x86_64'),
-              name: 'Crystal_1.0.2_darwin-x86_64.dmg',
-              browser_download_url: `${base}/Crystal_1.0.2_darwin-x86_64.dmg`,
-            },
-          ],
-        },
+        'another host',
+        withIntel(update('x86_64', '1.0.1', 'https://example.com')),
       ],
+      [
+        'another release',
+        withIntel(update('x86_64', '1.0.1', `${downloads}/stable-1`)),
+      ],
+      ['another version', withIntel(update('x86_64', '1.0.2'))],
+      ['another chip', withIntel(update('aarch64'))],
+      ['a version that is not one', { ...manifest, version: '../1.0.1' }],
     ] as const;
     for (const [label, invalid] of releases) {
       const fetchMock = vi.fn().mockResolvedValue(Response.json(invalid));
@@ -134,7 +157,7 @@ describe('currentStableRelease', () => {
     }
   });
 
-  it('logs rejected release metadata without including the response payload', async () => {
+  it('logs a rejected manifest without including the response payload', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue(Response.json({ private: 'do not log this' })),
@@ -147,8 +170,7 @@ describe('currentStableRelease', () => {
       fallbackVersion: fallback.version,
       status: 200,
       githubRequestId: null,
-      rateLimitRemaining: null,
-      rateLimitReset: null,
+      retryAfter: null,
     });
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain(
       'do not log this',
