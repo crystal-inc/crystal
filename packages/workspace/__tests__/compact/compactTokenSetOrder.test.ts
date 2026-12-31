@@ -15,7 +15,7 @@ import { importTokenStore } from '../../src/operations/tokens';
 import { WorkspaceTesting } from '../../src/testing';
 
 const TOKEN = parseTokenId('t1');
-const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 function token(
   setId: string,
@@ -45,13 +45,19 @@ describe('token sets against a validating server', () => {
     const workspaceId = 'token-set-order';
     const seed = await WorkspaceTesting.openCompact({ workspaceId });
     open.push(seed);
-    await flush();
+    await settle();
     const snapshot = encodeSnapshot(seed.compactDocument!.committed, {
       clocks: true,
     });
     const server = new CompactLoopbackServer({
       state: decodeSnapshot(snapshot),
+      autoFlush: false,
     });
+    const flush = async () => {
+      await settle();
+      server.flush();
+      await settle();
+    };
     const connect = async () => {
       const doc = await WorkspaceTesting.openCompact({
         workspaceId,
@@ -117,6 +123,7 @@ describe('token sets against a validating server', () => {
       doc,
       peer,
       server,
+      flush,
       contents,
       act,
       put,
@@ -283,29 +290,29 @@ describe('token sets against a validating server', () => {
     t.expectState(['A', 'B'], 'A');
   });
 
-  it.each(['replace', 'append'] as const)(
-    'brings back a token hidden under a set a peer removed (%s)',
-    async (mode) => {
-      const t = await setup();
-      await t.act(t.drop);
-      await t.act(t.add('C'));
-      await t.peer.atomic('Edit', () =>
-        t.peer.tokenStore.setToken('C', TOKEN, token('C', 'hidden')),
-      );
-      await flush();
-      // Undo removes C, not the token the peer put there.
-      await t.undo();
-      expect(t.doc.tokenStore.getToken(TOKEN)).toBeUndefined();
-      expect(t.server.state!.get('token', TOKEN, SYS_TOMBSTONE)).not.toBe(true);
-      if (mode === 'append') await t.act(t.remove('A'), t.remove('B'));
-      await t.load(mode);
-      t.expectState(['A', 'B'], 'A');
-      await t.undo();
-      t.expectState(mode === 'append' ? [] : ['A', 'B'], undefined);
-      await t.redo();
-      t.expectState(['A', 'B'], 'A');
-    },
-  );
+  it('keeps a token a peer restored and edited when a refused import is undone', async () => {
+    const t = await setup();
+    const { tokenStore } = t.peer;
+    await t.act(t.drop, t.add('C'));
+    // Both are accepted, which leaves the token hidden under the deleted C.
+    await t.doc.atomic('Edit', t.put('C', 'original'));
+    await t.peer.atomic('Edit', () => tokenStore.removeSet('C'));
+    await t.flush();
+    await t.act(() => t.doc.tokenStore.updateSet('B', { name: 'Renamed' }));
+    // The import meets a Set the peer has just deleted.
+    await t.peer.atomic('Edit', () => tokenStore.removeSet('A'));
+    await t.load('replace');
+    expect(t.server.rejections).toHaveLength(1);
+    await t.peer.undo.undo();
+    await t.peer.undo.undo();
+    await t.peer.atomic('Edit', () =>
+      tokenStore.setToken('C', TOKEN, token('C', 'new edits')),
+    );
+    await t.flush();
+    await t.undo();
+    for (const doc of [t.doc, t.peer])
+      expect(doc.tokenStore.getToken(TOKEN)?.description).toBe('new edits');
+  });
 
   it('undoes and redoes ungrouping pages', async () => {
     const t = await setup();
@@ -313,7 +320,7 @@ describe('token sets against a validating server', () => {
       t.doc.getPages()[0]!.id,
       t.doc.addPage('Two'),
     ]);
-    await flush();
+    await t.flush();
     const expectGroups = (id: string | null) => {
       expect(t.server.rejections).toEqual([]);
       for (const doc of [t.doc, t.peer])

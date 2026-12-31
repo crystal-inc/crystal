@@ -24,7 +24,6 @@ import {
   OWNER_RULES,
   ownerOf,
   SYS_TOMBSTONE,
-  TOKEN_SET_ID,
   type EntityKind,
   type EntityRef,
   type JsonValue,
@@ -185,19 +184,6 @@ export function compactHistorySteps(
   const removals: HistoryStep[] = [];
   const done = new Set<string>();
   const sameIncarnation = new Map<string, boolean>();
-  // A token a peer left under a deleted Set was hidden: once replaced or
-  // removed it cannot go back there.
-  const restorable = (entry: EntityChange): boolean => {
-    if (!entry.liveBefore || entry.kind !== 'token') return entry.liveBefore;
-    const setId = entry.keys.has(TOKEN_SET_ID)
-      ? entry.keys.get(TOKEN_SET_ID)
-      : store.get('token', entry.id, TOKEN_SET_ID);
-    if (typeof setId !== 'string') return true;
-    return (
-      change.entities.get(entityKey('tokenSet', setId))?.liveBefore ??
-      (store.isLive('tokenSet', setId) || !store.exists('tokenSet', setId))
-    );
-  };
   const lifecycleOf = (entry: EntityChange): void => {
     const key = entityKey(entry.kind, entry.id);
     if (done.has(key)) return;
@@ -207,16 +193,14 @@ export function compactHistorySteps(
     const same =
       entry.liveBefore && live && incarnation === entry.incarnationBefore;
     sameIncarnation.set(key, same);
-    if (same) return;
-    const liveBefore = restorable(entry);
-    if (!liveBefore && !live) return;
+    if (same || (!entry.liveBefore && !live)) return;
     // A removal happened after everything else the change wrote into the
     // entity, so its step comes last: undo restores it first, then reverts
     // the rest (a body edit made just before the node went).
-    (liveBefore && !live ? removals : steps).push({
+    (entry.liveBefore && !live ? removals : steps).push({
       kind: 'lifecycle',
       entity: [entry.kind, entry.id],
-      before: liveBefore
+      before: entry.liveBefore
         ? asInstance({
             kind: entry.kind,
             id: entry.id,
@@ -426,16 +410,20 @@ export class CompactHistoryTarget implements HistoryTarget {
       return;
     }
     if (restored) this.writeRestored(kind, id, restored, writes);
-    for (const [key, value] of writes) store.set(kind, id, key, value);
+    else for (const [key, value] of writes) store.set(kind, id, key, value);
   }
 
   private writeRestored(
     kind: EntityKind,
     id: string,
-    { incarnation, props }: NonNullable<StagedEntity['restored']>,
+    restored: NonNullable<StagedEntity['restored']>,
     writes: StagedEntity['writes'],
   ): void {
     const { store } = this;
+    const { incarnation } = restored;
+    const props = writes.size
+      ? new Map([...restored.props, ...writes])
+      : restored.props;
     const write = (key: string, value: JsonValue | undefined) => {
       if (!jsonEqual(store.get(kind, id, key), value))
         store.set(kind, id, key, value);
@@ -445,8 +433,7 @@ export class CompactHistoryTarget implements HistoryTarget {
       if (live) store.tombstone(kind, id);
       // Relocate first, while still deleted (see `CompactSceneGraph.recreate`).
       const ownerKey = OWNER_RULES[kind]?.key;
-      if (ownerKey)
-        write(ownerKey, writes.get(ownerKey) ?? props.get(ownerKey));
+      if (ownerKey) write(ownerKey, props.get(ownerKey));
       store.untombstone(kind, id);
       store.adoptIncarnation(kind, id, incarnation);
     }
@@ -454,8 +441,8 @@ export class CompactHistoryTarget implements HistoryTarget {
     store.forEachProp(kind, id, (key) => {
       if (key !== SYS_TOMBSTONE && !props.has(key)) stale.push(key);
     });
-    for (const key of stale) if (!writes.has(key)) write(key, undefined);
-    for (const [key, value] of props) if (!writes.has(key)) write(key, value);
+    for (const key of stale) write(key, undefined);
+    for (const [key, value] of props) write(key, value);
   }
 
   private row(
