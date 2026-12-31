@@ -22,8 +22,7 @@ use objc2_quartz_core::CAMetalDrawable;
 
 use crate::native_api::{
     CameraActivation, CameraAdmission, CameraDisplayObserver, CameraOrder, CameraPose,
-    CameraPresentation, PresentedFrameCallback, CAMERA_EVENT_CLOCK_MARGIN_MS, MAX_DISPLAY_DEPTH,
-    STALE_DRAWABLE,
+    CameraPresentation, PresentedFrameCallback, CAMERA_EVENT_CLOCK_MARGIN_MS, STALE_DRAWABLE,
 };
 use crate::render::background::camera_grid;
 use crate::render::overlay::Overlay;
@@ -294,13 +293,11 @@ impl OutputHistory {
         })
     }
 
-    /// When a moved picture finds a drawable. Often two refreshes pass until a
-    /// picture is seen, so two have to be on their way to fill every refresh, and
-    /// the last drawable is left to the scene. A display measured to need three
-    /// (`depth`) gets them. A held one is taken as lost.
+    /// When a moved picture finds a drawable, with `depth` of them on their way at
+    /// once. A held one is taken as lost.
     fn drawable_due(&self, depth: usize) -> Option<Instant> {
         self.on_the_way()
-            .nth(depth.clamp(MAX_DISPLAY_DEPTH - 1, MAX_DISPLAY_DEPTH) - 1)
+            .nth(depth - 1)
             .map(|submission| submission.at + STALE_DRAWABLE)
     }
 
@@ -663,10 +660,9 @@ impl Shared {
     /// `None` when the display's rhythm is unknown.
     fn paced_wait(&self, patient: bool, offered: Instant) -> Option<Duration> {
         let frames = self.frames.lock().unwrap_or_else(|e| e.into_inner());
-        let now = display_now_ms();
-        let offered = now - offered.elapsed().as_secs_f64() * 1000.;
-        let due = frames.pace.due(offered, patient)?;
-        Some(Duration::from_secs_f64((due - now).max(0.) / 1000.))
+        let due = frames.pace.due(on_display_clock(offered), patient)?;
+        let left = due - display_now_ms();
+        Some(Duration::from_secs_f64(left.max(0.) / 1000.))
     }
 
     /// Whether a scene may leave its overlay to the presenter.
@@ -764,7 +760,7 @@ impl Shared {
                 .last_exact
                 .filter(|(exact, _)| exact.scope == scope)
                 .map(|(_, at)| at),
-            drawable_due: frames.output.drawable_due(self.camera.display_depth()),
+            drawable_due: frames.output.drawable_due(frames.pace.depth()),
             moved: source
                 .observer
                 .as_ref()
@@ -777,6 +773,11 @@ impl Shared {
 /// Now, on the clock of a drawable's `presentedTime`.
 fn display_now_ms() -> f64 {
     objc2_quartz_core::CACurrentMediaTime() * 1000.
+}
+
+/// The moment `at`, on the same clock.
+fn on_display_clock(at: Instant) -> f64 {
+    display_now_ms() - at.elapsed().as_secs_f64() * 1000.
 }
 
 struct OutputReceipt {
@@ -796,6 +797,10 @@ impl Drop for OutputReceipt {
             let mut frames = shared.frames.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(time) = self.shown_at {
                 frames.pace.shown(time * 1000.);
+                if self.submission.output.kind != OutputKind::Exact {
+                    let handed_over = on_display_clock(self.submission.at);
+                    frames.pace.answered(handed_over, time * 1000.);
+                }
             }
             let current = !shared.stopped.load(Ordering::Acquire)
                 && self.submission.output.snapshot.ordinal > frames.retired_through
@@ -2985,12 +2990,119 @@ mod tests {
         assert_eq!(shared.candidate(true).unwrap().drawable_due, Some(due));
 
         // Seen three refreshes later, two would leave every third refresh empty.
-        shared.camera.display_available(3);
+        {
+            let mut frames = shared.frames.lock().unwrap();
+            for at in (0..40).map(|refresh| f64::from(refresh) * 10.) {
+                frames.pace.shown(at);
+                frames.pace.answered(at - 25., at);
+            }
+        }
         let third = shared.candidate(true).unwrap();
         assert_eq!(third.drawable_due, None);
         let _third = shared.frames.lock().unwrap().output.submit(third.output);
         move_camera(&shared, 32);
         assert_eq!(shared.candidate(true).unwrap().drawable_due, Some(due));
+    }
+
+    /// A hand that never rests, and a display that takes one picture with every
+    /// refresh it does not miss and shows it on the last of `needs` refreshes after
+    /// the hand-over. Gives the pictures allowed on their way at the end, the
+    /// refreshes left empty in the calm second half, and after how many refreshes
+    /// the last picture was seen.
+    fn steady_motion(
+        [interval, fastest]: [f64; 2],
+        needs: u32,
+        misses: impl Fn(u32) -> bool,
+    ) -> (usize, u32, f64) {
+        const STEPS: u32 = 50;
+        const REFRESHES: u32 = 400;
+        let mut history = OutputHistory::default();
+        let mut pace = OutputPace::default();
+        pace.set_fastest_display(Some(fastest));
+        (0..9).for_each(|refresh| pace.shown((f64::from(refresh) - 8.) * interval));
+        let mut waiting = std::collections::VecDeque::new();
+        let mut coming = std::collections::VecDeque::new();
+        let (mut placed, mut handed_over) = (None, 0);
+        let (mut empty, mut seen_after) = (0, 0.);
+        for step in STEPS..REFRESHES * STEPS {
+            let (refresh, now) = (step / STEPS, f64::from(step) * interval / f64::from(STEPS));
+            if step % STEPS == 0 {
+                match coming.pop_front_if(|(at, ..): &mut (u32, _, _)| *at <= refresh) {
+                    Some((_, submission, from)) => {
+                        history.complete(submission, true);
+                        pace.shown(now);
+                        pace.answered(from, now);
+                        seen_after = ((now - from) / interval).ceil();
+                    }
+                    None => empty += u32::from(refresh > REFRESHES / 2),
+                }
+                if !misses(refresh) {
+                    if let Some((submission, from)) = waiting.pop_front() {
+                        coming.push_back((refresh + needs - 1, submission, from));
+                    }
+                }
+            }
+            if history.drawable_due(pace.depth()).is_some() {
+                placed = None;
+            } else if pace.due(*placed.get_or_insert(now), true).unwrap() <= now {
+                handed_over += 1;
+                let camera = request(handed_over, handed_over as f32);
+                let output = FrameOutput::projection(snapshot(1, 1, 0.), camera);
+                waiting.push_back((history.submit(output), now));
+                pace.handed_over(now);
+                placed = None;
+            }
+        }
+        (pace.depth(), empty, seen_after)
+    }
+
+    /// Behind two others every picture is seen a refresh later, so a third one let on
+    /// its way in a busy moment would look needed for the rest of the motion.
+    #[test]
+    fn a_busy_moment_leaves_no_third_picture_on_its_way() {
+        let (hz60, hz120) = (1000. / 60., 1000. / 120.);
+        // Three times the display misses three refreshes, in mid-motion or at once.
+        let mid_motion = |refresh| (40..52).contains(&refresh) && refresh % 4 != 3;
+        let at_once = |refresh| refresh < 12 && refresh % 4 != 3;
+        for display in [[hz60, hz60], [hz120, hz120], [hz60, hz120]] {
+            assert_eq!(steady_motion(display, 2, mid_motion), (2, 0, 2.));
+            assert_eq!(steady_motion(display, 2, at_once), (2, 0, 2.));
+            // A display that needs three keeps them, or it would miss refreshes.
+            assert_eq!(steady_motion(display, 3, mid_motion), (3, 0, 3.));
+        }
+    }
+
+    #[test]
+    fn moved_pictures_measure_the_way_to_the_display() {
+        let shared = Arc::new(Shared::default());
+        shared.camera.activate(SCOPE.0);
+        let start = display_now_ms() - 1000.;
+        let mut picture = 0;
+        let mut depth_after = |moved: bool, way: f64| {
+            picture += 1;
+            let seen = start + picture as f64 * 1000. / 60.;
+            let scene = snapshot(picture, picture, 0.);
+            let output = if moved {
+                FrameOutput::projection(scene, request(picture, 5.))
+            } else {
+                FrameOutput::exact(scene, None)
+            };
+            let mut submission = shared.frames.lock().unwrap().output.submit(output);
+            let ago = Duration::from_secs_f64((display_now_ms() - seen + way) / 1000.);
+            submission.at = Instant::now().checked_sub(ago).unwrap();
+            drop(OutputReceipt {
+                shared: Arc::downgrade(&shared),
+                submission,
+                exact_observer: None,
+                preview_observer: None,
+                shown_at: Some(seen / 1000.),
+            });
+            shared.frames.lock().unwrap().pace.depth()
+        };
+        // A scene goes as soon as the refresh is free, so it is on its way for longer.
+        assert!((0..20).all(|_| depth_after(false, 48.) == 2));
+        assert_eq!((0..20).map(|_| depth_after(true, 40.)).last(), Some(3));
+        assert_eq!(depth_after(true, 24.), 2);
     }
 
     #[test]

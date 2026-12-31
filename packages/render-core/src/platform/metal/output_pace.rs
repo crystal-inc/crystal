@@ -1,15 +1,19 @@
 //! When the presenter may hand the next picture to the display. The display
 //! takes one for every refresh, so a second one in the same refresh would only
 //! queue behind the first and every later picture would reach the eye late.
+//! For the same reason no more are on their way at once than the display needs.
 //!
 //! All times are milliseconds on the `CACurrentMediaTime` clock.
 
-use crate::native_api::PresentClock;
+use crate::native_api::{PresentClock, MAX_DISPLAY_DEPTH};
 
 /// A picture handed over later than this before a refresh misses it.
 const LATEST_MS: f64 = 3.;
 /// A picture that only repeats known pixels leaves a fresh scene the time until here.
 const PATIENT_MS: f64 = 6.;
+/// Moved pictures in a row that a display shows late when it always takes that
+/// long. A busy moment delays only some of so many.
+const SLOW_DISPLAY: u32 = 16;
 
 #[derive(Default)]
 pub(super) struct OutputPace {
@@ -18,6 +22,9 @@ pub(super) struct OutputPace {
     /// so far cannot tell: a slow stretch would pass for a slow display.
     fastest_ms: Option<f64>,
     handed_over: Option<f64>,
+    /// Moved pictures in a row that were seen two refreshes after their
+    /// hand-over or later.
+    late: u32,
 }
 
 impl OutputPace {
@@ -31,6 +38,26 @@ impl OutputPace {
 
     pub(super) fn handed_over(&mut self, now: f64) {
         self.handed_over = Some(now);
+    }
+
+    /// A moved picture handed over at `from` was seen at `at`.
+    pub(super) fn answered(&mut self, from: f64, at: f64) {
+        if let Some(interval) = self.display.interval() {
+            let late = at - from >= 2. * interval;
+            self.late = if late { self.late.saturating_add(1) } else { 0 };
+        }
+    }
+
+    /// Pictures on their way at once that show one on every refresh. Two, and the
+    /// last drawable is left to the scene. A display that never shows one sooner
+    /// than two refreshes after its hand-over needs three. Behind two others every
+    /// picture takes that long, so three for a passing delay would keep themselves.
+    pub(super) fn depth(&self) -> usize {
+        if self.late < SLOW_DISPLAY {
+            MAX_DISPLAY_DEPTH - 1
+        } else {
+            MAX_DISPLAY_DEPTH
+        }
     }
 
     /// The moment the next picture is due, `now` at the earliest, or `None`
@@ -155,6 +182,23 @@ mod tests {
         assert_eq!(OutputPace::default().due(1000., true), None);
         assert_eq!(pace(HZ60, []).due(1000., true), None);
         assert_eq!(pace(HZ60, [1000.]).due(1600., true), None, "asleep since");
+    }
+
+    #[test]
+    fn only_a_display_that_is_always_late_gets_a_third_picture() {
+        let mut pace = pace(HZ60, (0..9).map(|i| 1000. + i as f64 * HZ60));
+        let mut depth_after = |way: f64| {
+            pace.answered(2000. - way * HZ60, 2000.);
+            pace.depth()
+        };
+        for _ in 1..SLOW_DISPLAY {
+            assert_eq!(depth_after(2.3), 2);
+        }
+        assert_eq!(depth_after(2.3), 3);
+        assert_eq!(depth_after(4.), 3);
+        // One seen sooner proves that the display can do it.
+        assert_eq!(depth_after(1.3), 2);
+        assert_eq!(depth_after(2.3), 2);
     }
 
     #[test]

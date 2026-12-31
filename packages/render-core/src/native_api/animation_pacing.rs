@@ -102,17 +102,17 @@ struct Credits {
     newest_scene: Option<u64>,
     /// A refused demand waiting for a wake.
     waiting: Option<FrameDemand>,
-    /// A scene is painted on the way to the display, a moved picture is not.
+    /// The presenter measures its moved pictures itself: they are not painted on
+    /// the way.
     scenes: DisplayAnswer,
-    moved: DisplayAnswer,
 }
 
-/// How long pictures take from their submission to the display.
+/// How long scenes take from their submission to the display, painting included.
 #[derive(Default)]
 struct DisplayAnswer {
     /// Smoothed, in ms.
     latency_ms: Option<f64>,
-    /// Pictures on their way at once that show one on every refresh.
+    /// Scenes on their way at once that show one on every refresh.
     depth: usize,
 }
 
@@ -120,7 +120,7 @@ struct DisplayAnswer {
 pub(crate) const MAX_DISPLAY_DEPTH: usize = 3;
 
 impl DisplayAnswer {
-    /// A picture shown `latency_ms` after submission: a queue shallower than that many refreshes skips refreshes.
+    /// A scene shown `latency_ms` after submission: a queue shallower than that many refreshes skips refreshes.
     fn shown_after(&mut self, latency_ms: f64, interval_ms: f64) {
         if !(latency_ms.is_finite() && interval_ms > 0.) {
             return;
@@ -448,7 +448,7 @@ impl Drop for Submission {
         let interval = pacing.present_clock().interval();
         let mut credits = pacing.credits();
         if let (Some(shown), Some(submitted), Some(interval)) = (
-            self.shown_at,
+            self.shown_at.filter(|_| scene),
             credits
                 .unresolved
                 .get(&self.ordinal)
@@ -456,21 +456,16 @@ impl Drop for Submission {
             interval,
         ) {
             let latency = shown.saturating_duration_since(submitted).as_secs_f64() * 1000.;
-            let answer = match self.queue {
-                OutputQueue::Scene => &mut credits.scenes,
-                OutputQueue::Camera => &mut credits.moved,
-            };
-            answer.shown_after(latency, interval);
+            credits.scenes.shown_after(latency, interval);
         }
         credits.resolve(self.ordinal, self.queue, self.displayed);
         let wake = credits.wakes_waiting();
-        let moved_depth = credits.moved.depth;
         drop(credits);
         if wake {
             let _ = pacing.wake.send(Msg::AnimationDisplayAvailable);
         }
         if let Some(camera) = pacing.camera.get() {
-            camera.display_available(moved_depth);
+            camera.wake();
         }
     }
 }
@@ -856,41 +851,6 @@ mod tests {
         let clock = |now| credits.admission(FrameDemand::Clock, now, STALE_DRAWABLE);
         assert_eq!(clock(ms(95)), FrameAdmission::WaitUntil(ms(100)));
         assert_eq!(clock(ms(101)).ready(), Some(FrameDemand::Clock));
-    }
-
-    /// The time of a scene includes its painting, so it says nothing about how many
-    /// moved pictures fill every refresh.
-    #[cfg(all(feature = "metal", target_os = "macos"))]
-    #[test]
-    fn moved_pictures_measure_their_own_way_to_the_display() {
-        let (send, _receive) = channel();
-        let pacing = AnimationPacing::new(send);
-        let camera = Arc::new(CameraPresentation::default());
-        pacing.attach_camera(Arc::clone(&camera));
-        let start = Instant::now() + std::time::Duration::from_secs(1);
-        let ms = |ms: f64| std::time::Duration::from_secs_f64(ms / 1000.);
-        let mut picture = 0;
-        let mut seen = |queue, latency| {
-            picture += 1;
-            let at = start + ms(f64::from(picture) * 1000. / 60.);
-            let ordinal = u64::from(picture as u32);
-            pacing.credits().submit(ordinal, at - ms(latency), queue);
-            drop(Submission {
-                pacing: Arc::clone(&pacing),
-                shown_at: Some(at),
-                ordinal,
-                queue,
-                animated: false,
-                displayed: true,
-            });
-            camera.display_depth()
-        };
-        for _ in 0..8 {
-            assert_eq!(seen(OutputQueue::Scene, 48.), 0);
-        }
-        assert_eq!(seen(OutputQueue::Camera, 48.), 3);
-        let after: Vec<_> = (0..8).map(|_| seen(OutputQueue::Camera, 28.)).collect();
-        assert_eq!(after.last(), Some(&2), "{after:?}");
     }
 
     #[test]

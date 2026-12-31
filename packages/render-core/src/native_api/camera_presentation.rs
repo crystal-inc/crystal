@@ -2,10 +2,7 @@
 //! still owns the scene and renderer state. This mailbox carries only a
 //! complete camera, so a busy renderer cannot delay its replacement.
 
-use std::sync::{
-    atomic::{AtomicUsize, Ordering},
-    Mutex, OnceLock,
-};
+use std::sync::{Mutex, OnceLock};
 
 #[cfg(desktop_zoom_preview)]
 use crate::render::Viewport;
@@ -110,8 +107,6 @@ impl CameraPose {
 pub struct CameraPresentation {
     state: Mutex<CameraInput>,
     presenter: OnceLock<std::thread::Thread>,
-    /// Pictures on their way at once that show one on every refresh, as measured.
-    display_depth: AtomicUsize,
     /// Has the render loop paint the scene again.
     #[cfg(all(feature = "metal", target_os = "macos"))]
     scene_request: OnceLock<Box<dyn Fn() + Send + Sync>>,
@@ -399,17 +394,6 @@ impl CameraPresentation {
         if let Some(request) = self.scene_request.get() {
             request();
         }
-    }
-
-    /// A picture reached the display or was dropped. `depth` of them fill every refresh.
-    pub(crate) fn display_available(&self, depth: usize) {
-        self.display_depth.store(depth, Ordering::Relaxed);
-        self.wake();
-    }
-
-    #[cfg(all(feature = "metal", target_os = "macos"))]
-    pub(crate) fn display_depth(&self) -> usize {
-        self.display_depth.load(Ordering::Relaxed)
     }
 }
 
