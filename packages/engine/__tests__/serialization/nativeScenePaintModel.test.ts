@@ -121,6 +121,7 @@ describe('native scene snapshot: current paint model', () => {
       imageHash: 'a'.repeat(40),
       scaleMode: 'tile',
       tileScale: 2,
+      scaling: 'pixelated',
       cropTransform: [1, 0, 0, 0, 1, 0],
       adjustments: {
         exposure: 0.1,

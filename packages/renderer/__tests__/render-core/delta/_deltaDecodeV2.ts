@@ -88,6 +88,7 @@ const KNOWN_FIT_BYTES = new Set<number>([
 const IMAGE_FLAG_ADJUST = 1;
 const IMAGE_FLAG_CROP = 2;
 const IMAGE_FLAG_TILE = 4;
+const IMAGE_FLAG_PIXELATED = 8;
 
 // componentProps VALUE kind bytes (B.1a): must match the Rust reader's
 // `PROP_VALUE_*` in apply_delta_v2.rs and the encoder's `PROP_VALUE_*`.
@@ -241,6 +242,8 @@ export interface DecodedImageV2 {
   crop: number[] | null;
   /** tileScale (f32) when the TILE flag is set, else null. */
   tileScale: number | null;
+  /** The PIXELATED flag: enlarged with hard pixel edges. */
+  pixelated: boolean;
 }
 
 export interface DecodedSpanV2 {
@@ -758,7 +761,8 @@ function parseImage(c: Cursor): DecodedImageV2 {
       ? Array.from({ length: 6 }, () => c.f32())
       : null;
   const tileScale = (flags & IMAGE_FLAG_TILE) !== 0 ? c.f32() : null;
-  return { assetId, fit, adjust, crop, tileScale };
+  const pixelated = (flags & IMAGE_FLAG_PIXELATED) !== 0;
+  return { assetId, fit, adjust, crop, tileScale, pixelated };
 }
 
 /**
@@ -1323,7 +1327,8 @@ function imageJson(image: DecodedImageV2): string {
     image.tileScale !== null ? `${f32Bits(image.tileScale)}` : 'null';
   return (
     `{"asset_id":${image.assetId},"fit":${image.fit}` +
-    `,"adjust_bits":${adjustBits},"crop_bits":${cropBits},"tile_scale_bits":${tileScaleBits}}`
+    `,"adjust_bits":${adjustBits},"crop_bits":${cropBits},"tile_scale_bits":${tileScaleBits}` +
+    `${image.pixelated ? ',"pixelated":true' : ''}}`
   );
 }
 

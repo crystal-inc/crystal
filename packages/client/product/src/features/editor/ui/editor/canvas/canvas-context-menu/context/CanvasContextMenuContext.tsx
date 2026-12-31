@@ -44,9 +44,6 @@ interface Meta {
   /** True when the selection is non-empty. Gates "Export…" (any node is
    *  exportable: SVG always, PNG/JPG via render-core). */
   canExport: boolean;
-  /** True when at least one of the action items is eligible. Read by
-   *  `Trigger` (capture-phase gate) and `Content` (conditional render). */
-  hasAnyAction: boolean;
 }
 
 export interface CanvasContextMenuValue {
@@ -63,7 +60,7 @@ export function useCanvasContextMenu(): CanvasContextMenuValue {
   const ctx = use(CanvasContextMenuContext);
   if (!ctx) {
     throw new Error(
-      'useCanvasContextMenu must be used inside <CanvasContextMenu.Root>',
+      'useCanvasContextMenu must be used inside <CanvasContextMenu.Content>',
     );
   }
   return ctx;

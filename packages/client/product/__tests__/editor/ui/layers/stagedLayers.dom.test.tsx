@@ -59,3 +59,36 @@ it('re-projects only when the staged set changes, not on every slice', () => {
   progress(true);
   expect(versions.at(-1)).not.toBe(settled);
 });
+
+it('leaves out what a canvas that started after the panel is preparing', () => {
+  const landings = {
+    subscribeStaging: () => () => {},
+    isStaged: (id: string) => id === 'arriving',
+  } as unknown as LandingPort;
+  let engine: { landings: LandingPort } | null = null;
+  const rendererListeners = new Set<() => void>();
+  const session = {
+    getEngine: () => engine,
+    subscribeRenderer: (listener: () => void) => {
+      rendererListeners.add(listener);
+      return () => rendererListeners.delete(listener);
+    },
+  } as unknown as CanvasSession;
+  let rows: string[] = [];
+  function Probe() {
+    const { isStaged } = useStagedLayers();
+    rows = ['settled', 'arriving'].filter((id) => !isStaged(id));
+    return null;
+  }
+  render(
+    <CanvasSessionProvider value={session}>
+      <Probe />
+    </CanvasSessionProvider>,
+  );
+  expect(rows).toEqual(['settled', 'arriving']);
+  act(() => {
+    engine = { landings };
+    for (const listener of rendererListeners) listener();
+  });
+  expect(rows).toEqual(['settled']);
+});

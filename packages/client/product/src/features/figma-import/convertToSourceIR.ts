@@ -81,7 +81,14 @@ export function convertFigmaTreeToSourceIR(
           LIBRARY_ROOT_TYPES.has(child.type),
         )
       : canvasNode.children;
-    if (internal && children.length < canvasNode.children.length)
+    // Slot content is imported with the instance it belongs to.
+    if (
+      internal &&
+      canvasNode.children.some(
+        (child) =>
+          !LIBRARY_ROOT_TYPES.has(child.type) && !child.node.isSlotContent,
+      )
+    )
       push('Import', INTERNAL_CANVAS_SKIPPED);
     if (internal && children.length === 0) return;
     const { nodes: converted, rootIds } = convertFigmaTree(

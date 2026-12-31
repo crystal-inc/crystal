@@ -705,7 +705,8 @@ function buildText(): Fixture {
  *     `dashOffset` (phase) 2) pins stroke `cap` / `dash` intervals / `dash_phase`;
  *   * a `linear-dodge` blend dropShadow: pins the per-effect `blend_mode` byte;
  *   * an image with `fit: 'tile'` + `tileScale` 2.5: pins the IMAGE `TILE` flag
- *     block (previously only `crop` fixtures existed);
+ *     block (previously only `crop` fixtures existed) and, with
+ *     `scaling: 'pixelated'`, the block-less `PIXELATED` flag;
  *   * a componentSet (boolean + text + instanceSwap defs) → a variant → a
  *     variant-CHILD binding `visible` (componentProps REFS role) + an INSTANCE
  *     carrying `componentProperties` values (bool + text + swap-ref → all three
@@ -757,6 +758,7 @@ function buildAdvancedSections(): Fixture {
       src: 'https://example.com/pattern.png',
       fit: 'tile',
       tileScale: 2.5,
+      scaling: 'pixelated',
     },
   });
   g.addNode(tiled, null);

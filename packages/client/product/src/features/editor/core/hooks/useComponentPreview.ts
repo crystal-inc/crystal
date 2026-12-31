@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { hasComponent } from '@repo/engine/nodes';
-import { resolveVariantId, variantValuesFor } from '@repo/engine/scene';
+import { readVariantProperties } from '@repo/engine/scene';
 import type { DocumentComponentEntry } from '../components/documentComponents';
 import { useComponentThumbnail } from '../queries/useComponentThumbnail';
 import { usePageRevision } from './useDocumentComponents';
@@ -18,10 +18,13 @@ export function useComponentPreview(entry: DocumentComponentEntry) {
   const variants = source
     ? doc.componentRegistry.getVariants(source.address)
     : [];
-  const axes =
+  const { axes, valuesOf, variantFor } = readVariantProperties(
     source && hasComponent(source.node, 'componentSet')
       ? source.node.components.componentSet.variantAxes
-      : [];
+      : [],
+    variants,
+    entry.defaultVariantId,
+  );
   const variant =
     variants.find((node) => node.id === picked) ??
     variants.find((node) => node.id === entry.defaultVariantId) ??
@@ -35,33 +38,14 @@ export function useComponentPreview(entry: DocumentComponentEntry) {
     },
     Boolean(variant),
   );
-  const coords = variant ? variantValuesFor(variant, axes) : {};
-  // A sparse set may have only e.g. Small/Primary and Large/Secondary.
-  // Honour the axis just chosen, then find the closest remaining coordinates.
-  const available = variants.map((node) => ({
-    node,
-    coords: variantValuesFor(node, axes),
-  }));
+  const values = (variant && valuesOf(variant.id)) ?? {};
   const controls = axes.map((axis) => ({
     id: axis.id,
     name: axis.name,
-    value: coords[axis.id] ?? axis.defaultValue,
-    options: axis.values
-      .filter((value) =>
-        available.some((candidate) => candidate.coords[axis.id] === value),
-      )
-      .map((value) => ({ value, label: value })),
+    value: values[axis.id] ?? axis.defaultValue,
+    options: axis.values.map((value) => ({ value, label: value })),
     onChange: (value: string) =>
-      setPicked(
-        resolveVariantId(
-          axes,
-          { ...coords, [axis.id]: value },
-          available
-            .filter((candidate) => candidate.coords[axis.id] === value)
-            .map((candidate) => candidate.node),
-          entry.defaultVariantId,
-        ),
-      ),
+      setPicked(variantFor(variant?.id ?? '', { axisId: axis.id, value })),
   }));
   if (!axes.length && variants.length > 1 && variantId) {
     return {

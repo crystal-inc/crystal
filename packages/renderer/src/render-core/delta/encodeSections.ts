@@ -19,6 +19,7 @@ import type {
   GradientTransform,
   ImageAdjustments,
   ImagePaint,
+  ImageScaling,
   Paint,
   RGBA,
   Stroke,
@@ -97,6 +98,7 @@ const PATH_VERTEX_SIZE = 28;
 //   [ADJUST] 28 B : f32×7 in IMAGE_ADJUSTMENT_ORDER (exposure … shadows)
 //   [CROP]   24 B : f32×6 (a 2×3 affine [a, b, tx, c, d, ty]
 //   [TILE]    4 B : f32) tileScale
+//   PIXELATED     : a flag alone, no block
 // Fully loaded = 8 + 28 + 24 + 4 = 64 B. The Rust `parse_image` reads the exact
 // same layout, cursor-bounds-checked, landing on body_end.
 const IMAGE_REF_BASE_SIZE = 8;
@@ -107,6 +109,8 @@ const IMAGE_TILE_BLOCK_SIZE = 4;
 const IMAGE_FLAG_ADJUST = 1;
 const IMAGE_FLAG_CROP = 2;
 const IMAGE_FLAG_TILE = 4;
+/** No block of its own: the bit is the whole value. */
+const IMAGE_FLAG_PIXELATED = 8;
 
 /** Validated polygon/star parameters carried by one fixed RADIAL record. */
 export interface RadialWireData {
@@ -687,6 +691,7 @@ interface ImageRefWireInput {
   adjustments?: ImageAdjustments;
   cropTransform?: readonly [number, number, number, number, number, number];
   tileScale?: number;
+  scaling?: ImageScaling;
 }
 
 const IMAGE_PAINT_FIT: Record<ImagePaint['scaleMode'], ImageComponent['fit']> =
@@ -703,6 +708,7 @@ function imagePaintWireInput(paint: ImagePaint): ImageRefWireInput {
     adjustments: paint.adjustments,
     cropTransform: paint.cropTransform,
     tileScale: paint.tileScale,
+    scaling: paint.scaling,
   };
 }
 
@@ -724,6 +730,7 @@ function imageRefFlags(image: ImageRefWireInput): number {
   ) {
     flags |= IMAGE_FLAG_TILE;
   }
+  if (image.scaling === 'pixelated') flags |= IMAGE_FLAG_PIXELATED;
   return flags;
 }
 

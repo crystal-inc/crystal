@@ -126,6 +126,7 @@ function paintToDecoded(
           paint.tileScale !== 1
             ? paint.tileScale
             : null,
+        pixelated: paint.scaling === 'pixelated',
       };
     case 'linear-gradient':
       return {
@@ -394,6 +395,7 @@ function directDumpV2(
               imageComp.tileScale !== 1
                 ? imageComp.tileScale
                 : null,
+            pixelated: imageComp.scaling === 'pixelated',
           }
         : null;
 

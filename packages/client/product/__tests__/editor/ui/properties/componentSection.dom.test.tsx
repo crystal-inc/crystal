@@ -10,9 +10,11 @@
  *  - changing `State` resolves `variantId` to the matching variant.
  *  - an untouched instance takes the size of the variant an axis change lands on.
  *  - an OPAQUE set (=-free variant names) → the flat variant selector fallback.
+ *  - a component's own section: its variant properties and a selected variant's
+ *    values, what "+" adds, and the components an instance swap offers.
  */
 import { describe, expect, it, afterEach } from 'vitest';
-import { screen, cleanup, waitFor } from '@testing-library/react';
+import { act, screen, cleanup, waitFor } from '@testing-library/react';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { insertNode } from '@/features/editor/core/operations/insertNode';
@@ -343,5 +345,292 @@ describe('ComponentSection: grouped VARIANT axes', () => {
       await screen.findByRole('combobox', { name: 'Variant' }),
     ).toBeTruthy();
     expect(screen.queryByRole('combobox', { name: 'Size' })).toBeNull();
+  });
+
+  it('offers components of other pages as instance swap targets', async () => {
+    const rendered = await renderWithDoc(<div />);
+    const { user, doc } = rendered;
+    const seeded = await seedSet(doc, null);
+    const icons = doc.getPage(doc.addPage('Icons'))!;
+    const icon = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'icon-variant', variantAxes: [] },
+    });
+    icon.id = 'icon-set';
+    icon.name = 'Icon';
+    const iconVariant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+    });
+    iconVariant.id = 'icon-variant';
+    await doc.atomic('Draw an icon component on its own page', () => {
+      icons.sceneGraph.addNode(icon);
+      icons.sceneGraph.addNode(iconVariant, icon.id);
+    });
+
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[seeded.setId]}
+        component={ComponentSection}
+      />,
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'Add to component' }),
+    );
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Instance swap property' }),
+    );
+
+    await waitFor(() => {
+      const set = doc.getPages()[0]!.sceneGraph.getNode(seeded.setId)!;
+      expect(set.components.componentPropertyDefs?.definitions).toMatchObject([
+        { type: 'instanceSwap', defaultValue: 'icon-set' },
+      ]);
+    });
+  });
+
+  it('gives a variant a new value from its own Component section', async () => {
+    const rendered = await renderWithDoc(<div />);
+    const { user, doc } = rendered;
+    const seeded = await seedSet(doc, ['State=Default', 'State=Hover']);
+    const graph = doc.getPages()[0]!.sceneGraph;
+
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[seeded.variantIds[1]!]}
+        component={ComponentSection}
+      />,
+    );
+    const field = await screen.findByRole('textbox', { name: 'State value' });
+    await user.clear(field);
+    await user.type(field, 'Pressed{Enter}');
+
+    await waitFor(() => {
+      expect(
+        graph.getNode(seeded.setId)!.components.componentSet!.variantAxes,
+      ).toMatchObject([{ name: 'State', values: ['Default', 'Pressed'] }]);
+    });
+    expect(field).toHaveProperty('value', 'Pressed');
+  });
+
+  it('says when instances cannot reach a variant because another has the same values', async () => {
+    const rendered = await renderWithDoc(<div />);
+    const { user, doc } = rendered;
+    const seeded = await seedSet(doc, ['State=Default', 'State=Hover']);
+
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[seeded.variantIds[1]!]}
+        component={ComponentSection}
+      />,
+    );
+    expect(screen.queryByText(/same values/)).toBeNull();
+    await user.click(
+      await screen.findByRole('combobox', { name: 'State value options' }),
+    );
+    await user.click(await screen.findByRole('option', { name: 'Default' }));
+
+    expect(await screen.findByText(/same values/)).toBeTruthy();
+  });
+
+  it('renames and removes a variant property', async () => {
+    const rendered = await renderWithDoc(<div />);
+    const { user, doc } = rendered;
+    const seeded = await seedSet(doc, GRID);
+    const axes = () =>
+      doc
+        .getPages()[0]!
+        .sceneGraph.getNode(seeded.setId)!
+        .components.componentSet!.variantAxes.map(({ name }) => name);
+
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[seeded.setId]}
+        component={ComponentSection}
+      />,
+    );
+    const name = await screen.findByRole('textbox', { name: 'State name' });
+    await user.clear(name);
+    await user.type(name, 'Mode{Enter}');
+    await waitFor(() => expect(axes()).toEqual(['Size', 'Mode']));
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Delete Size' }),
+    );
+    await waitFor(() => expect(axes()).toEqual(['Mode']));
+  });
+
+  it.each([
+    ['Variant property', ['Size', 'State', 'Property 1']],
+    ['Boolean property', ['Size', 'State']],
+    ['Text property', ['Size', 'State']],
+  ])('adds a %s with its name ready to type over', async (kind, axes) => {
+    const rendered = await renderWithDoc(<div />);
+    const { user, doc } = rendered;
+    const seeded = await seedSet(doc, GRID);
+
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[seeded.setId]}
+        component={ComponentSection}
+      />,
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'Add to component' }),
+    );
+    await user.click(await screen.findByRole('menuitem', { name: kind }));
+
+    const name = await screen.findByRole<HTMLInputElement>('textbox', {
+      name: 'Property 1 name',
+    });
+    await waitFor(() => expect(document.activeElement).toBe(name));
+    expect([name.selectionStart, name.selectionEnd]).toEqual([
+      0,
+      'Property 1'.length,
+    ]);
+    expect(
+      doc
+        .getPages()[0]!
+        .sceneGraph.getNode(seeded.setId)!
+        .components.componentSet!.variantAxes.map((axis) => axis.name),
+    ).toEqual(axes);
+  });
+
+  it('takes focus for a new name once, not on every return to the component', async () => {
+    const rendered = await renderWithDoc(<div />);
+    const { user, doc } = rendered;
+    const first = await seedSet(doc, GRID);
+    const second = await seedSet(doc, null);
+    const show = (id: string) =>
+      rendered.rerender(
+        <PropertyPanelSelectionHarness
+          ids={[id]}
+          component={ComponentSection}
+        />,
+      );
+    const name = () =>
+      screen.findByRole<HTMLInputElement>('textbox', {
+        name: 'Property 1 name',
+      });
+
+    show(first.setId);
+    await user.click(
+      await screen.findByRole('button', { name: 'Add to component' }),
+    );
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Boolean property' }),
+    );
+    const added = await name();
+    await waitFor(() => expect(document.activeElement).toBe(added));
+
+    show(second.setId);
+    await waitFor(() =>
+      expect(screen.queryByRole('textbox', { name: 'Property 1 name' })).toBe(
+        null,
+      ),
+    );
+    show(first.setId);
+
+    expect(document.activeElement).not.toBe(await name());
+  });
+
+  it('opens a default from its caption, as from the rest of the field', async () => {
+    const rendered = await renderWithDoc(<div />);
+    const { user, doc } = rendered;
+    const seeded = await seedSet(doc, null);
+
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[seeded.setId]}
+        component={ComponentSection}
+      />,
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'Add to component' }),
+    );
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Boolean property' }),
+    );
+    await user.click(await screen.findByText('Default'));
+
+    expect(await screen.findByRole('option', { name: 'False' })).toBeTruthy();
+  });
+
+  it('offers an instance the values its variants have, as they change', async () => {
+    const rendered = await renderWithDoc(<div />);
+    const { user, doc } = rendered;
+    const seeded = await seedSet(doc, ['State=Default', 'State=Hover']);
+    const { sceneGraph } = doc.getPages()[0]!;
+    const [state] = sceneGraph.getNode(seeded.setId)!.components.componentSet!
+      .variantAxes;
+
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[seeded.instanceId]}
+        component={ComponentSection}
+      />,
+    );
+    await screen.findByRole('combobox', { name: 'State' });
+    // As a merge of two people's edits can leave them: the variant has a value
+    // its property does not list, and no longer the one it does.
+    await act(() =>
+      doc.atomic('Let the variant and its property come apart', () => {
+        sceneGraph.updateComponent(seeded.variantIds[1]!, 'componentVariant', {
+          coordinates: { [state!.id]: 'Focus' },
+        });
+      }),
+    );
+    await user.click(screen.getByRole('combobox', { name: 'State' }));
+
+    expect(
+      (await screen.findAllByRole('option')).map((option) =>
+        option.textContent!.trim(),
+      ),
+    ).toEqual(['Default', 'Focus']);
+  });
+
+  it('lists the components of the page itself first as swap targets', async () => {
+    const rendered = await renderWithDoc(<div />);
+    const { user, doc } = rendered;
+    const elsewhere = doc.getPage(doc.addPage('Icons'))!;
+    const addSet = async (
+      graph: typeof elsewhere.sceneGraph,
+      id: string,
+      name: string,
+    ) => {
+      const set = createTestNode('frame', {
+        componentSet: { defaultVariantId: `${id}-variant`, variantAxes: [] },
+      });
+      const variant = createTestNode('frame', {
+        componentVariant: { coordinates: {} },
+      });
+      await doc.atomic('Draw a component', () => {
+        graph.addNode({ ...set, id, name });
+        graph.addNode({ ...variant, id: `${id}-variant` }, id);
+      });
+    };
+    await addSet(elsewhere.sceneGraph, 'far', 'A far icon');
+    const seeded = await seedSet(doc, null);
+    await addSet(doc.getPages()[0]!.sceneGraph, 'near', 'Near icon');
+
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[seeded.setId]}
+        component={ComponentSection}
+      />,
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'Add to component' }),
+    );
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Instance swap property' }),
+    );
+    await user.click(
+      await screen.findByRole('combobox', { name: 'Property 1 default' }),
+    );
+
+    expect(
+      (await screen.findAllByRole('option')).map((option) =>
+        option.textContent!.trim(),
+      ),
+    ).toEqual(['Near icon', 'A far icon']);
   });
 });

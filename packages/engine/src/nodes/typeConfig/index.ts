@@ -37,8 +37,11 @@ export {
   canParentAcceptAnyChild,
   canAcceptChild,
   canAcceptChildInGraph,
+  carriesComponentCycleInGraph,
   canNodeTypeCarryComponent,
 } from './accessors';
+
+export { componentSourceWouldCreateCycle } from './wouldCreateComponentCycle';
 
 export { NODE_TYPE_DEFINITIONS, NODE_TYPES } from './nodeDefinitions';
 

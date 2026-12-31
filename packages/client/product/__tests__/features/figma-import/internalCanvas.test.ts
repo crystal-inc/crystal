@@ -55,6 +55,19 @@ describe("Figma's internal canvas", () => {
     expect(internalWarnings(ir.warnings)).toHaveLength(1);
   });
 
+  it('does not report slot content, which its instance imports', () => {
+    const ir = convert([
+      canvas('Page 1', [treeNode('FRAME', 'Hero')]),
+      canvas(
+        'Internal Only Canvas',
+        [treeNode('FRAME', 'Slot', { isSlotContent: true })],
+        true,
+      ),
+    ]);
+    expect(ir.pages.map((page) => page.meta.name)).toEqual(['Page 1']);
+    expect(internalWarnings(ir.warnings)).toEqual([]);
+  });
+
   it('keeps an ordinary canvas named like it a user page', () => {
     const ir = convert([
       canvas('Internal Only Canvas', [treeNode('FRAME', 'Hero')]),

@@ -76,14 +76,15 @@ export interface ConvertResult {
  * across ALL canvases. Lets a childless INSTANCE on one page resolve a
  * component defined on another (e.g. Figma's hidden components page) so its
  * content can be inlined: the renderer can't texture-snapshot a variant that
- * lives on a different page.
+ * lives on a different page. The frames that hold an instance's slot content
+ * are listed too, for the same reason.
  */
 export function buildComponentLibrary(
   canvases: readonly FigmaTreeNode[],
 ): Map<string, FigmaTreeNode> {
   const lib = new Map<string, FigmaTreeNode>();
   const walk = (t: FigmaTreeNode): void => {
-    if (t.type === 'COMPONENT' || t.type === 'SYMBOL') {
+    if (t.type === 'COMPONENT' || t.type === 'SYMBOL' || t.node.isSlotContent) {
       const key = guidKey(t.node.guid);
       if (key && !lib.has(key)) lib.set(key, t);
     }
@@ -537,6 +538,44 @@ function resolveImageSrc(
   return null;
 }
 
+/** What an instance puts in one slot of its component. */
+interface SlotFill {
+  /** Undefined when the file lacks the content, or the content holds itself. */
+  content: FigmaTreeNode | undefined;
+  flattenChain: Set<string>;
+  /** The layers the content became, once it is imported. */
+  imported?: BaseNode[];
+}
+
+const NO_SLOT_FILLS: ReadonlyMap<string | null, SlotFill> = new Map();
+
+/** The slots an instance fills, by the guid of the slot property. */
+function slotFillsOf(
+  nc: NodeChange,
+  componentLibrary: Map<string, FigmaTreeNode>,
+  flattenChain: Set<string>,
+): ReadonlyMap<string | null, SlotFill> {
+  const fills = new Map<string | null, SlotFill>();
+  for (const { defID, varValue } of nc.componentPropAssignments ?? []) {
+    const defKey = guidKey(defID);
+    if (!defKey || varValue?.dataType !== 'SLOT_CONTENT_ID') continue;
+    const key = guidKey(varValue.value?.slotContentIdValue?.guid) ?? '';
+    fills.set(defKey, {
+      content: flattenChain.has(key) ? undefined : componentLibrary.get(key),
+      flattenChain: new Set(flattenChain).add(key),
+    });
+  }
+  return fills;
+}
+
+/** The guid of the slot property that makes this frame a slot. */
+function slotDefKey(nc: NodeChange): string | null {
+  const entry = nc.parameterConsumptionMap?.entries?.find(
+    ({ variableField }) => variableField === 'SLOT_CONTENT_ID',
+  );
+  return guidKey(entry?.variableData?.value?.propRefValue?.defId);
+}
+
 function processNode(
   treeNode: FigmaTreeNode,
   parentId: string | null,
@@ -551,6 +590,8 @@ function processNode(
   currentCanvasGuids: Set<string>,
   flattenChain: Set<string>,
   push: PushWarning,
+  /** The slots filled by the instance whose component this layer is in. */
+  slotFills = NO_SLOT_FILLS,
 ): string | null {
   const nc = treeNode.node;
   const nodeType = mapNodeType(treeNode.type, nc, treeNode.children.length > 0);
@@ -859,6 +900,8 @@ function processNode(
     node.components.instance = { componentSetId: '', variantId: '' };
   }
 
+  const ownSlotFills = slotFillsOf(nc, componentLibrary, flattenChain);
+
   // Frame-like: recurse children. Each child's parentId is set inside
   // processNode; the scene graph resolves the child list from parent links,
   // so we only need to record clipContent + layout on the parent.
@@ -868,9 +911,12 @@ function processNode(
       y: parentWorldOffset.y + transform.y,
     };
     const flattenStart = allNodes.length;
+    const childSlotFills = flattenedInstance ? ownSlotFills : slotFills;
     for (const child of childrenTree) {
+      const fill = childSlotFills.get(slotDefKey(child.node));
+      const childStart = allNodes.length;
       processNode(
-        child,
+        fill?.content ?? child,
         node.id,
         childWorldOffset,
         treeNode.type,
@@ -881,9 +927,11 @@ function processNode(
         ncMap,
         componentLibrary,
         currentCanvasGuids,
-        childFlattenChain,
+        fill?.content ? fill.flattenChain : childFlattenChain,
         push,
+        fill?.content ? NO_SLOT_FILLS : childSlotFills,
       );
+      if (fill?.content) fill.imported = allNodes.slice(childStart);
     }
     if (flattenedInstance) {
       const flattened = allNodes.slice(flattenStart);
@@ -891,8 +939,19 @@ function processNode(
       // instance resized it, the inlined content must scale to match or it
       // overflows (the engine doesn't scale a frame's children). Uniform per-axis
       // ratio applied to every descendant's local transform + path geometry.
-      scaleFlattenedSubtree(flattened, nc.size, componentSize);
-      applyInstanceOverrides(nc, flattened, blobs, push, node.id);
+      // An instance with its own slot content has the size that content gives it.
+      const slotLayers = new Set(
+        [...ownSlotFills.values()].flatMap((fill) => fill.imported ?? []),
+      );
+      if (slotLayers.size === 0)
+        scaleFlattenedSubtree(flattened, nc.size, componentSize);
+      applyInstanceOverrides(
+        nc,
+        flattened.filter((layer) => !slotLayers.has(layer)),
+        blobs,
+        push,
+        node.id,
+      );
     }
 
     if (isBoxlessContainer) {
@@ -938,6 +997,14 @@ function processNode(
         node.components.layoutGrids = layoutGrids;
       }
     }
+  }
+
+  for (const { imported } of ownSlotFills.values()) {
+    if (!imported)
+      pushForNode(
+        'Component property',
+        `A slot override in "${node.name}" was dropped`,
+      );
   }
 
   // Constraints (pin/scale relative to the containing frame). Unknown enums →

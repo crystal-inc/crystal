@@ -75,6 +75,14 @@ export type GradientPaint =
 export type ImageScaleMode = 'fill' | 'fit' | 'crop' | 'tile';
 
 /**
+ * How an image is drawn larger than its own pixels, as CSS `image-rendering` says
+ * it: `smooth` blends neighbouring pixels, `pixelated` keeps every pixel a hard-edged
+ * block (pixel art, QR codes). Drawn smaller, both average the pixels they cover.
+ */
+export const IMAGE_SCALINGS = ['smooth', 'pixelated'] as const;
+export type ImageScaling = (typeof IMAGE_SCALINGS)[number];
+
+/**
  * An image paint. `imageHash` is a content hash that resolves the image bytes
  * against the document's image registry (`WorkspaceDoc.getImage`). The bytes
  * themselves never live on the paint: only the handle. `scaleMode` controls
@@ -88,6 +96,8 @@ export interface ImagePaint {
   adjustments?: ImageAdjustments;
   cropTransform?: [number, number, number, number, number, number];
   tileScale?: number;
+  /** Absent = `smooth`. */
+  scaling?: ImageScaling;
 }
 
 export type Paint = SolidPaint | GradientPaint | ImagePaint | ProgramPaint;

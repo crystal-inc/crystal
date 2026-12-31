@@ -10,8 +10,10 @@ export type {
   GradientPaint,
   ImagePaint,
   ImageScaleMode,
+  ImageScaling,
   Paint,
 } from './paint';
+export { IMAGE_SCALINGS } from './paint';
 export { BLEND_MODES, type BlendMode } from './blend';
 export type { ImageAdjustments } from './imageAdjustments';
 export {

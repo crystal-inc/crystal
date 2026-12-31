@@ -20,7 +20,6 @@ export function ToastCard({ toast }: { toast: Toast }): React.JSX.Element {
   const stacked = Boolean(toast.title || toast.dismissText);
   const inlineAction = iconOnly && !stacked;
   const ButtonIcon = toast.button?.icon;
-  const Medal = corner ? toast.medal : undefined;
   const dismiss = (): void => {
     sonnerToast.dismiss(toast.id);
   };
@@ -47,8 +46,6 @@ export function ToastCard({ toast }: { toast: Toast }): React.JSX.Element {
         className={cn(
           'shrink-0',
           toast.button.variant === 'link' && noticeActionClassName,
-          toast.button.variant === 'highlight' &&
-            'bg-[var(--highlight)] text-[var(--highlight-foreground)] hover:bg-[var(--highlight-hover)]',
         )}
         onClick={onAction}
       >
@@ -66,10 +63,10 @@ export function ToastCard({ toast }: { toast: Toast }): React.JSX.Element {
         {toast.dismissText}
       </Button>
     ) : null;
-  const card = (
+  return (
     <div
       className={cn(
-        'relative flex gap-2.5 px-3 text-label leading-5 backdrop-blur-md',
+        'flex gap-2.5 px-3 text-label leading-5 backdrop-blur-md',
         inlineAction ? 'items-center' : 'items-start',
         toast.button || toast.dismissible
           ? 'pointer-events-auto'
@@ -81,14 +78,7 @@ export function ToastCard({ toast }: { toast: Toast }): React.JSX.Element {
           : 'max-w-sm rounded-lg py-2.5 shadow-lg bg-[var(--color-surface-elevated)] text-[var(--foreground)] border border-[var(--glass-border)]',
       )}
     >
-      {Medal ? (
-        <span
-          aria-hidden='true'
-          className='absolute -top-[22px] left-3 grid h-11 w-11 place-items-center rounded-full bg-[var(--highlight)] text-[var(--highlight-foreground)] shadow-[0_6px_14px_-4px_var(--highlight-glow,transparent)]'
-        >
-          <Medal size={22} />
-        </span>
-      ) : toast.busy ? (
+      {toast.busy ? (
         <Loader2
           aria-hidden='true'
           size={14}
@@ -102,9 +92,7 @@ export function ToastCard({ toast }: { toast: Toast }): React.JSX.Element {
         />
       ) : null}
       {stacked ? (
-        <div
-          className={cn('flex min-w-0 flex-1 flex-col', Medal && 'pt-[18px]')}
-        >
+        <div className='flex min-w-0 flex-1 flex-col'>
           {toast.title ? (
             <span className='min-w-0 font-medium [overflow-wrap:anywhere]'>
               {toast.title}
@@ -155,18 +143,5 @@ export function ToastCard({ toast }: { toast: Toast }): React.JSX.Element {
         />
       )}
     </div>
-  );
-  // The medal rises out of the card on a disc of the card's own surface and shadow, drawn
-  // behind the card so the shadow shows only where the disc stands above it.
-  return Medal ? (
-    <div className='pointer-events-none relative pt-[22px]'>
-      <span
-        aria-hidden='true'
-        className='absolute -top-1 left-2 h-[52px] w-[52px] rounded-full bg-[var(--toast-bg,var(--color-surface-elevated))] shadow-[var(--toast-shadow,0_10px_15px_-3px_rgb(0_0_0/0.1))]'
-      />
-      {card}
-    </div>
-  ) : (
-    card
   );
 }

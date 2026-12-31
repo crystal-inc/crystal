@@ -110,8 +110,12 @@ describe('native external images', () => {
       const bytes = new Uint8Array([index]);
       return { key: computeImageHash(bytes), bytes };
     });
-    for (const { key, bytes } of entries) images.put(key, bytes);
-    await images.flush();
+    // The oldest body is the first one written. Bodies put together are written
+    // together, and their checksums finish in any order.
+    for (const { key, bytes } of entries) {
+      images.put(key, bytes);
+      await images.flush();
+    }
     const read = vi.spyOn(lib.values, 'get');
     expect(images.peek(entries[0]!.key)).toBeNull();
     expect(images.peek(entries.at(-1)!.key)).toEqual(entries.at(-1)!.bytes);

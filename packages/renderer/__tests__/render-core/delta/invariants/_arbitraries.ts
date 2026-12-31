@@ -156,6 +156,7 @@ const paintArb: fc.Arbitrary<Paint> = fc.oneof(
       'crop',
       'tile',
     ) as fc.Arbitrary<ImageScaleMode>,
+    scaling: fc.constantFrom('smooth' as const, 'pixelated' as const),
   }),
 );
 
@@ -290,6 +291,9 @@ const imageArb: fc.Arbitrary<ImageComponent> = fc.record({
   adjustments: fc.option(imageAdjustmentsArb, { nil: undefined }),
   cropTransform: fc.option(cropTransformArb, { nil: undefined }),
   tileScale: fc.option(imageFloatArb, { nil: undefined }),
+  scaling: fc.option(fc.constantFrom('smooth' as const, 'pixelated' as const), {
+    nil: undefined,
+  }),
 });
 
 /** Every kind the v2 wire speaks, including 'text'. */

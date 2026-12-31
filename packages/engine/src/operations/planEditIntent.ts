@@ -76,6 +76,8 @@ import {
   parseBindingTargetKey,
   type BindingTarget,
 } from '../tokens/binding/targets';
+import { componentSourceWouldCreateCycle } from '../nodes/typeConfig/wouldCreateComponentCycle';
+import { componentSetsAround } from './componentSetsAround';
 import { permitsInstanceRootLayoutOverride } from './instanceLayoutAuthority';
 
 export interface EditIntentPlanningContext extends Omit<
@@ -539,6 +541,8 @@ function planSetPropertyIntent(
   effectiveNode: BaseNode,
   retainInheritedCollection: boolean,
 ): PlanEditIntentResult {
+  if (swapValueWouldCreateCycle(context, intent, resolved, effectiveNode))
+    return unsupported();
   if (
     intent.property.kind === 'collection-item-field' &&
     resolved.rootInstance !== undefined &&
@@ -636,6 +640,45 @@ function planSetPropertyIntent(
     resolved,
     effectiveNode,
   );
+}
+
+/** Whether the value of a swap property puts a component inside itself. */
+function swapValueWouldCreateCycle(
+  { pageId, graph, components }: EditIntentPlanningContext,
+  { property, value }: SetPropertyIntent,
+  resolved: ResolvedSceneTarget,
+  { components: { instance } }: BaseNode,
+): boolean {
+  if (
+    instance === undefined ||
+    typeof value !== 'string' ||
+    property.kind !== 'component-field' ||
+    property.component !== 'componentProperties' ||
+    property.path[0] !== 'values'
+  )
+    return false;
+  const source = components.resolveComponentSet({
+    pageId,
+    nodeId: instance.componentSetId,
+  });
+  const definition =
+    source?.node.components.componentPropertyDefs?.definitions.find(
+      ({ id }) => id === property.path[1],
+    );
+  if (source === undefined || definition?.type !== 'instanceSwap') return false;
+  return componentSourceWouldCreateCycle({
+    enclosing: componentSetsAround({
+      pageId,
+      graph,
+      components,
+      resolved,
+      of: 'slots',
+    }),
+    // A slot resolves its swap on the page of the component that holds it.
+    source: { pageId: source.address.pageId, nodeId: value },
+    resolveComponentSet: (reference) =>
+      components.resolveComponentSet(reference),
+  });
 }
 
 function planCollectionIntent(

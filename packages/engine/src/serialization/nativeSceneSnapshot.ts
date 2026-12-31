@@ -1,13 +1,17 @@
 import { visitSceneHierarchy } from '../scene/visitSceneHierarchy';
 import * as Y from 'yjs';
-import type { NodeType } from '../nodes/types';
+import type { BaseNode, NodeComponents, NodeType } from '../nodes/types';
 import {
   createStandaloneTextFragment,
   textFragmentToPmJson,
   type TextDocJson,
 } from '../nodes/text/textDocFragment';
+import { getVariantsOf } from '../scene/componentHelpers';
+import type { VariantAxis } from '../scene/componentIdentity';
+import { variantValuesFor } from '../scene/componentProperties';
 import { SceneGraph } from '../scene/SceneGraph';
 import { portableTextFillSources } from '../scene/textFillSourceHydration';
+import { readVariantProperties } from '../scene/variantProperties';
 import {
   nativeInstanceTextRangeMapper,
   reanchorNativeInstanceTextRanges,
@@ -626,14 +630,16 @@ function encodeSnapshotInput(
       if (emitted.has(id) || omitted.has(id)) return;
       emitted.add(id);
       const properties = portableInstanceRanges(runtime, false);
+      const identity = variantIdentityOf(graph, runtime);
       nodes.push(
         runtimeNodeToSnapshot(
-          properties
+          properties || identity
             ? {
                 ...runtime,
                 components: {
                   ...runtime.components,
-                  instanceOverrides: { properties },
+                  ...identity,
+                  ...(properties && { instanceOverrides: { properties } }),
                 },
               }
             : runtime,
@@ -650,6 +656,52 @@ function encodeSnapshotInput(
   for (const id of dependencies) emit(id, null);
 
   return { schemaVersion: 4, nodes, rootIds: [...rootIds] };
+}
+
+/**
+ * What a set or a variant says of its variant properties. A merge can leave a
+ * variant with a value its set does not list, or without one; the snapshot
+ * contract refuses that, and with it the whole scene. Only what is missing is
+ * filled in: a listed value no variant has is valid, and stays. Data that is
+ * no property or no value is left for the contract to refuse where it is.
+ */
+function variantIdentityOf(
+  graph: SceneGraph,
+  node: BaseNode,
+): Pick<NodeComponents, 'componentSet' | 'componentVariant'> | undefined {
+  const { componentSet, componentVariant } = node.components;
+  if (componentSet) {
+    if (!componentSet.variantAxes.every(isReadableAxis)) return undefined;
+    const { axes } = readVariantProperties(
+      componentSet.variantAxes,
+      getVariantsOf(node.id, (id) => graph.getChildren(id)),
+      componentSet.defaultVariantId,
+    );
+    const variantAxes = componentSet.variantAxes.map((axis, index) => ({
+      ...axis,
+      values: [
+        ...new Set([
+          ...axis.values,
+          ...axes[index]!.values.filter(
+            (value) => typeof value === 'string' && value !== '',
+          ),
+        ]),
+      ],
+    }));
+    return { componentSet: { ...componentSet, variantAxes } };
+  }
+  const axes =
+    componentVariant && node.parentId !== null
+      ? graph.getNode(node.parentId)?.components.componentSet?.variantAxes
+      : undefined;
+  return axes?.every(isReadableAxis)
+    ? { componentVariant: { coordinates: variantValuesFor(node, axes) } }
+    : undefined;
+}
+
+/** Whether a stored axis has what reading a variant's value on it takes. */
+function isReadableAxis({ values, defaultValue }: VariantAxis): boolean {
+  return Array.isArray(values) && typeof defaultValue === 'string';
 }
 
 function runtimeNodeToSnapshot(

@@ -7,6 +7,8 @@
  *  - I-CP2: boundary-established coordinates round-trip through
  *    `variantValuesFor` without consulting names at runtime.
  *  - I-CP3: every exact explicit coordinate combo resolves to its variant.
+ *  - I-CP4: whatever variant an instance shows, choosing any value a variant has
+ *    lands on a variant with that value: no menu entry leads nowhere.
  */
 import { describe, expect } from 'vitest';
 import { it, fc } from '@fast-check/vitest';
@@ -19,6 +21,7 @@ import {
   establishVariantIdentityFromNames,
   variantAxisId,
 } from '../../../src/scene/componentIdentity';
+import { readVariantProperties } from '../../../src/scene/variantProperties';
 
 const AXIS_POOL = ['Size', 'State', 'Type', 'Theme', 'Kind'] as const;
 const VALUE_POOL = [
@@ -179,6 +182,45 @@ describe('component-properties invariants', () => {
           variants[i]!.id,
         );
       });
+    },
+  );
+
+  it.prop([arbSet, fc.array(fc.nat(), { minLength: 1, maxLength: 12 })])(
+    'I-CP4: every value the properties offer can be chosen from every variant',
+    ({ axisSpec, combos }, picks) => {
+      const { variants, axes } = buildVariants(combos, axisSpec);
+      const pick = (index: number) => picks[index % picks.length]!;
+      // As merges leave them: some values missing, the stored default and the
+      // default variant naming different things.
+      const apart = variants.map((variant, index) => ({
+        ...variant,
+        components: {
+          ...variant.components,
+          componentVariant: {
+            coordinates: Object.fromEntries(
+              Object.entries(
+                variant.components.componentVariant!.coordinates,
+              ).filter((_, axis) => pick(index + axis) % 3 !== 0),
+            ),
+          },
+        },
+      }));
+      const stored = axes.map((axis, index) => ({
+        ...axis,
+        defaultValue: axis.values[pick(index) % axis.values.length]!,
+      }));
+      const read = readVariantProperties(
+        stored,
+        apart,
+        apart[pick(0) % apart.length]!.id,
+      );
+
+      for (const shown of apart)
+        for (const axis of read.axes)
+          for (const value of axis.values) {
+            const id = read.variantFor(shown.id, { axisId: axis.id, value });
+            expect(read.valuesOf(id)![axis.id]).toBe(value);
+          }
     },
   );
 });

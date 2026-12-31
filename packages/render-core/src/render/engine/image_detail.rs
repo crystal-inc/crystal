@@ -16,7 +16,7 @@ use super::raster_prep::{Prepared, Target};
 use super::{image_upload_fits, RenderState};
 
 /// How far a detail's resolution may sit from the one a draw needs and still
-/// serve it.
+/// serve it, unless the draw shows hard pixel edges (`DetailWant::hard_edges`).
 const RESOLUTION_SLACK: f32 = 1.1;
 
 /// The longest edge a detail texture is prepared at; a want past it is
@@ -182,11 +182,17 @@ fn whole_falls_short(entry: &super::assets::AssetEntry, want: &DetailWant) -> bo
         return false;
     };
     let whole = entry.target_px.0 as f32 / native_w.max(1) as f32;
-    whole * RESOLUTION_SLACK < want.texels_per_source_px.min(1.0)
+    let slack = if want.hard_edges {
+        1.0
+    } else {
+        RESOLUTION_SLACK
+    };
+    whole * slack < want.texels_per_source_px.min(1.0)
 }
 
 /// Whether `detail` is what `want` would be prepared as (`plan`): it covers
-/// that region at about that resolution. Compared with the plan, not the raw
+/// that region at about that resolution, or at least at it for hard pixel edges.
+/// Compared with the plan, not the raw
 /// want, so a want reaching a hair past the source's edge or past the largest
 /// texture is served by the detail made for it rather than prepared again.
 fn serves(detail: &DetailTexture, want: &DetailWant, native: (u32, u32)) -> bool {
@@ -206,7 +212,12 @@ fn serves_region(
         && region.top <= top as f32
         && region.right >= right as f32
         && region.bottom >= bottom as f32;
-    covers && same_resolution(texels_per_source_px, texels)
+    let fine_enough = if want.hard_edges {
+        texels_per_source_px >= texels
+    } else {
+        same_resolution(texels_per_source_px, texels)
+    };
+    covers && fine_enough
 }
 
 fn same_resolution(a: f32, b: f32) -> bool {
@@ -236,11 +247,13 @@ mod tests {
             DetailWant {
                 region: Rect::from_ltrb(2000.0, 100.0, 3_000.000_2, 900.0),
                 texels_per_source_px: 0.9,
+                hard_edges: false,
             },
             // Longer than the largest texture: prepared at a lower resolution.
             DetailWant {
                 region: Rect::from_ltrb(0.0, 0.0, 3000.0, 2000.0),
                 texels_per_source_px: 1.0,
+                hard_edges: true,
             },
         ] {
             let (region, texels) = made(want);
@@ -253,6 +266,7 @@ mod tests {
         let coarse = DetailWant {
             region: Rect::from_ltrb(0.0, 0.0, 500.0, 500.0),
             texels_per_source_px: 0.3,
+            hard_edges: false,
         };
         let (region, texels) = made(coarse);
         let finer = DetailWant {
@@ -267,6 +281,7 @@ mod tests {
         let want = |region, texels_per_source_px| DetailWant {
             region,
             texels_per_source_px,
+            hard_edges: false,
         };
         let native = (8000, 6000);
         // A quarter of the source, drawn at half its resolution.

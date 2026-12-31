@@ -226,6 +226,7 @@ export const NODE_PROPERTY_SCHEMA = {
     adjustments: property(CONTENT),
     cropTransform: property(CONTENT),
     tileScale: property(CONTENT),
+    scaling: property(CONTENT),
   }),
   path: fields<PathComponent>()({
     subPaths: structural(VECTOR_GEOMETRY),

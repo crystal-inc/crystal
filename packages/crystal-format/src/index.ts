@@ -12,6 +12,8 @@ export {
   userPages,
   documentPrograms,
   withNode,
+  withNodes,
+  withNodeValue,
   withoutNode,
   documentFingerprint,
   documentEquals,

@@ -590,6 +590,10 @@ pub struct ImageRef {
     pub crop: Option<[f32; 6]>,
     /// Tile repetition scale. `None` = 1. Used when `fit == Tile`.
     pub tile_scale: Option<f32>,
+    /// Drawn larger than its own pixels, each pixel is a hard-edged block
+    /// (CSS `image-rendering: pixelated`) instead of blending into its
+    /// neighbours. `false` = smooth.
+    pub pixelated: bool,
 }
 
 // -- TEXT section sub-enums --------------------------------------------------

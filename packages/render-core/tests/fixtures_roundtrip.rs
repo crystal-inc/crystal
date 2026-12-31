@@ -711,6 +711,7 @@ fn v2_advanced_sections() {
         .find(|s| s.image.as_ref().is_some_and(|i| i.fit == ImageFit::Tile))
         .expect("tiled image present");
     assert_eq!(tiled.image.as_ref().unwrap().tile_scale, Some(2.5));
+    assert!(tiled.image.as_ref().unwrap().pixelated);
 
     // The instance carries all three PropValue kinds (bool, text, ref).
     let instance = pool

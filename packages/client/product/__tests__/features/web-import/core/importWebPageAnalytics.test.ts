@@ -19,6 +19,7 @@ const tracked = vi.hoisted(() => [] as unknown[]);
 vi.mock('@/features/product-analytics/core/productAnalytics', () => ({
   canCollectProduct: () => true,
   trackProduct: (data: unknown) => tracked.push(data),
+  bindProductTracker: () => (data: unknown) => tracked.push(data),
 }));
 const serverCapture = vi.hoisted(() => ({
   render: vi.fn<() => Promise<never>>(),
@@ -168,6 +169,11 @@ it('a web import that lands reports no failure', async () => {
   });
   await vi.waitFor(() => expect(importJob(workspaceId)).toBeUndefined());
   expect(failures()).toEqual([]);
+  expect(
+    tracked.filter(
+      (data) => (data as { type?: string }).type === 'document.created',
+    ),
+  ).toEqual([{ type: 'document.created', origin: 'web' }]);
 });
 
 const outputs = () =>

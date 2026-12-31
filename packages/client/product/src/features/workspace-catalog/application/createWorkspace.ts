@@ -6,7 +6,7 @@ import {
 } from './registerImportedWorkspace';
 export type CreateWorkspaceOptions = Omit<
   RegisterImportedWorkspaceOptions,
-  'workspaceName' | 'populate'
+  'workspaceName' | 'populate' | 'creationOrigin'
 > & {
   /** The file's name; blank or absent takes the default name. */
   name?: string;
@@ -19,6 +19,7 @@ export async function createWorkspace({
     await materializeImportedWorkspace({
       ...options,
       workspaceName: name?.trim() || DEFAULT_WORKSPACE_NAME,
+      creationOrigin: 'blank',
       populate: async () => undefined,
     })
   ).workspace;

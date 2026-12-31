@@ -634,7 +634,6 @@ class YjsDeletionRetainer {
           )
             struct.gc(store, false);
         });
-      collectionEvents(this.ydoc).emit(COLLECTED, []);
     };
     if (
       (this.ydoc as unknown as { _transaction: unknown })._transaction === null
@@ -650,27 +649,6 @@ class YjsDeletionRetainer {
     this.destroyed = true;
     this.pendingCollection = [];
   }
-}
-
-const COLLECTED = 'history-collected';
-const collectionEvents = (ydoc: Y.Doc) =>
-  ydoc as unknown as Record<
-    'on' | 'off',
-    (name: typeof COLLECTED, listener: () => void) => void
-  > & { emit(name: typeof COLLECTED, args: []): void };
-
-/**
- * Called each time content that history let go of was collected. No transaction
- * reports that: the document says the same, but deleted structs encode to other
- * bytes, so whoever keeps such bytes listens here. Returns the detach function.
- */
-export function onHistoryCollected(
-  ydoc: Y.Doc,
-  listener: () => void,
-): () => void {
-  const events = collectionEvents(ydoc);
-  events.on(COLLECTED, listener);
-  return () => events.off(COLLECTED, listener);
 }
 
 export interface YjsHistoryRecorderOptions {

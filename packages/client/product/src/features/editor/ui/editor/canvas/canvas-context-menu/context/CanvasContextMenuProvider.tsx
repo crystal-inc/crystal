@@ -35,6 +35,9 @@ import {
  * eligibility (meta) for the canvas context menu. Consumers compose only
  * the action subcomponents they need; the gate booleans live in meta so
  * each item can render conditionally without re-deriving logic.
+ *
+ * It follows the selection, not later edits of the selected layers, so it is
+ * mounted for as long as the menu is open and no longer.
  */
 export function CanvasContextMenuProvider({
   children,
@@ -109,19 +112,6 @@ export function CanvasContextMenuProvider({
   const canReorderLayers =
     canEditSelection && hasSelection && eligibleIds !== null;
 
-  const hasAnyAction =
-    canReorderLayers ||
-    canWrap ||
-    canGroup ||
-    canUngroup ||
-    autoLayoutAction !== null ||
-    canConvertToSection ||
-    canConvertToFrame ||
-    canSelectSameFill ||
-    canSelectSameStroke ||
-    canSelectSameType ||
-    canExport;
-
   const actions: CanvasContextMenuActions = {
     reorderLayers: (direction) =>
       void reorderLayersFromSelection(direction, canvas ?? undefined),
@@ -173,7 +163,6 @@ export function CanvasContextMenuProvider({
       canSelectSameStroke,
       canSelectSameType,
       canExport,
-      hasAnyAction,
     },
   };
 

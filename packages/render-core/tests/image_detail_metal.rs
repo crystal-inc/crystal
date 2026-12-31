@@ -205,3 +205,68 @@ fn a_photo_prepared_by_a_worker_holding_its_source_is_as_sharp() {
         "the canvas shows {ratio:.2}× the source's detail"
     );
 }
+
+/// A pixelated image keeps hard pixel edges wherever it is enlarged, also when
+/// its whole texture (never past `MAX_IMAGE_UPLOAD_PX`) or a detail made for a
+/// smaller zoom holds only a little less than the source: a texture that
+/// blended the source's pixels at all has no hard edges left to draw.
+#[test]
+fn a_pixelated_image_past_its_texture_keeps_hard_edges_at_every_zoom() {
+    const PIXELATED: u8 = 8;
+    // Just past the longest whole texture, and far past it. Below the zoom at
+    // which the pixel grid is drawn over the image.
+    for (native_w, zooms) in [(2208, [1.05, 1.5, 3.0]), (4000, [0.95, 1.05, 3.0])] {
+        let Some((ctx, screen)) = render_core::platform::metal::offscreen_pair(SURFACE, SURFACE)
+        else {
+            eprintln!("image_detail: no system-default Metal device, skipping");
+            return;
+        };
+        let native_h = 600;
+        let rgba: Vec<u8> = (0..native_w * native_h)
+            .flat_map(|i| {
+                let v = if (i % native_w + i / native_w) % 2 == 0 {
+                    255
+                } else {
+                    0
+                };
+                [v, v, v, 255]
+            })
+            .collect();
+        let mut image = image_section(1, IMAGE_FIT_FILL);
+        image[5] |= PIXELATED;
+        let (w, h) = (native_w as f32, native_h as f32);
+        let core = core_bytes(10, 0, KIND_IMAGE, 0.0, 0.0, w, h, SECTION_BIT_IMAGE);
+        let mut state = RenderState::new(
+            ctx,
+            screen,
+            Viewport {
+                scale: 1.0,
+                dpr: 1.0,
+                surface_w: SURFACE as f32,
+                surface_h: SURFACE as f32,
+                ..Viewport::default()
+            },
+        );
+        render_core::testing::configure_test_background(&mut state);
+        state.register_asset_rgba(1, rgba, native_w as u32, native_h as u32);
+        state.apply_deltas(&delta(true, &[upsert_record(&core, &image)]));
+        let clock = InstantClock::new();
+        for zoom in zooms {
+            state.set_viewport(-400.0, 0.0, zoom, SURFACE as f32, SURFACE as f32, 1.0);
+            for _ in 0..16 {
+                state.render(16.0, &clock);
+                render_core::testing::await_image_preparation(&mut state);
+            }
+            // Drawn smaller than its pixels it is averaged, as any image.
+            if zoom < 1.0 {
+                continue;
+            }
+            let blended = state
+                .read_screen_rgba_for_test()
+                .chunks(4)
+                .filter(|p| p[0] != 0 && p[0] != 255)
+                .count();
+            assert_eq!(blended, 0, "{native_w} px wide at {zoom}x");
+        }
+    }
+}

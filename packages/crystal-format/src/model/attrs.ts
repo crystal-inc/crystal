@@ -22,6 +22,7 @@ import {
   type FlexLayout,
 } from '@repo/engine/layout';
 import {
+  IMAGE_SCALINGS,
   createDefaultStroke,
   hexToRgba,
   rgbaToHex,
@@ -1197,6 +1198,9 @@ export const ATTR_SPECS = [
     seeds.image,
     { geometryNeutral: true },
   ),
+  field('scaling', 'image', 'scaling', oneOf(IMAGE_SCALINGS), seeds.image, {
+    geometryNeutral: true,
+  }),
   {
     attr: 'subPaths',
     component: 'path',

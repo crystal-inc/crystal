@@ -1,5 +1,6 @@
 import type { WorkspaceSceneContext } from '../../workspace/workspaceSceneContext';
 import { hasComponent, type NodeId } from '@repo/engine/nodes';
+import { writeVariantProperties } from '@repo/engine/operations';
 import {
   establishVariantIdentityFromNames,
   type SceneGraphLike,
@@ -72,14 +73,14 @@ function createVariantPropertiesInScene(
     };
   }
 
-  scene.updateComponent(setId, 'componentSet', {
-    variantAxes: [...identity.axes],
-  });
-  for (const variant of variants) {
-    scene.updateComponent(variant.id, 'componentVariant', {
-      coordinates: identity.coordinatesByVariantId[variant.id] ?? {},
-    });
-  }
+  writeVariantProperties(
+    scene,
+    setId,
+    identity.axes,
+    new Map(
+      variants.map(({ id }) => [id, identity.coordinatesByVariantId[id]!]),
+    ),
+  );
   return { ok: true };
 }
 

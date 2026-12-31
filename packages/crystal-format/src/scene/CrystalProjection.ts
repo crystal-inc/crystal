@@ -45,28 +45,6 @@ interface ResolvedParent {
  * see stage 3.
  */
 export class CrystalProjection {
-  // At most the immediately preceding edge, owned by this projection. No
-  // history retention and no reliance on clocks from unrelated projections.
-  private previous: WeakRef<CrystalDocument> | undefined;
-  private changedIds: readonly string[] = [];
-
-  static changedSince(
-    before: CrystalDocument,
-    after: CrystalDocument,
-  ): readonly string[] | undefined {
-    if (before === after) return [];
-    const owner = snapshotOwners.get(after)?.deref();
-    if (
-      !owner ||
-      owner.destroyed ||
-      owner.snapshot !== after ||
-      owner.previous?.deref() !== before ||
-      owner.needsOwnershipCheck
-    )
-      return;
-    return owner.changedIds;
-  }
-
   private readonly ownerRef = new WeakRef(this);
   private readonly nodes = new PersistentMap<string, CrystalNode>();
   /** Sibling lists are replaced, never mutated in place: snapshots share them. */
@@ -199,8 +177,6 @@ export class CrystalProjection {
   }
 
   private commit(changed: Set<string>): void {
-    this.previous = this.snapshot ? new WeakRef(this.snapshot) : undefined;
-    this.changedIds = [...changed];
     this.snapshot = null;
     this._revision += 1;
     const doc = this.current();

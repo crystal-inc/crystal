@@ -1,21 +1,20 @@
 import type { BaseNode, ComponentPropertyDef } from '../nodes/types';
-import type { VariantAxis } from './componentIdentity';
+import type { VariantAxis, VariantAxisId } from './componentIdentity';
 import { hasComponent } from '../nodes/guards';
 import type { SceneGraphLike } from './SceneGraphLike';
 
 /**
- * Project a variant's persisted coordinates onto the set's current axes.
+ * Project a variant's persisted coordinates onto the set's current axes. Total:
+ * a coordinate the variant lacks reads as the axis default, and one of an axis
+ * that is gone is not read.
  */
 export function variantValuesFor(
   variant: BaseNode,
   axes: readonly VariantAxis[],
-): Record<string, string> {
+): Record<VariantAxisId, string> {
   const coords = variant.components.componentVariant?.coordinates ?? {};
-  const out: Record<string, string> = {};
-  for (const axis of axes) {
-    const value = coords[axis.id];
-    if (value !== undefined) out[axis.id] = value;
-  }
+  const out: Record<VariantAxisId, string> = {};
+  for (const axis of axes) out[axis.id] = coords[axis.id] ?? axis.defaultValue;
   return out;
 }
 

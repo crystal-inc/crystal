@@ -23,6 +23,9 @@ export function onFlatTokensChanged(
   const changedIds = new Set<TokenId>();
   for (const event of events) {
     if (event.target === internals.yTokens) {
+      internals.flatTokens.noteKeys(
+        (event as Y.YMapEvent<Y.Map<unknown>>).keysChanged,
+      );
       for (const key of event.changes.keys.keys())
         changedIds.add(key as TokenId);
     } else if (event.path.length > 0) {

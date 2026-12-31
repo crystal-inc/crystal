@@ -817,6 +817,10 @@ describe('Native scene serialization properties', () => {
         kind: fc.constant('tileScale' as const),
         value: fc.double({ min: -100, max: 0, noNaN: true }),
       }),
+      fc.record({
+        kind: fc.constant('scaling' as const),
+        value: fc.constantFrom('crisp-edges', 'auto', '', null, 1),
+      }),
     );
     fc.assert(
       fc.property(mutationArb, (mutation) => {
@@ -829,8 +833,10 @@ describe('Native scene serialization properties', () => {
             mutation.value;
         if (mutation.kind === 'tileScale')
           snapshot.nodes[0].components.image.tileScale = mutation.value;
+        if (mutation.kind === 'scaling')
+          snapshot.nodes[0].components.image.scaling = mutation.value;
         expect(() => decodeNativeSceneSnapshot(snapshot)).toThrow(
-          /hash|adjustment|tileScale|range|positive/i,
+          /hash|adjustment|tileScale|scaling|range|positive/i,
         );
       }),
       { numRuns: 100 },

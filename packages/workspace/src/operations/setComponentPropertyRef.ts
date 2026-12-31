@@ -1,7 +1,9 @@
 import {
+  componentSourceWouldCreateCycle,
   hasComponent,
   type ComponentPropertyRefsComponent,
 } from '@repo/engine/nodes';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import type { ValueSourceWorkspace } from '../design-document/WorkspaceSceneView';
 import type { WorkspaceMutationContext } from '../mutations';
 import type { SetComponentPropertyRefInput } from './types';
@@ -14,6 +16,10 @@ export interface SetComponentPropertyRefOnPageInput extends SetComponentProperty
   readonly pageId: string;
 }
 
+/** `component-cycle`: the property's default would show the component inside itself. */
+export type SetComponentPropertyRefOutcome =
+  'applied' | 'node-not-found' | 'component-cycle';
+
 /**
  * Bind (or unbind) a child's visibility / text / nested-instance target to a
  * component property. Unbinding keeps the node's other ref fields. A bound
@@ -25,16 +31,21 @@ export function setComponentPropertyRef(
   mutation: WorkspaceMutationContext,
   input: SetComponentPropertyRefOnPageInput,
   options: ValueSourcePropagationOptions = {},
-): boolean {
+): SetComponentPropertyRefOutcome {
   const graph = mutation.scene(input.pageId);
   const node = graph.getNode(input.nodeId);
-  if (!node) return false;
+  if (!node) return 'node-not-found';
   if (input.defId !== null) {
+    if (
+      input.field === 'mainComponent' &&
+      boundDefaultWouldCreateCycle(doc, graph, input)
+    )
+      return 'component-cycle';
     graph.updateComponent(input.nodeId, 'componentPropertyRefs', {
       [input.field]: input.defId,
     });
   } else {
-    if (!hasComponent(node, 'componentPropertyRefs')) return true;
+    if (!hasComponent(node, 'componentPropertyRefs')) return 'applied';
     const refs = node.components.componentPropertyRefs;
     const kept: ComponentPropertyRefsComponent = {};
     for (const field of REF_FIELDS) {
@@ -59,5 +70,30 @@ export function setComponentPropertyRef(
     ],
     options,
   );
-  return true;
+  return 'applied';
+}
+
+/** A bound slot shows the property's default wherever an instance sets no value. */
+function boundDefaultWouldCreateCycle(
+  doc: ValueSourceWorkspace,
+  graph: Pick<SceneGraphLike, 'getAncestors'>,
+  { pageId, nodeId, defId }: SetComponentPropertyRefOnPageInput,
+): boolean {
+  const enclosing = graph
+    .getAncestors(nodeId)
+    .filter((ancestor) => hasComponent(ancestor, 'componentSet'));
+  const defaultValue = enclosing
+    .flatMap((set) => set.components.componentPropertyDefs?.definitions ?? [])
+    .find(
+      ({ id, type }) => id === defId && type === 'instanceSwap',
+    )?.defaultValue;
+  return (
+    typeof defaultValue === 'string' &&
+    componentSourceWouldCreateCycle({
+      enclosing: enclosing.map(({ id }) => ({ pageId, nodeId: id })),
+      source: { pageId, nodeId: defaultValue },
+      resolveComponentSet: (reference) =>
+        doc.componentRegistry.resolveComponentSet(reference),
+    })
+  );
 }

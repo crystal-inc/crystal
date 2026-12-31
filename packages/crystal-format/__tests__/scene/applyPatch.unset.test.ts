@@ -53,6 +53,12 @@ it.each<{
   },
   { attr: 'tileScale', type: 'image', kept: image, unset: { tileScale: 2 } },
   {
+    attr: 'scaling',
+    type: 'image',
+    kept: image,
+    unset: { scaling: 'pixelated' },
+  },
+  {
     attr: 'interactiveVariants',
     type: 'frame',
     kept: { of: 'variant', ofSet: 'set' },

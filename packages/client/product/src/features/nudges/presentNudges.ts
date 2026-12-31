@@ -74,13 +74,11 @@ export function presentNudges(
       placement: 'app',
       dismissible: true,
       ...(nudge.title ? { title: nudge.title } : {}),
-      ...(nudge.medal ? { medal: nudge.medal } : {}),
       button: {
         text: nudge.action.text,
         ...(nudge.action.icon
           ? { icon: nudge.action.icon, iconWithText: true }
           : {}),
-        variant: nudge.action.variant ?? 'primary',
         action: () => {
           acted = true;
           writeNudgeState(nudge.id, afterActed(readNudgeState(nudge.id)));

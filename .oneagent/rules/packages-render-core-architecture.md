@@ -164,6 +164,12 @@ drawing, minified through an unbiased trilinear mip chain
 A drag draws an image by the same rule. Its body is never recorded: texture and
 filter follow from its size on the screen, which a recording does not know.
 
+An image set to `pixelated` (`ImageRef::pixelated`) is enlarged with its nearest
+texel instead, on the canvas and in exports, so every source pixel stays one
+solid block. That holds only for texels that are source pixels: drawn below its
+native size, or from a smaller stand-in while a zoom settles, it is drawn as any
+other image.
+
 Tiles that draw an image whose new texture is still being prepared keep their
 previous pixels until it is uploaded (`engine/image_hold`), for at most 30
 frames, so a settled zoom changes each image once. Uploads share a per-frame

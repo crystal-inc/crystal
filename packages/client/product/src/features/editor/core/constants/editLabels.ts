@@ -80,6 +80,7 @@ export const EDIT_LABEL = {
   imageFit: field('Image fit'),
   imageAdjust: field('Image adjustment'),
   imageTileScale: field('Image tile scale'),
+  imageScaling: field('Image scaling'),
 
   // Line endpoints
   start: field('Start point'),

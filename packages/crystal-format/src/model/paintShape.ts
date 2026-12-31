@@ -1,6 +1,7 @@
 import {
   BLEND_MODES,
   EFFECT_TYPES,
+  IMAGE_SCALINGS,
   normalizeColorStops,
   validateProgramUsage,
   type GradientPaint,
@@ -85,9 +86,11 @@ export function paintError(v: Json, label: string): string | undefined {
   if (v.type === 'image') {
     if (typeof v.imageHash !== 'string' || v.imageHash === '')
       return `${label}.imageHash must be a non-empty string`;
-    return has(IMAGE_SCALE_MODES, v.scaleMode)
+    if (!has(IMAGE_SCALE_MODES, v.scaleMode))
+      return `${label}.scaleMode must be one of ${IMAGE_SCALE_MODES.join(' | ')}`;
+    return v.scaling === undefined || has(IMAGE_SCALINGS, v.scaling)
       ? undefined
-      : `${label}.scaleMode must be one of ${IMAGE_SCALE_MODES.join(' | ')}`;
+      : `${label}.scaling must be one of ${IMAGE_SCALINGS.join(' | ')}`;
   }
   if (!isGradientType(v.type))
     return `${label}.type must be solid | image | program | ${GRADIENT_TYPES.join(' | ')}`;
