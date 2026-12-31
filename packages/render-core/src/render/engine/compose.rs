@@ -1087,13 +1087,15 @@ fn hand_out_overlay(state: &mut RenderState) {
         state.animation_player.frame_demand = false;
         state.overlay_images.clear();
     }
+    let usage = state.ctx.resource_cache_usage().resource_bytes;
+    let in_use = usage.saturating_sub(state.ctx.resource_cache_purgeable_bytes());
     state.overlay_left_out = Some(Overlay {
         background,
         chrome: state.chrome.share(),
         animations,
         show_labels: state.lod_flags.show_labels,
         viewport: state.viewport,
-        budget: state.budget,
+        budget: state.budget.beside(in_use),
     });
 }
 
@@ -1549,6 +1551,8 @@ pub(super) struct Blitted {
 
 /// Put the painted tiles on `canvas` as `vp` sees them: the view itself, or with
 /// `around` more than the view, whose spare pictures the frame did not look at.
+/// Out there an edit may not have reached every tile, and nobody would see it
+/// happen: such a tile stays empty.
 pub(super) fn blit_tiles(
     state: &mut RenderState,
     canvas: &Canvas,
@@ -1595,6 +1599,8 @@ pub(super) fn blit_tiles(
     // Newest first. Live tiles whose factor is not the current bake's have no
     // recorded age; the closest one is the sharpest.
     let bake_factor = state.bake_viewport().factor();
+    let waiting = state.pending.iter().filter(|_| around);
+    let waiting: std::collections::HashSet<Tile> = waiting.flat_map(|p| p.tiles()).collect();
     let RenderState {
         textures,
         retained_prev,
@@ -1633,6 +1639,9 @@ pub(super) fn blit_tiles(
     for generation in live.chunk_by(|a, b| a.1 == b.1) {
         for &(tile, factor, dest) in generation {
             let parts = layers.take(dest);
+            if factor == bake_factor && waiting.contains(&tile) {
+                continue;
+            }
             // A tile held for a reveal keeps its pre-reveal pixels until release.
             let image = match reveal_hold.image(tile, factor) {
                 Some(Some(image)) => image.clone(),

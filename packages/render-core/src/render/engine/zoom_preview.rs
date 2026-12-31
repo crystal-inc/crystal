@@ -58,19 +58,26 @@ fn preview_budget(tile_pool_bytes: usize) -> usize {
     (tile_pool_bytes / 4).min(MAX_TILES * TILE_BYTES)
 }
 
-/// The preview is charged to the tile pool, so it never takes the room the
-/// live tiles of the current interest range need.
+/// What is left for retained tiles or for one more picture. The preview is
+/// charged to the tile pool, so it never takes the room the live tiles of the
+/// current interest range need.
 fn preview_quota(state: &mut RenderState, interest: TileRange) -> usize {
     let pool = state.budget.tile_pool_bytes();
+    let pictures = state.zoom_overview_leases.live_bytes() + state.zoom_rim_bytes();
     preview_budget(pool)
         .min(pool.saturating_sub(interest.tiles().count() * TILE_BYTES))
-        .saturating_sub(state.zoom_overview_leases.live_bytes())
+        .saturating_sub(pictures)
 }
 
 #[derive(Default)]
 pub(super) struct OverviewLeases(Vec<(Weak<ZoomOverview>, usize)>);
 
 impl OverviewLeases {
+    #[cfg(target_os = "macos")]
+    fn push(&mut self, picture: &Arc<ZoomOverview>, bytes: usize) {
+        self.0.push((Arc::downgrade(picture), bytes));
+    }
+
     fn live_bytes(&mut self) -> usize {
         self.0.retain(|(lease, _)| lease.strong_count() > 0);
         self.0.iter().map(|(_, bytes)| bytes).sum()

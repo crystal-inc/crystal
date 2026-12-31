@@ -79,7 +79,7 @@ pub(crate) struct Overlay {
     pub show_labels: bool,
     /// The camera the frame was painted for.
     pub viewport: Viewport,
-    /// What the outlines of several layers may take of the GPU's memory.
+    /// What the scene leaves of the GPU's memory to the outlines of several layers.
     pub budget: VramBudget,
 }
 

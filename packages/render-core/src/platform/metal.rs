@@ -827,7 +827,7 @@ impl crate::native_api::FrameTarget for LayerTarget {
             if !camera.begin_frame() {
                 return false;
             }
-            state.leave_overlay_out(camera.paints_overlay());
+            state.leave_overlay_out(camera.paints_overlay(), camera.overlay_bytes());
         }
         #[cfg(not(target_os = "macos"))]
         let _ = state;

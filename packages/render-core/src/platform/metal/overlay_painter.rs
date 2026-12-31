@@ -33,7 +33,7 @@ use crate::text::fonts::FontStore;
 const CACHE_BYTES: usize = 8 << 20;
 const GLYPH_BYTES: usize = 1 << 20;
 /// How long a mask of another size waits to be used again.
-const MASK_KEPT: Duration = Duration::from_millis(100);
+pub(super) const MASK_KEPT: Duration = Duration::from_millis(100);
 
 /// The camera under which `overlay` lies on its scene as `projection` moves it.
 fn moved_viewport(overlay: &Overlay, [scale, x, y]: [f32; 3]) -> Viewport {
@@ -113,7 +113,7 @@ impl OverlayPainter {
         if several {
             // The mask and the copies it is read through stay for the next picture.
             let limit = overlay.budget.skia_cache_limit_bytes();
-            self.skia.set_resource_cache_limit(limit);
+            self.skia.set_resource_cache_limit(limit.max(CACHE_BYTES));
         } else {
             self.release_mask();
         }
@@ -127,11 +127,20 @@ impl OverlayPainter {
         self.skia
             .flush_and_submit_surface(&mut surface, None)
             .ok()?;
-        if several {
-            // A mask changes its size with the view. Those of the views before go.
+        self.tidy();
+        Some(())
+    }
+
+    /// A mask changes its size with the view. Those of the views before go.
+    pub(super) fn tidy(&mut self) {
+        if self.skia.resource_cache_limit() > CACHE_BYTES {
             self.skia.perform_deferred_cleanup(MASK_KEPT, None);
         }
-        Some(())
+    }
+
+    /// The GPU memory it holds.
+    pub(super) fn bytes(&self) -> usize {
+        self.skia.resource_cache_usage().resource_bytes
     }
 
     #[cfg(test)]

@@ -232,7 +232,7 @@ impl RenderState {
             tile_pool_bytes: self.budget.tile_pool_bytes(),
             cpu_decoded_limit_bytes: self.budget.cpu_decoded_limit_bytes(),
             retained_text_limit_bytes: self.budget.retained_text_limit_bytes(),
-            context_budgeted_bytes: usage.resource_bytes,
+            context_budgeted_bytes: usage.resource_bytes + self.overlay_bytes,
             context_purgeable_bytes: self.ctx.resource_cache_purgeable_bytes(),
             external_effect_bytes: self.effect_transient_bytes(),
             cpu_encoded_bytes_estimate: encoded,

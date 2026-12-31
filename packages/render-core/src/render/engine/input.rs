@@ -267,9 +267,10 @@ impl RenderState {
     }
 
     /// Whether the target paints the overlay of the next frames itself. Such a
-    /// frame leaves it out.
+    /// frame leaves it out. `held` is what the target keeps in memory for it.
     #[cfg(all(feature = "metal", target_os = "macos"))]
-    pub(crate) fn leave_overlay_out(&mut self, target_paints_it: bool) {
+    pub(crate) fn leave_overlay_out(&mut self, target_paints_it: bool, held: usize) {
+        self.overlay_bytes = held;
         if target_paints_it && !self.target_paints_overlay {
             self.coverage.clear();
         }

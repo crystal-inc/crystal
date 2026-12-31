@@ -4,7 +4,7 @@
 
 use std::mem::size_of_val;
 use std::ptr::NonNull;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -30,7 +30,7 @@ use crate::render::overlay::Overlay;
 use crate::render::{BackgroundState, RenderState};
 
 use super::output_pace::{fastest_display_ms, OutputPace};
-use super::overlay_painter::OverlayPainter;
+use super::overlay_painter::{OverlayPainter, MASK_KEPT};
 use super::{encode_copy, present_observed, zoom_overview::ZoomOverview, SendLayer};
 
 // While the display's rhythm is unknown (nothing was shown for a while), leave
@@ -524,6 +524,21 @@ struct Shared {
     /// Only the presenter paints with it, and only the drop of the canvas's
     /// derived resources reaches in from outside.
     overlay: OnceLock<Mutex<OverlayPainter>>,
+    /// What it held after its last use.
+    overlay_bytes: AtomicUsize,
+}
+
+impl Shared {
+    fn with_painter<T>(&self, work: impl FnOnce(&mut OverlayPainter) -> T) -> Option<T> {
+        let mut painter = self
+            .overlay
+            .get()?
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let done = work(&mut painter);
+        self.overlay_bytes.store(painter.bytes(), Ordering::Release);
+        Some(done)
+    }
 }
 
 enum ScenePublication {
@@ -810,6 +825,10 @@ impl CameraPresenter {
         self.shared.overlay.get().is_some() && matches!(self.shared.pipeline.get(), Some(Some(_)))
     }
 
+    pub(super) fn overlay_bytes(&self) -> usize {
+        self.shared.overlay_bytes.load(Ordering::Acquire)
+    }
+
     pub(super) fn finish_private_raster(&mut self) {
         self.active_frame = None;
     }
@@ -856,10 +875,7 @@ impl CameraPresenter {
         // Metal commands keep their own texture references until completion.
         drop(retired);
         drop(snapshots);
-        if let Some(painter) = self.shared.overlay.get() {
-            let mut painter = painter.lock().unwrap_or_else(|e| e.into_inner());
-            painter.release_resources();
-        }
+        self.shared.with_painter(OverlayPainter::release_resources);
         self.shared.camera.wake();
     }
 
@@ -1077,7 +1093,10 @@ fn encode_projection(
         let channel = |shift: u32| ((rgb >> shift) & 255) as f32 / 255.;
         [channel(16), channel(8), channel(0), 1.]
     };
-    let grid = camera_grid(background, &pose.viewport());
+    // The page goes on as the scene has it, or its dots would jump at the edge.
+    let grid = camera_grid(background, &frame.snapshot.pose.viewport());
+    let [step, left, top, radius] = grid.dots;
+    let dots = [step, left - x, top - y, radius].map(|length| length / scale);
     // What a picture is missing from is told by its last number.
     let around = |picture: &Option<Arc<ZoomOverview>>| {
         let (picture, [s, x, y]) = picture
@@ -1092,7 +1111,7 @@ fn encode_projection(
         [scale, x, y, 0.],
         rgba(background.bg_color),
         rgba(background.dot_color),
-        grid.dots,
+        dots,
         [grid.opacity, 0., 0., 0.],
         rim_at,
         overview_at,
@@ -1181,11 +1200,9 @@ impl Presentation {
                 // Skia commits its own commands: the picture before, the hand-over after.
                 command.commit();
                 let projection = candidate.projection.unwrap_or([1., 0., 0.]);
-                let painted = shared.overlay.get().and_then(|painter| {
-                    let mut painter = painter.lock().unwrap_or_else(|e| e.into_inner());
-                    painter.paint(&target, overlay, projection)
-                });
-                let (Some(()), Some(command)) = (painted, self.queue.commandBuffer()) else {
+                let painted =
+                    shared.with_painter(|painter| painter.paint(&target, overlay, projection));
+                let (Some(Some(())), Some(command)) = (painted, self.queue.commandBuffer()) else {
                     return PresentResult::Unavailable;
                 };
                 command
@@ -1281,6 +1298,8 @@ impl Waiting {
 
 fn run(shared: Arc<Shared>, presentation: &Presentation) {
     let mut waiting = Waiting::default();
+    // Pictures were shown since the painter last put away what it no longer needs.
+    let mut untidy = false;
     let device = presentation.queue.device();
     while !shared.stopped.load(Ordering::Acquire) {
         let retired = {
@@ -1294,7 +1313,16 @@ fn run(shared: Arc<Shared>, presentation: &Presentation) {
         let pipeline = shared.pipeline.get().and_then(Option::as_deref);
         let Some(candidate) = shared.candidate(pipeline.is_some()) else {
             waiting.restart();
-            thread::park();
+            if !untidy {
+                thread::park();
+                continue;
+            }
+            let idle = Instant::now();
+            thread::park_timeout(MASK_KEPT);
+            if idle.elapsed() >= MASK_KEPT {
+                autoreleasepool(|_| shared.with_painter(OverlayPainter::tidy));
+                untidy = false;
+            }
             continue;
         };
         let Some(wait) = waiting.left(&shared, &candidate) else {
@@ -1326,7 +1354,10 @@ fn run(shared: Arc<Shared>, presentation: &Presentation) {
         match autoreleasepool(|_| {
             presentation.present(&shared, preview_admitted, pipeline, camera_observer)
         }) {
-            PresentResult::Submitted => waiting.restart(),
+            PresentResult::Submitted => {
+                waiting.restart();
+                untidy = true;
+            }
             PresentResult::Superseded => continue,
             PresentResult::Unavailable => thread::park_timeout(FRESH_FRAME_HEAD_START),
         }
@@ -1716,7 +1747,7 @@ mod tests {
         let Some(mut stage) = Stage::new(1, 24, 6) else {
             return;
         };
-        stage.state.leave_overlay_out(true);
+        stage.state.leave_overlay_out(true, 0);
         stage.paint(0., SCALE);
         let device = stage.device.clone();
         while stage.state.prepare_idle_zoom_overview(&device) {}
@@ -1741,6 +1772,32 @@ mod tests {
         }
     }
 
+    /// The dots of the page go on over the edge of a moved picture, also where
+    /// a painted picture of the newer camera would have half as many of them.
+    #[test]
+    fn the_dots_of_the_page_go_on_beyond_a_moved_picture() {
+        const EDGE: f32 = 0.8;
+        let Some(mut stage) = Stage::new(0, 1, 1) else {
+            return;
+        };
+        stage.state.leave_overlay_out(true, 0);
+        stage.paint(0., 1.51);
+        let frame = stage.frame(0., 1.51);
+        let moved = stage.moved(&frame, 0., 1.51 * EDGE);
+        let ink = |from: usize, to: usize| {
+            let rows = 200..(Stage::H as f32 * EDGE) as usize;
+            let pixels = rows.flat_map(|y| (from..to).map(move |x| (y * Stage::W + x) * 4));
+            let light = |at: usize| u64::from(moved[at]).saturating_sub(0x1E);
+            pixels.map(light).sum::<u64>() as f64
+        };
+        let edge = (Stage::W as f32 * EDGE) as usize;
+        let (inside, outside) = (ink(edge - 290, edge), ink(edge, edge + 290));
+        assert!(
+            inside > 0. && (outside / inside - 1.).abs() < 0.2,
+            "{outside} against {inside}"
+        );
+    }
+
     /// One step of a zoom scales the dots of the page with the picture. They
     /// must sit where the next painted picture has them, and hardly grow.
     #[test]
@@ -1750,7 +1807,7 @@ mod tests {
         let Some(mut stage) = Stage::new(0, 1, 1) else {
             return;
         };
-        stage.state.leave_overlay_out(true);
+        stage.state.leave_overlay_out(true, 0);
         stage.paint(0., SCALE);
         let frame = stage.frame(0., SCALE);
         let moved = stage.moved(&frame, 0., SCALE * STEP);
@@ -2027,7 +2084,7 @@ mod tests {
                 (-285., 4.4),
                 (-285., 7.3),
             ] {
-                stage.state.leave_overlay_out(false);
+                stage.state.leave_overlay_out(false, 0);
                 stage.state.set_chrome_for_test(Default::default());
                 let bare = stage.paint(tx, scale);
                 stage.state.set_chrome_for_test(chrome.clone());
@@ -2037,7 +2094,7 @@ mod tests {
                     "{name} at {scale}"
                 );
 
-                stage.state.leave_overlay_out(true);
+                stage.state.leave_overlay_out(true, 0);
                 stage.paint(tx, scale);
                 let frame = stage.frame(tx, scale);
                 let added = stage.moved(&frame, tx, scale);
@@ -2064,11 +2121,11 @@ mod tests {
                 return;
             };
             stage.state.set_chrome_for_test(several_selected());
-            stage.state.leave_overlay_out(true);
+            stage.state.leave_overlay_out(true, 0);
             stage.paint(0., from);
             let resting = stage.frame(0., from);
             let moved = stage.moved(&resting, 0., to);
-            stage.state.leave_overlay_out(false);
+            stage.state.leave_overlay_out(false, 0);
             let painted = stage.paint(0., to);
 
             // Off the squares and their soft edges, all that is on the plain page is overlay.
@@ -2101,7 +2158,7 @@ mod tests {
         };
         let playing = agent_at_work(&mut stage.state, true);
         for handed_out in [false, true] {
-            stage.state.leave_overlay_out(handed_out);
+            stage.state.leave_overlay_out(handed_out, 0);
             stage.state.set_chrome_for_test(playing.clone());
             stage.paint(0., 0.8);
             assert!(stage.state.has_time_driven_pixels(0.), "{handed_out}");
@@ -2116,7 +2173,7 @@ mod tests {
         let Some(mut stage) = Stage::new(1, 6, 3) else {
             return;
         };
-        stage.state.leave_overlay_out(true);
+        stage.state.leave_overlay_out(true, 0);
         // Also after a view that showed none of the outlined layers.
         for (chrome, x, kept) in [
             (several_selected(), 0., true),
@@ -2129,6 +2186,25 @@ mod tests {
             stage.moved(&frame, x, 0.8);
             assert_eq!(stage.painter.keeps_masks(), kept);
         }
+    }
+
+    /// Scene and overlay belong to two contexts, but to one budget.
+    #[test]
+    fn the_scene_and_the_outlines_share_the_budget() {
+        let Some(mut stage) = Stage::new(1, 24, 6) else {
+            return;
+        };
+        stage.state.leave_overlay_out(true, 0);
+        stage.paint(0., 0.8);
+        stage.state.idle_zoom_rim(&stage.device).unwrap();
+        let whole = crate::budget::VramBudget::desktop().cap_bytes();
+        let left = stage.state.overlay_left_out().unwrap().budget.cap_bytes();
+        assert!(left < whole - (8 << 20), "{left} of {whole}");
+
+        // Outlines that take nearly all of it cost the scene its spare pictures.
+        stage.state.leave_overlay_out(true, whole - (4 << 20));
+        stage.paint(0., 0.8);
+        assert!(stage.state.zoom_rim().is_none());
     }
 
     fn pose(x: f32) -> CameraPose {

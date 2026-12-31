@@ -445,6 +445,8 @@ pub struct RenderState {
     /// Whether the target paints the overlay itself, over the scene as it moves
     /// it (see `leave_overlay_out`).
     target_paints_overlay: bool,
+    /// What the target holds for it, on the same budget as this context.
+    overlay_bytes: usize,
     /// The overlay the last frame left out, `None` when that frame painted it.
     overlay_left_out: Option<crate::render::overlay::Overlay>,
     /// PRODUCTION canvas-background mirror (9b.5): the document's
@@ -825,6 +827,7 @@ impl RenderState {
             overlay_images: Default::default(),
             chrome: Default::default(),
             target_paints_overlay: false,
+            overlay_bytes: 0,
             overlay_left_out: None,
             background: BackgroundSlot::default(),
             effect_executor: None,

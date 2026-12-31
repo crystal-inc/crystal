@@ -318,6 +318,10 @@ impl PendingTiles {
         })
     }
 
+    pub(crate) fn tiles(&self) -> impl Iterator<Item = Tile> + '_ {
+        self.ordered.iter().map(|entry| entry.tile)
+    }
+
     /// Remaining scheduled tiles.
     pub fn len(&self) -> usize {
         self.ordered.len()

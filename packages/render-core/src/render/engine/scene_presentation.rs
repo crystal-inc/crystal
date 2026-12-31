@@ -117,7 +117,7 @@ impl super::RenderState {
     pub(super) fn release_zoom_preview(&mut self) {
         #[cfg(all(desktop_zoom_preview, target_os = "macos"))]
         {
-            self.zoom_rim = Default::default();
+            self.zoom_rim.release(&mut self.zoom_overview_leases);
         }
         self.invalidate_zoom_preview();
     }
