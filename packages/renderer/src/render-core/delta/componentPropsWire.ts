@@ -1,5 +1,6 @@
 import {
   materializeInstancePropertyOverrides,
+  type ResolvedComponentSet,
   type SceneGraph,
 } from '@repo/engine/scene';
 import {
@@ -23,14 +24,9 @@ export function instanceComponentPropsSection(
   // The panel stores a value set on an instance as a ROOT instance override
   // (what Reset instance clears); the engine resolves over it, so the values
   // sent here are the instance's own with those overrides applied.
-  const effective = materializeInstancePropertyOverrides(
-    instance,
-    [],
-    instance.components.instanceOverrides?.properties ?? [],
-  );
   const values = flattenInstanceComponentProps(
     instance,
-    effective.components.componentProperties?.values ?? {},
+    rootInstancePropertyValues(instance),
     graph,
     registry,
     resolution,
@@ -57,6 +53,48 @@ export function instanceComponentPropsSection(
         : registry.componentPropDefIdFor(refs.mainComponent),
     values,
   };
+}
+
+function rootInstancePropertyValues(instance: BaseNode) {
+  return (
+    materializeInstancePropertyOverrides(
+      instance,
+      [],
+      instance.components.instanceOverrides?.properties ?? [],
+    ).components.componentProperties?.values ?? {}
+  );
+}
+
+/** Targets stored in typed root properties, including defaults and inspector overrides. */
+export function instanceSwapTargetIds(
+  instance: BaseNode,
+  set: BaseNode,
+): string[] | undefined {
+  const defs = set.components.componentPropertyDefs?.definitions;
+  if (!defs?.some((def) => def.type === 'instanceSwap')) return;
+  const values = rootInstancePropertyValues(instance);
+  const targets: string[] = [];
+  for (const def of defs) {
+    if (def.type !== 'instanceSwap') continue;
+    const target = values[def.id] ?? def.defaultValue;
+    if (typeof target === 'string') targets.push(target);
+  }
+  return targets;
+}
+
+/** Use the same qualification and default variant for installation and encoding. */
+export function resolveInstanceSwapSource(
+  targetSetId: string,
+  resolution: ComponentWireResolution,
+): ResolvedComponentSet | undefined {
+  const source = resolution.components.resolveComponentSet({
+    pageId: resolution.pageId,
+    nodeId: targetSetId,
+  });
+  const variant = source?.node.components.componentSet?.defaultVariantId;
+  return variant !== undefined && source?.scene.getNode(variant)
+    ? source
+    : undefined;
 }
 
 export function flattenInstanceComponentProps(
@@ -119,10 +157,8 @@ function swapTargetVariantRef(
   registry: DeltaWireRegistry,
   resolution?: ComponentWireResolution,
 ): number {
-  const resolved = resolution?.components.resolveComponentSet({
-    pageId: resolution.pageId,
-    nodeId: targetSetId,
-  });
+  const resolved =
+    resolution && resolveInstanceSwapSource(targetSetId, resolution);
   const set =
     resolution === undefined ? graph.getNode(targetSetId) : resolved?.node;
   return set !== undefined && hasComponent(set, 'componentSet')

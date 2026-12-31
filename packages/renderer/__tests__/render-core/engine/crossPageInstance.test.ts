@@ -1,7 +1,12 @@
 import * as Y from 'yjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import type { WorkspaceDoc } from '@repo/workspace';
+import {
+  applyEditIntents,
+  resolveSetInstancePropertyIntent,
+  WorkspaceActionRunner,
+  type WorkspaceDoc,
+} from '@repo/workspace';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { createNode } from '@repo/engine/nodes';
 import { componentLayerId } from '@repo/engine/scene';
@@ -118,6 +123,84 @@ function expectDrawn(live: ProbeEngine, instanceId = lib.instance.id): void {
 }
 
 describe('an instance of a component on a page never shown', () => {
+  it('installs an inspector swap after the last standalone use has left', async () => {
+    const design = await openDesign();
+    const { doc, pageId, live } = design;
+    const card = libraryDesign('card-');
+    const fallback = libraryDesign('placeholder-');
+    const cardSet = card.nodes[0]![0];
+    const fallbackSet = fallback.nodes[0]![0];
+    const swap = 'icon-swap';
+    cardSet.components.componentPropertyDefs = {
+      definitions: [
+        {
+          id: swap,
+          name: 'Icon',
+          type: 'instanceSwap',
+          defaultValue: fallbackSet.id,
+        },
+      ],
+    };
+    const graph = doc.getPage(pageId)!.sceneGraph;
+    async function choose(value: string) {
+      const intent = resolveSetInstancePropertyIntent(
+        graph,
+        doc.componentRegistry,
+        pageId,
+        { instanceId: card.instance.id, defId: swap, value },
+      );
+      const result = await new WorkspaceActionRunner(doc).run(
+        'Swap icon',
+        (mutation) => {
+          expect(
+            applyEditIntents(doc, mutation, { pageId, intents: [intent] }),
+          ).toHaveLength(1);
+        },
+      );
+      expect(result.ok).toBe(true);
+      flushFrames(6);
+    }
+    try {
+      await doc.atomic('Insert instances', () => {
+        addComponent(doc);
+        for (const [node, parent] of [...card.nodes, ...fallback.nodes])
+          graph.addNode(node, parent);
+        const slot = fallback.instance;
+        slot.components.componentLayer = { id: componentLayerId(slot.id) };
+        slot.components.componentPropertyRefs = { mainComponent: swap };
+        graph.addNode(slot, card.nodes[1]![0].id);
+        graph.addNode(card.instance, null);
+        graph.addNode(structuredClone(lib.instance), null);
+      });
+      flushFrames(6);
+      expect(held(live, set)).toBeDefined();
+      await doc.atomic('Remove standalone', () =>
+        graph.removeNode(lib.instance.id),
+      );
+      flushFrames(6);
+      expect(held(live, set)).toBeUndefined();
+      await choose(set);
+      expect(held(live, set)).toBeDefined();
+      expect(held(live, card.instance.id)?.componentProps).toEqual([
+        expect.objectContaining({
+          value: expect.objectContaining({
+            ref: live.serializer().internedId(variant),
+          }),
+        }),
+      ]);
+      await choose(fallbackSet.id);
+      expect(held(live, set)).toBeUndefined();
+      await doc.undo.undoAsync();
+      flushFrames(6);
+      expect(held(live, set)).toBeDefined();
+      await doc.undo.redoAsync();
+      flushFrames(6);
+      expect(held(live, set)).toBeUndefined();
+    } finally {
+      await design.destroy();
+    }
+  });
+
   it('is drawn when an agent writes both in one auto-layout edit', async () => {
     const design = await openDesign();
     await agentWrites(design, (doc) => {
@@ -273,4 +356,75 @@ describe('an instance of a component on a page never shown', () => {
     expect(live.projections.slice(projections)).not.toContain('full');
     await design.destroy();
   });
+
+  it.each([
+    'variant undo',
+    'remote variant',
+    'remote set with intervening edit',
+  ] as const)(
+    'restores a nested foreign component after %s',
+    async (operation) => {
+      const design = await openDesign();
+      const { doc, pageId, live } = design;
+      const outer = libraryDesign('card-');
+      const [[outerSet], [outerVariant], [badge]] = outer.nodes as [
+        (typeof outer.nodes)[number],
+        (typeof outer.nodes)[number],
+        (typeof outer.nodes)[number],
+      ];
+      const nested = structuredClone(lib.instance);
+      nested.components.componentLayer = { id: componentLayerId(nested.id) };
+      const source = (workspace: WorkspaceDoc) =>
+        workspace.getPage(LIBRARY)!.sceneGraph;
+      const restoreSet = operation === 'remote set with intervening edit';
+      const assertIcon = () => {
+        expect(held(live, leaf)).toBeDefined();
+        expect(held(live, nested.id)?.instanceVariant).toBe(
+          live.serializer().internedId(variant),
+        );
+      };
+      try {
+        await agentWrites(design, (agent) => {
+          addComponent(agent);
+          for (const [node, parent] of outer.nodes)
+            source(agent).addNode(structuredClone(node), parent);
+          source(agent).addNode(nested, outerVariant.id);
+          addList(agent, pageId, outer.instance);
+        });
+        assertIcon();
+        if (operation === 'variant undo') {
+          await doc.atomic('Remove variant', () =>
+            source(doc).removeNode(variant),
+          );
+          flushFrames(6);
+        } else {
+          await agentWrites(design, (agent) =>
+            source(agent).removeNode(restoreSet ? set : variant),
+          );
+        }
+        expect(source(doc).getNode(variant)).toBeUndefined();
+        expect(held(live, nested.id)?.instanceVariant).toBeNull();
+        if (restoreSet) {
+          await agentWrites(design, (agent) =>
+            source(agent).updateComponent(badge.id, 'transform', { width: 34 }),
+          );
+        }
+        if (operation === 'variant undo') {
+          await doc.undo.undoAsync();
+          flushFrames(6);
+        } else {
+          await agentWrites(design, (agent) => {
+            for (const [node, parent] of lib.nodes) {
+              if (restoreSet || parent !== null)
+                source(agent).addNode(structuredClone(node), parent);
+            }
+          });
+        }
+        assertIcon();
+        expect(held(live, outerSet.id)).toBeDefined();
+      } finally {
+        await design.destroy();
+      }
+    },
+  );
 });

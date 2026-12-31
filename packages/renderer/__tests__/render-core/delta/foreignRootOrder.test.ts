@@ -269,6 +269,9 @@ describe('foreign wire root membership receiver regressions', () => {
       outer!.source.addNode(nested, outer!.variant.id);
       f.consumer.removeNode(target!.instance.id);
       f.apply(f.serializer.serializeBulk());
+      expect(
+        f.pool.get(f.serializer.internedId(target!.set.id)!),
+      ).toBeDefined();
       f.consumer.addNode(target!.instance);
       f.apply(f.serializer.serializeIncremental());
       const root = f.serializer.internedId(target!.set.id)!;

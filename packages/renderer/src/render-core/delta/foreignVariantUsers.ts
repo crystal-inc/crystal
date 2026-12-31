@@ -12,6 +12,13 @@ export class ForeignVariantUsers {
   private readonly scope = createCacheScope();
   private readonly targets = this.scope.map<string, Targets>();
   private readonly users = this.scope.map<number, Set<string>>();
+  // Authored targets can be missing, so these edges participate in invalidation
+  // only. They never keep a definition on the wire.
+  private readonly authoredTargets = this.scope.map<
+    string,
+    readonly string[]
+  >();
+  private readonly authoredUsers = this.scope.map<string, Set<string>>();
   readonly candidates = this.scope.set<string>();
   readonly variantOwners = this.scope.map<number, string>();
   readonly userOwners = this.scope.map<string, string>();
@@ -56,7 +63,42 @@ export class ForeignVariantUsers {
 
   forget(id: string): void {
     this.replace(id, 0);
+    this.recordAuthoredTargets(id, undefined);
     this.userOwners.delete(id);
+  }
+
+  recordAuthoredTargets(
+    id: string,
+    targets: readonly string[] | undefined,
+  ): void {
+    if (!targets?.length && this.authoredTargets.size === 0) return;
+    const previous = this.authoredTargets.get(id);
+    if (
+      previous &&
+      targets &&
+      previous.length === targets.length &&
+      previous.every((target, i) => target === targets[i])
+    )
+      return;
+    if (previous) {
+      for (const target of previous) {
+        const users = this.authoredUsers.get(target);
+        users?.delete(id);
+        if (users?.size === 0) this.authoredUsers.delete(target);
+      }
+      this.authoredTargets.delete(id);
+    }
+    if (!targets?.length) return;
+    this.authoredTargets.set(id, targets);
+    for (const target of targets) {
+      const users = this.authoredUsers.get(target);
+      if (users) users.add(id);
+      else this.authoredUsers.set(target, new Set([id]));
+    }
+  }
+
+  authoredUsersOf(setId: string): ReadonlySet<string> | undefined {
+    return this.authoredUsers.get(setId);
   }
 
   *usersOf(variants: Iterable<number>): IterableIterator<string> {
