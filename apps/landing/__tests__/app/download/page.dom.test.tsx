@@ -28,16 +28,14 @@ const title = () => screen.getByRole('heading', { level: 1 }).textContent;
 
 const base =
   'https://github.com/crystal-inc/crystal-releases/releases/download/stable-42543014888';
-const blob = (arch: string) => ({
-  name: `Crystal_1.0.1_darwin-${arch}.dmg`,
-  state: 'uploaded',
-  browser_download_url: `${base}/Crystal_1.0.1_darwin-${arch}.dmg`,
-});
+const file = (arch: string, ending: string) =>
+  `${base}/Crystal_1.0.1_darwin-${arch}.${ending}`;
 const stable = {
-  tag_name: 'stable-42543014888',
-  draft: false,
-  prerelease: false,
-  assets: [blob('aarch64'), blob('x86_64')],
+  version: '1.0.1',
+  platforms: {
+    'darwin-aarch64': { url: file('aarch64', 'app.tar.gz') },
+    'darwin-x86_64': { url: file('x86_64', 'app.tar.gz') },
+  },
 };
 
 beforeEach(() => {
@@ -70,12 +68,12 @@ describe('DownloadPage', () => {
     await open(MAC);
     expect(
       screen.getByRole('link', { name: /Apple Silicon/ }).getAttribute('href'),
-    ).toBe(blob('aarch64').browser_download_url);
+    ).toBe(file('aarch64', 'dmg'));
     expect(
       screen.getByRole('link', { name: /Intel/ }).getAttribute('href'),
-    ).toBe(blob('x86_64').browser_download_url);
+    ).toBe(file('x86_64', 'dmg'));
     expect(fetchMock).toHaveBeenCalledWith(
-      'https://api.github.com/repos/crystal-inc/crystal-releases/releases/latest',
+      'https://github.com/crystal-inc/crystal-releases/releases/latest/download/latest.json',
       expect.objectContaining({
         cf: expect.objectContaining({ cacheEverything: true }),
       }),

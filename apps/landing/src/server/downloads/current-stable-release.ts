@@ -1,21 +1,19 @@
 import { z } from 'zod';
 
 const REPOSITORY = 'crystal-inc/crystal-releases';
-const LATEST_RELEASE_URL = `https://api.github.com/repos/${REPOSITORY}/releases/latest`;
-const STABLE_TAG = /^stable-\d+$/;
-const INSTALLER_NAME = /^Crystal_(\d+\.\d+\.\d+)_darwin-(aarch64|x86_64)\.dmg$/;
+const DOWNLOADS = `https://github.com/${REPOSITORY}/releases/download`;
+// The update manifest of the release GitHub marks as latest. It is a file, not
+// the GitHub API: the API allows 60 anonymous requests an hour per address, and
+// a Worker shares its address with others who use them up.
+const LATEST_MANIFEST_URL = `https://github.com/${REPOSITORY}/releases/latest/download/latest.json`;
 
-const releaseSchema = z.object({
-  tag_name: z.string().regex(STABLE_TAG),
-  draft: z.literal(false),
-  prerelease: z.literal(false),
-  assets: z.array(
-    z.object({
-      name: z.string(),
-      state: z.string(),
-      browser_download_url: z.string(),
-    }),
-  ),
+const updateSchema = z.object({ url: z.string() });
+const manifestSchema = z.object({
+  version: z.string().regex(/^\d+\.\d+\.\d+$/),
+  platforms: z.object({
+    'darwin-aarch64': updateSchema,
+    'darwin-x86_64': updateSchema,
+  }),
 });
 
 type StableRelease = {
@@ -24,58 +22,53 @@ type StableRelease = {
   readonly intel: string;
 };
 
-// Pin both chips to one published release so API failures still allow installs.
+// Pin both chips to one published release so a failed lookup still allows installs.
 export const FALLBACK_RELEASE: StableRelease = {
-  version: '1.0.13',
-  appleSilicon: `https://github.com/${REPOSITORY}/releases/download/stable-52083696265/Crystal_1.0.13_darwin-aarch64.dmg`,
-  intel: `https://github.com/${REPOSITORY}/releases/download/stable-52083696265/Crystal_1.0.13_darwin-x86_64.dmg`,
+  version: '1.0.17',
+  appleSilicon: `${DOWNLOADS}/stable-52939225211/Crystal_1.0.17_darwin-aarch64.dmg`,
+  intel: `${DOWNLOADS}/stable-52939225211/Crystal_1.0.17_darwin-x86_64.dmg`,
 };
 
+/**
+ * The installers beside the updates a manifest names. Every release publishes
+ * both under one tag, `Crystal_<version>_darwin-<arch>` with either ending.
+ */
 function getInstallers(value: unknown): StableRelease | null {
-  const release = releaseSchema.safeParse(value);
-  if (!release.success) return null;
+  const manifest = manifestSchema.safeParse(value);
+  if (!manifest.success) return null;
 
-  const { assets, tag_name: tag } = release.data;
-  const base = `https://github.com/${REPOSITORY}/releases/download/${tag}/`;
-  const installers = assets.flatMap((asset) => {
-    const match = INSTALLER_NAME.exec(asset.name);
-    const url = `${base}${asset.name}`;
-    if (
-      !match ||
-      asset.state !== 'uploaded' ||
-      asset.browser_download_url !== url
-    )
-      return [];
-    return [{ version: match[1], arch: match[2], url }];
-  });
-  if (installers.length !== 2) return null;
-
-  const appleSilicon = installers.find((asset) => asset.arch === 'aarch64');
-  const intel = installers.find((asset) => asset.arch === 'x86_64');
-  if (!appleSilicon?.version || appleSilicon.version !== intel?.version)
+  const { version, platforms } = manifest.data;
+  const tag = /\/(stable-\d+)\/[^/]+$/.exec(
+    platforms['darwin-aarch64'].url,
+  )?.[1];
+  if (!tag) return null;
+  const file = (arch: 'aarch64' | 'x86_64', ending: string) =>
+    `${DOWNLOADS}/${tag}/Crystal_${version}_darwin-${arch}.${ending}`;
+  if (
+    platforms['darwin-aarch64'].url !== file('aarch64', 'app.tar.gz') ||
+    platforms['darwin-x86_64'].url !== file('x86_64', 'app.tar.gz')
+  )
     return null;
 
   return {
-    version: appleSilicon.version,
-    appleSilicon: appleSilicon.url,
-    intel: intel.url,
+    version,
+    appleSilicon: file('aarch64', 'dmg'),
+    intel: file('x86_64', 'dmg'),
   };
 }
 
 export async function currentStableRelease(): Promise<StableRelease> {
   const options = {
-    headers: {
-      accept: 'application/vnd.github+json',
-      'user-agent': 'crystal-landing',
-    },
+    headers: { 'user-agent': 'crystal-landing' },
+    // The address redirects to the release's own file, so redirects are kept too.
     cf: {
       cacheEverything: true,
-      cacheTtlByStatus: { '200': 120, '300-599': -1 },
+      cacheTtlByStatus: { '200-399': 120, '400-599': -1 },
     },
     signal: AbortSignal.timeout(5000),
   };
   try {
-    const response = await fetch(LATEST_RELEASE_URL, options);
+    const response = await fetch(LATEST_MANIFEST_URL, options);
     const release = response.ok ? getInstallers(await response.json()) : null;
     if (release) return release;
 
@@ -86,10 +79,7 @@ export async function currentStableRelease(): Promise<StableRelease> {
       status: response.status,
       githubRequestId:
         response.headers.get('x-github-request-id')?.slice(0, 128) ?? null,
-      rateLimitRemaining:
-        response.headers.get('x-ratelimit-remaining')?.slice(0, 32) ?? null,
-      rateLimitReset:
-        response.headers.get('x-ratelimit-reset')?.slice(0, 32) ?? null,
+      retryAfter: response.headers.get('retry-after')?.slice(0, 32) ?? null,
     });
   } catch (error) {
     console.error({
