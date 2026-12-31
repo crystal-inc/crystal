@@ -248,6 +248,10 @@ destroy. Runtime Fixed normalization of persisted Hug follows evaluated
 zero-diff retirement. Constraints solve from canonical input history; coherent
 complete catch-up can acknowledge a solved axis, while ambiguous partial
 received fields preserve canonical authority and refuse historical replay.
+A layer's box written by the write that resizes its frame, or once the frame
+already stands at its new size, is that layer's answer and is not reflowed
+again. That holds for a layer the write adds or moves in, and for a write
+integrated in parts, whichever of the two comes first (the batch's `partOf`).
 The wire cannot universally distinguish repair from authored geometry.
 
 `TransformInteraction` uses effective geometry for physical handles, pointerdown

@@ -462,6 +462,9 @@ path or transaction origin:
   `local-authored`, other local writes as `local-derived` and received updates
   as `remote`. The source object is handed back to the document that
   classified it (e.g. for a publication permit), never inspected.
+- **partOf** is present on a batch that is only a part of one write: a large
+  received write is integrated over several transactions
+  (`transactPartOfWrite`), and every part names the same object.
 
 Facts carry no values or content and are copied synchronously, before shadow
 rebuild or any subscriber, so they are safe to retain. Ordinary callbacks and

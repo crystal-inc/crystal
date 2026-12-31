@@ -89,7 +89,7 @@ export class SubscriptionHub {
     getNode: (id: string) => BaseNode | undefined,
     getChildIds: (parentId: string | null) => readonly string[],
     hasStructural = true,
-    causal?: Pick<SceneGraphCausalBatchInfo, 'source' | 'facts'>,
+    causal?: Pick<SceneGraphCausalBatchInfo, 'source' | 'facts' | 'partOf'>,
   ): void {
     for (const id of dirty) {
       const subs = this.nodeListeners.get(id);

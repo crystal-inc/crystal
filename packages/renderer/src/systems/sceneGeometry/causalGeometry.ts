@@ -405,6 +405,24 @@ export class GeometryInputLedger {
       });
     }
   }
+  /**
+   * The nodes `facts` create or place under another parent than the one they
+   * last had here; a reorder is not an arrival. Read before {@link record}.
+   */
+  arrivals(
+    graph: Pick<SceneGraphLike, 'getNode'>,
+    facts: readonly SceneChangeFact[],
+  ): ReadonlySet<string> {
+    const arrived = new Set<string>();
+    for (const fact of facts) {
+      const created = fact.kind === 'node' && fact.change !== 'removed';
+      if (!created && !(fact.kind === 'placement' && fact.parent)) continue;
+      const node = graph.getNode(fact.nodeId);
+      if (node && (created || this.parents.get(node.id) !== node.parentId))
+        arrived.add(node.id);
+    }
+    return arrived;
+  }
   record(
     graph: Pick<SceneGraphLike, 'getNode'>,
     facts: readonly SceneChangeFact[],
