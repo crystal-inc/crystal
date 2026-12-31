@@ -1483,6 +1483,7 @@ pub(crate) fn run_thread(
                     state.discard_derived_resources(generation)
                 };
                 if result.is_ok() && !resource_active {
+                    state.discard_overlay();
                     target.discard_derived_resources();
                     retry_at = None;
                     dirty = true;

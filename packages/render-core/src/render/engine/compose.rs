@@ -3,6 +3,7 @@ use super::snapshot_variants::{InstancePropsHashes, ResolvedSnapshots};
 use super::tile_layers::{source_of, TileLayers};
 use super::tile_space::{device_pan, screen_world_rect, tile_device_rect};
 use super::{alloc_render_target, BleedScratches, RenderState};
+use crate::render::animations::paint::Atlases;
 use crate::render::background::paint_background;
 use crate::render::bleed::{
     bake_region_with_bleed, bake_tile_with_bleed, bleed_bucket_for, copy_region_with_bleed,
@@ -1004,6 +1005,7 @@ pub(super) fn time_compose_passes(
         hand_out_overlay(state);
     } else {
         state.overlay_left_out = None;
+        state.overlay_images.clear();
         blit_overlay(state);
     }
     crate::metrics::with_metrics(|m| m.blit_chrome_us = crate::metrics::elapsed_us(t));
@@ -1048,7 +1050,7 @@ fn blit_overlay(state: &mut RenderState) {
         state.screen.canvas(),
         &state.viewport,
         &state.fonts,
-        &DecodedAssets(&state.assets),
+        Atlases::Exact(&DecodedAssets(&state.assets)),
         |canvas, batches| {
             state
                 .coverage
@@ -1076,7 +1078,7 @@ fn hand_out_overlay(state: &mut RenderState) {
         state.animation_player.frame_demand = playing.player.draw(
             &skia_safe::utils::new_null_canvas(),
             &state.viewport,
-            &playing.images,
+            Atlases::Exact(&playing.images),
             &playing.clips,
             playing.now_ms,
             state.lod_flags.show_labels,
@@ -1125,6 +1127,18 @@ fn overlay_images(state: &mut RenderState) -> OverlayImages {
             .map(|(id, (_, image))| (*id, image.clone()))
             .collect(),
     )
+}
+
+#[cfg(all(feature = "native-driver", not(target_os = "emscripten")))]
+impl RenderState {
+    pub(crate) fn discard_overlay(&mut self) {
+        // Hidden canvases still answer screen reads. Submit the last overlay before dropping its images.
+        if self.overlay_left_out.is_some() {
+            add_overlay_left_out(self);
+            let _ = self.ctx.flush_and_submit_surface(&mut self.screen, None);
+        }
+        self.overlay_images.clear();
+    }
 }
 
 /// Put the overlay a frame left out onto the screen after all, for a reader that
@@ -1636,54 +1650,65 @@ pub(super) fn blit_tiles(
         .collect();
     let age = |factor: f32| (factor / bake_factor).ln().abs();
     live.sort_by(|a, b| age(a.1).total_cmp(&age(b.1)).then(a.1.total_cmp(&b.1)));
-    for generation in live.chunk_by(|a, b| a.1 == b.1) {
-        for &(tile, factor, dest) in generation {
-            let parts = layers.take(dest);
-            if factor == bake_factor && waiting.contains(&tile) {
-                continue;
-            }
-            // A tile held for a reveal keeps its pre-reveal pixels until release.
-            let image = match reveal_hold.image(tile, factor) {
-                Some(Some(image)) => image.clone(),
-                Some(None) => continue,
-                None if parts.is_empty() => continue,
-                None => {
-                    let Some(surface) = textures.get_mut(tile) else {
-                        continue; // known empty
-                    };
-                    // ANTI-COW: a live snapshot is taken + drawn + dropped here,
-                    // never held across a frame (the tile is repainted on a LATER
-                    // frame, by which point this Image is long gone). Only a
-                    // reveal's held snapshot outlives it.
-                    surface.image_snapshot()
+    for standing_in in [false, true] {
+        for generation in live.chunk_by(|a, b| a.1 == b.1).filter(|generation| {
+            retained_prev.stands_in(generation[0].1, current_factor) == standing_in
+        }) {
+            for &(tile, factor, dest) in generation {
+                let parts = layers.take(dest);
+                if factor == bake_factor && waiting.contains(&tile) {
+                    continue;
                 }
-            };
-            draw_tile_parts(canvas, &image, dest, &parts, sampling_at(factor));
-            blitted_count += 1;
-            if factor != current_factor {
-                stale_blitted_count += 1;
+                // A tile held for a reveal keeps its pre-reveal pixels until release.
+                let image = match reveal_hold.image(tile, factor) {
+                    Some(Some(image)) => image.clone(),
+                    Some(None) => continue,
+                    None if parts.is_empty() => continue,
+                    None => {
+                        let Some(surface) = textures.get_mut(tile) else {
+                            continue; // known empty
+                        };
+                        // ANTI-COW: a live snapshot is taken + drawn + dropped here,
+                        // never held across a frame (the tile is repainted on a LATER
+                        // frame, by which point this Image is long gone). Only a
+                        // reveal's held snapshot outlives it.
+                        surface.image_snapshot()
+                    }
+                };
+                draw_tile_parts(canvas, &image, dest, &parts, sampling_at(factor));
+                blitted_count += 1;
+                if factor != current_factor {
+                    stale_blitted_count += 1;
+                }
             }
+            layers.next_layer();
         }
-        layers.next_layer();
-    }
 
-    // RETAIN UNDER-LAYER (coverage-aware retain): the PREVIOUS generations' tile
-    // snapshots, taken at each settle bump and stretched to the current viewport by
-    // the SAME projection. They only fill what the re-bake has not reached yet, so
-    // the periphery is never blank during a settle. EMPTY at rest, so a static
-    // (golden) frame skips this entirely. The per-frame coverage-drain (frame.rs)
-    // drops each once something newer covers its region.
-    for generation in retained_prev.generations().iter().rev() {
-        for (&tile, image) in &generation.tiles {
-            let Some(dest) = on_screen(tile, generation.factor) else {
-                continue;
-            };
-            let parts = layers.take(dest);
-            if let Some(image) = image {
-                draw_tile_parts(canvas, image, dest, &parts, sampling_at(generation.factor));
+        // RETAIN UNDER-LAYER (coverage-aware retain): the PREVIOUS generations' tile
+        // snapshots, taken at each settle bump and stretched to the current viewport by
+        // the SAME projection. They only fill what the re-bake has not reached yet, so
+        // the periphery is never blank during a settle. EMPTY at rest, so a static
+        // (golden) frame skips this entirely. The per-frame coverage-drain (frame.rs)
+        // drops each once something newer covers its region.
+        for generation in retained_prev
+            .generations()
+            .iter()
+            .rev()
+            .filter(|generation| {
+                retained_prev.stands_in(generation.factor, current_factor) == standing_in
+            })
+        {
+            for (&tile, image) in &generation.tiles {
+                let Some(dest) = on_screen(tile, generation.factor) else {
+                    continue;
+                };
+                let parts = layers.take(dest);
+                if let Some(image) = image {
+                    draw_tile_parts(canvas, image, dest, &parts, sampling_at(generation.factor));
+                }
             }
+            layers.next_layer();
         }
-        layers.next_layer();
     }
 
     Blitted {

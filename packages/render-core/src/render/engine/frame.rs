@@ -388,6 +388,9 @@ fn repaint_drawers(
         for variant in live_variant_closure(&state.pool, variants, &plan.roots) {
             state.snapshot_pool.invalidate_variant(variant);
         }
+        if !tiles.is_empty() {
+            state.retained_prev.scene_changed();
+        }
         for tile in tiles {
             mark_bake_tile_dirty(&mut state.rebake_tiles, tile, bake_factor);
         }
@@ -768,6 +771,11 @@ impl RenderState {
             *previous = state.viewport.scale;
         }
         state.zoom_motion.observe(!scale_stable_vs_render, now_ms);
+        // The first step after a rest has no pace yet. It may well be the only one,
+        // and then what is painted for a scale beyond it is thrown away.
+        if state.zoom_settled {
+            state.zoom_speed = Default::default();
+        }
         state.zoom_speed.observe(state.viewport.scale, now_ms);
         state.zoom_settled = !state
             .zoom_motion
@@ -1070,8 +1078,12 @@ impl RenderState {
                     max_col: visible.max_col.max(interest.max_col),
                     max_row: visible.max_row.max(interest.max_row),
                 };
+                let edited = state.grid.take_dirty();
+                if !edited.is_empty() {
+                    state.retained_prev.scene_changed();
+                }
                 let (scheduled, stale_cached) = bake_tiles_for_canonical_dirty(
-                    &state.grid.take_dirty(),
+                    &edited,
                     bake_vp.scale,
                     bake_vp.dpr,
                     &window,
@@ -1700,6 +1712,8 @@ impl RenderState {
                 &mut state.retained_prev,
             );
             retained.drain(
+                live.factor(),
+                cf,
                 |tile, factor| tile_on_screen(tile, factor, &live),
                 |world| {
                     crate::tiles::grid::world_to_tiles(world, state.bake_scale, live.dpr)

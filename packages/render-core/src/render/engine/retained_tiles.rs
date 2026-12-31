@@ -60,12 +60,15 @@ impl<I> RetainedGeneration<I> {
 /// Oldest generation first.
 pub(super) struct RetainedTiles<I> {
     generations: Vec<RetainedGeneration<I>>,
+    /// The scene has changed since they were painted.
+    outdated: bool,
 }
 
 impl<I> Default for RetainedTiles<I> {
     fn default() -> Self {
         Self {
             generations: Vec::new(),
+            outdated: false,
         }
     }
 }
@@ -81,7 +84,25 @@ impl<I> RetainedTiles<I> {
     }
 
     pub(super) fn clear(&mut self) {
-        self.generations.clear();
+        *self = Self::default();
+    }
+
+    /// An edit shows as soon as it is painted, at whatever scale: from now on
+    /// nothing newer waits for these.
+    pub(super) fn scene_changed(&mut self) {
+        self.outdated = !self.is_empty();
+    }
+
+    /// A zoom-out paints its tiles for the scale it is about to reach. Until it is
+    /// there they are coarser than the view, and only stand in where there is no
+    /// tile that is not.
+    pub(super) fn stands_in(&self, factor: f32, view: f32) -> bool {
+        factor < view && !self.outdated
+    }
+
+    fn forget_empty(&mut self) {
+        self.generations.retain(|g| !g.tiles.is_empty());
+        self.outdated &= !self.is_empty();
     }
 
     pub(super) fn generations(&self) -> &[RetainedGeneration<I>] {
@@ -115,7 +136,7 @@ impl<I> RetainedTiles<I> {
                 older.retain(|tile| !tiles.contains_key(&tile));
             }
         }
-        self.generations.retain(|g| !g.tiles.is_empty());
+        self.forget_empty();
         let snapshots = tiles.values().flatten().count();
         self.generations.push(RetainedGeneration {
             factor,
@@ -133,15 +154,21 @@ impl<I> RetainedTiles<I> {
     }
 
     /// Drop every tile that can no longer show: `keep_visible(tile, factor)`
-    /// false (off screen), or its world region painted by `current_covers` or by
-    /// any single NEWER generation.
+    /// false (off screen), or its world region painted by the tiles at `current`
+    /// (`current_covers`) or by any single NEWER generation, unless what covers it
+    /// only stands in for it.
     pub(super) fn drain(
         &mut self,
+        view: f32,
+        current: f32,
         keep_visible: impl Fn(Tile, f32) -> bool,
         current_covers: impl Fn(&Bounds) -> bool,
     ) {
-        for index in (0..self.generations.len()).rev() {
-            let (older, newer) = self.generations.split_at_mut(index + 1);
+        let mut generations = std::mem::take(&mut self.generations);
+        let replaces =
+            |newer: f32, older: f32| !self.stands_in(newer, view) || self.stands_in(older, view);
+        for index in (0..generations.len()).rev() {
+            let (older, newer) = generations.split_at_mut(index + 1);
             let generation = &mut older[index];
             let factor = generation.factor;
             generation.retain(|tile| {
@@ -149,10 +176,14 @@ impl<I> RetainedTiles<I> {
                     return false;
                 }
                 let world = tile_baked_world_rect(tile, factor);
-                !(current_covers(&world) || newer.iter().any(|g| g.covers_rect(&world)))
+                !(replaces(current, factor) && current_covers(&world)
+                    || newer
+                        .iter()
+                        .any(|g| replaces(g.factor, factor) && g.covers_rect(&world)))
             });
         }
-        self.generations.retain(|g| !g.tiles.is_empty());
+        self.generations = generations;
+        self.forget_empty();
     }
 
     /// Remove one retained tile (VRAM eviction).
@@ -162,7 +193,7 @@ impl<I> RetainedTiles<I> {
                 generation.snapshots -= 1;
             }
         }
-        self.generations.retain(|g| !g.tiles.is_empty());
+        self.forget_empty();
     }
 }
 
@@ -198,12 +229,12 @@ mod tests {
         retained.push_generation(1.0, vec![((0, 0), Some(()))]);
         // Factor 2: (0..=1, 0..=1) is exactly world [0, 512)², the factor-1 tile.
         retained.push_generation(2.0, full(0..=1));
-        retained.drain(|_, _| true, |_| false);
+        retained.drain(1.0, 1.0, |_, _| true, |_| false);
         assert_eq!(retained.generations().len(), 1);
         assert_eq!(retained.generations()[0].factor, 2.0);
 
         // Current-factor coverage drains the rest.
-        retained.drain(|_, _| true, |_| true);
+        retained.drain(1.0, 1.0, |_, _| true, |_| true);
         assert!(retained.is_empty());
     }
 
@@ -212,15 +243,40 @@ mod tests {
         let mut retained = RetainedTiles::default();
         retained.push_generation(1.0, vec![((0, 0), Some(()))]);
         retained.push_generation(2.0, vec![((0, 0), Some(()))]);
-        retained.drain(|_, _| true, |_| false);
+        retained.drain(1.0, 1.0, |_, _| true, |_| false);
         assert_eq!(retained.snapshot_count(), 2);
+    }
+
+    /// Tiles painted for the scale a zoom-out is about to reach are coarser than the
+    /// view until it is there.
+    #[test]
+    fn a_tile_coarser_than_the_view_replaces_no_finer_one() {
+        let mut retained = RetainedTiles::default();
+        retained.push_generation(2.0, vec![((0, 0), Some(()))]);
+        retained.push_generation(1.0, vec![((0, 0), Some(()))]);
+        // The view is at 1.5, the tiles painted now at 0.5.
+        retained.drain(1.5, 0.5, |_, _| true, |_| true);
+        assert_eq!(retained.generations().len(), 1);
+        assert_eq!(retained.generations()[0].factor, 2.0);
+        // The zoom has come down to them.
+        retained.drain(0.5, 0.5, |_, _| true, |_| true);
+        assert!(retained.is_empty());
+
+        // An edit does not wait for that.
+        retained.push_generation(2.0, vec![((0, 0), Some(()))]);
+        assert!(retained.stands_in(0.5, 1.5));
+        retained.scene_changed();
+        assert!(!retained.stands_in(0.5, 1.5));
+        retained.drain(1.5, 0.5, |_, _| true, |_| true);
+        assert!(retained.is_empty());
+        assert!(retained.stands_in(0.5, 1.5), "the next zoom starts afresh");
     }
 
     #[test]
     fn an_off_screen_tile_drains() {
         let mut retained = RetainedTiles::default();
         retained.push_generation(1.0, full(0..=1));
-        retained.drain(|tile, _| tile == (0, 0), |_| false);
+        retained.drain(1.0, 1.0, |tile, _| tile == (0, 0), |_| false);
         assert_eq!(retained.snapshot_count(), 1);
     }
 

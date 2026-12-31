@@ -255,13 +255,40 @@ fn swept_visible(p: &Primitive, from: Affine, to: Affine, vp: &Viewport) -> bool
         })
     })
 }
-fn selected_variant(p: &Primitive, m: Affine) -> Option<&ImageVariant> {
+fn preferred_variants(p: &Primitive, m: Affine) -> impl Iterator<Item = &ImageVariant> {
     let density = m[0].hypot(m[1]).max(m[2].hypot(m[3]));
-    p.variants
-        .iter()
-        .find(|v| v.density >= density)
-        .or_else(|| p.variants.last())
+    let (smaller, large_enough) = p
+        .variants
+        .split_at(p.variants.partition_point(|v| v.density < density));
+    large_enough.iter().chain(smaller.iter().rev())
 }
+
+pub(crate) enum Atlases<'a, I> {
+    Exact(&'a I),
+    Moved(&'a I),
+}
+
+impl<I: ImageProvider> Atlases<'_, I> {
+    fn select<'p>(
+        &self,
+        p: &'p Primitive,
+        m: Affine,
+    ) -> Option<(&'p ImageVariant, &skia_safe::Image)> {
+        let (images, limit) = match self {
+            Self::Exact(images) => (images, 1),
+            // A moved picture has only the atlases handed out at its original scale.
+            Self::Moved(images) => (images, p.variants.len()),
+        };
+        preferred_variants(p, m).take(limit).find_map(|v| {
+            let (image, _, native) = images.image(v.asset_id)?;
+            (native == (v.width, v.height)
+                && image.width() as u32 == v.width
+                && image.height() as u32 == v.height)
+                .then_some((v, image))
+        })
+    }
+}
+
 fn sample(p: &Primitive, time: f32) -> Sample {
     let frames = &p.samples.frames;
     let index = frames
@@ -326,7 +353,7 @@ impl AnimationPlayer {
                 &clip.primitives
             };
             for p in primitives {
-                if let Some(v) = selected_variant(p, m) {
+                if let Some(v) = preferred_variants(p, m).next() {
                     if potentially_visible(p, m, vp, effective_clip.as_ref()) {
                         needs.insert(v.asset_id, (v.width, v.height));
                     }
@@ -344,7 +371,14 @@ impl AnimationPlayer {
         now_ms: f64,
         show_labels: bool,
     ) {
-        self.frame_demand = self.draw(canvas, vp, images, clips, now_ms, show_labels);
+        self.frame_demand = self.draw(
+            canvas,
+            vp,
+            Atlases::Exact(images),
+            clips,
+            now_ms,
+            show_labels,
+        );
     }
 
     /// Paint the instances as they stand at `now_ms`. Whether one of them that
@@ -353,7 +387,7 @@ impl AnimationPlayer {
         &self,
         canvas: &Canvas,
         vp: &Viewport,
-        images: &impl ImageProvider,
+        images: Atlases<'_, impl ImageProvider>,
         clips: &HashMap<u32, AnimationClip>,
         now_ms: f64,
         show_labels: bool,
@@ -416,17 +450,7 @@ impl AnimationPlayer {
                 if !potentially_visible(p, base, vp, effective_clip.as_ref()) {
                     continue;
                 }
-                let variant = selected_variant(p, base);
-                let image = variant.and_then(|v| {
-                    images
-                        .image(v.asset_id)
-                        .filter(|(image, _, native)| {
-                            *native == (v.width, v.height)
-                                && image.width() as u32 == v.width
-                                && image.height() as u32 == v.height
-                        })
-                        .map(|(image, _, _)| image)
-                });
+                let (variant, image) = images.select(p, base).unzip();
                 if p.kind < 2 && image.is_none() {
                     continue;
                 }

@@ -526,6 +526,7 @@ struct Shared {
     overlay: OnceLock<Mutex<OverlayPainter>>,
     /// What it held after its last use.
     overlay_bytes: AtomicUsize,
+    overlay_failed: AtomicBool,
 }
 
 impl Shared {
@@ -666,6 +667,42 @@ impl Shared {
         let offered = now - offered.elapsed().as_secs_f64() * 1000.;
         let due = frames.pace.due(offered, patient)?;
         Some(Duration::from_secs_f64((due - now).max(0.) / 1000.))
+    }
+
+    fn paint_overlay(
+        &self,
+        ordinal: u64,
+        paint: impl FnOnce(&mut OverlayPainter) -> Option<()>,
+    ) -> Result<(), PresentResult> {
+        let painted = self.with_painter(|painter| {
+            // Discard retires the picture before taking the painter lock to clear its mask.
+            let retired_through = self
+                .frames
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .retired_through;
+            if ordinal <= retired_through {
+                return Err(PresentResult::Superseded);
+            }
+            let painted = paint(painter);
+            if painted.is_none() {
+                painter.release_resources();
+            }
+            Ok(painted)
+        });
+        if painted.transpose()?.flatten().is_some() {
+            return Ok(());
+        }
+        // Another drawable cannot fix this picture. Let the renderer paint future overlays.
+        self.overlay_failed.store(true, Ordering::Release);
+        let failed = self
+            .frames
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .ready
+            .take_if(|frame| frame.snapshot.ordinal == ordinal);
+        drop(failed);
+        Err(PresentResult::Superseded)
     }
 
     fn candidate(&self, allow_preview: bool) -> Option<OutputCandidate> {
@@ -822,7 +859,9 @@ impl CameraPresenter {
 
     /// Whether a scene may leave its overlay to the presenter.
     pub(super) fn paints_overlay(&self) -> bool {
-        self.shared.overlay.get().is_some() && matches!(self.shared.pipeline.get(), Some(Some(_)))
+        !self.shared.overlay_failed.load(Ordering::Acquire)
+            && self.shared.overlay.get().is_some()
+            && matches!(self.shared.pipeline.get(), Some(Some(_)))
     }
 
     pub(super) fn overlay_bytes(&self) -> usize {
@@ -1200,9 +1239,12 @@ impl Presentation {
                 // Skia commits its own commands: the picture before, the hand-over after.
                 command.commit();
                 let projection = candidate.projection.unwrap_or([1., 0., 0.]);
-                let painted =
-                    shared.with_painter(|painter| painter.paint(&target, overlay, projection));
-                let (Some(Some(())), Some(command)) = (painted, self.queue.commandBuffer()) else {
+                if let Err(result) = shared.paint_overlay(frame.snapshot.ordinal, |painter| {
+                    painter.paint(&target, overlay, projection)
+                }) {
+                    return result;
+                }
+                let Some(command) = self.queue.commandBuffer() else {
                     return PresentResult::Unavailable;
                 };
                 command
@@ -2763,6 +2805,71 @@ mod tests {
             observer: Some(Arc::clone(&scene)),
         }));
         Some((shared, scene))
+    }
+
+    fn scene_with_overlay() -> Option<CameraPresenter> {
+        let (shared, _) = finished_scene()?;
+        let device = objc2_metal::MTLCreateSystemDefaultDevice()?;
+        let queue = device.newCommandQueue().unwrap();
+        let _ = shared.pipeline.set(projection_pipeline(&device));
+        let _ = shared
+            .overlay
+            .set(Mutex::new(OverlayPainter::new(&queue).unwrap()));
+        let mut frames = shared.frames.lock().unwrap();
+        Arc::make_mut(frames.ready.as_mut().unwrap()).overlay =
+            Some(super::super::overlay_painter::sample());
+        drop(frames);
+        Some(CameraPresenter {
+            shared: Arc::new(shared),
+            ordinal: 1,
+            active_frame: None,
+        })
+    }
+
+    #[test]
+    fn discard_prevents_a_selected_picture_from_rebuilding_the_mask() {
+        let Some(mut presenter) = scene_with_overlay() else {
+            return;
+        };
+        let candidate = presenter.shared.candidate(false).unwrap();
+        presenter.discard_derived_resources();
+        let result = presenter
+            .shared
+            .paint_overlay(candidate.source.snapshot.ordinal, |_| {
+                panic!("discarded picture reached the painter")
+            });
+        assert!(matches!(result, Err(PresentResult::Superseded)));
+    }
+
+    #[test]
+    fn a_failed_overlay_does_not_request_another_drawable_for_the_same_picture() {
+        let Some(presenter) = scene_with_overlay() else {
+            return;
+        };
+        assert!(presenter.paints_overlay());
+        let shared = &presenter.shared;
+        let candidate = shared.candidate(false).unwrap();
+        let result = shared.paint_overlay(candidate.source.snapshot.ordinal, |_| None);
+        assert!(shared.candidate(false).is_none());
+        assert!(!presenter.paints_overlay());
+        assert!(matches!(result, Err(PresentResult::Superseded)));
+    }
+
+    #[test]
+    fn overlay_failure_preserves_a_newer_picture() {
+        let Some(presenter) = scene_with_overlay() else {
+            return;
+        };
+        let shared = &presenter.shared;
+        let candidate = shared.candidate(false).unwrap();
+        let _ = shared.paint_overlay(candidate.source.snapshot.ordinal, |_| {
+            let mut frames = shared.frames.lock().unwrap();
+            Arc::make_mut(frames.ready.as_mut().unwrap())
+                .snapshot
+                .ordinal += 1;
+            None
+        });
+        assert_eq!(shared.candidate(false).unwrap().source.snapshot.ordinal, 2);
     }
 
     fn move_camera(shared: &Shared, step: u64) {

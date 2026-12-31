@@ -260,3 +260,103 @@ fn a_zoom_out_paints_for_the_scale_it_is_about_to_reach() {
     let nearer = painted_for(1.03);
     assert!(nearer.iter().all(|s| (s - 1.0).abs() < 0.01), "{nearer:?}");
 }
+
+/// "Zoom to 100%" and a zoom key change the scale in one step. The view is painted
+/// for that very scale at once, however long it had been still.
+#[test]
+fn a_zoom_out_in_one_step_paints_its_own_scale_at_once() {
+    let Some(mut state) = make_state() else {
+        eprintln!("zoom_settle_quiet: no system-default Metal device, skipping");
+        return;
+    };
+    state.set_settle_quiet_ms(120.0);
+    let clock = ManualClock(Cell::new(0.0));
+    for still_ms in [200.0, 5_000.0] {
+        assert_eq!(hold(&mut state, &clock, 1.0, 4), 1000);
+        clock.0.set(clock.0.get() + still_ms);
+        assert_eq!(hold(&mut state, &clock, 0.25, 1), 250);
+        clock.0.set(clock.0.get() + 200.0);
+        hold(&mut state, &clock, 0.25, 4);
+        clock.0.set(clock.0.get() + 200.0);
+        hold(&mut state, &clock, 1.0, 1);
+        clock.0.set(clock.0.get() + 200.0);
+    }
+}
+
+const BARS: u32 = 400;
+
+/// A zoom-out over fine bars, up to the frame that paints tiles for a scale beyond
+/// the view. Returns the scale of the view.
+fn zoom_out_until_painted_ahead(state: &mut RenderState, clock: &ManualClock) -> f32 {
+    use render_core::delta::generated_layout_v2::{KIND_RECT, SECTION_BIT_FILLS};
+    use render_core::testing::delta::{bulk_header, core_bytes, solid_fills, write_upsert};
+    let mut bars = bulk_header(BARS);
+    for i in 0..BARS {
+        let x = i as f32 * 6.0;
+        let core = core_bytes(i + 1, 0, KIND_RECT, x, 0.0, 3.0, 2400.0, SECTION_BIT_FILLS);
+        write_upsert(&mut bars, &core, &solid_fills(0x000000FF));
+    }
+    assert_eq!(state.apply_deltas(&bars), 0);
+    state.set_settle_quiet_ms(120.0);
+    hold(state, clock, 1.0, 4);
+    clock.0.set(200.0);
+    hold(state, clock, 1.0, 4);
+
+    let mut scale = 1.0;
+    while hold(state, clock, scale, 1) == 1000 {
+        clock.0.set(clock.0.get() + 16.0);
+        scale *= 0.9;
+    }
+    let baked = frame_metrics().bake_scale_milli as f32 / 1000.0;
+    assert!(baked < scale * 0.7, "{baked} is painted ahead of {scale}");
+    hold(state, clock, scale, 1);
+    scale
+}
+
+/// How strongly the bars stand out in the middle row of the screen.
+fn contrast(state: &mut RenderState) -> f32 {
+    let pixels = state.read_screen_rgba_for_test();
+    let row = &pixels[512 * SURFACE as usize * 4..513 * SURFACE as usize * 4];
+    let steps = row.chunks_exact(4).zip(row.chunks_exact(4).skip(1));
+    let steps = steps.map(|(a, b)| u32::from(a[0].abs_diff(b[0])));
+    steps.sum::<u32>() as f32
+}
+
+/// The tiles painted for a scale beyond the view are coarser than it. While finer
+/// ones are there, a zoom-out that stops short of that scale goes on showing those.
+#[test]
+fn a_zoom_out_that_stops_short_stays_sharp() {
+    let Some(mut state) = make_state() else {
+        eprintln!("zoom_settle_quiet: no system-default Metal device, skipping");
+        return;
+    };
+    let clock = ManualClock(Cell::new(0.0));
+    let scale = zoom_out_until_painted_ahead(&mut state, &clock);
+    let stopped = contrast(&mut state);
+    clock.0.set(clock.0.get() + 200.0);
+    let exact = hold(&mut state, &clock, scale, 4) as f32 / 1000.0;
+    assert!((exact - scale).abs() < 0.001);
+    let settled = contrast(&mut state);
+    assert!(stopped > settled * 0.7, "{stopped} of {settled}");
+}
+
+/// The finer ones only stay while they show the design as it is.
+#[test]
+fn an_edit_during_a_zoom_out_shows_as_soon_as_it_is_painted() {
+    use render_core::testing::delta::{header, write_remove};
+    let Some(mut state) = make_state() else {
+        eprintln!("zoom_settle_quiet: no system-default Metal device, skipping");
+        return;
+    };
+    let clock = ManualClock(Cell::new(0.0));
+    let scale = zoom_out_until_painted_ahead(&mut state, &clock);
+    assert!(contrast(&mut state) > 0.0);
+    let mut gone = header(BARS, 0);
+    for id in 1..=BARS {
+        write_remove(&mut gone, id);
+    }
+    assert_eq!(state.apply_deltas(&gone), 0);
+    let ahead = hold(&mut state, &clock, scale, 4) as f32 / 1000.0;
+    assert!(ahead < scale * 0.7, "the zoom has not come to rest yet");
+    assert_eq!(contrast(&mut state), 0.0);
+}

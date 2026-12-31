@@ -222,6 +222,7 @@ impl RenderState {
         {
             return false;
         }
+        self.discard_overlay();
         let grid = std::mem::take(&mut self.grid);
         self.apply_scene_edit(|pool| {
             let previous = std::mem::replace(pool, ShapesPool::with_pin_registry(pins));

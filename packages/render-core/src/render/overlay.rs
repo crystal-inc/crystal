@@ -9,7 +9,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use skia_safe::{Canvas, Image};
 
-use super::animations::{player::AnimationPlayer, AnimationClip};
+use super::animations::{paint::Atlases, player::AnimationPlayer, AnimationClip};
 use super::background::{paint_pixel_grid_overlay, BackgroundState};
 use super::chrome::paint_chrome_with_strokes;
 use super::coverage::StrokeBatch;
@@ -36,7 +36,7 @@ impl OverlayView<'_> {
         canvas: &Canvas,
         viewport: &Viewport,
         fonts: &FontStore,
-        images: &impl ImageProvider,
+        images: Atlases<'_, impl ImageProvider>,
         draw_strokes: impl FnMut(&Canvas, &[StrokeBatch]),
     ) -> bool {
         paint_pixel_grid_overlay(canvas, self.background, viewport);
@@ -55,7 +55,7 @@ impl OverlayView<'_> {
         &self,
         canvas: &Canvas,
         viewport: &Viewport,
-        images: &impl ImageProvider,
+        images: Atlases<'_, impl ImageProvider>,
     ) -> bool {
         self.player.is_some_and(|player| {
             player.draw(
@@ -121,6 +121,11 @@ impl Overlay {
             show_labels: self.show_labels,
         };
         let images = animations.map_or(&no_images, |playing| &playing.images);
-        view.paint(canvas, viewport, fonts, images, draw_strokes);
+        let atlases = if viewport.scale == self.viewport.scale {
+            Atlases::Exact(images)
+        } else {
+            Atlases::Moved(images)
+        };
+        view.paint(canvas, viewport, fonts, atlases, draw_strokes);
     }
 }

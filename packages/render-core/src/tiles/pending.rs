@@ -259,8 +259,10 @@ impl PendingTiles {
 
     /// Pop the next raster unit. A complete aligned 2×2 block is coalesced only
     /// when all four tiles are pending in the same priority class; otherwise the
-    /// head tile remains a one-tile batch. This is one deterministic algorithm
-    /// for every scene size and never manufactures work for a clean tile.
+    /// head tile remains a one-tile batch. A blank tile takes the rest of its block
+    /// along if that is visible too: painted alone, it would leave the others to be
+    /// painted one by one, and the view would be sharp later. This is one deterministic
+    /// algorithm for every scene size and never manufactures work for a clean tile.
     pub fn next_batch(&mut self) -> Option<TileBatch> {
         let anchor = self.ordered.pop_front()?;
         let origin = (
@@ -273,6 +275,11 @@ impl PendingTiles {
             (origin.0 + 1, origin.1),
             (origin.0 + 1, origin.1 + 1),
         ];
+        let last_class = match anchor.priority {
+            TilePriority::VisibleBlank => TilePriority::VisibleUncached,
+            class => class,
+        };
+        let classes = anchor.priority..=last_class;
         let mut remove = Vec::with_capacity(3);
         for tile in required {
             if tile == anchor.tile {
@@ -281,7 +288,7 @@ impl PendingTiles {
             let Some(index) = self
                 .ordered
                 .iter()
-                .position(|entry| entry.tile == tile && entry.priority == anchor.priority)
+                .position(|entry| entry.tile == tile && classes.contains(&entry.priority))
             else {
                 return Some(TileBatch {
                     origin: anchor.tile,
@@ -563,6 +570,21 @@ mod tests {
         assert_eq!(order.len(), 15);
         assert!(order[..6].iter().all(|&tile| rim(tile)), "{order:?}");
         assert_eq!(order[6], (2, 1));
+    }
+
+    #[test]
+    fn a_blank_tile_does_not_split_its_block() {
+        // The rim is one tile wide: its block comes first, and whole.
+        let view = rect(0, 0, 3, 1);
+        let rim = |tile: Tile| tile.0 == 3;
+        let mut pending = PendingTiles::new(view.tiles(), view, view, rim, |_| true, (1, 0));
+        let blocks: Vec<_> = pending.batches().map(|b| (b.origin(), b.len())).collect();
+        assert_eq!(blocks, [((2, 0), 4), ((0, 0), 4)]);
+
+        // What is outside the view waits for its turn.
+        let (column, ring) = (rect(0, 0, 0, 1), rect(0, 0, 1, 1));
+        let mut pending = PendingTiles::new(ring.tiles(), column, ring, |_| true, |_| true, (0, 0));
+        assert_eq!(pending.next_batch().map(|b| b.len()), Some(1));
     }
 
     #[test]

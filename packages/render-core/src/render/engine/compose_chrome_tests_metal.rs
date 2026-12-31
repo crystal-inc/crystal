@@ -210,3 +210,23 @@ fn abandoned_context_releases_coverage_without_panicking() {
     blit_overlay(&mut state);
     assert!(!state.coverage.has_surface());
 }
+
+#[test]
+fn retiring_a_scene_releases_overlay_images_and_preserves_screen_reads() {
+    let mut state = renderer(1.);
+    *state.chrome = ChromeState {
+        selection: vec![member(10., true)],
+        component_selection_color: 0x9747FF80,
+        ..Default::default()
+    };
+    state.screen.canvas().clear(Color::WHITE);
+    hand_out_overlay(&mut state);
+    let mut atlas = skia_safe::surfaces::raster_n32_premul((4, 4)).unwrap();
+    state.overlay_images.insert(77, (1, atlas.image_snapshot()));
+    assert!(state.retire_closed_scene());
+    assert!(state.overlay_images.is_empty());
+    assert!(state.overlay_left_out.is_none());
+    for _ in 0..2 {
+        assert_eq!(state.sample_pixels(20, 10, 1, 1), [203, 163, 255, 255]);
+    }
+}

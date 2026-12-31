@@ -104,9 +104,7 @@ impl RenderState {
             .is_some_and(|last| last != pose);
         if self.pool.is_empty() {
             self.zoom_rim.release(&mut self.zoom_overview_leases);
-        } else if !self.shows_tiles() {
-            self.zoom_rim.invalidate();
-        } else if moved && !self.paint_zoom_rim(device) {
+        } else if !self.shows_tiles() || (moved && !self.paint_zoom_rim(device)) {
             self.zoom_rim.invalidate();
         }
         self.zoom_rim.current.clone()
