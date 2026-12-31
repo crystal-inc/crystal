@@ -24,12 +24,16 @@ impl Clock for ManualClock {
 }
 
 fn make_state() -> Option<RenderState> {
-    let (ctx, surface) = render_core::platform::metal::offscreen_pair(SURFACE, SURFACE)?;
+    make_state_of(SURFACE)
+}
+
+fn make_state_of(side: i32) -> Option<RenderState> {
+    let (ctx, surface) = render_core::platform::metal::offscreen_pair(side, side)?;
     let viewport = Viewport {
         scale: 1.0,
         dpr: 1.0,
-        surface_w: SURFACE as f32,
-        surface_h: SURFACE as f32,
+        surface_w: side as f32,
+        surface_h: side as f32,
         ..Viewport::default()
     };
     let mut state = RenderState::new(ctx, surface, viewport);
@@ -261,6 +265,35 @@ fn a_zoom_out_paints_for_the_scale_it_is_about_to_reach() {
     assert!(nearer.iter().all(|s| (s - 1.0).abs() < 0.01), "{nearer:?}");
 }
 
+/// The editor zooms no farther out than `MIN_ZOOM`. Tiles for a scale beyond it would
+/// only be painted to be thrown away, and the view at its end would be sharp later.
+#[test]
+fn a_zoom_out_paints_ahead_up_to_the_end_of_the_zoom_range() {
+    let Some(mut state) = make_state() else {
+        eprintln!("zoom_settle_quiet: no system-default Metal device, skipping");
+        return;
+    };
+    let editor = include_str!("../../engine/src/geometry/zoom.ts");
+    let end = editor.split_once("MIN_ZOOM = ").unwrap().1;
+    let end: f32 = end.split_once(';').unwrap().0.parse().unwrap();
+    let end_milli = (end * 1000.0).round() as u32;
+    state.set_settle_quiet_ms(120.0);
+    let clock = ManualClock(Cell::new(0.0));
+    let mut scale = end * 8.0;
+    hold(&mut state, &clock, scale, 4);
+    let mut ahead_of = Vec::new();
+    for _ in 0..40 {
+        clock.0.set(clock.0.get() + 16.0);
+        scale = (scale * 0.9).max(end);
+        let baked = hold(&mut state, &clock, scale, 1);
+        assert!(baked >= end_milli, "{baked} for a view at {scale}");
+        if baked == end_milli {
+            ahead_of.push(scale);
+        }
+    }
+    assert!(ahead_of[0] > end * 1.2, "{ahead_of:?}");
+}
+
 /// "Zoom to 100%" and a zoom key change the scale in one step. The view is painted
 /// for that very scale at once, however long it had been still.
 #[test]
@@ -359,4 +392,42 @@ fn an_edit_during_a_zoom_out_shows_as_soon_as_it_is_painted() {
     let ahead = hold(&mut state, &clock, scale, 4) as f32 / 1000.0;
     assert!(ahead < scale * 0.7, "the zoom has not come to rest yet");
     assert_eq!(contrast(&mut state), 0.0);
+}
+
+/// An old picture of the design misleads, an empty rim does not: an edit made while
+/// a zoom-out still fills the rim is painted before it.
+#[test]
+fn an_edit_is_painted_before_the_empty_rim() {
+    use render_core::delta::generated_layout_v2::{KIND_RECT, SECTION_BIT_FILLS};
+    use render_core::testing::delta::{core_bytes, header, solid_fills, write_upsert};
+    // Wide enough for a block of tiles that the last scale covers.
+    const SIDE: usize = 2560;
+    let Some(mut state) = make_state_of(SIDE as i32) else {
+        eprintln!("zoom_settle_quiet: no system-default Metal device, skipping");
+        return;
+    };
+    let clock = ManualClock(Cell::new(0.0));
+    let render = |state: &mut RenderState, scale: f32, budget_ms: f64| {
+        clock.0.set(clock.0.get() + 16.0);
+        state.set_viewport(0.0, 0.0, scale, SIDE as f32, SIDE as f32, 1.0);
+        state.render(budget_ms, &clock);
+    };
+    for _ in 0..8 {
+        render(&mut state, 1.0, 1000.0);
+    }
+
+    let mut edit = header(1, 0);
+    let core = core_bytes(900, 0, KIND_RECT, 80.0, 80.0, 80.0, 80.0, SECTION_BIT_FILLS);
+    write_upsert(&mut edit, &core, &solid_fills(0xFF00FFFF));
+    assert_eq!(state.apply_deltas(&edit), 0);
+    for _ in 0..200 {
+        render(&mut state, 0.6, 0.0);
+        let pixels = state.read_screen_rgba_for_test();
+        let at = (72 * SIDE + 72) * 4;
+        if pixels[at..at + 3] == [255, 0, 255] {
+            assert!(frame_metrics().blank_visible_tiles > 0);
+            return;
+        }
+    }
+    panic!("the edit never showed");
 }

@@ -120,6 +120,8 @@ const MAX_BLIT_SHRINK: f32 = 1.5;
 /// How far ahead of a zoom-out its new tiles are painted, in the time a view of
 /// them takes on a large design.
 const ZOOM_OUT_LEAD_MS: f64 = 150.0;
+/// The end of the editor's zoom range, `MIN_ZOOM` in `engine/geometry/zoom.ts`.
+const MIN_ZOOM: f32 = 0.0149;
 
 /// Map a `FrameType` to the wire byte the metrics carry (`0` Full / `1`
 /// Partial): the SAME 0/1 encoding the wasm `render` export already marshals
@@ -838,7 +840,9 @@ impl RenderState {
                 let reached = state.zoom_speed.factor_in(ZOOM_OUT_LEAD_MS);
                 reached.clamp(1.0 / MAX_BLIT_STRETCH, 1.0)
             };
-            start_retile(state, state.viewport.scale * ahead);
+            // Beyond the end of the zoom range there is nothing to paint ahead for.
+            let scale = state.viewport.scale;
+            start_retile(state, (scale * ahead).max(scale.min(MIN_ZOOM)));
         }
         // Before anything of this frame is placed on screen, and after the bake scale it
         // is compared with is final.
@@ -1056,8 +1060,13 @@ impl RenderState {
                     retained.covers_point(x, y)
                 })
         };
+        // Tiles of this scale whose content an edit changed and that still wait.
+        let mut edited: std::collections::HashSet<Tile> = std::collections::HashSet::new();
         let carried: Vec<Tile> = match state.pending.take() {
-            Some(p) => p.collect(),
+            Some(p) => {
+                edited.extend(p.edited());
+                p.collect()
+            }
             None => Vec::new(),
         };
         let mut pending = {
@@ -1078,12 +1087,12 @@ impl RenderState {
                     max_col: visible.max_col.max(interest.max_col),
                     max_row: visible.max_row.max(interest.max_row),
                 };
-                let edited = state.grid.take_dirty();
-                if !edited.is_empty() {
+                let canonical = state.grid.take_dirty();
+                if !canonical.is_empty() {
                     state.retained_prev.scene_changed();
                 }
                 let (scheduled, stale_cached) = bake_tiles_for_canonical_dirty(
-                    &edited,
+                    &canonical,
                     bake_vp.scale,
                     bake_vp.dpr,
                     &window,
@@ -1093,7 +1102,8 @@ impl RenderState {
                         .filter(|(tile, _)| state.textures.contains(**tile))
                         .map(|(&tile, &factor)| (tile, factor)),
                 );
-                dirty.extend(scheduled);
+                dirty.extend(&scheduled);
+                edited.extend(scheduled);
                 for tile in stale_cached {
                     drop_tile(state, tile);
                 }
@@ -1186,6 +1196,7 @@ impl RenderState {
                     dirty,
                     visible,
                     interest,
+                    |t| edited.contains(&t),
                     |t| blank.contains(&t),
                     move |t| cached_snapshot.contains(&t),
                     center,
