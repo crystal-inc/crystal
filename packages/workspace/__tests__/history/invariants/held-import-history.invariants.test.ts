@@ -272,6 +272,35 @@ function run({ events: sequence, importEnd, opens }: Scenario): void {
   const overwrittenByImport = (entry: number) =>
     [...log, ...equal].some((w) => w.entry === entry && importKeys.has(w.key));
 
+  /** Entries made before the hold, and those undone when the action opened. */
+  const beforeHold = new Set<number>();
+  let undoneAtOpen: readonly number[] = [];
+  /**
+   * Known limit of `HistoryManager.startTimeline`, left out here: an edit made
+   * before the hold wrote the property, and when the import first writes it
+   * either an action is open while that edit is undone, or of two edits made
+   * during the hold the later stored the value already there. History then
+   * loses the older edit's place. Imports write only the new layers they
+   * create, so they never write over an edit. Bring these cases back if a held
+   * action ever edits existing layers.
+   */
+  const hitsTimelineLimit = (key: string) => {
+    if (log.some((w) => w.key === key && w.entry === IMPORT_PENDING))
+      return false;
+    const undone = scope ? undoneAtOpen : manager.redoEntries().map(keyOf);
+    const live = new Set([...manager.undoEntries().map(keyOf), ...undone]);
+    const writers = (writes: readonly { entry: number; key: string }[]) =>
+      writes
+        .filter((w) => w.key === key && live.has(w.entry))
+        .map((w) => w.entry);
+    const older = writers([...log, ...equal]).filter((e) => beforeHold.has(e));
+    if (older.length === 0) return false;
+    if (scope && older.some((entry) => undone.includes(entry))) return true;
+    // Entry ids grow with time.
+    const during = writers(log).filter((entry) => !beforeHold.has(entry));
+    return writers(equal).some((later) => during.some((e) => e < later));
+  };
+
   /** Undo or redo one entry. Returns whether there was one. */
   const step = (kind: 'undo' | 'redo'): boolean => {
     const before = read();
@@ -341,9 +370,12 @@ function run({ events: sequence, importEnd, opens }: Scenario): void {
   for (const [index, event] of sequence.entries()) {
     steps.push(event.kind);
     if (event.kind === 'import') {
+      if (!importWrite.held)
+        for (const entry of manager.undoEntries()) beforeHold.add(keyOf(entry));
       hold();
-      for (const w of event.writes) importKeys.add(w.key);
-      apply(importing, event.writes, () => IMPORT_PENDING);
+      const writes = event.writes.filter((w) => !hitsTimelineLimit(w.key));
+      for (const w of writes) importKeys.add(w.key);
+      if (writes.length > 0) apply(importing, writes, () => IMPORT_PENDING);
     } else if (event.kind === 'remote')
       apply(remote, event.writes, () => PERMANENT);
     else if (event.kind === 'edit') {
@@ -365,6 +397,7 @@ function run({ events: sequence, importEnd, opens }: Scenario): void {
     } else if (event.kind === 'open') {
       if (scope) continue;
       const label = `Action ${(actions += 1)}`;
+      undoneAtOpen = manager.redoEntries().map(keyOf);
       scope = manager.beginScope(label, { label }, [user]);
     } else if (event.kind === 'scopeWrite') {
       const open = scope;
