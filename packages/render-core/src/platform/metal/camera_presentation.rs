@@ -669,6 +669,27 @@ impl Shared {
         Some(Duration::from_secs_f64((due - now).max(0.) / 1000.))
     }
 
+    /// Whether a scene may leave its overlay to the presenter.
+    fn paints_overlay(&self) -> bool {
+        !self.overlay_failed.load(Ordering::Acquire)
+            && self.overlay.get().is_some()
+            && matches!(self.pipeline.get(), Some(Some(_)))
+    }
+
+    /// A scene that holds its overlay cannot follow a zoom. One painted while the
+    /// presenter was still getting ready is painted again without it: nothing else
+    /// would replace it before the next edit.
+    fn ask_for_a_movable_scene(&self) {
+        let held = self.paints_overlay() && {
+            let frames = self.frames.lock().unwrap_or_else(|e| e.into_inner());
+            let ready = frames.ready.as_ref();
+            ready.is_some_and(|frame| frame.overlay.is_none())
+        };
+        if held {
+            self.camera.request_scene();
+        }
+    }
+
     fn paint_overlay(
         &self,
         ordinal: u64,
@@ -702,6 +723,7 @@ impl Shared {
             .ready
             .take_if(|frame| frame.snapshot.ordinal == ordinal);
         drop(failed);
+        self.camera.request_scene();
         Err(PresentResult::Superseded)
     }
 
@@ -843,6 +865,7 @@ impl CameraPresenter {
                     if let Some(painter) = autoreleasepool(|_| OverlayPainter::new(&overlay_queue))
                     {
                         let _ = shared.overlay.set(Mutex::new(painter));
+                        shared.ask_for_a_movable_scene();
                     }
                 }
             });
@@ -857,11 +880,8 @@ impl CameraPresenter {
         Arc::clone(&self.shared.camera)
     }
 
-    /// Whether a scene may leave its overlay to the presenter.
     pub(super) fn paints_overlay(&self) -> bool {
-        !self.shared.overlay_failed.load(Ordering::Acquire)
-            && self.shared.overlay.get().is_some()
-            && matches!(self.shared.pipeline.get(), Some(Some(_)))
+        self.shared.paints_overlay()
     }
 
     pub(super) fn overlay_bytes(&self) -> usize {
@@ -1068,6 +1088,7 @@ impl CameraPresenter {
                 };
                 drop(retired);
                 shared.camera.wake();
+                shared.ask_for_a_movable_scene();
             },
         );
         // The block owns the target texture until Metal is done writing it.
@@ -2853,6 +2874,36 @@ mod tests {
         assert!(shared.candidate(false).is_none());
         assert!(!presenter.paints_overlay());
         assert!(matches!(result, Err(PresentResult::Superseded)));
+    }
+
+    /// Such a scene cannot follow a zoom. It would stay the only one until an edit.
+    #[test]
+    fn a_scene_painted_before_the_painter_was_ready_is_painted_again() {
+        for painter_first in [false, true] {
+            let Some(presenter) = scene_with_overlay() else {
+                return;
+            };
+            let shared = &presenter.shared;
+            let asked = Arc::new(AtomicUsize::new(0));
+            let count = Arc::clone(&asked);
+            shared.camera.on_scene_request(move || {
+                count.fetch_add(1, Ordering::Relaxed);
+            });
+            shared.ask_for_a_movable_scene();
+            assert_eq!(asked.load(Ordering::Relaxed), 0, "its overlay is apart");
+
+            let mut inline =
+                ReadyFrame::clone(shared.frames.lock().unwrap().ready.as_ref().unwrap());
+            inline.overlay = None;
+            inline.snapshot.ordinal += 1;
+            shared
+                .overlay_failed
+                .store(!painter_first, Ordering::Release);
+            let publish = ScenePublication::Frame(Arc::new(inline));
+            shared.frames.lock().unwrap().publish(&publish);
+            shared.ask_for_a_movable_scene();
+            assert_eq!(asked.load(Ordering::Relaxed), usize::from(painter_first));
+        }
     }
 
     #[test]

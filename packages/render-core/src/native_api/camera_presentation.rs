@@ -112,6 +112,9 @@ pub struct CameraPresentation {
     presenter: OnceLock<std::thread::Thread>,
     /// Pictures on their way at once that show one on every refresh, as measured.
     display_depth: AtomicUsize,
+    /// Has the render loop paint the scene again.
+    #[cfg(all(feature = "metal", target_os = "macos"))]
+    scene_request: OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 pub type CameraActivation = (u64, u64);
@@ -382,6 +385,19 @@ impl CameraPresentation {
     pub(crate) fn wake(&self) {
         if let Some(thread) = self.presenter.get() {
             thread.unpark();
+        }
+    }
+
+    /// How the presenter has the scene painted again.
+    #[cfg(all(feature = "metal", target_os = "macos"))]
+    pub(crate) fn on_scene_request(&self, request: impl Fn() + Send + Sync + 'static) {
+        let _ = self.scene_request.set(Box::new(request));
+    }
+
+    #[cfg(all(feature = "metal", target_os = "macos"))]
+    pub(crate) fn request_scene(&self) {
+        if let Some(request) = self.scene_request.get() {
+            request();
         }
     }
 

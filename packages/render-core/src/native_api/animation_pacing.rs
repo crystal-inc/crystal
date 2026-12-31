@@ -98,6 +98,9 @@ struct DisplayCredit {
 struct Credits {
     /// Unresolved submissions by ordinal, with when each was submitted.
     unresolved: BTreeMap<u64, DisplayCredit>,
+    /// The scene submitted last, with when that was. It stays known after its
+    /// credit is gone.
+    newest_scene: Option<(u64, Instant)>,
     /// A refused demand waiting for a wake.
     waiting: Option<FrameDemand>,
     /// A scene is painted on the way to the display, a moved picture is not.
@@ -135,6 +138,9 @@ impl DisplayAnswer {
 
 impl Credits {
     fn submit(&mut self, ordinal: u64, at: Instant, queue: OutputQueue) {
+        if queue == OutputQueue::Scene {
+            self.newest_scene = Some((ordinal, at));
+        }
         self.unresolved
             .insert(ordinal, DisplayCredit { since: at, queue });
         while self.unresolved.len() > MAX_TRACKED_SUBMISSIONS {
@@ -166,6 +172,15 @@ impl Credits {
         }
     }
 
+    /// Until when an animation waits for the next moved picture. Each takes the
+    /// newest finished scene, so a second one painted before it is seen by nobody.
+    fn next_moved_picture(&self, stale_after: Duration) -> Option<Instant> {
+        let (scene, painted) = self.newest_scene?;
+        let mut queued = self.unresolved.iter().rev();
+        let (picture, _) = queued.find(|(_, entry)| entry.queue == OutputQueue::Camera)?;
+        (*picture < scene).then(|| painted + stale_after)
+    }
+
     fn admission(
         &self,
         demand: FrameDemand,
@@ -174,14 +189,20 @@ impl Credits {
     ) -> FrameAdmission {
         // The next refresh shows whatever scene is finished by then, so painting
         // one never waits for a moved picture. Owed work still does.
-        self.unresolved
+        let queued = self
+            .unresolved
             .values()
             .rev()
             .filter(|entry| {
                 entry.queue == OutputQueue::Scene || demand == FrameDemand::Continuation
             })
             .nth(self.window(demand) - 1)
-            .map(|entry| entry.since + stale_after)
+            .map(|entry| entry.since + stale_after);
+        let moved = (demand == FrameDemand::Clock)
+            .then(|| self.next_moved_picture(stale_after))
+            .flatten();
+        queued
+            .max(moved)
             .filter(|deadline| now < *deadline)
             .map_or(FrameAdmission::Ready(demand), FrameAdmission::WaitUntil)
     }
@@ -317,7 +338,23 @@ impl AnimationPacing {
         self.submission(ordinal, OutputQueue::Scene, observer, animated)
     }
 
-    pub(crate) fn attach_camera(&self, camera: Arc<CameraPresentation>) {
+    /// Have the loop paint the scene again.
+    fn redraw(&self) {
+        if !self.discarded.swap(true, Ordering::AcqRel) {
+            let _ = self.wake.send(Msg::AnimationDisplayAvailable);
+        }
+    }
+
+    pub(crate) fn attach_camera(self: &Arc<Self>, camera: Arc<CameraPresentation>) {
+        #[cfg(all(feature = "metal", target_os = "macos"))]
+        {
+            let pacing = Arc::downgrade(self);
+            camera.on_scene_request(move || {
+                if let Some(pacing) = pacing.upgrade() {
+                    pacing.redraw();
+                }
+            });
+        }
         let _ = self.camera.set(camera);
     }
 
@@ -404,8 +441,8 @@ impl Drop for Submission {
             let replace = self.animated
                 || pacing.static_discards.fetch_add(1, Ordering::SeqCst)
                     < MAX_STATIC_DISCARD_REDRAWS;
-            if replace && !pacing.discarded.swap(true, Ordering::AcqRel) {
-                let _ = pacing.wake.send(Msg::AnimationDisplayAvailable);
+            if replace {
+                pacing.redraw();
             }
         }
 
@@ -778,6 +815,33 @@ mod tests {
         drop(camera);
         assert_eq!(pacing.in_flight(), 0);
         assert!(!pacing.take_discard(), "camera is not a discarded scene");
+    }
+
+    #[test]
+    fn an_animation_paints_one_scene_for_every_moved_picture() {
+        let (send, receive) = channel();
+        let pacing = AnimationPacing::new(send);
+        let on_display = pacing.observe(None, true);
+        let mut ready = pacing.observe(None, true);
+        let mut paint_all = || {
+            let mut painted = 0;
+            while painted < 8 && pacing.admits(FrameDemand::Clock) {
+                // The newer scene takes the place of the one nobody has shown.
+                ready = pacing.observe(None, true);
+                painted += 1;
+            }
+            painted
+        };
+        assert_eq!(paint_all(), 0);
+        // None of the moved pictures has reached the display yet.
+        let mut moved = Vec::new();
+        for _ in 0..3 {
+            moved.push(pacing.observe_camera(Some(Instant::now()), None));
+            assert!(woke(&receive));
+            assert!(pacing.admits(FrameDemand::Fresh), "input waits for none");
+            assert_eq!(paint_all(), 1);
+        }
+        drop((on_display, ready, moved));
     }
 
     /// The time of a scene includes its painting, so it says nothing about how many

@@ -189,6 +189,7 @@ impl RenderState {
         self.scene_presentation.invalidate();
         self.note_program_visibility_change();
         self.coverage.clear();
+        self.overlay_left_out = None;
         self.screen = screen;
         self.viewport.surface_w = width;
         self.viewport.surface_h = height;
@@ -310,6 +311,7 @@ impl RenderState {
             warn_swap_screen_size_mismatch_once(old, new);
             return;
         }
+        self.overlay_left_out = None;
         self.screen = screen;
     }
 

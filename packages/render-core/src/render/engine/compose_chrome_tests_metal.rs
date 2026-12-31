@@ -60,6 +60,35 @@ fn pixels(state: &mut RenderState) -> Vec<u8> {
 }
 
 #[test]
+fn a_replaced_screen_does_not_get_the_overlay_of_the_old_one() {
+    for resized in [false, true] {
+        let mut state = renderer(1.);
+        state.chrome.selection = vec![member(10., true)];
+        state.chrome.component_selection_color = 0x9747FFFF;
+        state.leave_overlay_out(true, 0);
+        state.render(100., &crate::render::test_fixtures::FakeClock::new(0.));
+        let (width, height) = if resized {
+            (250, 170)
+        } else {
+            state.screen_size()
+        };
+        let mut screen = super::super::alloc_render_target(&mut state.ctx, width, height).unwrap();
+        screen.canvas().clear(Color::WHITE);
+        if resized {
+            assert!(state.resize_screen(width as f32, height as f32, |_| Some(screen)));
+        } else {
+            state.swap_screen(screen);
+        }
+        let read = state.sample_pixels(0, 0, width, height);
+        assert_eq!(read.len(), (width * height * 4) as usize);
+        assert!(
+            read.iter().all(|&channel| channel == 255),
+            "resized: {resized}"
+        );
+    }
+}
+
+#[test]
 fn coincident_translucent_contours_preserve_coverage_during_fractional_pan() {
     for dpr in [1.0, 2.0] {
         let mut state = renderer(dpr);
