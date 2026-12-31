@@ -935,6 +935,8 @@ impl CameraPresenter {
         drop(retired);
         drop(snapshots);
         self.shared.with_painter(OverlayPainter::release_resources);
+        // What it had no room for may fit now.
+        self.shared.overlay_failed.store(false, Ordering::Release);
         self.shared.camera.wake();
     }
 
@@ -2879,7 +2881,7 @@ mod tests {
 
     #[test]
     fn a_failed_overlay_does_not_request_another_drawable_for_the_same_picture() {
-        let Some(presenter) = scene_with_overlay() else {
+        let Some(mut presenter) = scene_with_overlay() else {
             return;
         };
         assert!(presenter.paints_overlay());
@@ -2889,6 +2891,8 @@ mod tests {
         assert!(shared.candidate(false).is_none());
         assert!(!presenter.paints_overlay());
         assert!(matches!(result, Err(PresentResult::Superseded)));
+        presenter.discard_derived_resources();
+        assert!(presenter.paints_overlay(), "there is room again");
     }
 
     /// Such a scene cannot follow a zoom. It would stay the only one until an edit.
