@@ -359,9 +359,11 @@ pub(super) fn visible_interest_rects(vp: &Viewport) -> (TileRange, TileRange) {
 /// whose screen region is not (fully) covered by ANY source the compose blit
 /// draws: a texture at any bake factor (a stale-factor tile still blits
 /// stretched) or a retained previous-generation snapshot. Coverage is sampled at
-/// the centre and four inset points, in WORLD space, of the part of the tile that
-/// `screen` (the world rect the surface shows) holds, so a tile is blank as soon as
-/// any of them shows the page background, however narrow that part is.
+/// the tile's centre and four inset points, in WORLD space, so a tile is blank
+/// as soon as any of them shows the page background. A sample outside `screen`
+/// (the world rect the surface shows) is not looked at: nothing draws there, and
+/// nobody sees it. Of a tile that shows no more than a strip between the samples,
+/// the strip is sampled: it is blank when nothing covers any of it.
 ///
 /// Asking "is THIS key cached" instead would count every tile of a freshly
 /// bumped bake scale as blank while the previous scale's tiles still fill the
@@ -388,6 +390,19 @@ pub(super) fn blank_visible(
         .tiles()
         .filter(|&(col, row)| {
             let (x, y) = (col as f32 * side, row as f32 * side);
+            let mut on_screen = SAMPLES
+                .iter()
+                .map(|&(fx, fy)| (x + fx * side, y + fy * side))
+                .filter(|&(px, py)| {
+                    px >= screen.x
+                        && px < screen.x + screen.w
+                        && py >= screen.y
+                        && py < screen.y + screen.h
+                })
+                .peekable();
+            if on_screen.peek().is_some() {
+                return on_screen.any(|(px, py)| !covered(px, py));
+            }
             let (left, top) = (x.max(screen.x), y.max(screen.y));
             let w = (x + side).min(screen.x + screen.w) - left;
             let h = (y + side).min(screen.y + screen.h) - top;
@@ -395,7 +410,7 @@ pub(super) fn blank_visible(
                 && h > 0.0
                 && SAMPLES
                     .iter()
-                    .any(|&(fx, fy)| !covered(left + fx * w, top + fy * h))
+                    .all(|&(fx, fy)| !covered(left + fx * w, top + fy * h))
         })
         .collect()
 }

@@ -1028,6 +1028,12 @@ impl RenderState {
         let _schedule_scope = crate::diagnostics::functions::Scope::enter(
             crate::diagnostics::functions::Function::TileSchedule,
         );
+        let window = crate::tiles::grid::TileRange {
+            min_col: visible.min_col.min(interest.min_col),
+            min_row: visible.min_row.min(interest.min_row),
+            max_col: visible.max_col.max(interest.max_col),
+            max_row: visible.max_row.max(interest.max_row),
+        };
         // Tiles that keep showing the previous generation while the images they
         // draw get their texture for this factor (`image_hold`).
         let image_held = {
@@ -1047,12 +1053,6 @@ impl RenderState {
                     .filter_map(|root| state.grid.tiles_of(root))
                     .collect()
             };
-            let window = crate::tiles::grid::TileRange {
-                min_col: visible.min_col.min(interest.min_col),
-                min_row: visible.min_row.min(interest.min_row),
-                max_col: visible.max_col.max(interest.max_col),
-                max_row: visible.max_row.max(interest.max_row),
-            };
             let retained = &state.retained_prev;
             state
                 .image_hold
@@ -1062,6 +1062,10 @@ impl RenderState {
         };
         // Tiles of this scale whose content an edit changed and that still wait.
         let mut edited: std::collections::HashSet<Tile> = std::collections::HashSet::new();
+        for region in std::mem::take(&mut state.edited_before_retile) {
+            let range = crate::tiles::grid::world_to_tiles(&region, bake_vp.scale, bake_vp.dpr);
+            edited.extend(range.intersection(&window).tiles());
+        }
         let carried: Vec<Tile> = match state.pending.take() {
             Some(p) => {
                 edited.extend(p.edited());
@@ -1081,12 +1085,6 @@ impl RenderState {
                 // dropped below (with its stale texture, see the out-of-range drop).
                 let mut dirty: std::collections::HashSet<Tile> = std::collections::HashSet::new();
                 dirty.extend(carried);
-                let window = crate::tiles::grid::TileRange {
-                    min_col: visible.min_col.min(interest.min_col),
-                    min_row: visible.min_row.min(interest.min_row),
-                    max_col: visible.max_col.max(interest.max_col),
-                    max_row: visible.max_row.max(interest.max_row),
-                };
                 let canonical = state.grid.take_dirty();
                 if !canonical.is_empty() {
                     state.retained_prev.scene_changed();

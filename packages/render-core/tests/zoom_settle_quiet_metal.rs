@@ -431,3 +431,63 @@ fn an_edit_is_painted_before_the_empty_rim() {
     }
     panic!("the edit never showed");
 }
+
+/// A fast zoom-in changes the scale before every tile of the last one is painted. What
+/// an edit changed must not wait at the end of the line again at each new scale.
+#[test]
+fn an_edit_that_waits_keeps_its_place_at_the_next_scale() {
+    use render_core::delta::generated_layout_v2::{KIND_RECT, SECTION_BIT_FILLS};
+    use render_core::testing::delta::{core_bytes, header, solid_fills, write_upsert};
+    // The world's origin is in the middle, so four tiles meet there and each frame
+    // without a budget paints one of them.
+    const SIDE: usize = 512;
+    let Some(mut state) = make_state_of(SIDE as i32) else {
+        eprintln!("zoom_settle_quiet: no system-default Metal device, skipping");
+        return;
+    };
+    let clock = ManualClock(Cell::new(0.0));
+    let render = |state: &mut RenderState, scale: f32, budget_ms: f64| {
+        clock.0.set(clock.0.get() + 16.0);
+        let pan = SIDE as f32 / 2.0 / scale;
+        state.set_viewport(pan, pan, scale, SIDE as f32, SIDE as f32, 1.0);
+        state.render(budget_ms, &clock);
+    };
+    let paint = |state: &mut RenderState, color: u32| {
+        let mut edit = header(1, 0);
+        let core = core_bytes(
+            900,
+            0,
+            KIND_RECT,
+            -100.0,
+            -100.0,
+            200.0,
+            200.0,
+            SECTION_BIT_FILLS,
+        );
+        write_upsert(&mut edit, &core, &solid_fills(color));
+        assert_eq!(state.apply_deltas(&edit), 0);
+    };
+    paint(&mut state, 0xFF00_00FF);
+    for _ in 0..8 {
+        render(&mut state, 0.5, 1000.0);
+    }
+
+    paint(&mut state, 0x0000_FFFF);
+    let mut scale = 0.5;
+    for _ in 0..4 {
+        scale *= 2.1;
+        render(&mut state, scale, 0.0);
+        assert_eq!(frame_metrics().tiles_painted, 1);
+    }
+    let pixels = state.read_screen_rgba_for_test();
+    // Red before, blue after; the pixel grid lies over both.
+    let old = [(226, 226), (286, 226), (226, 286), (286, 286)]
+        .into_iter()
+        .map(|(x, y)| &pixels[(y * SIDE + x) * 4..][..3])
+        .filter(|pixel| pixel[0] > pixel[2])
+        .count();
+    assert_eq!(
+        old, 0,
+        "quarters of the view that still show the old colour"
+    );
+}
