@@ -15,6 +15,7 @@ import {
   type TextLayoutSnapshotTransport,
   type TextOutlinesTransport,
 } from '@repo/renderer/render-core/readback/TextLayoutMetricsChannel';
+import { trackTextCore } from '../pageMemory';
 
 /** Surfaceless measurement exports, pinned to Rust by the WASM ABI test. */
 export interface RenderCoreTextMeasurementExports {
@@ -257,7 +258,10 @@ export async function instantiateMeasurementModule(
         return {};
       },
     });
-    module.then(resolve, reject);
+    module.then((exports) => {
+      trackTextCore(exports);
+      resolve(exports);
+    }, reject);
   });
 }
 

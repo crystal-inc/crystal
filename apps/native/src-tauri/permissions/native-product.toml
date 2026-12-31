@@ -67,6 +67,7 @@ commands.allow = [
   "native_crash_set_identity",
   "native_crash_set_privacy_policy",
   "sync_web_content_diagnostic",
+  "report_page_state",
   "native_crash_pending",
   "native_crash_upload",
   "native_crash_health",
