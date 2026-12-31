@@ -73,7 +73,8 @@ export function instanceContent(
     );
   };
 
-  const slots = new Map<FigmaTreeNode, readonly FigmaTreeNode[]>();
+  /** What fills a slot, by the slot. */
+  const slots = new Map<FigmaTreeNode, FigmaTreeNode>();
   const values = new Map(
     (instance.componentPropAssignments ?? []).map((assignment) => [
       guidKey(assignment.defID),
@@ -88,7 +89,7 @@ export function instanceContent(
         const slot =
           ref.componentPropNodeField === 'SLOT_CONTENT_ID' &&
           library.get(guidKey(value.slotContent) ?? '');
-        if (slot) slots.set(layer, slot.children);
+        if (slot) slots.set(layer, slot);
         else edit(layer, (node) => withPropValue(node, ref, value));
       }
 
@@ -149,13 +150,23 @@ export function instanceContent(
   const scale = isStretched
     ? 1
     : (instance.symbolData?.uniformScaleFactor ?? 1);
+  // What fills a slot is no part of the component: only the scale reaches it, never another slot,
+  // or contents showing one another would multiply before a single layer is counted.
+  const filling = new Map<FigmaTreeNode, FigmaTreeNode[]>();
+  const filled = (slot: FigmaTreeNode): FigmaTreeNode[] => {
+    const known = filling.get(slot);
+    if (known) return known;
+    const children = slot.children.map((layer) => scaledTree(layer, scale));
+    filling.set(slot, children);
+    return children;
+  };
   const shown = (layer: FigmaTreeNode): FigmaTreeNode => {
-    const inside = slots.get(layer) ?? layer.children;
-    const children = inside.map(shown);
+    const slot = slots.get(layer);
+    const children = slot ? filled(slot) : layer.children.map(shown);
     const node = scaled(changed.get(layer) ?? layer.node, scale);
     return node !== layer.node ||
-      inside !== layer.children ||
-      children.some((child, i) => child !== inside[i])
+      slot ||
+      children.some((child, i) => child !== layer.children[i])
       ? { ...layer, node, children }
       : layer;
   };
@@ -176,6 +187,15 @@ function scaled(node: FigmaNodeChange, scale: number): FigmaNodeChange {
     },
   };
 }
+
+const scaledTree = (layer: FigmaTreeNode, scale: number): FigmaTreeNode =>
+  scale === 1
+    ? layer
+    : {
+        ...layer,
+        node: scaled(layer.node, scale),
+        children: layer.children.map((child) => scaledTree(child, scale)),
+      };
 
 const hasAutoLayout = ({ stackMode }: FigmaNodeChange) =>
   stackMode !== undefined && stackMode !== 'NONE';

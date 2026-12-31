@@ -331,6 +331,48 @@ it('shows what was put in a slot in place of what the component has there', () =
   expect(placed(80, [menu, content])('Default')).toBeDefined();
 });
 
+it('puts slot content in once, whatever slots of the same component it holds itself', () => {
+  // Each content holds two slots showing the next one: read all the way, 2^12 layers.
+  const contents = Array.from({ length: 12 }, (_, level) =>
+    treeNode(
+      'FRAME',
+      `Content ${level}`,
+      { guid: id(200 + level), isSlotContent: true },
+      ['left', 'right'].map((side, i) =>
+        treeNode('FRAME', side, {
+          guid: id(300 + level * 2 + i),
+          componentPropRefs: [
+            {
+              defID: id(400 + level),
+              componentPropNodeField: 'SLOT_CONTENT_ID',
+            },
+          ],
+        }),
+      ),
+    ),
+  );
+  const nested = treeNode('SYMBOL', 'Nested', { guid: id(199) }, contents);
+  const { nodes } = convertFigmaTree(
+    [
+      treeNode('INSTANCE', 'Use', {
+        symbolData: { symbolID: id(199) },
+        componentPropAssignments: contents.slice(1).map((_, level) => ({
+          defID: id(400 + level),
+          varValue: {
+            value: { slotContentIdValue: { guid: id(201 + level) } },
+          },
+        })),
+      }),
+    ],
+    [],
+    new Map(),
+    buildComponentLibrary([
+      treeNode('CANVAS', 'Library', { internalOnly: true }, [nested]),
+    ]),
+  );
+  expect(nodes.length).toBeLessThan(100);
+});
+
 it('scales type, corners and lines with an instance, through the ones inside it', () => {
   const tag = treeNode('SYMBOL', 'Tag', { guid: id(110) }, [
     treeNode('RECTANGLE', 'Dot', {
