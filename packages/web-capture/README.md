@@ -133,6 +133,12 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   the paint order of the whole page, or there are too many boxes to compare, the clip
   stays; a box that paints nothing itself then clips nothing, as it could hide all it
   holds. A picked element keeps the clip of its own box.
+- A mask that only fades the ends of a scrolling box (one linear gradient over the
+  whole box, along the axis it scrolls) is left out with a `STYLE_UNSUPPORTED`
+  warning, and the box is captured as layers. Layers have no masks, and the fade only
+  says there is more to scroll to. Any other mask shapes the picture, so its element
+  stays one image. An image inside a faded box is photographed without the fade, as
+  it is without the box's clip.
 - Generated `::before`/`::after` styles are read before materializing any spans
   or suppressing the source pseudos. Changing the DOM between those reads can
   change selectors such as `:has(span)` and forces repeated style flushes.

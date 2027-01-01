@@ -75,6 +75,23 @@ describe('visual region isolation', () => {
     expect(at(150, 90)[3]).toBe(0);
   });
 
+  it('captures a raster region whole when an ancestor fades it', async () => {
+    const page = await openRegionPage();
+    await page.evaluate(() => {
+      document.getElementById('wrap')!.style.maskImage =
+        'linear-gradient(#000, transparent 40px)';
+    });
+    await evaluateClosure(page, isolateVisualRegion, {
+      stateKey: KEY,
+      savedKey: SAVED,
+      index: 0,
+      backgroundOnly: false,
+    });
+    const at = await pixels(page, { x: 0, y: 0, width: 200, height: 100 });
+    expect(at(110, 22)).toEqual([255, 0, 0, 255]);
+    expect(at(110, 78)).toEqual([255, 0, 0, 255]);
+  });
+
   it('keeps only the background of a background-only region', async () => {
     const page = await openRegionPage();
     const clip = { x: 20, y: 20, width: 100, height: 60 };
