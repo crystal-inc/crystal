@@ -377,6 +377,7 @@ impl RenderState {
                     let outcome = match failure {
                         ExportJobFailure::ResourceLimit => ExportOutcome::ResourceLimit,
                         ExportJobFailure::ResourceBytes => ExportOutcome::ResourceBytes,
+                        ExportJobFailure::FileTooLarge => ExportOutcome::FileTooLarge,
                         ExportJobFailure::SceneCycle => ExportOutcome::SceneCycle,
                     };
                     self.export_queue.terminalize(id, outcome);
@@ -647,6 +648,7 @@ impl RenderState {
             pin: accepted.pin,
             programs: accepted.programs,
             effects_omitted: Vec::new(),
+            omission_parts: Default::default(),
             assets,
             fonts,
             framing,
@@ -941,6 +943,7 @@ impl RenderState {
                     None => match job.failure {
                         Some(ExportJobFailure::ResourceLimit) => ExportOutcome::ResourceLimit,
                         Some(ExportJobFailure::ResourceBytes) => ExportOutcome::ResourceBytes,
+                        Some(ExportJobFailure::FileTooLarge) => ExportOutcome::FileTooLarge,
                         Some(ExportJobFailure::SceneCycle) => ExportOutcome::SceneCycle,
                         None => ExportOutcome::Failed,
                     },
@@ -1462,6 +1465,9 @@ impl RenderState {
             // Everything below is placed in the picture; the part only moves it.
             let to_surface = Matrix::translate((-at.left as f32, -at.top as f32));
             let view = job.parts.view(job.image_plan.carried());
+            let inner = job.parts.current().inner;
+            let part = (inner.left, inner.top);
+            let whole = job.parts.is_whole();
             let shapes = self.pool.pinned(&job.pin);
             let ExportJob {
                 roots,
@@ -1478,6 +1484,7 @@ impl RenderState {
                 programs: pinned_programs,
                 program_time_s,
                 effects_omitted,
+                omission_parts,
                 ..
             } = &mut *job;
             // The job's OWN overlay snapshot, never the live map; see `ExportJob`.
@@ -1593,9 +1600,8 @@ impl RenderState {
                     break;
                 }
             }
-            for node in programs.take_omitted_effects() {
-                // A picture in parts paints a node once in each part it is in.
-                if !effects_omitted.contains(&node) {
+            for (node, path) in programs.take_omitted_effects() {
+                if whole || *omission_parts.entry((node, path)).or_insert(part) == part {
                     effects_omitted.push(node);
                 }
             }
@@ -1669,7 +1675,7 @@ impl RenderState {
         });
         match file {
             Ok(bytes) => job.bytes = Some(bytes),
-            Err(RowError::TooLarge) => job.failure = Some(ExportJobFailure::ResourceBytes),
+            Err(RowError::TooLarge) => job.failure = Some(ExportJobFailure::FileTooLarge),
             Err(RowError::Encoder) => {}
         }
     }

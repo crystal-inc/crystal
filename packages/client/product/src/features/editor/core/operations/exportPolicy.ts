@@ -10,7 +10,7 @@ import type { ExportResourceLimits } from '@repo/engine/export';
  * encoded-byte ceiling.
  */
 export const DEFAULT_EXPORT_LIMITS = {
-  maxPixels: 2 ** 30,
+  maxPixels: 2 ** 30 - 1,
   maxBytes: 256 * 1024 * 1024,
   maxMs: 30_000,
 } satisfies ExportResourceLimits;

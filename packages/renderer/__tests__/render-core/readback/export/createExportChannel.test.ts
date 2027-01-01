@@ -637,7 +637,11 @@ describe('createExportChannel', () => {
         limits: { maxBytes: 2 },
       }),
     );
-    expect(nodeError).toMatchObject({ kind: 'resource-limit', limit: 'bytes' });
+    expect(nodeError).toMatchObject({
+      kind: 'resource-limit',
+      limit: 'bytes',
+      fileBytes: true,
+    });
     expect(fake.requests.map((request) => request.kind)).toEqual(['node']);
     resolveSource.mockClear();
 
@@ -761,6 +765,89 @@ describe('createExportChannel', () => {
 
     expect(errorOf(result).kind).toBe('cancelled');
     expect(cancellations).toBe(1);
+  });
+
+  it('gives each queued raster its own turn without delaying cancellation', async () => {
+    vi.useFakeTimers();
+    try {
+      const first = deferred<TransportOutcome>();
+      const second = deferred<TransportOutcome>();
+      const waiting = deferred<TransportOutcome>();
+      const requests = [first, waiting, second];
+      const cancel = vi.fn();
+      const channel = createExportChannel(
+        {
+          submit: () => ({
+            id: requests.length,
+            result: requests.shift()!.promise,
+            cancel,
+          }),
+          dispose() {},
+        },
+        () => ({ id: 7, generation: 'a' }),
+      );
+      const large = channel.exportRegion({ ...REGION, limits: { maxMs: 100 } });
+      const controller = new AbortController();
+      const aborted = channel.exportSelection(['root'], {
+        scale: 1,
+        format: 'png',
+        signal: controller.signal,
+        limits: { maxMs: 5 },
+      });
+      const small = channel.exportNode('image', {
+        scale: 1,
+        format: 'png',
+        limits: { maxMs: 5 },
+      });
+      expect(requests).toHaveLength(0);
+      controller.abort();
+      expect(errorOf(await aborted).kind).toBe('cancelled');
+      await vi.advanceTimersByTimeAsync(50);
+      expect(cancel).toHaveBeenCalledTimes(1);
+      first.resolve({ kind: 'completed', bytes: PNG });
+      expect((await large).ok).toBe(true);
+      await vi.advanceTimersByTimeAsync(4);
+      second.resolve({ kind: 'completed', bytes: PNG });
+      expect((await small).ok).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('starts the next timeout after a failed turn and settles waiting work on close', async () => {
+    vi.useFakeTimers();
+    try {
+      const first = deferred<TransportOutcome>();
+      const waiting = deferred<TransportOutcome>();
+      const fake = fakeTransport(waiting.promise);
+      const channel = createExportChannel(
+        {
+          ...fake.transport,
+          submit: vi.fn(fake.transport.submit).mockReturnValueOnce({
+            id: 1,
+            result: first.promise,
+            cancel() {},
+          }),
+        },
+        () => ({ id: 7, generation: 'a' }),
+      );
+      const active = channel.exportRegion(REGION);
+      const next = channel.exportRegion({ ...REGION, limits: { maxMs: 5 } });
+      const last = channel.exportRegion({ ...REGION, limits: { maxMs: 5 } });
+      await vi.advanceTimersByTimeAsync(20);
+      expect(fake.cancellations).toBe(0);
+      first.resolve({ kind: 'failed', detail: 'readback failed' });
+      expect(errorOf(await active).kind).toBe('failed');
+      await vi.advanceTimersByTimeAsync(5);
+      expect(errorOf(await next)).toMatchObject({
+        kind: 'resource-limit',
+        limit: 'time',
+      });
+      channel.dispose();
+      expect(errorOf(await last).kind).toBe('cancelled');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('cancels before resolving a time limit', async () => {

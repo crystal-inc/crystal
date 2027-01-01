@@ -136,6 +136,7 @@ pub(crate) enum ExportPhase {
 pub(crate) enum ExportJobFailure {
     ResourceLimit,
     ResourceBytes,
+    FileTooLarge,
     SceneCycle,
 }
 
@@ -311,6 +312,8 @@ pub(crate) struct ExportJob {
     pub font_family_id_set: std::collections::HashSet<u32>,
     /// Nodes painted without their program effects, reported with the bytes.
     pub effects_omitted: Vec<u32>,
+    /// First part that reported each occurrence, across all paint slices.
+    pub omission_parts: std::collections::HashMap<(u32, u64), (i32, i32)>,
     /// The encoded bytes, set exactly once by `Encode`. `None` until then, and
     /// `None` forever if the job failed closed.
     pub bytes: Option<Vec<u8>>,

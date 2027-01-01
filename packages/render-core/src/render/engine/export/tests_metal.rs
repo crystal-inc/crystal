@@ -167,6 +167,7 @@ fn drive_request(state: &mut RenderState, id: ExportRequestId, budget_ms: f64) -
             | ExportStatus::Failed
             | ExportStatus::ResourceLimit
             | ExportStatus::ResourceBytes
+            | ExportStatus::FileTooLarge
             | ExportStatus::SceneCycle => {
                 return state.take_export_outcome(id).expect("ready outcome");
             }

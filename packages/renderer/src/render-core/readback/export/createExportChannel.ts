@@ -47,6 +47,7 @@ function outcomeError(
         {
           kind: 'resource-limit',
           limit: outcome.limit,
+          ...(outcome.fileBytes && { fileBytes: true as const }),
           detail: outcome.detail,
         },
         report,
@@ -73,6 +74,7 @@ function failedSubmission(error: unknown): ExportResult {
 function runTicket(
   start: (signal: AbortSignal) => ExportTicket | Promise<ExportTicket>,
   lifetime: AbortSignal,
+  turns: Set<() => void> | undefined,
   signal: AbortSignal | undefined,
   maxMs: number | undefined,
   complete: (bytes: Uint8Array, report: ExportReport) => ExportResult,
@@ -86,6 +88,11 @@ function runTicket(
 
     const cleanup = (): void => {
       if (timer !== undefined) clearTimeout(timer);
+      if (turns) {
+        const active = turns.values().next().value === startTimer;
+        turns.delete(startTimer);
+        if (active) turns.values().next().value?.();
+      }
       signal?.removeEventListener('abort', onAbort);
       lifetime.removeEventListener('abort', onAbort);
     };
@@ -113,10 +120,8 @@ function runTicket(
     const onAbort = (): void =>
       cancel(exportError({ kind: 'cancelled' }, EMPTY_REPORT));
 
-    signal?.addEventListener('abort', onAbort, { once: true });
-    lifetime.addEventListener('abort', onAbort, { once: true });
-    if (signal?.aborted || lifetime.aborted) onAbort();
-    if (!settled && maxMs !== undefined) {
+    const startTimer = (): void => {
+      if (settled || maxMs === undefined) return;
       timer = setTimeout(
         () =>
           cancel(
@@ -131,7 +136,11 @@ function runTicket(
           ),
         maxMs,
       );
-    }
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    lifetime.addEventListener('abort', onAbort, { once: true });
+    if (signal?.aborted || lifetime.aborted) onAbort();
+    startTimer();
 
     const accept = (accepted: ExportTicket): void => {
       ticket = accepted;
@@ -144,6 +153,13 @@ function runTicket(
         void ticket.result.catch(() => undefined);
         return;
       }
+      // Submit immediately to pin the scene. Only the front raster spends
+      // its time budget while the host works through the accepted requests.
+      if (turns?.size && timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      turns?.add(startTimer);
       ticket.result.then(
         (outcome) => {
           if (outcome.kind !== 'completed') {
@@ -222,6 +238,7 @@ export function createExportChannel(
   prepare?: ExportPreparation,
 ): ExportChannel {
   const lifetime = new AbortController();
+  const rasterTurns = new Set<() => void>();
   const submit = (
     request: ExportRequest,
     signal: AbortSignal,
@@ -264,6 +281,7 @@ export function createExportChannel(
             : admit();
         },
         lifetime.signal,
+        opts.format === 'pdf' ? undefined : rasterTurns,
         signal,
         maxMs,
         (bytes, report) =>
@@ -371,6 +389,7 @@ export function createExportChannel(
             : admit();
         },
         lifetime.signal,
+        rasterTurns,
         opts.signal,
         opts.limits?.maxMs,
         (bytes, report) =>
@@ -406,6 +425,7 @@ export function createExportChannel(
             : admit();
         },
         lifetime.signal,
+        rasterTurns,
         opts.signal,
         opts.limits?.maxMs,
         (bytes, report) =>

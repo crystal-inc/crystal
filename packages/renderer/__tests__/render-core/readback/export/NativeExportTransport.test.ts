@@ -235,6 +235,15 @@ describe('NativeExportTransport', () => {
         },
       ],
       [
+        10,
+        {
+          kind: 'resource-limit',
+          limit: 'bytes',
+          fileBytes: true,
+          detail: 'render-core raster export exceeded its byte budget',
+        },
+      ],
+      [
         8,
         {
           kind: 'failed',
@@ -246,7 +255,8 @@ describe('NativeExportTransport', () => {
       .fn()
       .mockResolvedValueOnce(17)
       .mockResolvedValueOnce(18)
-      .mockResolvedValueOnce(19);
+      .mockResolvedValueOnce(19)
+      .mockResolvedValueOnce(20);
     const invoke = vi.fn();
     const transport = new NativeExportTransport({ orderedInvoke, invoke });
 

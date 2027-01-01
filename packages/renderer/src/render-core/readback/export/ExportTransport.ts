@@ -55,6 +55,7 @@ export type TransportOutcome =
   | {
       readonly kind: 'resource-limit';
       readonly limit: 'bytes' | 'scene';
+      readonly fileBytes?: true;
       readonly detail: string;
       readonly reportJson?: string;
     }

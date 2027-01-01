@@ -15,7 +15,7 @@ const ROWS_PER_STEP: usize = 16;
 /// The largest file an export may become. It is held in memory until it is saved.
 const MAX_FILE_BYTES: usize = 256 * 1024 * 1024;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum RowError {
     /// The file would pass [`MAX_FILE_BYTES`].
     TooLarge,
@@ -24,19 +24,34 @@ pub(super) enum RowError {
 
 /// The file so far. The PNG writer owns its sink, so the job keeps a second hand on it.
 #[derive(Clone, Default)]
-struct File(Rc<RefCell<Vec<u8>>>);
+struct File(Rc<RefCell<FileData>>);
+
+#[derive(Default)]
+struct FileData {
+    bytes: Vec<u8>,
+    // The PNG writer can make its last writes on drop, without returning the error.
+    error: Option<RowError>,
+}
 
 impl File {
-    fn len(&self) -> usize {
-        self.0.borrow().len()
+    fn error(&self) -> RowError {
+        self.0.borrow().error.unwrap_or(RowError::Encoder)
     }
 
     fn append(&self, bytes: &[u8]) -> Result<(), RowError> {
         let mut file = self.0.borrow_mut();
-        if file.len() + bytes.len() > MAX_FILE_BYTES || file.try_reserve(bytes.len()).is_err() {
+        if let Some(error) = file.error {
+            return Err(error);
+        }
+        if bytes.len() > MAX_FILE_BYTES - file.bytes.len() {
+            file.error = Some(RowError::TooLarge);
             return Err(RowError::TooLarge);
         }
-        file.extend_from_slice(bytes);
+        if file.bytes.try_reserve(bytes.len()).is_err() {
+            file.error = Some(RowError::Encoder);
+            return Err(RowError::Encoder);
+        }
+        file.bytes.extend_from_slice(bytes);
         Ok(())
     }
 }
@@ -150,14 +165,7 @@ impl RowEncoder {
         match &mut self.packer {
             Packer::Png(writer) => {
                 unpremultiply(rows, self.size.0).ok_or(RowError::Encoder)?;
-                let full = self.file.len() + rows.len() / 4 > MAX_FILE_BYTES;
-                writer.write_all(rows).map_err(|_| {
-                    if full {
-                        RowError::TooLarge
-                    } else {
-                        RowError::Encoder
-                    }
-                })
+                writer.write_all(rows).map_err(|_| self.file.error())
             }
             Packer::Jpeg { quality, strips } => {
                 let strip = jpeg_strip(rows, self.size.0, *quality).ok_or(RowError::Encoder)?;
@@ -183,11 +191,15 @@ impl RowEncoder {
     /// The finished file.
     pub(super) fn finish(self) -> Result<Vec<u8>, RowError> {
         match self.packer {
-            Packer::Png(writer) => writer.finish().map_err(|_| RowError::Encoder)?,
+            Packer::Png(writer) => writer.finish().map_err(|_| self.file.error())?,
             Packer::Jpeg { .. } => self.file.append(&[0xff, 0xd9])?,
             Packer::Raw => {}
         }
-        Ok(self.file.0.take())
+        let file = self.file.0.take();
+        match file.error {
+            Some(error) => Err(error),
+            None => Ok(file.bytes),
+        }
     }
 }
 
@@ -353,6 +365,15 @@ mod tests {
                 "{size:?}: {between} apart, {loss} lost by the whole one"
             );
         }
+    }
+
+    #[test]
+    fn a_refused_write_prevents_returning_a_partial_png() {
+        let mut encoder = RowEncoder::new(EXPORT_FORMAT_PNG, 90, (1, 1)).unwrap();
+        encoder.push(&mut [0; 4]).unwrap();
+        let mut sink = encoder.file.clone();
+        assert!(sink.write(&vec![0; MAX_FILE_BYTES + 1]).is_err());
+        assert_eq!(encoder.finish(), Err(RowError::TooLarge));
     }
 
     #[test]

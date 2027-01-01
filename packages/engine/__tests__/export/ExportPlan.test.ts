@@ -36,6 +36,13 @@ describe('export budgets', () => {
     expect(withinFormatSides(plan({ scale: 2 }), 1440, 32_768)).toBe(true);
   });
 
+  it('bounds PNG rows and columns after scaling', () => {
+    const png = plan({ scale: 2 });
+    expect(withinFormatSides(png, 131_072, 1)).toBe(true);
+    expect(withinFormatSides(png, 131_072.5, 1)).toBe(false);
+    expect(withinFormatSides(png, 1, 131_072.5)).toBe(false);
+  });
+
   it('accepts bytes without a limit or at the ceiling and rejects above it', () => {
     expect(withinByteBudget(plan(), Number.MAX_SAFE_INTEGER)).toBe(true);
     const limited = plan({ limits: { maxBytes: 1024 } });

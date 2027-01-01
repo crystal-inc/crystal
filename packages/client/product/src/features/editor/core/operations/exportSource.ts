@@ -1,5 +1,5 @@
 import { effectiveSceneGraph } from '@repo/renderer';
-import type { SceneGraphLike } from '@repo/engine/scene';
+import type { SceneGraph, SceneGraphLike } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { CanvasSession } from '../workspace/canvasSession';
 import { requireGraph } from '@/features/editor/core/stores/scene';
@@ -14,7 +14,7 @@ import { effectiveExportReader } from './effectiveExportReader';
  *  effective graph (live previews included) the export is drawn from. */
 export interface ExportSource {
   doc: WorkspaceDoc | null;
-  canonicalGraph: SceneGraphLike;
+  canonicalGraph: SceneGraph;
   graph: SceneGraphLike;
 }
 

@@ -27,6 +27,7 @@ export {
 } from './ExportResult';
 
 export {
+  rasterSizeError,
   withinByteBudget,
   withinFormatSides,
   withinPixelBudget,

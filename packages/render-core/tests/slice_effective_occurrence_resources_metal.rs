@@ -413,6 +413,7 @@ fn drive(state: &mut RenderState, node_id: u32, format: u32) -> ExportOutcome {
             | ExportStatus::Failed
             | ExportStatus::ResourceLimit
             | ExportStatus::ResourceBytes
+            | ExportStatus::FileTooLarge
             | ExportStatus::SceneCycle => return state.take_export_outcome(id).expect("outcome"),
         }
     }

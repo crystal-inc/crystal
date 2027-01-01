@@ -303,6 +303,7 @@ fn drive_within(
             | ExportStatus::Failed
             | ExportStatus::ResourceLimit
             | ExportStatus::ResourceBytes
+            | ExportStatus::FileTooLarge
             | ExportStatus::SceneCycle => return state.take_export_outcome(id).expect("outcome"),
         }
     }

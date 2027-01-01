@@ -454,5 +454,39 @@ fn only_a_format_or_the_file_itself_refuses_a_size() {
     ));
     assert_eq!(outcome(2, EXPORT_FORMAT_PNG), ExportOutcome::Rejected);
     // 324 MB of raw pixels.
-    assert_eq!(outcome(3, EXPORT_FORMAT_RGBA), ExportOutcome::ResourceBytes);
+    let oversized = outcome(3, EXPORT_FORMAT_RGBA);
+    assert_eq!(RasterExportStatus::for_outcome(&oversized).code(), 10);
+}
+
+#[test]
+fn an_omitted_effect_counts_once_per_instance_across_parts() {
+    let Some(mut state) = crate::testing::offscreen_state(8, 8) else {
+        eprintln!("[skip] no system-default Metal device");
+        return;
+    };
+    let frame = (0.0, 0.0, 100.0, 100.0);
+    state.pool.upsert(shape(1, ROOT_PARENT, Kind::Frame, frame));
+    state
+        .pool
+        .upsert(shape(10, ROOT_PARENT, Kind::Frame, frame));
+    let mut child = with_effect(solid(11, 10, frame, 0xff00_00ff), EffectKind::Program, 0.0);
+    child.effects[0].program = Some(crate::scene::paint_data::ProgramUse {
+        wire_id: 99,
+        knobs: Box::new([]),
+        bleed: 0.0,
+    });
+    state.pool.upsert(child);
+    for id in [2, 3] {
+        state.pool.upsert(Shape {
+            instance_variant: Some(10),
+            ..shape(id, 1, Kind::Instance, frame)
+        });
+    }
+    for side in [4096, 64] {
+        let losses = with_surface_px(side, || {
+            let id = state.begin_node_export(node(1, 1.0, EXPORT_FORMAT_PNG));
+            artifact(&mut state, id).effects_omitted
+        });
+        assert_eq!(losses, [11, 11]);
+    }
 }

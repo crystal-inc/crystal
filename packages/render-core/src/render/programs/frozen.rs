@@ -19,6 +19,7 @@
 //! shows.
 
 use std::cell::RefCell;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use skia_safe::{Canvas, Shader};
 
@@ -35,7 +36,7 @@ pub struct ExportPrograms<'a> {
     frame: ProgramFrame,
     /// Nodes drawn without their program effects (their content could not be
     /// baked), in paint order.
-    omitted: RefCell<Vec<u32>>,
+    omitted: RefCell<Vec<(u32, u64)>>,
 }
 
 impl<'a> ExportPrograms<'a> {
@@ -48,8 +49,8 @@ impl<'a> ExportPrograms<'a> {
         }
     }
 
-    /// The nodes this paint drew without their program effects.
-    pub fn take_omitted_effects(&self) -> Vec<u32> {
+    /// Each omitted node and its path through the instances of this picture.
+    pub fn take_omitted_effects(&self) -> Vec<(u32, u64)> {
         std::mem::take(&mut self.omitted.borrow_mut())
     }
 }
@@ -115,8 +116,10 @@ impl ProgramProvider for ExportPrograms<'_> {
             .compose_effects(effect.uses, &inputs, content)
     }
 
-    fn effect_omitted(&self, node_id: u32) {
-        self.omitted.borrow_mut().push(node_id);
+    fn effect_omitted(&self, node_id: u32, ancestors: &[u32]) {
+        let mut path = DefaultHasher::new();
+        ancestors.hash(&mut path);
+        self.omitted.borrow_mut().push((node_id, path.finish()));
     }
 }
 

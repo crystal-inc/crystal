@@ -193,6 +193,8 @@ export type ExportError =
   | {
       readonly kind: 'resource-limit';
       readonly limit: ResourceLimitKind;
+      /** The encoded file alone exceeded the budget. */
+      readonly fileBytes?: true;
       readonly detail?: string;
     }
   | { readonly kind: 'failed'; readonly detail?: string };

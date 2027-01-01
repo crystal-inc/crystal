@@ -294,7 +294,9 @@ pub extern "C" fn export_node_pdf_job_status(id: u32) -> i32 {
             ExportStatus::Active => 2,
             ExportStatus::Completed => i32::from(PdfTerminalStatus::Completed.code()),
             ExportStatus::ResourceLimit => i32::from(PdfTerminalStatus::SceneLimit.code()),
-            ExportStatus::ResourceBytes => i32::from(PdfTerminalStatus::ByteLimit.code()),
+            ExportStatus::ResourceBytes | ExportStatus::FileTooLarge => {
+                i32::from(PdfTerminalStatus::ByteLimit.code())
+            }
             ExportStatus::SceneCycle => i32::from(PdfTerminalStatus::SceneCycle.code()),
             ExportStatus::Rejected | ExportStatus::Cancelled | ExportStatus::Failed => {
                 i32::from(PdfTerminalStatus::Failed.code())

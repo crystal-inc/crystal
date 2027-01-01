@@ -3,7 +3,9 @@ import type { CanvasSession } from '../workspace/canvasSession';
 import type { OperationResult } from '@repo/workspace/operations';
 import type { ExportSetting } from '@repo/engine/nodes';
 import {
+  rasterSizeError,
   resolveExportChannelTarget,
+  resolveExportTarget,
   type ExportError,
   type ExportReport,
 } from '@repo/engine/export';
@@ -53,17 +55,16 @@ const MIME: Record<ExportSetting['format'], string> = {
  * What a person can change when the size of a picture is what ends its export;
  * `null` for every other error.
  */
-function sizeAdvice(error: ExportError): string | null {
+function sizeAdvice(
+  format: ExportSetting['format'],
+  error: ExportError,
+): string | null {
   if (error.kind !== 'resource-limit') return null;
-  switch (error.limit) {
-    case 'sides':
-      return 'JPG max size is 65,535 px';
-    case 'pixels':
-    case 'bytes':
-      return 'Export is too large, try a smaller scale';
-    default:
-      return null;
-  }
+  if (error.limit === 'sides' && format === 'jpg')
+    return 'JPG max size is 65,535 px';
+  return error.limit === 'pixels' || error.limit === 'sides' || error.fileBytes
+    ? 'Export is too large, try a smaller scale'
+    : null;
 }
 
 /**
@@ -85,7 +86,7 @@ function mapExportError(
       return {
         code: 'export-resource-limit',
         message:
-          (format === 'pdf' ? null : sizeAdvice(error)) ??
+          (format === 'pdf' ? null : sizeAdvice(format, error)) ??
           `${label} export exceeded its ${error.limit} limit`,
       };
     case 'failed':
@@ -125,10 +126,11 @@ function mapExportError(
 export async function runExport(
   input: RunExportInput,
   canvas?: CanvasSession,
+  options: ProduceExportOptions = {},
 ): Promise<OperationResult<ExportPayload>> {
   const track = bindProductTracker();
   try {
-    const result = await runExportUnsafe(input, canvas);
+    const result = await runExportUnsafe(input, canvas, options);
     track({
       type: 'output',
       kind: 'export',
@@ -156,9 +158,13 @@ export async function runExport(
 
 async function runExportUnsafe(
   input: RunExportInput,
-  canvas?: CanvasSession,
+  canvas: CanvasSession | undefined,
+  options: ProduceExportOptions,
 ): Promise<OperationResult<ExportPayload>> {
-  const produced = await produceExport(input, canvas, { notice: notifyError });
+  const produced = await produceExport(input, canvas, {
+    ...options,
+    notice: notifyError,
+  });
   if (!produced.ok || !produced.data)
     return {
       ok: false,
@@ -205,6 +211,8 @@ export interface ProducedExport {
 }
 
 export interface ProduceExportOptions {
+  /** Filename chosen when a batch was requested. */
+  filename?: string;
   /** Told, in user copy, why a failure happened (the editor shows a toast). */
   notice?: (message: string) => void;
   /**
@@ -245,10 +253,32 @@ export async function produceExport(
       error: { code: 'no-node', message: `Node ${nodeId} not found` },
     };
   }
-  const filename = exportFilename(node.name, setting);
+  const filename = options.filename ?? exportFilename(node.name, setting);
 
-  if (setting.format !== 'svg' && options.page)
+  if (setting.format !== 'svg' && options.page) {
+    if (setting.format !== 'pdf') {
+      const contentsOnly = setting.contentsOnly ?? true;
+      const bounds = resolveExportTarget(graph, nodeId, contentsOnly);
+      const error =
+        bounds &&
+        rasterSizeError(
+          {
+            format: setting.format,
+            scale: setting.scale,
+            contentsOnly,
+            transparentBackground: setting.format === 'png',
+            limits: setting.limits ?? DEFAULT_EXPORT_LIMITS,
+          },
+          bounds,
+        );
+      if (error) {
+        const mapped = mapExportError(setting.format, error);
+        notice(mapped.message);
+        return { ok: false, error: mapped };
+      }
+    }
     return produceDetachedExport(input, filename, options.page, notice);
+  }
 
   if (setting.format === 'svg') {
     const result = await serializeNodeToSvgWithImages(
@@ -352,7 +382,7 @@ export async function produceExport(
     // host. A real failure, not "not implemented yet".
     const mapped = mapExportError(setting.format, result.error);
     notice(
-      (isRaster ? sizeAdvice(result.error) : null) ??
+      (isRaster ? sizeAdvice(setting.format, result.error) : null) ??
         `${setting.format.toUpperCase()} export failed`,
     );
     return { ok: false, error: mapped };

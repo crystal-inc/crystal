@@ -34,8 +34,6 @@ export interface ExportMcpToolDeps {
 }
 
 const HINTS: Readonly<Record<string, string>> = {
-  'export-resource-limit':
-    'Lower scale, change the format, or export a smaller element.',
   'renderer-unavailable': 'The renderer is not ready; try again shortly.',
   'no-node': 'Check the id with read.',
 };
@@ -75,8 +73,10 @@ export function createExportMcpTool(deps: ExportMcpToolDeps): EditorMcpTool {
         owners.set(nodeId, owner);
       }
 
-      const produced: { nodeId: string; name: string; file: ProducedExport }[] =
-        [];
+      const toSave: ProducedExport[] = [];
+      const files: ExportedFile[] = [];
+      const content: McpContent[] = [];
+      let totalBytes = 0;
       for (const nodeId of nodeIds) {
         context.signal.throwIfAborted();
         const owner = owners.get(nodeId)!;
@@ -106,17 +106,8 @@ export function createExportMcpTool(deps: ExportMcpToolDeps): EditorMcpTool {
           throw new McpToolError(
             `${result.error?.code ?? 'export-failed'}: ${result.error?.message ?? 'export failed'} for ${nodeId}.${hint(result.error?.code)}`,
           );
-        produced.push({
-          nodeId,
-          name: owners.get(nodeId)!.sceneGraph.getNode(nodeId)?.name ?? nodeId,
-          file: result.data!,
-        });
-      }
-
-      const files: ExportedFile[] = [];
-      const content: McpContent[] = [];
-      let totalBytes = 0;
-      for (const { nodeId, name, file } of produced) {
+        const file = result.data!;
+        const name = owner.sceneGraph.getNode(nodeId)?.name ?? nodeId;
         // Every format is a file of bytes; SVG markup is its UTF-8 text.
         const bytes = file.bytes ?? new TextEncoder().encode(file.svg!);
         const byteLength = bytes.byteLength;
@@ -132,6 +123,7 @@ export function createExportMcpTool(deps: ExportMcpToolDeps): EditorMcpTool {
           ...omittedElements(file),
         };
         if (destination === 'save') {
+          toSave.push(file);
           files.push({ ...base, delivered: 'saved' });
           continue;
         }
@@ -166,7 +158,7 @@ export function createExportMcpTool(deps: ExportMcpToolDeps): EditorMcpTool {
       }
       // Saved last, once every export succeeded: a refusal never leaves a partial set behind.
       if (destination === 'save') {
-        for (const { file } of produced) {
+        for (const file of toSave) {
           context.signal.throwIfAborted();
           const saved = await save(
             file.svg ?? file.bytes!,

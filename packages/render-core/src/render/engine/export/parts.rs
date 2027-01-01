@@ -20,9 +20,10 @@ use skia_safe::{IRect, Rect};
 
 /// The longest side of one export surface.
 pub(super) const EXPORT_SURFACE_PX: i32 = 4096;
-/// The most pixels one exported picture may have: 32,768 a side, four gigabytes
-/// before it is packed. A layer can be any size a person types.
-const MAX_EXPORT_PIXELS: i64 = 1 << 30;
+/// The RGBA byte count must fit in a wasm32 usize.
+const MAX_EXPORT_PIXELS: i64 = (1 << 30) - 1;
+/// Keep the PNG row buffers and the smallest band bounded.
+const MAX_PNG_PX: i32 = 262_144;
 /// A JPEG stores each side in 16 bits.
 const MAX_JPEG_PX: i32 = 65_535;
 
@@ -45,6 +46,7 @@ pub(super) fn exportable(format: u32, (width, height): (i32, i32)) -> bool {
     width > 0
         && height > 0
         && i64::from(width) * i64::from(height) <= MAX_EXPORT_PIXELS
+        && (format != super::EXPORT_FORMAT_PNG || width.max(height) <= MAX_PNG_PX)
         && (format != super::EXPORT_FORMAT_JPEG || width.max(height) <= MAX_JPEG_PX)
 }
 
@@ -251,6 +253,21 @@ pub(super) mod tests {
                 assert_eq!(at, (0, picture.1));
             }
         }
+    }
+
+    #[test]
+    fn png_fits_the_row_and_frame_counters_on_wasm32() {
+        use super::super::EXPORT_FORMAT_PNG;
+        assert!(exportable(EXPORT_FORMAT_PNG, (32_768, 32_767)));
+        assert!(!exportable(EXPORT_FORMAT_PNG, (32_768, 32_768)));
+    }
+
+    #[test]
+    fn png_limits_both_sides_even_when_the_picture_has_few_pixels() {
+        use super::super::EXPORT_FORMAT_PNG;
+        assert!(exportable(EXPORT_FORMAT_PNG, (262_144, 1)));
+        assert!(!exportable(EXPORT_FORMAT_PNG, (262_145, 1)));
+        assert!(!exportable(EXPORT_FORMAT_PNG, (1, 262_145)));
     }
 
     #[test]

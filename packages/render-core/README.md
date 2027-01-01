@@ -252,9 +252,9 @@ head, and a restart marker separates their data. Images are prepared for the ban
 they are drawn in and let go of behind it, within 256 MiB; those in a text or under
 a program effect, which reads its whole layer, are held from start to end.
 
-An export is refused only for what its file cannot be: a JPEG with a side over
-65,535 px, a picture over 2^30 pixels, a file over 256 MiB. A region and a fitted
-selection preview are always one surface.
+A raster export must have fewer than 2^30 pixels. PNG sides can be at most
+262,144 px and JPEG sides at most 65,535 px. The file limit is 256 MiB.
+A region and a fitted selection preview are always one surface.
 
 ## Images in PDF exports
 
