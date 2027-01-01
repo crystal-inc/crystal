@@ -236,6 +236,31 @@ available when it is unlocked, without a user-presence requirement. Old
 file-based Keychain entries are neither read nor deleted; sign in again after
 switching storage. No plaintext fallback is used.
 
+### Building on Windows
+
+There are no public Windows installers yet, but the app builds from source. You need:
+
+- PowerShell 7 and Git for Windows
+- x64 Node.js and pnpm, in the versions from `.node-version` and `package.json`
+- Rust from `apps/native/rust-toolchain.toml` with the Tauri CLI, the MSVC build tools and the Windows SDK
+- WSL with Node.js, rustup and Emscripten (CI uses `EMSDK_VERSION` from `.github/workflows/test.yml`)
+
+Once, inside WSL, from `packages/render-core`:
+
+```bash
+rustup target add wasm32-unknown-emscripten
+rustup component add rust-src
+```
+
+Then in PowerShell, from the repository root:
+
+```powershell
+pwsh ./scripts/windows-native.ps1 -Mode Check      # checks most of the tools
+pwsh ./scripts/windows-native.ps1 -Mode Bootstrap  # installs dependencies, builds the renderer
+pwsh ./scripts/windows-native.ps1 -Mode Dev        # runs the app
+pwsh ./scripts/windows-native.ps1 -Mode Package    # builds the installer
+```
+
 ### Previewing a native dev app
 
 Every `pnpm native:dev` prints the slot it runs on, for example
