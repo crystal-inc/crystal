@@ -160,7 +160,7 @@ overrides:
 allowUnusedPatches: true
 
 patchedDependencies:
-  "@extend-ai/react-docx@0.16.0": "patches/@extend-ai__react-docx@0.16.0.patch"
+  "@extend-ai/react-docx@0.16.1": "patches/@extend-ai__react-docx@0.16.1.patch"
   "@extend-ai/react-xlsx@0.27.0": "patches/@extend-ai__react-xlsx@0.27.0.patch"
   "wawoff2@2.0.1": "patches/wawoff2@2.0.1.patch"
   "yjs@13.6.33": "patches/yjs@13.6.33.patch"
