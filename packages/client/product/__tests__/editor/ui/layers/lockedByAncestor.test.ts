@@ -20,9 +20,7 @@ describe('rowsLockedByAncestor', () => {
       row('sibling', 1),
       row('cousin', 2),
     ];
-    expect(
-      [...rowsLockedByAncestor(rows)].sort(),
-    ).toEqual(
+    expect([...rowsLockedByAncestor(rows)].sort()).toEqual(
       ['child', 'grandchild', 'deeper']
         .map((id) => sceneTargetKey(nodeSceneTarget(id)))
         .sort(),

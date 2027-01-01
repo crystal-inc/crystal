@@ -62,9 +62,9 @@ function helper(version: Helper) {
             payload: frame,
           }).success
         : Object.keys(frame).every((field) =>
-            (
-              RELEASED[version] as Record<string, readonly string[]>
-            )[frame.kind as string]!.includes(field),
+            (RELEASED[version] as Record<string, readonly string[]>)[
+              frame.kind as string
+            ]!.includes(field),
           );
     if (!accepted) return { kind: 'error', code: 'INVALID_PROTOCOL' };
     served.push(frame);

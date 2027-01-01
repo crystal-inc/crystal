@@ -35,10 +35,7 @@
  * resource Y.Doc, persisted next to this by the ordinary y-indexeddb
  * `Persistence` under `<workspace db>:compact-resources`.
  */
-import {
-  encodeSnapshot,
-  type ClientBatch,
-} from '@repo/document-ops';
+import { encodeSnapshot, type ClientBatch } from '@repo/document-ops';
 import type { CompactDocument, CompactLedgerEvent } from '@repo/engine/compact';
 import {
   holdWorkspaceDatabase,

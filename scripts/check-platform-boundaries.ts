@@ -530,7 +530,7 @@ function appImport(
   appPackages: ReadonlyMap<string, string>,
   appDirectories: ReadonlySet<string>,
 ): string | null {
-  for (const [packageName, appDirectory] of appPackages) {
+  for (const packageName of appPackages.keys()) {
     if (specifier === packageName || specifier.startsWith(`${packageName}/`))
       return packageName;
   }

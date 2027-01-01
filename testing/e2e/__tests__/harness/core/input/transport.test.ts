@@ -62,7 +62,6 @@ import {
   IOS_TARGET,
   MACOS_TARGET,
   WEB_TARGET,
-  type E2ETarget,
 } from '../../../../harness/core/runtime/target.ts';
 import {
   IOS_APPIUM_PROFILE,

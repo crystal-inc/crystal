@@ -19,10 +19,7 @@ import {
 } from '@/features/editor/core/operations/runExport';
 import type { SaveResult } from '@/platform';
 import { saveFile } from '@/platform/saveFile';
-import {
-  parseToolInput,
-  type EditorMcpTool,
-} from './editorMcpTools';
+import { parseToolInput, type EditorMcpTool } from './editorMcpTools';
 
 export interface ExportMcpToolDeps {
   readonly document: WorkspaceDoc;

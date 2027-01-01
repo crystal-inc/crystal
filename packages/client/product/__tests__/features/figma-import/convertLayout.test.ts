@@ -1343,9 +1343,9 @@ describe('normalizeFigmaAutoLayout: geometry-first legacy migration', () => {
       [first, second],
       (feature, reason) => warnings.push(`${feature}: ${reason}`),
     );
-    expect(result?.childLayoutPatches.get(first.id)?.sizing.horizontal).not.toBe(
-      'fixed',
-    );
+    expect(
+      result?.childLayoutPatches.get(first.id)?.sizing.horizontal,
+    ).not.toBe('fixed');
     expect(
       result?.childLayoutPatches.get(second.id)?.sizing.horizontal,
     ).not.toBe('fixed');

@@ -901,11 +901,7 @@ function evaluatePropertySelection(
   let mixed = false;
   let supported = true;
   for (const target of targets) {
-    const next = resolveOneTargetDecision(
-      property,
-      target,
-      definition,
-    );
+    const next = resolveOneTargetDecision(property, target, definition);
     if (!next.enabled && next.reason === 'unsupported') supported = false;
     if (first === undefined) first = next;
     else if (

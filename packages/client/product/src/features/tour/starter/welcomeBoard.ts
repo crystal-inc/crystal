@@ -48,7 +48,9 @@ function item({ id, title, caption, body, aside = false }: Item, n: number) {
   const stage = aside
     ? `w={${COLUMN / 2}} wSizing="hug"`
     : `w={${COLUMN}} wSizing="fixed"`;
-  const captionSize = aside ? 'sizeW="fill" wSizing="fixed"' : 'wSizing="fixed"';
+  const captionSize = aside
+    ? 'sizeW="fill" wSizing="fixed"'
+    : 'wSizing="fixed"';
   return `<Frame id="item-${id}" name="${title}" x={0} y={0} w={${COLUMN}} h={400} fill={[]} ${flow} padding={0} wSizing="fixed" hSizing="hug" clip={false}>
     ${badge(`item-${id}-badge`, n)}
     <Frame id="item-${id}-stage" name="Illustration" x={0} y={0} ${stage} h={320} fill={[]} layout="column" align="start" gap={0} padding={0} hSizing="hug" clip={false}>
@@ -136,8 +138,7 @@ export function welcomeSteps(images: WelcomeImageKeys): Step[] {
       {
         id: 'effects',
         title: 'More than shaders',
-        caption:
-          'All of it is real layers, running on the GPU.',
+        caption: 'All of it is real layers, running on the GPU.',
         body: effectsBody(INNER),
       },
       {

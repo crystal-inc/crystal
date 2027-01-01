@@ -21,7 +21,9 @@ const vertex = (x: number, y: number) => ({
 });
 
 /** An 11×11 diagonal from the box's top-left to its bottom-right corner. */
-const PATH_SUBPATHS = [{ closed: false, vertices: [vertex(0, 0), vertex(11, 11)] }];
+const PATH_SUBPATHS = [
+  { closed: false, vertices: [vertex(0, 0), vertex(11, 11)] },
+];
 
 async function withPath(id: string) {
   doc = await WorkspaceTesting.open({ workspaceId: id });

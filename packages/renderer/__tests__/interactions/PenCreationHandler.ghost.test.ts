@@ -376,9 +376,7 @@ describe('PenCreationHandler: staged path creation', () => {
       expect(documentUndo).toHaveBeenCalledTimes(1);
 
       harness.press('Enter');
-      await vi.waitFor(() =>
-        expect(harness.graph.getAllNodes().size).toBe(1),
-      );
+      await vi.waitFor(() => expect(harness.graph.getAllNodes().size).toBe(1));
       const node = [...harness.graph.getAllNodes().values()][0]!;
       expect(node.components.path?.subPaths[0]?.vertices).toHaveLength(2);
     } finally {

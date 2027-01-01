@@ -383,7 +383,7 @@ overrides:
   '@types/react': ^19.3.4
   '@types/react-dom': ^19.3.0
 
-pnpmfileChecksum: sha256-iyot+kBKAvbNa0v/dM6cWL0tsKCi/gDtjl9sCJW0t10=
+pnpmfileChecksum: sha256-AtPzQ1jg6hqStpK4LOeoxTdBjttnmqyVow3+ynNe1xI=
 
 patchedDependencies:
   '@extend-ai/react-docx@0.16.1': a113294b2b71d07b5d38ec5b26523a8a8f3677be2b3a77f638147c9e5093e496
@@ -395,6 +395,9 @@ importers:
 
   .:
     devDependencies:
+      '@repo/eslint-config':
+        specifier: workspace:*
+        version: link:packages/tooling/eslint-config
       '@sentry/cli':
         specifier: 3.8.4
         version: 3.8.4
@@ -407,6 +410,9 @@ importers:
       '@vitest/coverage-v8':
         specifier: catalog:testing
         version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
+      eslint:
+        specifier: catalog:eslint-9
+        version: 9.39.5(jiti@2.7.0)(supports-color@10.2.2)
       prettier:
         specifier: 3.10.3
         version: 3.10.3
@@ -556,6 +562,9 @@ importers:
         specifier: 2.9.1
         version: 2.9.1
     devDependencies:
+      '@repo/eslint-config':
+        specifier: workspace:*
+        version: link:../../packages/tooling/eslint-config
       '@repo/typescript-config':
         specifier: workspace:*
         version: link:../../packages/tooling/typescript-config
@@ -571,6 +580,9 @@ importers:
       esbuild:
         specifier: 'catalog:'
         version: 0.28.2
+      eslint:
+        specifier: catalog:eslint-9
+        version: 9.39.5(jiti@2.7.0)(supports-color@10.2.2)
       tsx:
         specifier: 'catalog:'
         version: 4.23.16
@@ -2086,6 +2098,9 @@ importers:
       '@repo/api-contracts':
         specifier: workspace:*
         version: link:../../packages/server/api-contracts
+      '@repo/eslint-config':
+        specifier: workspace:*
+        version: link:../../packages/tooling/eslint-config
       '@repo/renderer':
         specifier: workspace:^
         version: link:../../packages/renderer
@@ -2140,12 +2155,18 @@ importers:
       commander:
         specifier: 15.1.0
         version: 15.1.0
+      eslint:
+        specifier: catalog:eslint-9
+        version: 9.39.5(jiti@2.7.0)(supports-color@8.1.1)
       fast-png:
         specifier: 8.0.0
         version: 8.0.0
       fflate:
         specifier: 0.8.4
         version: 0.8.4
+      globals:
+        specifier: ^17.15.1
+        version: 17.15.1
       pixelmatch:
         specifier: 8.0.0
         version: 8.0.0
@@ -11410,12 +11431,25 @@ snapshots:
       eslint: 9.39.5(jiti@2.7.0)(supports-color@10.2.2)
       eslint-visitor-keys: 3.4.3
 
+  '@eslint-community/eslint-utils@4.9.1(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))':
+    dependencies:
+      eslint: 9.39.5(jiti@2.7.0)(supports-color@8.1.1)
+      eslint-visitor-keys: 3.4.3
+
   '@eslint-community/regexpp@4.12.2': {}
 
   '@eslint/config-array@0.21.2(supports-color@10.2.2)':
     dependencies:
       '@eslint/object-schema': 2.1.7
       debug: 4.4.3(supports-color@10.2.2)
+      minimatch: 3.1.5
+    transitivePeerDependencies:
+      - supports-color
+
+  '@eslint/config-array@0.21.2(supports-color@8.1.1)':
+    dependencies:
+      '@eslint/object-schema': 2.1.7
+      debug: 4.4.3(supports-color@8.1.1)
       minimatch: 3.1.5
     transitivePeerDependencies:
       - supports-color
@@ -11432,6 +11466,20 @@ snapshots:
     dependencies:
       ajv: 6.15.0
       debug: 4.4.3(supports-color@10.2.2)
+      espree: 10.4.0
+      globals: 14.0.0
+      ignore: 5.3.2
+      import-fresh: 3.3.1
+      js-yaml: 4.3.3
+      minimatch: 3.1.5
+      strip-json-comments: 3.1.1
+    transitivePeerDependencies:
+      - supports-color
+
+  '@eslint/eslintrc@3.3.7(supports-color@8.1.1)':
+    dependencies:
+      ajv: 6.15.0
+      debug: 4.4.3(supports-color@8.1.1)
       espree: 10.4.0
       globals: 14.0.0
       ignore: 5.3.2
@@ -15413,6 +15461,47 @@ snapshots:
       chalk: 4.1.2
       cross-spawn: 7.1.2
       debug: 4.4.3(supports-color@10.2.2)
+      escape-string-regexp: 4.0.0
+      eslint-scope: 8.4.0
+      eslint-visitor-keys: 4.2.1
+      espree: 10.4.0
+      esquery: 1.6.0
+      esutils: 2.0.3
+      fast-deep-equal: 3.1.3
+      file-entry-cache: 8.0.0
+      find-up: 5.0.0
+      glob-parent: 6.0.2
+      ignore: 5.3.2
+      imurmurhash: 0.1.4
+      is-glob: 4.0.3
+      json-stable-stringify-without-jsonify: 1.0.1
+      lodash.merge: 4.6.2
+      minimatch: 3.1.5
+      natural-compare: 1.4.0
+      optionator: 0.9.4
+    optionalDependencies:
+      jiti: 2.7.0
+    transitivePeerDependencies:
+      - supports-color
+
+  eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1):
+    dependencies:
+      '@eslint-community/eslint-utils': 4.9.1(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))
+      '@eslint-community/regexpp': 4.12.2
+      '@eslint/config-array': 0.21.2(supports-color@8.1.1)
+      '@eslint/config-helpers': 0.4.2
+      '@eslint/core': 0.17.0
+      '@eslint/eslintrc': 3.3.7(supports-color@8.1.1)
+      '@eslint/js': 9.39.5
+      '@eslint/plugin-kit': 0.4.1
+      '@humanfs/node': 0.16.8
+      '@humanwhocodes/module-importer': 1.0.1
+      '@humanwhocodes/retry': 0.4.3
+      '@types/estree': 1.0.10
+      ajv: 6.15.0
+      chalk: 4.1.2
+      cross-spawn: 7.1.2
+      debug: 4.4.3(supports-color@8.1.1)
       escape-string-regexp: 4.0.0
       eslint-scope: 8.4.0
       eslint-visitor-keys: 4.2.1

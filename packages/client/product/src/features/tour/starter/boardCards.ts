@@ -124,7 +124,10 @@ export function componentsBody(w: number) {
 
 /** The Auto layout row's smoke, as Pro wears it; Light is its negative, grey smoke on white. */
 function planLook(theme: 'light' | 'dark', images: WelcomeImageKeys) {
-  const [smoke] = JSON.parse(imageFill(images.artSmoke)) as Record<string, unknown>[];
+  const [smoke] = JSON.parse(imageFill(images.artSmoke)) as Record<
+    string,
+    unknown
+  >[];
   const white = {
     paint: { type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } },
     opacity: 1,
@@ -134,7 +137,8 @@ function planLook(theme: 'light' | 'dark', images: WelcomeImageKeys) {
   return theme === 'light'
     ? {
         fill: JSON.stringify([white, negative]),
-        stroke: ' stroke="{board.color.line}" strokeWidth={1} strokeAlign="inside"',
+        stroke:
+          ' stroke="{board.color.line}" strokeWidth={1} strokeAlign="inside"',
         text: '{board.color.ink}',
         muted: '{board.color.muted}',
       }

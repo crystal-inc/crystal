@@ -26,9 +26,9 @@ function list(lines: string[], key: string): string[] {
   assert.notEqual(start, -1, `has a ${key} list`);
   const items: string[] = [];
   for (const line of lines.slice(start + 1)) {
-    const item = /^ {2}- "(.*)"$/.exec(line);
+    const item = /^ {2}- (['"])(.*)\1$/.exec(line);
     if (!item) break;
-    items.push(item[1]!);
+    items.push(item[2]!);
   }
   return items;
 }
