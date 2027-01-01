@@ -323,7 +323,7 @@ describe('instance occurrence text beyond one wire batch', () => {
 
   it('sizes every label that changes again before all are measured', () => {
     const { graph, instanceIds } = cardDesign(4, {
-      overrideFor: () => 'override '.repeat(250),
+      overrideFor: (index) => `override ${index} `.repeat(200),
     });
     const serializer = new DeltaSerializerV2(graph, new LocalScene(graph), {
       pageId: 'page',
@@ -337,13 +337,16 @@ describe('instance occurrence text beyond one wire batch', () => {
     expect(serializer.pendingInstanceTextIds().length).toBeGreaterThan(0);
     overrideProvider(240);
     graph.batchUpdate(() => {
-      for (const id of instanceIds)
+      for (const [index, id] of instanceIds.entries())
         graph.updateComponent(id, 'instanceOverrides', {
           properties: [
             {
               layerPath: [componentLayerId('label')],
               property: { kind: 'text-field', field: 'content' },
-              value: { kind: 'value', value: 'new override '.repeat(180) },
+              value: {
+                kind: 'value',
+                value: `new override ${index} `.repeat(160),
+              },
             },
           ],
         });
