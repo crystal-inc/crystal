@@ -126,7 +126,7 @@ function renderButton() {
 
 const base = 'https://www.figma.com/design/abcdefghij';
 const openWindow = async (user: ReturnType<typeof userEvent.setup>) =>
-  user.click(await screen.findByRole('button', { name: 'Import Figma' }));
+  user.click(await screen.findByRole('button', { name: 'Figma' }));
 
 it.each([
   [
@@ -141,9 +141,9 @@ it.each([
   set();
   const { user } = renderButton();
   await waitFor(() => expect(mocks.api.status).toHaveBeenCalled());
-  await user.click(screen.getByRole('button', { name: 'Import .fig' }));
+  await user.click(screen.getByRole('button', { name: '.fig file' }));
   expect(mocks.pick).toHaveBeenCalledTimes(1);
-  expect(screen.queryByRole('button', { name: 'Import Figma' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Figma' })).toBeNull();
 });
 
 const letIn = async () => {
@@ -155,8 +155,8 @@ const made = { workspaceId: 'made', warnings: [], dispose: () => {} };
 it('takes a .fig file without an account', async () => {
   figmaIs({ available: true, connected: false });
   const { user } = renderButton();
-  await screen.findByRole('button', { name: 'Import Figma' });
-  expect(screen.queryByRole('button', { name: 'Import .fig' })).toBeNull();
+  await screen.findByRole('button', { name: 'Figma' });
+  expect(screen.queryByRole('button', { name: '.fig file' })).toBeNull();
   await openWindow(user);
   const window = within(screen.getByRole('dialog'));
   await user.click(window.getByRole('button', { name: 'Import .fig' }));

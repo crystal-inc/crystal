@@ -1,6 +1,6 @@
 import type { WorkspaceLocation } from '@repo/workspace';
 import type { ResourceOrigin } from '@/features/workspace-catalog';
-import { Code } from '@repo/ui-kit/icons';
+import { FileCode } from '@repo/ui-kit/icons';
 import { MenuRow } from '@repo/ui-kit/overlays';
 import { useNewFileImport } from '@/features/import-jobs/ui/useNewFileImport';
 import { plainHtmlFormat } from '../core/htmlDesignFormat';
@@ -31,13 +31,13 @@ export function ImportHtmlButton({
   });
   return (
     <MenuRow
-      icon={<Code strokeWidth={1.5} />}
+      icon={<FileCode strokeWidth={1.5} />}
       disabled={disabled}
       onClick={() => {
         importer.pick();
       }}
     >
-      Import HTML
+      .html file
     </MenuRow>
   );
 }

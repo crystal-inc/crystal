@@ -24,7 +24,7 @@ interface WorkspaceImportActionsProps {
 function WebImportRow(props: WebImportTriggerProps) {
   return (
     <MenuRow {...props} icon={<Globe strokeWidth={1.5} />}>
-      Import from web
+      Web page
     </MenuRow>
   );
 }

@@ -125,7 +125,7 @@ describe('editor file: a design leaving and re-entering as .crystal', () => {
     const importButton = await waitForUniqueByAccessibleName(
       harness.target,
       harness.automationProfile,
-      'Import .crystal',
+      '.crystal file',
     );
     // The button creates the hidden file input when clicked, and the transport
     // fills that input, so the two run together rather than one after the other.

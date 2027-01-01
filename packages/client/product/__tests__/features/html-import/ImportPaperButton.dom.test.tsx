@@ -109,7 +109,7 @@ function renderButton() {
   return { ...view, onImported, user: userEvent.setup() };
 }
 
-const importRow = () => screen.findByRole('button', { name: 'Import Paper' });
+const importRow = () => screen.findByRole('button', { name: 'Paper' });
 const file = (name: RegExp) => screen.findByRole('checkbox', { name });
 const made = async ({ file: id }: { file: string }) => ({
   workspaceId: `made-${id}`,
@@ -173,7 +173,7 @@ it('is not offered where the server cannot connect Paper', async () => {
   paperIs({ available: false, connected: false });
   renderButton();
   await waitFor(() =>
-    expect(screen.queryByRole('button', { name: 'Import Paper' })).toBeNull(),
+    expect(screen.queryByRole('button', { name: 'Paper' })).toBeNull(),
   );
 });
 

@@ -61,7 +61,7 @@ export function inputDocumentPath(id: InputDocumentId): string {
   return resolve(INPUT_DOCUMENTS_DIR, id);
 }
 
-/** The web hidden file input the "Import .fig" control forwards to. */
+/** The web hidden file input the ".fig file" row forwards to. */
 const WEB_FILE_INPUT_SELECTOR = 'input[type="file"]';
 
 export interface FileTransport {

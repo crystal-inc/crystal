@@ -1169,7 +1169,7 @@ it.each(['unchanged', 'same-parent revision', 'link retirement'] as const)(
     f.handlers.set('catalog/workspaces/get', () => metadata);
     await openImports();
     await f.user.click(
-      await screen.findByRole('button', { name: 'Import .crystal' }),
+      await screen.findByRole('button', { name: '.crystal file' }),
     );
     await waitFor(() => expect(release).toBeTypeOf('function'));
     f.hosted.links.remember(
@@ -1197,7 +1197,7 @@ it.each(['unchanged', 'same-parent revision', 'link retirement'] as const)(
     if (ending === 'link retirement') {
       // A new link starts the menu's importers afresh, closed.
       await openImports();
-      await screen.findByRole('button', { name: 'Import .crystal' });
+      await screen.findByRole('button', { name: '.crystal file' });
       expect(
         f.calls.some((call) => call.path === 'catalog/workspaces/create'),
       ).toBe(false);
@@ -1573,7 +1573,7 @@ it.each(['picker', 'conversion'] as const)(
         <Harness />
       </RouterProvider>,
     );
-    await f.user.click(screen.getByRole('button', { name: 'Import .crystal' }));
+    await f.user.click(screen.getByRole('button', { name: '.crystal file' }));
     await waitFor(() => expect(release).toBeTypeOf('function'));
     f.view.unmount();
     await act(async () => {
@@ -1683,7 +1683,7 @@ it('I2 closing the page during an admitted server create keeps the file without 
   const cacheName = workspaceDbName(workspaceId, cacheKey);
   let reopened: WorkspaceDoc | undefined;
   try {
-    await f.user.click(screen.getByRole('button', { name: 'Import .crystal' }));
+    await f.user.click(screen.getByRole('button', { name: '.crystal file' }));
     await waitFor(() => expect(release).toBeTypeOf('function'));
     f.view.unmount();
     await act(async () => {
@@ -1839,9 +1839,7 @@ it.each([
       });
     }
     try {
-      await f.user.click(
-        screen.getByRole('button', { name: 'Import .crystal' }),
-      );
+      await f.user.click(screen.getByRole('button', { name: '.crystal file' }));
       await waitFor(() => expect(release).toBeTypeOf('function'));
       expect(f.fake.catalog.createWorkspace).not.toHaveBeenCalled();
       await f.user.click(
@@ -2456,14 +2454,14 @@ it('Drafts imports a file as a personal draft and other personal collections kee
   await screen.findByRole('region', { name: 'Drafts file collection' });
   await f.user.click(screen.getByRole('button', { name: 'Import' }));
   const menu = await screen.findByRole('dialog', { name: 'Import a file' });
-  for (const name of ['Import .fig', 'Import .crystal', 'Import from web'])
+  for (const name of ['.fig file', '.crystal file', 'Web page'])
     expect(within(menu).getByRole('button', { name })).toBeTruthy();
   const file = new NodeFile([await workspaceBundle()], 'Imported.crystal');
   pickFiles.mockResolvedValueOnce({
     status: 'selected',
     files: [{ name: file.name, toFile: async () => file as unknown as File }],
   });
-  await f.user.click(screen.getByRole('button', { name: 'Import .crystal' }));
+  await f.user.click(screen.getByRole('button', { name: '.crystal file' }));
   await waitFor(() =>
     expect(window.location.pathname).toBe(`/editor/${childId}`),
   );
@@ -2485,7 +2483,7 @@ it('Drafts imports a file as a personal draft and other personal collections kee
   expect(
     within(
       await screen.findByRole('dialog', { name: 'Import a file' }),
-    ).getByText('Into Drafts'),
+    ).getByText('Import from'),
   ).toBeTruthy();
 });
 it('moves a cloud file to trash through the shared trash mutation, pending until the server answers', async () => {

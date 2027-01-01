@@ -218,9 +218,7 @@ describe('Teams guest access', () => {
       const viewerUi = teamsUi(viewer);
       await viewerUi.openLink(viewLink);
       await expect(viewerUi.control('New file')).toBeDisabled();
-      expect(await viewerUi.control('Import .crystal').isExisting()).toBe(
-        false,
-      );
+      expect(await viewerUi.control('.crystal file').isExisting()).toBe(false);
       await viewerUi.navigate('/');
       expect(await viewerUi.text()).not.toContain(`Link team ${id}`);
       await owner.navigate(projectPath);

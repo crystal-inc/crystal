@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { WorkspaceLocation } from '@repo/workspace';
 import type { ResourceOrigin } from '@/features/workspace-catalog';
-import { Code } from '@repo/ui-kit/icons';
+import { PaperMark } from '@repo/ui-kit/icons';
 import { MenuRow } from '@repo/ui-kit/overlays';
 import { useDesignConnection } from '@/features/design-connections/useDesignConnection';
 import { useNewFilesImport } from '@/features/import-jobs/ui/useNewFileImport';
@@ -39,14 +39,14 @@ export function ImportPaperButton({
   return (
     <>
       <MenuRow
-        icon={<Code strokeWidth={1.5} />}
+        icon={<PaperMark />}
         disabled={disabled}
         onClick={() => {
           if (connection.state === 'disconnected') connection.connect(show);
           else show();
         }}
       >
-        Import Paper
+        Paper
       </MenuRow>
       {open ? (
         <PaperImportDialog

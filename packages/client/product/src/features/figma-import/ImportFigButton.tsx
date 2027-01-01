@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { WorkspaceLocation } from '@repo/workspace';
 import type { ResourceOrigin } from '@/features/workspace-catalog';
-import { FileUp, Link } from '@repo/ui-kit/icons';
+import { FigmaMark, FileFigma } from '@repo/ui-kit/icons';
 import { MenuRow } from '@repo/ui-kit/overlays';
 import { useNewFileImport } from '@/features/import-jobs/ui/useNewFileImport';
 import { useDesignConnection } from '@/features/design-connections/useDesignConnection';
@@ -45,19 +45,19 @@ export function ImportFigButton({
     <>
       {links ? (
         <MenuRow
-          icon={<Link strokeWidth={1.5} />}
+          icon={<FigmaMark strokeWidth={1.5} />}
           disabled={disabled}
           onClick={() => setOpen(true)}
         >
-          Import Figma
+          Figma
         </MenuRow>
       ) : (
         <MenuRow
-          icon={<FileUp strokeWidth={1.5} />}
+          icon={<FileFigma strokeWidth={1.5} />}
           disabled={disabled}
           onClick={() => void importer.pick()}
         >
-          Import .fig
+          .fig file
         </MenuRow>
       )}
       {open ? (
