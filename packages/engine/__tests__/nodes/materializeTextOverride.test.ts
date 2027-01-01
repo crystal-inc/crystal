@@ -63,4 +63,32 @@ describe('text-field override materialization', () => {
     expect(readPlainText(other.components.text!.doc)).toBe('Other');
     expect(fromEdited.components.text).not.toBe(hello.components.text);
   });
+
+  it('keeps every text a much-used label shows', () => {
+    const source = label('Base');
+    const texts = Array.from({ length: 1_000 }, (_, index) => `Item ${index}`);
+    const read = () =>
+      texts.map(
+        (text) =>
+          materializePropertyOverrideOnNode(source, CONTENT, content(text))
+            .components.text!,
+      );
+    const first = read();
+    const again = read();
+
+    expect(again.every((text, index) => text === first[index])).toBe(true);
+  });
+
+  it('keeps the body under an override of another text field', () => {
+    const source = label('Base');
+    const cut = materializePropertyOverrideOnNode(
+      source,
+      { kind: 'component-field', component: 'text', path: ['maxLines'] },
+      { kind: 'value', value: 2 },
+    );
+
+    expect(cut.components.text!.maxLines).toBe(2);
+    expect(cut.components.text!.doc).toBe(source.components.text!.doc);
+    expect(source.components.text!.maxLines).not.toBe(2);
+  });
 });

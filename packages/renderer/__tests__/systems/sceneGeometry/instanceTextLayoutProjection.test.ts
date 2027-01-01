@@ -23,6 +23,7 @@ function measured() {
   };
   return {
     requests,
+    provider,
     projection: createInstanceTextLayoutProjection(provider)!,
   };
 }
@@ -86,5 +87,42 @@ describe('instance text layout projection', () => {
       'instance-occurrence:wide:7',
       'instance-occurrence:other:7',
     ]);
+  });
+
+  it('settles more text than one budget holds, though every read rebuilds it', () => {
+    const { requests, provider } = measured();
+    const texts = Array.from({ length: 200 }, (_, index) => `Item ${index}`);
+    const frame = () => {
+      const projection = createInstanceTextLayoutProjection(provider)!;
+      const before = requests.length;
+      // A source read anew: nothing but its text says it was measured before.
+      const source = label();
+      const heights = texts.map(
+        (text, index) =>
+          projectInstanceLayoutNode(
+            projection,
+            `instance-${index}`,
+            overridden(source, text),
+            7,
+            source,
+          ).components.transform.height,
+      );
+      return {
+        heights,
+        measured: requests.length - before,
+        deferred: projection.deferredInstanceIds.size,
+      };
+    };
+
+    let last = frame();
+    expect(last.deferred).toBeGreaterThan(0);
+    for (let count = 1; last.deferred > 0 && count < 50; count += 1) {
+      const next = frame();
+      expect(next.deferred).toBeLessThan(last.deferred);
+      last = next;
+    }
+    expect(last.heights).toEqual(texts.map(() => 40));
+    expect(requests).toHaveLength(texts.length);
+    expect(frame()).toMatchObject({ measured: 0, deferred: 0 });
   });
 });

@@ -287,8 +287,9 @@ export function propertyOverrideValuesEqual<Property extends PropertyTarget>(
 
 function cloneComponentValue(value: object): object {
   if ('doc' in value) {
-    const text = value as NonNullable<NodeComponents['text']>;
-    return { ...text, doc: cloneTextDocFragment(text.doc) };
+    // The body is not one of these fields: the view reads the source's own, as
+    // a layer without overrides does, so the text is measured once for both.
+    return { ...value };
   }
   return cloneCanonicalJson(value);
 }
@@ -447,8 +448,9 @@ function materializeCollectionItemField(
  * (source value, body revision, field, serialized value), so the key is
  * exact; the body revision also covers an in-place edit of the source body
  * read before the graph rebuilt the source value. Capacity:
- * {@link MAX_MATERIALIZED_TEXT_PER_SOURCE} per source, cleared wholesale past
- * it.
+ * {@link MAX_MATERIALIZED_TEXT_PER_SOURCE} per source, least recently used out
+ * first: one label shows hundreds of texts in a design system, and every one
+ * is read on each pass over the page.
  *
  * Returning the SAME value for the same inputs is what lets a consumer that
  * memoizes by identity (above all text measurement, whose unchanged-value
@@ -460,7 +462,7 @@ const materializedTextBySource = new WeakMap<
   TextComponent,
   Map<string, TextComponent>
 >();
-const MAX_MATERIALIZED_TEXT_PER_SOURCE = 64;
+const MAX_MATERIALIZED_TEXT_PER_SOURCE = 8_192;
 
 function materializeTextField(
   node: BaseNode,
@@ -488,9 +490,10 @@ function materializeTextField(
   let materialized = bySource.get(key);
   if (materialized === undefined) {
     materialized = materializeTextValue(text, property, value, reference);
-    if (bySource.size >= MAX_MATERIALIZED_TEXT_PER_SOURCE) bySource.clear();
-    bySource.set(key, materialized);
-  }
+    if (bySource.size >= MAX_MATERIALIZED_TEXT_PER_SOURCE)
+      bySource.delete(bySource.keys().next().value!);
+  } else bySource.delete(key);
+  bySource.set(key, materialized);
   return {
     ...node,
     components: {
@@ -901,11 +904,7 @@ function evaluatePropertySelection(
   let mixed = false;
   let supported = true;
   for (const target of targets) {
-    const next = resolveOneTargetDecision(
-      property,
-      target,
-      definition,
-    );
+    const next = resolveOneTargetDecision(property, target, definition);
     if (!next.enabled && next.reason === 'unsupported') supported = false;
     if (first === undefined) first = next;
     else if (

@@ -433,20 +433,24 @@ export function measureTextIntrinsic(
       'measurement-limit-exceeded',
     );
   }
-  if (
-    unchangedDocument &&
-    previous.kind === 'measured' &&
+  // The last answer, where only the document can still make it a wrong one.
+  const answered =
+    previous?.kind === 'measured' &&
     previous.constraintWidth === constraintWidth &&
     previous.constraintHeight === constraintHeight
-  ) {
-    remember(cache, nodeId, previous);
-    return rememberForPass(previous.metrics);
+      ? previous
+      : undefined;
+  if (answered && unchangedDocument) {
+    remember(cache, nodeId, answered);
+    return rememberForPass(answered.metrics);
   }
 
   // An exhausted pass admits nothing more. Record the node as deferred before
   // flattening a byte of it: the rest of the pass stays O(1) per node, and
-  // the caller learns exactly which boxes a later pass still owes.
-  if (admission?.exhausted) {
+  // the caller learns exactly which boxes a later pass still owes. A node with
+  // an answer is compared first: an instance's own text is a body rebuilt by a
+  // read, so its revision alone never says whether the document changed.
+  if (!answered && admission?.exhausted) {
     admission.defer(nodeId);
     throw PASS_EXHAUSTED;
   }
@@ -477,7 +481,10 @@ export function measureTextIntrinsic(
         },
         admit(id, encodedBytes) {
           chargedBytes = encodedBytes;
-          admission?.admit(id, encodedBytes);
+          // A document that may be the one already answered is charged below,
+          // once it is known to need measuring.
+          if (!answered || encodedBytes > MAX_SYNC_TEXT_MEASUREMENT_BYTES)
+            admission?.admit(id, encodedBytes);
         },
         defer: (id) => admission?.defer(id),
         refuse: (id, encodedBytes) => admission?.refuse(id, encodedBytes),
@@ -499,13 +506,12 @@ export function measureTextIntrinsic(
     throw error;
   }
 
-  if (
-    previous?.kind === 'measured' &&
-    previous.constraintWidth === constraintWidth &&
-    previous.constraintHeight === constraintHeight &&
-    sameBytes(previous.document, probe.document)
-  ) {
-    return rememberForPass(previous.metrics);
+  if (answered) {
+    if (sameBytes(answered.document, probe.document)) {
+      remember(cache, nodeId, { ...answered, ...key });
+      return rememberForPass(answered.metrics);
+    }
+    admission?.admit(nodeId, chargedBytes);
   }
 
   const revision = previous ? (previous.revision + 1) >>> 0 : 0;
