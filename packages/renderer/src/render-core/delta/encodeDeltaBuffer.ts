@@ -1,11 +1,13 @@
 import type {
   ComponentSourceScene,
   LocalScene,
+  ResolveInstanceTreeResult,
   SceneGraph,
 } from '@repo/engine/scene';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import type { InstanceSwapTarget } from './componentWireResolution';
 import type { BlendMode } from '@repo/paint';
+import { devTrace } from '@repo/shared';
 import {
   HEADER_OFFSETS,
   HEADER_SIZE,
@@ -255,6 +257,25 @@ function appendReflowedRecords(
   }
 }
 
+const NO_RECORDS: ResolveInstanceTreeResult = { status: 'unavailable' };
+
+/**
+ * What `read` makes of an instance inside another page's component, or `none`
+ * where it fails. The fault is that page's to report: a page that only holds
+ * the definition is drawn, and the instance goes out without records.
+ */
+function readDefinition<T>(nodeId: string, read: () => T, none: () => T): T {
+  try {
+    return read();
+  } catch (error) {
+    devTrace('delta-serializer.definition-refused', () => ({
+      nodeId,
+      reason: String(error),
+    }));
+    return none();
+  }
+}
+
 /** Write the 12 B header at offset 0. Little-endian. */
 function writeHeaderV2(view: DataView, count: number, flags: number): void {
   DELTA_MAGIC_BYTES.forEach((byte, i) =>
@@ -368,15 +389,27 @@ function encodeMeasuredRecords(
               onSwapTarget,
               sourceScene: record.sourceScene,
             };
-      const sections = sectionsOf(
-        record.node,
-        active ? (projection?.graph ?? ctx.graph) : ctx.graph,
-        ctx.registry,
-        instanceResolution,
-        instanceTextProjection,
-        active ? projection?.occurrences.get(record.node.id) : undefined,
-        overrideDigests,
-      );
+      const { node } = record;
+      const collect = (occurrence: ResolveInstanceTreeResult | undefined) =>
+        sectionsOf(
+          node,
+          active ? (projection?.graph ?? ctx.graph) : ctx.graph,
+          ctx.registry,
+          instanceResolution,
+          instanceTextProjection,
+          occurrence,
+          overrideDigests,
+        );
+      const sections = active
+        ? collect(projection?.occurrences.get(node.id))
+        : readDefinition(
+            node.id,
+            () => collect(undefined),
+            () => {
+              targets = undefined;
+              return collect(NO_RECORDS);
+            },
+          );
       if (record.node.components.instance && instanceResolution) {
         ctx.foreignSwaps?.(record.node, targets, records);
         targets = undefined;

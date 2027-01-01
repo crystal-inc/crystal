@@ -286,9 +286,15 @@ export function collectInstanceOverrideWire(
     );
   }
 
-  const occurrenceGraph = resolution.sourceScene
-    ? foreignOverrideGraph(instance, graph, resolution, resolution.sourceScene)
-    : graph;
+  const occurrenceGraph =
+    resolution.sourceScene && !resolvedOccurrence
+      ? foreignOverrideGraph(
+          instance,
+          graph,
+          resolution,
+          resolution.sourceScene,
+        )
+      : graph;
   if (!occurrenceGraph) return undefined;
   const occurrenceResult =
     resolvedOccurrence ??
