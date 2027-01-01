@@ -472,6 +472,40 @@ describe('the changes of an instance written out as layers', () => {
     });
   });
 
+  it('takes the boxes of an instance two deep from the outermost one', () => {
+    const resolved = (path: number[], width: number) => ({
+      guidPath: { guids: path.map(makeGuid) },
+      size: { x: width, y: width },
+    });
+    const face = treeNode('COMPONENT', 'Face', { guid: makeGuid(80) }, [
+      treeNode('ELLIPSE', 'Eye', {
+        guid: makeGuid(81),
+        size: { x: 10, y: 10 },
+      }),
+    ]);
+    const badge = treeNode('COMPONENT', 'Badge', { guid: makeGuid(82) }, [
+      treeNode('INSTANCE', 'Face', {
+        guid: makeGuid(83),
+        symbolData: { symbolID: makeGuid(80) },
+        derivedSymbolData: [resolved([81], 20)],
+      }),
+    ]);
+    const { nodes } = convertFigmaTree(
+      [
+        treeNode('INSTANCE', 'Use', {
+          symbolData: { symbolID: makeGuid(82) },
+          derivedSymbolData: [resolved([83, 81], 40)],
+        }),
+      ],
+      [],
+      new Map(),
+      buildComponentLibrary([treeNode('CANVAS', 'lib', {}, [face, badge])]),
+    );
+
+    const eye = nodes.find((n) => n.name === 'Eye')!;
+    expect(eye.components.transform.width).toBe(40);
+  });
+
   it('preserves base colors on pieces the override does not target (2-color icon)', () => {
     // Clock-like: circle (base gray) + hand (base white); the override recolors
     // ONLY the circle.

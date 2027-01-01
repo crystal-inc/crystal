@@ -77,6 +77,8 @@ function copyLayer(
   }
   node.symbolData = { symbolID: inside.component.node.guid };
   node.componentPropAssignments = [...assignments];
+  // All of it is in the changes, with what the instances around it make of it.
+  node.derivedSymbolData = undefined;
   copy.changes = changes ?? {};
   return copy;
 }
