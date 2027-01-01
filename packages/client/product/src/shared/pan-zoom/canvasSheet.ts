@@ -61,7 +61,10 @@ export function bindCanvasSheet(sheet: HTMLElement): () => void {
     if (!zoomed) return;
     const { top } = scrolled;
     // Engines take whole px, and WebKit would cut the rest off.
-    scroll.scrollTop = Math.round(top * scale);
+    const offset = Math.round(top * scale);
+    // Told to go where the page has it already, WebKit 27.2 stops a list that has just set off
+    // where it is drawn, and the page is never told. Left alone, it scrolls on.
+    if (scroll.scrollTop !== offset) scroll.scrollTop = offset;
     scrolled = { top, scale, offset: scroll.scrollTop };
   };
 
