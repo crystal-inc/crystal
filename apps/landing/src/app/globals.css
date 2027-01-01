@@ -117,7 +117,6 @@ summary {
   --editor-subtle: #fafafa;
   --editor-row-hover: #f0f0f0;
   --editor-muted: #737373;
-  --editor-separator: rgb(0 0 0 / 5%);
   /* The hairline round the editor window (.hero-editor, .agent-window). */
   --editor-edge: rgb(10 10 13 / 12%);
   --editor-panel-shadow:
