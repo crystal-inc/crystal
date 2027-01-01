@@ -26,7 +26,7 @@ import {
 } from './keys';
 import { readHierarchyParent } from './hierarchyPlacement';
 import { isSoleUnpublishedTransaction } from '../crdt/yjsTransactions';
-import type { TextBodyEventEffect } from './textBodyEvents';
+import { childChanges, type TextBodyEventEffect } from './textBodyEvents';
 
 const COLLECTIONS: ReadonlyMap<string, SceneCollectionKey> = new Map([
   [FILLS, 'fills'],
@@ -207,35 +207,16 @@ export function copyChangeFacts(
     }
     // A map has no sequence content: its keys said everything.
     if (event instanceof Y.YMapEvent) continue;
-    let inserted = 0;
-    let deleted = 0;
-    const formatKeys = new Set<string>();
-    const delta =
-      event instanceof Y.YTextEvent ? event.delta : event.changes.delta;
-    for (const part of delta) {
-      if (part.insert !== undefined)
-        inserted +=
-          typeof part.insert === 'string' || Array.isArray(part.insert)
-            ? part.insert.length
-            : 1;
-      deleted += part.delete ?? 0;
-      // Only effective retained formatting changes are inputs; cleanup-only
-      // events have no delta attributes, and null attributes include removals.
-      if (
-        (part.retain || part.insert !== undefined) &&
-        'attributes' in part &&
-        part.attributes
-      )
-        for (const key of Object.keys(part.attributes)) formatKeys.add(key);
-    }
-    if (owner !== null && (inserted || deleted || formatKeys.size)) {
+    if (owner === null) continue;
+    const { content, formats } = childChanges(event);
+    if (content || formats.size) {
       const fact = propertyFact(nodeId, owner, false);
       facts.push(
         fact.kind === 'textBody'
           ? {
               ...fact,
-              content: inserted > 0 || deleted > 0,
-              formats: [...formatKeys],
+              content,
+              formats: [...formats],
             }
           : fact,
       );
