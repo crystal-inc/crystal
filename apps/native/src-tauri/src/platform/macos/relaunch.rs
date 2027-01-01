@@ -30,7 +30,7 @@ while [ "$tries" -lt 200 ]; do
   /bin/sleep 0.05
   tries=$((tries + 1))
 done
-"$open" ${new:+"$new"} -g "$bundle" --args "$@" && exit
+"$open" ${new:+"$new"} "$bundle" --args "$@" && exit
 name=$(/usr/bin/plutil -extract CFBundleExecutable raw "$bundle/Contents/Info.plist") &&
   [ -x "$bundle/Contents/MacOS/$name" ] && executable=$bundle/Contents/MacOS/$name
 exec "$executable" "$@"
@@ -42,6 +42,7 @@ struct Tools<'a> {
 }
 
 /// The last step of a requested restart, after every service has shut down.
+/// The person asked for it in Crystal, so the new version comes to the front.
 /// Returns only when it could not take over. Tauri then restarts its own way.
 pub(crate) fn exit_and_relaunch(app: &AppHandle) {
     let env = app.env();
@@ -138,7 +139,7 @@ mod tests {
         assert!(!while_listed, "opened while macOS still listed the old app");
         assert_eq!(
             fs::read_to_string(&log).unwrap(),
-            format!("-g\n{}\n--args\ntwo words\n", bundle.display())
+            format!("{}\n--args\ntwo words\n", bundle.display())
         );
     }
 
