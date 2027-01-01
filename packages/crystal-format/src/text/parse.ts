@@ -1295,7 +1295,12 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         if (attrs !== node.attrs) nodes.set(entry.id, { ...node, attrs });
         continue;
       }
-      const lowered = lowerInstanceAttrs(node.attrs, entry.extra, lookup);
+      const lowered = lowerInstanceAttrs(
+        node.attrs,
+        entry.extra,
+        lookup,
+        sourceNode(entry.id),
+      );
       for (const error of lowered.errors)
         report(error.code ?? 'invalid-attr', error.message, entry.position, {
           nodeId: entry.id,

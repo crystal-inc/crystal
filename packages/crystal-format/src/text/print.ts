@@ -30,6 +30,7 @@ import {
   type ComponentLookup,
   type InstanceAttr,
 } from './agentDialect/components';
+import { showPropertyOverrides } from './agentDialect/propertyOverrides';
 
 // Only the window builder opts into reuse. Its reference view always comes
 // from this exact source and its elision/dialect are fixed for the table.
@@ -115,7 +116,11 @@ export function printOpenTag(
     let attrs = node.attrs;
     if (options.components) {
       if (tag === 'Instance') {
-        const spelled = printInstanceAttrs(attrs, options.components);
+        const spelled = printInstanceAttrs(
+          // Only the agent view is read back against the instance it came from.
+          options.inlineReferences ? showPropertyOverrides(attrs) : attrs,
+          options.components,
+        );
         attrs = spelled.attrs;
         extra = spelled.extra;
       } else if (tag === 'ComponentSet')

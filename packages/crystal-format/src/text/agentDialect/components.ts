@@ -7,6 +7,10 @@ import type {
 } from '../../model/types';
 import { refused, type AgentAttrError } from './diagnostics';
 import { AGENT_STROKE_ATTRS } from './paints/strokes';
+import {
+  setStatedPropertyOverride,
+  storePropertyOverrides,
+} from './propertyOverrides';
 
 /**
  * Components in the agent dialect, which need the document around a node:
@@ -21,7 +25,8 @@ import { AGENT_STROKE_ATTRS } from './paints/strokes';
  *   property of the instance's set (`propDefs` by name, then by id) and its value goes to
  *   `props`, then (2) the `layer` id of a Text in the instance's variant and its value
  *   overrides that text's content (an `overrides` entry). A real attribute always wins over
- *   a property or layer of the same name; those stay in `props` / `overrides`.
+ *   a property or layer of the same name; those stay in `props` / `overrides`. A property
+ *   a person set in the panel reads and writes the same way (`propertyOverrides.ts`).
  */
 
 /** Finds nodes and their children in the documents a text is read or printed against. */
@@ -179,12 +184,13 @@ export function printDefaultVariant(
 /**
  * Parse side, for an `<Instance>` once the whole text is read: `of` a set lowered to its
  * default variant, `ofSet` derived, and every attribute beyond the table resolved to a
- * property value or a text layer's content.
+ * property value or a text layer's content. `source` is the instance the writer read.
  */
 export function lowerInstanceAttrs(
   attrs: CrystalAttrs,
   extra: readonly InstanceAttr[],
   lookup: ComponentLookup,
+  source?: CrystalNode,
 ): {
   readonly attrs: CrystalAttrs;
   readonly errors: readonly AgentAttrError[];
@@ -218,7 +224,11 @@ export function lowerInstanceAttrs(
     const set = lookup.node(target.parentId);
     if (set && isComponentSet(set)) out.ofSet = set.id;
   }
-  if (extra.length === 0) return { attrs: out, errors };
+  const stored = (lowered: CrystalAttrs) => ({
+    attrs: source ? storePropertyOverrides(lowered, source.attrs) : lowered,
+    errors,
+  });
+  if (extra.length === 0) return stored(out);
 
   const set =
     typeof out.ofSet === 'string' ? lookup.node(out.ofSet) : undefined;
@@ -239,6 +249,15 @@ export function lowerInstanceAttrs(
             `the ${def.type} property "${def.name}"`,
           ),
         );
+        continue;
+      }
+      const stated = setStatedPropertyOverride(
+        overrides ?? (Array.isArray(out.overrides) ? out.overrides : []),
+        def.id,
+        value,
+      );
+      if (stated) {
+        overrides = stated;
         continue;
       }
       props ??= isRecord(out.props) ? { ...out.props } : {};
@@ -277,7 +296,7 @@ export function lowerInstanceAttrs(
   }
   if (props) out.props = props;
   if (overrides) out.overrides = overrides;
-  return { attrs: out, errors };
+  return stored(out);
 }
 
 /**
