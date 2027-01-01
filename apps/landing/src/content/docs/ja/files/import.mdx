@@ -17,19 +17,19 @@
 
 <Figure
   id='import-menu'
-  alt='Importボタンと開いたメニュー。見出しはInto Draftsで、Import .fig、Import .crystal、Import HTML、Import Paper、Import from webが並んでいる。'
-  caption='Importメニュー。見出しに、新しいファイルが作られる場所が表示されます。'
+  alt='Importボタンと開いたメニュー。見出しはImport fromで、.fig file、.crystal file、.html file、Paper、Web pageが並んでいる。'
+  caption='Importメニュー。'
 />
 
-メニューの見出しに、新しいファイルの作成先が表示されます。**Into Drafts**、または開いているプロジェクトです。プロジェクトに読み込むには、先にプロジェクトを開きます。
+新しいファイルは、Draftsまたは開いているプロジェクトに作られます。プロジェクトに読み込むには、先にプロジェクトを開きます。
 
-| ソース               | メニュー項目        | 読み込むもの                                  | 最大サイズ |
-| -------------------- | ------------------- | --------------------------------------------- | ---------- |
-| Figma                | **Import .fig**     | `.fig`として保存したFigmaファイル             | 256 MB     |
-| Crystal              | **Import .crystal** | Crystalから`.crystal`として書き出したファイル | 256 MB     |
-| HTMLファイル         | **Import HTML**     | `.html`または`.htm`ファイル                   | 500 MB     |
-| Paper                | **Import Paper**    | Paperアカウントのファイル                     | —          |
-| 公開中のウェブページ | **Import from web** | ウェブアドレスのページ                        | —          |
+| ソース               | メニュー項目      | 読み込むもの                                  | 最大サイズ |
+| -------------------- | ----------------- | --------------------------------------------- | ---------- |
+| Figma                | **.fig file**     | `.fig`として保存したFigmaファイル             | 256 MB     |
+| Crystal              | **.crystal file** | Crystalから`.crystal`として書き出したファイル | 256 MB     |
+| HTMLファイル         | **.html file**    | `.html`または`.htm`ファイル                   | 500 MB     |
+| Paper                | **Paper**         | Paperアカウントのファイル                     | —          |
+| 公開中のウェブページ | **Web page**      | ウェブアドレスのページ                        | —          |
 
 読み込むと、常に**新しい**ファイルが作られ、既存のファイルは変更されません。新しいファイルはすぐに開き、読み込み中の表示のあと、読み込んだページをタブに並べたキャンバスが現れます。
 
@@ -41,7 +41,7 @@
 
 1. Figmaで、デザインを`.fig`ファイルとしてコンピュータに保存します。
 2. Crystalで目的のプロジェクトを開きます。Draftsに入れるなら**Home**のままにします。
-3. **Import**をクリックし、**Import .fig**を選びます。
+3. **Import**をクリックし、**.fig file**を選びます。
 4. `.fig`ファイルを選びます。
 
 </Steps>
@@ -52,7 +52,7 @@
 
 <Steps>
 
-1. **Import**をクリックし、**Import Paper**を選びます。初回はブラウザでPaperが開くので、サインインします。
+1. **Import**をクリックし、**Paper**を選びます。初回はブラウザでPaperが開くので、サインインします。
 2. ファイルを1つ以上選び、**Import**をクリックします。
 
 </Steps>
@@ -63,7 +63,7 @@ Paperのファイルはそれぞれ、ページ、レイヤー、トークンを
 
 <Steps>
 
-1. **Import**をクリックし、**Import .crystal**を選びます。
+1. **Import**をクリックし、**.crystal file**を選びます。
 2. `.crystal`ファイルを選びます。
 
 </Steps>
@@ -80,7 +80,7 @@ Paperのファイルはそれぞれ、ページ、レイヤー、トークンを
 
 <Steps>
 
-1. **Import**をクリックし、**Import from web**を選びます。
+1. **Import**をクリックし、**Web page**を選びます。
 2. **Import from website**ウィンドウに、`stripe.com`のようにページのアドレスを入力します。`https://`は不要です。
 3. **Import**をクリックするか、Returnを押します。
 
@@ -149,7 +149,7 @@ Crystalは、幅1,440ピクセルのブラウザウィンドウでページを�
 
 ファイルが壊れているか、`.crystal`ファイルではないか、256 MBを超えています。元のファイルからもう一度書き出してください。
 
-### Import from webでエラーが表示される
+### ウェブページの読み込みでエラーが表示される
 
 **Import from website**ウィンドウのメッセージで、何が起きたかがわかります。
 
@@ -160,9 +160,9 @@ Crystalは、幅1,440ピクセルのブラウザウィンドウでページを�
 | "That page is too large to import."                                               | もっと短いページか、サイトの1セクションだけを読み込んでください。              |
 | "Import failed. Please try again."                                                | 少し待ってから、もう一度試してください。                                       |
 
-### メニューにImport from webがない
+### メニューにWeb pageがない
 
-**Import from web**は、Crystalがページをキャプチャできる環境でだけ表示されます。メニューにない場合は、代わりに**Import .fig**か**Import .crystal**を使ってください。
+**Web page**は、Crystalがページをキャプチャできる環境でだけ表示されます。メニューにない場合は、代わりに**.fig file**か**.crystal file**を使ってください。
 
 ### Penpotのファイルやコードを読み込みたい
 

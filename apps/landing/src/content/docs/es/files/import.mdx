@@ -17,19 +17,19 @@ En el dashboard, haz clic en **Import** en la barra superior, o en **Import a fi
 
 <Figure
   id='import-menu'
-  alt='El botón Import y su menú abierto, con el encabezado Into Drafts y las opciones Import .fig, Import .crystal, Import HTML, Import Paper e Import from web.'
-  caption='El menú Import. Su encabezado indica dónde se creará el archivo nuevo.'
+  alt='El botón Import y su menú abierto, con el encabezado Import from y las opciones .fig file, .crystal file, .html file, Paper y Web page.'
+  caption='El menú Import.'
 />
 
-El encabezado del menú indica dónde irá el archivo nuevo: **Into Drafts** o el proyecto que tienes abierto. Para importar en un proyecto, abre primero el proyecto.
+El archivo nuevo va a tus Drafts o al proyecto que tienes abierto. Para importar en un proyecto, abre primero el proyecto.
 
-| Origen                   | Opción del menú     | Lee                                                | Tamaño máximo |
-| ------------------------ | ------------------- | -------------------------------------------------- | ------------- |
-| Figma                    | **Import .fig**     | Un archivo de Figma guardado como `.fig`           | 256 MB        |
-| Crystal                  | **Import .crystal** | Un archivo exportado desde Crystal como `.crystal` | 256 MB        |
-| Un archivo HTML          | **Import HTML**     | Un archivo `.html` o `.htm`                        | 500 MB        |
-| Paper                    | **Import Paper**    | Un archivo de tu cuenta de Paper                   | —             |
-| Una página web publicada | **Import from web** | Una página en una dirección web                    | —             |
+| Origen                   | Opción del menú   | Lee                                                | Tamaño máximo |
+| ------------------------ | ----------------- | -------------------------------------------------- | ------------- |
+| Figma                    | **.fig file**     | Un archivo de Figma guardado como `.fig`           | 256 MB        |
+| Crystal                  | **.crystal file** | Un archivo exportado desde Crystal como `.crystal` | 256 MB        |
+| Un archivo HTML          | **.html file**    | Un archivo `.html` o `.htm`                        | 500 MB        |
+| Paper                    | **Paper**         | Un archivo de tu cuenta de Paper                   | —             |
+| Una página web publicada | **Web page**      | Una página en una dirección web                    | —             |
 
 Una importación siempre crea un archivo **nuevo** y nunca modifica uno que ya tienes. El archivo nuevo se abre al instante y muestra un estado de carga hasta que aparece el lienzo, con las páginas importadas como pestañas.
 
@@ -41,7 +41,7 @@ Los tokens de diseño se importan por separado, en un archivo que ya tienes, con
 
 1. En Figma, guarda el diseño como archivo `.fig` en tu Mac.
 2. En Crystal, abre el proyecto que quieras, o quédate en **Home** para importarlo en Drafts.
-3. Haz clic en **Import** y elige **Import .fig**.
+3. Haz clic en **Import** y elige **.fig file**.
 4. Selecciona el archivo `.fig`.
 
 </Steps>
@@ -52,7 +52,7 @@ El archivo nuevo toma el nombre del archivo `.fig` y se abre al momento.
 
 <Steps>
 
-1. Haz clic en **Import** y elige **Import Paper**. La primera vez, Paper se abre en tu navegador para que inicies sesión.
+1. Haz clic en **Import** y elige **Paper**. La primera vez, Paper se abre en tu navegador para que inicies sesión.
 2. Elige uno o varios archivos y haz clic en **Import**.
 
 </Steps>
@@ -63,7 +63,7 @@ Cada archivo de Paper se convierte en un archivo nuevo de Crystal con sus págin
 
 <Steps>
 
-1. Haz clic en **Import** y elige **Import .crystal**.
+1. Haz clic en **Import** y elige **.crystal file**.
 2. Selecciona el archivo `.crystal`.
 
 </Steps>
@@ -80,7 +80,7 @@ Para crear un archivo `.crystal`, consulta [Exportar](/docs/files/export). El fo
 
 <Steps>
 
-1. Haz clic en **Import** y elige **Import from web**.
+1. Haz clic en **Import** y elige **Web page**.
 2. En la ventana **Import from website**, escribe la dirección de la página, por ejemplo `stripe.com`. No hace falta escribir `https://`.
 3. Haz clic en **Import** o pulsa Return.
 
@@ -150,7 +150,7 @@ El archivo `.fig` supera los 256 MB, o al descomprimirse ocupa más de lo que Cr
 
 El archivo está dañado, no es un archivo `.crystal` o supera los 256 MB. Vuelve a exportarlo desde el archivo de origen.
 
-### Import from web muestra un error
+### Al importar una página web aparece un error
 
 El mensaje de la ventana **Import from website** indica qué ha fallado:
 
@@ -161,9 +161,9 @@ El mensaje de la ventana **Import from website** indica qué ha fallado:
 | "That page is too large to import."                                               | Importa una página más corta, o una sola sección del sitio.                               |
 | "Import failed. Please try again."                                                | Vuelve a intentarlo en un momento.                                                        |
 
-### Import from web no aparece en el menú
+### Web page no aparece en el menú
 
-**Import from web** solo aparece donde Crystal puede capturar páginas por ti. Si no está en el menú, usa **Import .fig** o **Import .crystal**.
+**Web page** solo aparece donde Crystal puede capturar páginas por ti. Si no está en el menú, usa **.fig file** o **.crystal file**.
 
 ### Quiero importar un archivo de Penpot o código
 

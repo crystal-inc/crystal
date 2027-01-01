@@ -258,7 +258,7 @@ export const FIGURES = [
       await button.click();
       await page.waitForTimeout(500);
       const menu = await editor.box(
-        page.getByText('Into Drafts').locator('xpath=..'),
+        page.getByText('Import from', { exact: true }).locator('xpath=..'),
       );
       // The window's top right corner, so the button the menu opens from shows too.
       const left = menu.x - 24;

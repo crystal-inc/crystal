@@ -17,19 +17,19 @@
 
 <Figure
   id='import-menu'
-  alt='Import 按钮及其打开的菜单，标题为 Into Drafts，包含 Import .fig、Import .crystal、Import HTML、Import Paper 和 Import from web。'
-  caption='Import 菜单。标题显示新文件将创建在哪里。'
+  alt='Import 按钮及其打开的菜单，标题为 Import from，包含 .fig file、.crystal file、.html file、Paper 和 Web page。'
+  caption='Import 菜单。'
 />
 
-菜单标题会说明新文件将放在哪里：**Into Drafts**，或放入你当前打开的项目。要导入到某个项目中，先打开该项目。
+新文件会放入你的 Drafts，或放入你当前打开的项目。要导入到某个项目中，先打开该项目。
 
-| 来源      | 菜单项              | 读取内容                          | 最大输入 |
-| --------- | ------------------- | --------------------------------- | -------- |
-| Figma     | **Import .fig**     | 保存为 `.fig` 的 Figma 文件       | 256 MB   |
-| Crystal   | **Import .crystal** | 从 Crystal 导出的 `.crystal` 文件 | 256 MB   |
-| HTML 文件 | **Import HTML**     | `.html` 或 `.htm` 文件            | 500 MB   |
-| Paper     | **Import Paper**    | 你的 Paper 账户中的文件           | —        |
-| 在线网页  | **Import from web** | 某个网址上的页面                  | —        |
+| 来源      | 菜单项            | 读取内容                          | 最大输入 |
+| --------- | ----------------- | --------------------------------- | -------- |
+| Figma     | **.fig file**     | 保存为 `.fig` 的 Figma 文件       | 256 MB   |
+| Crystal   | **.crystal file** | 从 Crystal 导出的 `.crystal` 文件 | 256 MB   |
+| HTML 文件 | **.html file**    | `.html` 或 `.htm` 文件            | 500 MB   |
+| Paper     | **Paper**         | 你的 Paper 账户中的文件           | —        |
+| 在线网页  | **Web page**      | 某个网址上的页面                  | —        |
 
 导入总是会创建一个**新**文件，从不修改你已有的文件。新文件会立即打开，并显示加载状态，直到画布出现，导入的页面以标签形式排列。
 
@@ -41,7 +41,7 @@
 
 1. 在 Figma 中，把设计保存为电脑上的 `.fig` 文件。
 2. 在 Crystal 中，打开目标项目；如果要放进 Drafts，就停留在 **Home**。
-3. 点击 **Import**，选择 **Import .fig**。
+3. 点击 **Import**，选择 **.fig file**。
 4. 选择该 `.fig` 文件。
 
 </Steps>
@@ -52,7 +52,7 @@
 
 <Steps>
 
-1. 点击 **Import**，选择 **Import Paper**。第一次使用时，Paper 会在浏览器中打开，让你登录。
+1. 点击 **Import**，选择 **Paper**。第一次使用时，Paper 会在浏览器中打开，让你登录。
 2. 选择一个或多个文件，点击 **Import**。
 
 </Steps>
@@ -63,7 +63,7 @@
 
 <Steps>
 
-1. 点击 **Import**，选择 **Import .crystal**。
+1. 点击 **Import**，选择 **.crystal file**。
 2. 选择该 `.crystal` 文件。
 
 </Steps>
@@ -80,7 +80,7 @@
 
 <Steps>
 
-1. 点击 **Import**，选择 **Import from web**。
+1. 点击 **Import**，选择 **Web page**。
 2. 在 **Import from website** 窗口中输入页面地址，比如 `stripe.com`。不需要输入 `https://`。
 3. 点击 **Import**，或按 Return。
 
@@ -148,7 +148,7 @@ Crystal 会在一个 1,440 像素宽的浏览器窗口中加载页面的最新�
 
 该文件已损坏、不是 `.crystal` 文件，或大于 256 MB。从它的来源文件重新导出。
 
-### Import from web 显示错误
+### 导入网页时显示错误
 
 **Import from website** 窗口中的消息会说明出了什么问题：
 
@@ -159,9 +159,9 @@ Crystal 会在一个 1,440 像素宽的浏览器窗口中加载页面的最新�
 | “That page is too large to import.”                                               | 导入一个更短的页面，或网站中的单个区块。             |
 | “Import failed. Please try again.”                                                | 稍后再试。                                           |
 
-### 菜单中没有 Import from web
+### 菜单中没有 Web page
 
-**Import from web** 只在 Crystal 能为你截取页面的地方出现。如果菜单中没有它，请改用 **Import .fig** 或 **Import .crystal**。
+**Web page** 只在 Crystal 能为你截取页面的地方出现。如果菜单中没有它，请改用 **.fig file** 或 **.crystal file**。
 
 ### 我想导入 Penpot 文件或代码
 
