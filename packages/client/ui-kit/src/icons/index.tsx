@@ -361,12 +361,13 @@ export const FileBlank = drawIcon('FileBlank', () => (
 export const FileUp = createIcon(IconoirSubmitDocument, 'FileUp');
 /** Figma's mark in outline, for the app rather than a file of it. */
 export const FigmaMark = createIcon(IconoirFigma, 'FigmaMark');
-/** Paper's mark. Always solid: in outline it reads as Copy. */
+/** Paper's mark. Always solid: in outline it reads as Copy. Smaller than the outlines beside it,
+ *  which a solid square outweighs at their size. */
 export const PaperMark = drawIcon('PaperMark', () => (
   <path
     fill='currentColor'
     stroke='none'
-    transform='translate(2.667 2.667) scale(0.8889)'
+    transform='translate(4.5 4.5) scale(0.7143)'
     d='M3 0H21V13H13V3H3ZM0 3H3V13H13V21H0Z'
   />
 ));
@@ -382,8 +383,8 @@ export const Frame = createIcon(IconoirFrameAltEmpty, 'Frame');
 /** A globe with one meridian and the equator: more lines run together at menu size. */
 export const Globe = drawIcon('Globe', () => (
   <>
-    <circle cx='12' cy='12' r='9' />
-    <path d='M3 12h18M12 3c2.6 2.5 3.9 5.5 3.9 9s-1.3 6.5-3.9 9c-2.6-2.5-3.9-5.5-3.9-9S9.4 5.5 12 3Z' />
+    <circle cx='12' cy='12' r='8.25' />
+    <path d='M3.75 12h16.5M12 3.75c2.38 2.29 3.57 5.04 3.57 8.25s-1.19 5.96-3.57 8.25c-2.38-2.29-3.57-5.04-3.57-8.25S9.62 6.04 12 3.75Z' />
   </>
 ));
 export const Grid3X3 = createIcon(IconoirDotsGrid3x3, 'Grid3X3');
