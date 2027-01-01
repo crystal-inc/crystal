@@ -3,7 +3,7 @@ import type { WorkspaceLocation } from '@repo/workspace';
 import type { ResourceOrigin } from '@/features/workspace-catalog';
 import { PaperMark } from '@repo/ui-kit/icons';
 import { MenuRow } from '@repo/ui-kit/overlays';
-import { useDesignConnection } from '@/features/design-connections/useDesignConnection';
+import { useDesignConnection } from '@/features/design-connections/queries/useDesignConnection';
 import { useNewFilesImport } from '@/features/import-jobs/ui/useNewFileImport';
 import { apiClient } from '@/shared/api/client';
 import { importPaperFile } from '../paper/importPaperFile';

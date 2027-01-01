@@ -14,7 +14,7 @@ import { createBrowserFontWasmLoaders } from '@repo/web-capture/fonts/browser';
 import { openHtmlCaptureFrame } from '@repo/web-capture/hosts/iframe';
 import type { WebImportLayerNode } from '@repo/api-contracts';
 import { INSERT_PAGE_VIEWPORT } from '@/shared/web-capture/pageCaptureViewport';
-import type { CapturedPageSource } from '@/features/web-import/background/convertCapturedPage';
+import type { CapturedPageSource } from '@/features/web-import';
 import { HtmlImportError } from '../HtmlImportError';
 import type { HtmlDesign } from './htmlDesignFormat';
 import { loadCatalogFonts } from './loadCatalogFonts';

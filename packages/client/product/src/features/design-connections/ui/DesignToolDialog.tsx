@@ -7,7 +7,7 @@ import {
   DashboardFormDialog,
   DashboardSubmitButton,
 } from '@/shared/app-shell/dashboard-dialog/DashboardFormDialog';
-import type { DesignConnection } from '../useDesignConnection';
+import type { DesignConnection } from '../queries/useDesignConnection';
 
 interface Props {
   connection: DesignConnection;

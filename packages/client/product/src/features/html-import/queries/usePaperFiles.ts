@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import type { DesignConnection } from '@/features/design-connections/useDesignConnection';
+import type { DesignConnection } from '@/features/design-connections/queries/useDesignConnection';
 import { orpc } from '@/shared/api/orpc';
 import { orpcErrorCode } from '@/shared/api/orpcError';
 import { HtmlImportError } from '../HtmlImportError';

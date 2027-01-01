@@ -1,7 +1,7 @@
 import type { PlaceDesign } from '@repo/renderer';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { notify } from '@repo/ui-kit/feedback/notify';
-import { FigImportError } from '@/features/figma-import/FigImportError';
+import { FigImportError } from '@/features/figma-import';
 import { HtmlImportError } from '@/features/html-import/HtmlImportError';
 import type { PastedDesign } from '@/features/import-jobs/core/pastedDesign';
 import { reportImportFailure } from '@/features/import-jobs/core/reportImportFailure';

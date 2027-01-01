@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { DesignToolDialog } from '@/features/design-connections/ui/DesignToolDialog';
-import type { DesignConnection } from '@/features/design-connections/useDesignConnection';
+import type { DesignConnection } from '@/features/design-connections/queries/useDesignConnection';
 import { EditorListSearch } from '@/shared/app-shell/sidebar/EditorListSearch';
 import { describeFailure } from '@/shared/describeFailure';
 import type { PaperFileChoice } from '../paper/importPaperFile';
 import { PaperFileList } from './PaperFileList';
-import { usePaperFiles } from './usePaperFiles';
+import { usePaperFiles } from '../queries/usePaperFiles';
 import { useSpendPaperCalls } from './useSpendPaperCalls';
 
 interface Props {

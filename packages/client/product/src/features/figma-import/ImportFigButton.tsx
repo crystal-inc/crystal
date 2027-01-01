@@ -4,7 +4,7 @@ import type { ResourceOrigin } from '@/features/workspace-catalog';
 import { FigmaMark, FileFigma } from '@repo/ui-kit/icons';
 import { MenuRow } from '@repo/ui-kit/overlays';
 import { useNewFileImport } from '@/features/import-jobs/ui/useNewFileImport';
-import { useDesignConnection } from '@/features/design-connections/useDesignConnection';
+import { useDesignConnection } from '@/features/design-connections/queries/useDesignConnection';
 import { apiClient } from '@/shared/api/client';
 import { importFigFile } from './importFigFile';
 import { importFigmaLink } from './importFigmaLink';

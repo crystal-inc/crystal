@@ -1,4 +1,4 @@
-import { readFigmaClipboard } from '@/features/figma-import/clipboard/readFigmaClipboard';
+import { recognizeFigmaPaste } from '@/features/figma-import';
 import {
   recognizeDesign,
   type RecognizedDesign,
@@ -13,11 +13,8 @@ export function recognizePastedDesign(pasted: {
   readonly html: string;
   readonly plain: string;
 }): Promise<PastedDesign | null> | null {
-  const figma = readFigmaClipboard(pasted.html);
-  if (figma)
-    return import('@/features/figma-import/clipboard/figmaPaste').then(
-      ({ figmaPaste }) => figmaPaste(figma),
-    );
+  const figma = recognizeFigmaPaste(pasted.html);
+  if (figma) return figma;
   const html = recognizeDesign(pasted);
   return html && html.then((found) => found && htmlPaste(found));
 }

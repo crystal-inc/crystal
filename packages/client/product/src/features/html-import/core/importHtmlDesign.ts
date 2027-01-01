@@ -12,7 +12,7 @@ import {
   type NewFileImportResult,
 } from '@/features/import-jobs/core/importIntoNewFile';
 import { convertedFileImport } from '@/features/import-jobs/core/convertedFileImport';
-import { convertCapturedPageInBackground } from '@/features/web-import/background/convertCapturedPageInBackground';
+import { convertCapturedPageInBackground } from '@/features/web-import';
 import { HtmlImportError } from '../HtmlImportError';
 import type { HtmlDesign, HtmlDesignFormat } from './htmlDesignFormat';
 import { withDesignPrograms } from './withDesignPrograms';

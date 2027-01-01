@@ -4,7 +4,7 @@ import type { DesignTool } from '@repo/api-contracts';
 import { hostSessionCarrier } from '@/features/auth/sessionCarrier';
 import { apiClient } from '@/shared/api/client';
 import { orpc } from '@/shared/api/orpc';
-import { connectDesignTool } from './connectDesignTool';
+import { connectDesignTool } from '../connectDesignTool';
 
 const NAMES = { figma: 'Figma', paper: 'Paper' } satisfies Record<
   DesignTool,

@@ -9,11 +9,11 @@ import { Button } from '@repo/ui-kit/buttons/Button';
 import { X } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { DesignToolDialog } from '@/features/design-connections/ui/DesignToolDialog';
-import type { DesignConnection } from '@/features/design-connections/useDesignConnection';
+import type { DesignConnection } from '@/features/design-connections/queries/useDesignConnection';
 import { DASHBOARD_BUTTON_SHAPE_CLASS } from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
 import { FORM_FIELD_CLASS } from '@/shared/components/form/fields';
 import type { LinkedFigmaFile } from '../importFigmaLink';
-import { useFigmaLinks, type FigmaLink } from './useFigmaLinks';
+import { useFigmaLinks, type FigmaLink } from '../queries/useFigmaLinks';
 
 interface Props {
   connection: DesignConnection;
