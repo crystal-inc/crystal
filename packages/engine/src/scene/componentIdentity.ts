@@ -64,14 +64,15 @@ export interface EstablishedVariantIdentity {
   >;
 }
 
-function parseBoundaryVariantName(name: string): Record<string, string> {
-  const coordinates: Record<string, string> = {};
+/** The values a variant's name spells, by property name. */
+function parseBoundaryVariantName(name: string): ReadonlyMap<string, string> {
+  const coordinates = new Map<string, string>();
   for (const segment of name.split(',')) {
     const separator = segment.indexOf('=');
     if (separator === -1) continue;
     const axis = segment.slice(0, separator).trim();
     const value = segment.slice(separator + 1).trim();
-    if (axis.length > 0 && value.length > 0) coordinates[axis] = value;
+    if (axis.length > 0 && value.length > 0) coordinates.set(axis, value);
   }
   return coordinates;
 }
@@ -107,7 +108,7 @@ export function isVariantNamedAfterValues(
     name.split(',').length === axes.length &&
     axes.every(
       (axis) =>
-        spelled[axis.name] === (coordinates[axis.id] ?? axis.defaultValue),
+        spelled.get(axis.name) === (coordinates[axis.id] ?? axis.defaultValue),
     )
   );
 }
@@ -115,6 +116,10 @@ export function isVariantNamedAfterValues(
 /**
  * Establish explicit identity once at an import/create boundary. Runtime code
  * consumes only the returned axes and coordinates and never reparses names.
+ *
+ * Where only some names spell properties, a variant whose name spells none has
+ * that name as its value on the first one. The default's value there would be
+ * another variant's, and an instance's menus could not reach this one.
  */
 export function establishVariantIdentityFromNames(
   variants: readonly NamedVariantBoundaryValue[],
@@ -122,35 +127,32 @@ export function establishVariantIdentityFromNames(
   createAxisId: (axisName: string) => VariantAxisId = () =>
     generateVariantAxisId(),
 ): EstablishedVariantIdentity {
-  const parsed = variants.map((variant) =>
+  const spelled = variants.map((variant) =>
     parseBoundaryVariantName(variant.name),
   );
-  const names: string[] = [];
-  const valuesByName = new Map<string, string[]>();
-  for (const coordinates of parsed) {
-    for (const [name, value] of Object.entries(coordinates)) {
-      const values = valuesByName.get(name);
-      if (values) {
-        if (!values.includes(value)) values.push(value);
-      } else {
-        names.push(name);
-        valuesByName.set(name, [value]);
-      }
-    }
-  }
+  const names = [...new Set(spelled.flatMap((values) => [...values.keys()]))];
+  const parsed = variants.map((variant, index) => {
+    const label = variant.name.trim();
+    const values = spelled[index]!;
+    return names.length > 0 && label !== '' && values.size === 0
+      ? new Map([[names[0]!, label]])
+      : values;
+  });
 
   const defaultIndex = Math.max(
     0,
     variants.findIndex((variant) => variant.id === defaultVariantId),
   );
-  const defaultCoordinates = parsed[defaultIndex] ?? {};
+  const defaultCoordinates = parsed[defaultIndex];
   const axes = names.map((name): VariantAxis => {
-    const values = valuesByName.get(name)!;
+    const values = [
+      ...new Set(parsed.flatMap((coordinates) => coordinates.get(name) ?? [])),
+    ];
     return {
       id: createAxisId(name),
       name,
       values,
-      defaultValue: defaultCoordinates[name] ?? values[0]!,
+      defaultValue: defaultCoordinates?.get(name) ?? values[0]!,
     };
   });
   const coordinatesByVariantId = Object.fromEntries(
@@ -159,7 +161,7 @@ export function establishVariantIdentityFromNames(
       Object.fromEntries(
         axes.map((axis) => [
           axis.id,
-          parsed[index]?.[axis.name] ?? axis.defaultValue,
+          parsed[index]?.get(axis.name) ?? axis.defaultValue,
         ]),
       ),
     ]),
