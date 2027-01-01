@@ -1446,6 +1446,41 @@ it('keeps the connection dialog open after installing from Add agents', async ()
   ).toBeTruthy();
 });
 
+it('checks an agent the user installed themselves until its sign-in methods arrive', async () => {
+  const entries = [acpEntry('gemini', 'Gemini', { installed: 'user' })];
+  let releaseCatalog!: () => void;
+  const pendingCatalog = new Promise<void>((resolve) => {
+    releaseCatalog = resolve;
+  });
+  let prepared = false;
+  setUpAcp(entries, {
+    catalog: async () => {
+      if (prepared) await pendingCatalog;
+    },
+    prepare: async (_id, report) => {
+      prepared = true;
+      entries[0] = acpEntry('gemini', 'Gemini', {
+        installed: 'user',
+        signIn: 'not-signed-in',
+        signInMethods: [...GEMINI_METHODS],
+      });
+      report({ phase: 'ready' });
+    },
+  });
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole('button', { name: 'Set up Gemini' }),
+  );
+  const connector = connectionOf('Gemini');
+  await waitFor(() => expect(prepared).toBe(true));
+  expect(await connector.findByText('Checking Gemini…')).toBeTruthy();
+  expect(connector.queryByText('No connection options available.')).toBeNull();
+  await act(async () => releaseCatalog());
+  expect(
+    await connector.findByRole('button', { name: 'Sign in with Google' }),
+  ).toBeTruthy();
+});
+
 it('waits for the Install button before preparing an agent in the catalog dialog', async () => {
   const { prepareAgent } = setUpAcp([
     acpEntry('cline', 'Cline', { tier: 'other' }),
