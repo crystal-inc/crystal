@@ -209,38 +209,6 @@ and mailed links reach the running development app. Without `VITE_API_URL`,
 both Vite and the compiled library backend use the slot's Vite origin
 (`http://localhost:5172 + 100n`), since no local API server is running.
 
-### Building on Windows
-
-Windows release installers are not public yet. The same Tauri app builds from
-source on Windows through `scripts/windows-native.ps1`, run from the repository
-root.
-
-Prerequisites:
-
-- Git for Windows on `PATH`, including its `bin/bash.exe`.
-- An x64 Node.js matching `.node-version` and pnpm matching `packageManager` in
-  `package.json`.
-- A rustup toolchain matching `apps/native/rust-toolchain.toml`, with the
-  `x86_64-pc-windows-msvc` target and the Tauri CLI (`cargo tauri`) installed
-  in that toolchain, plus the MSVC build tools and Windows SDK.
-- WSL with `rustup`, `node` and Emscripten (`emcc`), or a `-WasmDirectory`
-  containing `render_core.js`, `render_core.wasm` and `crystal-wasm.json` built
-  on Linux or macOS.
-
-```powershell
-pwsh ./scripts/windows-native.ps1 -Mode Check
-pwsh ./scripts/windows-native.ps1 -Mode Bootstrap
-pwsh ./scripts/windows-native.ps1 -Mode Dev
-pwsh ./scripts/windows-native.ps1 -Mode Package
-```
-
-`Check` verifies the pinned tools without building. `Bootstrap` installs the
-JavaScript dependencies and prepares the WASM renderer through WSL (or verifies
-the `-WasmDirectory` handoff). `Dev` and `Hosted` start the development app;
-`Package` builds the release app and prints the SHA-256 of the new NSIS installer
-under `apps/native/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis`
-(or under `CARGO_TARGET_DIR` when set).
-
 Native E2E builds keep a per-worktree profile (`com.crystal.design.dev.w<digest>`)
 independent of any slot, while their WebView remains incognito. The single
 `native` lifecycle script selects `dev`, `e2e`, or `release`; use the package
@@ -267,6 +235,31 @@ and the plugin host do not share it. Sessions remain local to this Mac and
 available when it is unlocked, without a user-presence requirement. Old
 file-based Keychain entries are neither read nor deleted; sign in again after
 switching storage. No plaintext fallback is used.
+
+### Building on Windows
+
+There are no public Windows installers yet, but the app builds from source. You need:
+
+- PowerShell 7 and Git for Windows
+- x64 Node.js and pnpm, in the versions from `.node-version` and `package.json`
+- Rust from `apps/native/rust-toolchain.toml` with the Tauri CLI, the MSVC build tools and the Windows SDK
+- WSL with Node.js, rustup and Emscripten (CI uses `EMSDK_VERSION` from `.github/workflows/test.yml`)
+
+Once, inside WSL, from `packages/render-core`:
+
+```bash
+rustup target add wasm32-unknown-emscripten
+rustup component add rust-src
+```
+
+Then in PowerShell, from the repository root:
+
+```powershell
+pwsh ./scripts/windows-native.ps1 -Mode Check      # checks most of the tools
+pwsh ./scripts/windows-native.ps1 -Mode Bootstrap  # installs dependencies, builds the renderer
+pwsh ./scripts/windows-native.ps1 -Mode Dev        # runs the app
+pwsh ./scripts/windows-native.ps1 -Mode Package    # builds the installer
+```
 
 ### Previewing a native dev app
 
