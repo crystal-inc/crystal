@@ -409,7 +409,8 @@ export const hi: Copy = {
         import: {
           title: 'इंपोर्ट',
           menuLabel: 'Figma और वेब से इंपोर्ट',
-          description: 'Figma, किसी .crystal फ़ाइल या वेब पेज से फ़ाइल शुरू करें।',
+          description:
+            'Figma, Paper, किसी .crystal फ़ाइल या वेब पेज से डिज़ाइन लाएँ।',
         },
         export: {
           title: 'एक्सपोर्ट',

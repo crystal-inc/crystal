@@ -260,8 +260,14 @@ export const FIGURES = [
       const menu = await editor.box(
         page.getByText('Into Drafts').locator('xpath=..'),
       );
-      // The menu alone: the buttons around Import would be cut mid-word.
-      return editor.grow(menu, [5, 12, 12, 12]);
+      // The window's top right corner, so the button the menu opens from shows too.
+      const left = menu.x - 24;
+      return {
+        x: left,
+        y: 0,
+        width: page.viewportSize().width - left,
+        height: menu.y + menu.height + 24,
+      };
     },
   },
 

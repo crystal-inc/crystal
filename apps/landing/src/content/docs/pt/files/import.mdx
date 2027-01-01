@@ -1,10 +1,27 @@
-Você pode começar um arquivo do Crystal a partir de um arquivo `.fig` do Figma, de um arquivo do Paper, de um arquivo `.crystal`, de um arquivo HTML ou de uma página web publicada. Cada importação cria um arquivo novo e o preenche com camadas reais e editáveis: frames, textos, vetores, imagens e componentes com os quais você continua trabalhando como se os tivesse desenhado no Crystal.
+Há duas maneiras de trazer um design para o Crystal: copiar e colar alguns frames do Figma ou do Paper, ou importar um arquivo inteiro. Você pode importar um arquivo `.fig` do Figma, um arquivo do Paper, um arquivo `.crystal`, um arquivo HTML ou uma página web publicada. Nos dois casos você recebe camadas reais e editáveis, com as quais continua trabalhando como se as tivesse desenhado no Crystal.
 
-## Como a importação funciona
+## Copie e cole do Figma ou do Paper
 
-Uma importação sempre cria um arquivo **novo**. Ela nunca altera um arquivo que você já tem, então você pode importar o mesmo design duas vezes e comparar.
+<Steps>
 
-O arquivo novo abre na hora. Enquanto o Crystal lê a origem e grava o conteúdo, o arquivo mostra um estado de carregamento; depois o canvas aparece com as páginas importadas como abas. A leitura acontece em segundo plano, então um arquivo `.fig` grande não trava o editor.
+1. No Figma ou no Paper, selecione os frames e pressione <Kbd keys='⌘ C' />.
+2. No Crystal, abra um arquivo e pressione <Kbd keys='⌘ V' /> no canvas.
+
+</Steps>
+
+Os frames chegam como camadas editáveis no arquivo que você tem aberto. Não é preciso conectar uma conta.
+
+## Importe um arquivo inteiro
+
+No dashboard, clique em **Import** na barra do topo, ou em **Import a file** na **Home**, e escolha o que importar.
+
+<Figure
+  id='import-menu'
+  alt='O botão Import e seu menu aberto, com o título Into Drafts e os itens Import .fig, Import .crystal, Import HTML, Import Paper e Import from web.'
+  caption='O menu Import. O título mostra onde o arquivo novo será criado.'
+/>
+
+O título do menu diz para onde o arquivo novo vai: **Into Drafts**, ou para o projeto que você tem aberto. Para importar para um projeto, abra o projeto primeiro.
 
 | Origem                   | Item do menu        | Lê                                              | Tamanho máximo |
 | ------------------------ | ------------------- | ----------------------------------------------- | -------------- |
@@ -14,19 +31,9 @@ O arquivo novo abre na hora. Enquanto o Crystal lê a origem e grava o conteúdo
 | Paper                    | **Import Paper**    | Um arquivo da sua conta do Paper                | —              |
 | Uma página web publicada | **Import from web** | Uma página em um endereço web                   | —              |
 
+Uma importação sempre cria um arquivo **novo** e nunca altera um que você já tem. O arquivo novo abre na hora e mostra um estado de carregamento até o canvas aparecer, com as páginas importadas como abas.
+
 Design tokens são importados separadamente, para um arquivo que você já tem, com **Import tokens** no painel Tokens; veja [Design tokens](/docs/editor/design-tokens).
-
-## Abra o menu Import
-
-No dashboard, clique em **Import** na barra do topo, ou em **Import a file** na **Home**. O título do menu diz para onde o arquivo novo vai: **Into Drafts**, ou para o projeto que você tem aberto.
-
-<Figure
-  id='import-menu'
-  alt='O menu Import, com o título Into Drafts, e os itens Import .fig, Import .crystal e Import from web.'
-  caption='O menu Import. O título mostra onde o arquivo novo será criado.'
-/>
-
-Para importar para um projeto, abra o projeto primeiro e depois clique em **Import**.
 
 ## Importe um arquivo do Figma
 
@@ -40,6 +47,50 @@ Para importar para um projeto, abra o projeto primeiro e depois clique em **Impo
 </Steps>
 
 O arquivo novo recebe o nome do arquivo `.fig` e abre na hora.
+
+## Importe do Paper
+
+<Steps>
+
+1. Clique em **Import** e escolha **Import Paper**. Na primeira vez, o Paper abre no seu navegador para você entrar na sua conta.
+2. Escolha um ou mais arquivos e clique em **Import**.
+
+</Steps>
+
+Cada arquivo do Paper vira um arquivo novo do Crystal com suas páginas, camadas e tokens. O Crystal só consegue ler os arquivos que você pode editar no Paper. Se você escolher vários, eles são adicionados sem abrir.
+
+## Importe um arquivo .crystal
+
+<Steps>
+
+1. Clique em **Import** e escolha **Import .crystal**.
+2. Escolha o arquivo `.crystal`.
+
+</Steps>
+
+Um arquivo `.crystal` contém um design inteiro: todas as páginas, os componentes, os tokens e as imagens que ele usa. Ele volta como um arquivo novo e completo, com o nome do arquivo `.crystal`.
+
+Na página de um projeto, você também pode arrastar um arquivo `.crystal` do Finder para a lista de arquivos do projeto para importá-lo nesse projeto.
+
+Se faltar uma imagem no arquivo `.crystal`, a importação mantém a referência a ela, para que a imagem possa ser restaurada depois.
+
+Para criar um arquivo `.crystal`, veja [Exportação](/docs/files/export). O formato em si é descrito em [O formato .crystal](/docs/agents/crystal-format).
+
+## Importe uma página web
+
+<Steps>
+
+1. Clique em **Import** e escolha **Import from web**.
+2. Na janela **Import from website**, digite o endereço da página, por exemplo `stripe.com`. Não é preciso digitar `https://`.
+3. Clique em **Import** ou pressione Return.
+
+</Steps>
+
+O Crystal carrega uma cópia atualizada da página em uma janela de navegador com 1.440 pixels de largura, captura a altura inteira e transforma o que vê em camadas editáveis: frames para as caixas da página, camadas de texto para os textos e imagens para as figuras. O Crystal cria o arquivo novo e o abre; a página aparece no canvas assim que a captura termina, normalmente em poucos segundos.
+
+O que você recebe é a página como ela estava naquele momento. Conteúdo que só aparece depois de rolar, clicar ou fazer login pode ficar de fora, e o resultado é um design para editar, não uma cópia funcional do site.
+
+## O que vem do Figma
 
 ### O que a importação do Figma mantém
 
@@ -81,54 +132,6 @@ O arquivo novo recebe o nome do arquivo `.fig` e abre na hora.
   arquivo grande, revise as páginas que usam fontes personalizadas, formas
   booleanas ou efeitos incomuns e compare com o Figma.
 </Callout>
-
-## Importe do Paper
-
-<Steps>
-
-1. Clique em **Import** e escolha **Import Paper**. Na primeira vez, o Paper abre no seu navegador para você entrar na sua conta.
-2. Escolha um ou mais arquivos e clique em **Import**.
-
-</Steps>
-
-Cada arquivo do Paper vira um arquivo novo do Crystal com suas páginas, camadas e tokens. O Crystal só consegue ler os arquivos que você pode editar no Paper.
-
-## Copie e cole do Figma ou do Paper
-
-Para trazer alguns frames em vez de um arquivo inteiro, selecione-os no Figma ou no Paper e pressione <Kbd keys='⌘ C' />. Depois pressione <Kbd keys='⌘ V' /> no canvas do Crystal. Eles chegam como camadas editáveis no arquivo que você tem aberto.
-
-Para colar, não é preciso conectar uma conta.
-
-## Importe um arquivo .crystal
-
-<Steps>
-
-1. Clique em **Import** e escolha **Import .crystal**.
-2. Escolha o arquivo `.crystal`.
-
-</Steps>
-
-Um arquivo `.crystal` contém um design inteiro: todas as páginas, os componentes, os tokens e as imagens que ele usa. Ele volta como um arquivo novo e completo, com o nome do arquivo `.crystal`.
-
-Na página de um projeto, você também pode arrastar um arquivo `.crystal` do Finder para a lista de arquivos do projeto para importá-lo nesse projeto.
-
-Se faltar uma imagem no arquivo `.crystal`, a importação mantém a referência a ela, para que a imagem possa ser restaurada depois.
-
-Para criar um arquivo `.crystal`, veja [Exportação](/docs/files/export). O formato em si é descrito em [O formato .crystal](/docs/agents/crystal-format).
-
-## Importe uma página web
-
-<Steps>
-
-1. Clique em **Import** e escolha **Import from web**.
-2. Na janela **Import from website**, digite o endereço da página, por exemplo `stripe.com`. Não é preciso digitar `https://`.
-3. Clique em **Import** ou pressione Return.
-
-</Steps>
-
-O Crystal carrega uma cópia atualizada da página em uma janela de navegador com 1.440 pixels de largura, captura a altura inteira e transforma o que vê em camadas editáveis: frames para as caixas da página, camadas de texto para os textos e imagens para as figuras. O Crystal cria o arquivo novo e o abre; a página aparece no canvas assim que a captura termina, normalmente em poucos segundos.
-
-O que você recebe é a página como ela estava naquele momento. Conteúdo que só aparece depois de rolar, clicar ou fazer login pode ficar de fora, e o resultado é um design para editar, não uma cópia funcional do site.
 
 ## Solução de problemas
 

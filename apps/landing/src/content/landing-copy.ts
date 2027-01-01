@@ -453,7 +453,7 @@ export const landingCopy = {
           title: 'Import',
           menuLabel: 'Import from Figma & web',
           description:
-            'Start a file from Figma, a .crystal file or a web page.',
+            'Bring a design in from Figma, Paper, a .crystal file or a web page.',
         },
         export: {
           title: 'Export',

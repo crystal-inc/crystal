@@ -416,7 +416,7 @@ export const ja: Copy = {
           title: '読み込み',
           menuLabel: 'Figmaやウェブから読み込む',
           description:
-            'Figma、.crystalファイル、ウェブページからファイルを始める。',
+            'Figma、Paper、.crystalファイル、ウェブページからデザインを持ってくる。',
         },
         export: {
           title: '書き出し',
