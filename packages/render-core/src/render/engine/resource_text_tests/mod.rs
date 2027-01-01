@@ -119,9 +119,11 @@ fn fixture(instances: u32) -> RenderState {
     fixture_state(instances, true)
 }
 
+/// Until nothing is owed. On a clock that stands still, or a busy computer would run out
+/// of the frame's time before the shared snapshots.
 fn settle(state: &mut RenderState) {
     for _ in 0..64 {
-        let outcome = state.render(1000.0, &InstantClock::new());
+        let outcome = state.render(1000.0, &crate::render::test_fixtures::FakeClock::new(0.0));
         if outcome == FrameType::Full
             && state.resource_needs.complete
             && !state.resource_needs.text.pending()

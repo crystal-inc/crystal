@@ -29,6 +29,10 @@ use crate::native_api::{GpuFrameSpan, GpuTimingDrain};
 #[cfg(target_os = "macos")]
 mod camera_presentation;
 #[cfg(target_os = "macos")]
+mod output_pace;
+#[cfg(target_os = "macos")]
+mod overlay_painter;
+#[cfg(target_os = "macos")]
 pub(crate) mod zoom_overview;
 
 /// A live Metal GPU context: the system-default device, one command queue, and
@@ -748,14 +752,20 @@ impl crate::native_api::FrameTarget for LayerTarget {
             return false;
         }
         autoreleasepool(|_| {
+            use camera_presentation::IdlePicture;
+            let device = self.queue.device();
+            if let Some(rim) = state.idle_zoom_rim(&device) {
+                camera.publish_idle_picture(&self.queue, state, pose, IdlePicture::Rim(rim));
+            }
             let previous = state.zoom_overview();
-            let more = state.prepare_idle_zoom_overview(&self.queue.device());
+            let more = state.prepare_idle_zoom_overview(&device);
             if let Some(overview) = state.zoom_overview().filter(|next| {
                 previous
                     .as_ref()
                     .is_none_or(|old| !std::sync::Arc::ptr_eq(old, next))
             }) {
-                camera.publish_idle_overview(&self.queue, state, pose, overview);
+                let overview = IdlePicture::Overview(overview);
+                camera.publish_idle_picture(&self.queue, state, pose, overview);
             }
             more
         })
@@ -794,6 +804,13 @@ impl crate::native_api::FrameTarget for LayerTarget {
     }
 
     #[cfg(target_os = "macos")]
+    fn overlay_bytes(&self) -> usize {
+        self.camera
+            .as_ref()
+            .map_or(0, |camera| camera.overlay_bytes())
+    }
+
+    #[cfg(target_os = "macos")]
     fn discard_derived_resources(&mut self) {
         if let Some(camera) = &mut self.camera {
             camera.discard_derived_resources();
@@ -810,16 +827,17 @@ impl crate::native_api::FrameTarget for LayerTarget {
     fn begin_frame(
         &mut self,
         _ctx: &mut gpu::DirectContext,
-        _state: &mut crate::render::RenderState,
+        state: &mut crate::render::RenderState,
     ) -> bool {
         #[cfg(target_os = "macos")]
-        if self
-            .camera
-            .as_mut()
-            .is_some_and(|camera| !camera.begin_frame())
-        {
-            return false;
+        if let Some(camera) = &mut self.camera {
+            if !camera.begin_frame() {
+                return false;
+            }
+            state.leave_overlay_out(camera.paints_overlay(), camera.overlay_bytes());
         }
+        #[cfg(not(target_os = "macos"))]
+        let _ = state;
         // Nothing waits here: the screen is persistent and current.
         self.timer.open_frame(&self.queue);
         true

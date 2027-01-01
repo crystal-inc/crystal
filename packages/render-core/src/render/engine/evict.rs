@@ -56,11 +56,12 @@ pub(super) fn run_priority_eviction_if_over_target(state: &mut RenderState) -> E
     // the pinned working set crosses the hard ceiling. In-flight snapshots stay
     // charged until the existing pressure drain below completes.
     let (_, mut resource_bytes, mut purgeable) = crate::metrics::read_vram(&state.ctx);
-    if resource_bytes.saturating_sub(purgeable) > state.budget.cap_bytes() {
+    let budget = state.budget.beside(state.overlay_bytes_at_frame_start);
+    if resource_bytes.saturating_sub(purgeable) > budget.cap_bytes() {
         state.coverage.clear();
         (_, resource_bytes, purgeable) = crate::metrics::read_vram(&state.ctx);
     }
-    let soft_target = state.budget.soft_target_bytes();
+    let soft_target = budget.soft_target_bytes();
     let action = over_target_action(soft_target, resource_bytes, purgeable);
     if action == OverTargetAction::Nothing
         || (action == OverTargetAction::TryPurge
@@ -83,7 +84,7 @@ pub(super) fn run_priority_eviction_if_over_target(state: &mut RenderState) -> E
     // Some preview textures may still be shared with a presentation or a
     // retained tile. Credit only what Skia actually releases before sizing
     // the remaining cross-pool eviction.
-    state.invalidate_zoom_preview();
+    state.release_zoom_preview();
     let resident = resident_after_purge(&mut state.ctx);
     if resident <= soft_target {
         return EvictionReport::default();

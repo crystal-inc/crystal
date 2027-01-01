@@ -6,7 +6,7 @@ pub mod paint;
 pub mod player;
 pub mod transition;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct AnimationClip {
     pub duration_ms: f32,
     pub intro_duration_ms: f32,
@@ -17,7 +17,7 @@ pub struct AnimationClip {
     pub primitives: Vec<Primitive>,
     pub reduced_primitives: Vec<Primitive>,
 }
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Primitive {
     /// 0=image, 1=tinted mask, 2=non-scaling stroke, 3=rounded-rectangle fill.
     pub kind: u32,
@@ -31,7 +31,7 @@ pub struct Primitive {
     pub radius: f32,
 }
 /// The full opacity/transform timeline and the keyframes needed for visibility.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct SampleTrack {
     frames: Vec<Sample>,
     visibility: std::ops::Range<usize>,
@@ -62,18 +62,18 @@ impl SampleTrack {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Sample {
     pub time_ms: f32,
     pub transform: [f32; 6],
     pub opacity: f32,
 }
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct ImageFrame {
     pub time_ms: f32,
     pub rect: [f32; 4],
 }
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct ImageVariant {
     pub density: f32,
     pub asset_id: u32,
@@ -114,7 +114,7 @@ impl crate::render::RenderState {
             return Err(decode::DecodeError::Limit);
         }
         let clip = decode::decode_animation_clip(bytes)?;
-        self.animation_clips.insert(id, clip);
+        std::sync::Arc::make_mut(&mut self.animation_clips).insert(id, clip);
         Ok(())
     }
     pub fn animation_clip(&self, id: u32) -> Option<&AnimationClip> {

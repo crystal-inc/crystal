@@ -5,8 +5,8 @@ use crate::tiles::grid::{Tile, TileRange, TILE_SIZE};
 
 /// Overscan interest-ring margin, in TILES, on each side of the visible rect (see
 /// `visible_interest_rects`). A small FIXED margin, NOT proportional to the visible
-/// span, so `visible ∪ interest` stays ≈ visible + a constant perimeter and fits
-/// the tile pool at any screen size. A proportional ring (the old `span/2`) made the
+/// span, so `visible ∪ interest` stays ≈ visible + a constant perimeter before
+/// the scheduler caps it to fit the pool. A proportional ring (the old `span/2`) made the
 /// interest area ~4× the visible area, which on a retina screen (~50 visible tiles)
 /// overflowed the 128-tile pool → eviction thrash (8% cache hit-rate, 98% Partial
 /// frames in the live profiler). 2 tiles ≈ a 1024-device-px reveal margin each side.
@@ -337,7 +337,7 @@ pub(super) fn visible_interest_rects(vp: &Viewport) -> (TileRange, TileRange) {
     // eviction shed tiles that were needed next frame → re-bake → re-evict (the
     // measured 8% cache hit-rate, 98% Partial frames). A FIXED `INTEREST_RING_TILES`
     // margin keeps `visible ∪ interest` ≈ visible + a constant perimeter, so the
-    // working set scales with the screen (not its square) and fits the pool. The ring
+    // working set scales with the screen (not its square) and is capped to fit the pool. The ring
     // still bakes at the LOWEST priority (spare budget only) so it never steals a
     // visible-tile frame; a non-thrashing cache then fills a revealed region in 1–2
     // frames, which is what actually keeps zoom-out/pan from going blank.
@@ -355,27 +355,58 @@ pub(super) fn visible_interest_rects(vp: &Viewport) -> (TileRange, TileRange) {
     (visible, interest)
 }
 
-/// Count of VISIBLE bake tiles the user currently sees as blank; a visible tile
+/// The point of the design in the middle of the screen.
+pub(super) fn view_middle(vp: &Viewport) -> (f32, f32) {
+    let half = 0.5 / vp.factor();
+    (vp.surface_w * half - vp.tx, vp.surface_h * half - vp.ty)
+}
+
+/// What of the interest rect a zoom needs before its next tiles: the view as it is
+/// and as it will be then, at `reached` times the scale and with its middle `way`
+/// farther. What a zoom-in leaves behind beyond the screen is not part of it.
+pub(super) fn zoom_interest_rect(vp: &Viewport, reached: f32, way: (f32, f32)) -> TileRange {
+    let (visible, interest) = visible_interest_rects(vp);
+    let wider = 1.0 / reached.clamp(0.1, 10.0);
+    let (w, h) = (vp.surface_w * wider, vp.surface_h * wider);
+    let half = 0.5 / vp.factor();
+    let (next, _) = visible_interest_rects(&Viewport {
+        tx: vp.tx + (w - vp.surface_w) * half - way.0,
+        ty: vp.ty + (h - vp.surface_h) * half - way.1,
+        surface_w: w,
+        surface_h: h,
+        ..*vp
+    });
+    TileRange {
+        min_col: visible.min_col.min(next.min_col),
+        min_row: visible.min_row.min(next.min_row),
+        max_col: visible.max_col.max(next.max_col),
+        max_row: visible.max_row.max(next.max_row),
+    }
+    .intersection(&interest)
+}
+
+/// The VISIBLE bake tiles the user currently sees as blank; a visible tile
 /// whose screen region is not (fully) covered by ANY source the compose blit
 /// draws: a texture at any bake factor (a stale-factor tile still blits
 /// stretched) or a retained previous-generation snapshot. Coverage is sampled at
 /// the tile's centre and four inset points, in WORLD space, so a tile is blank
 /// as soon as any of them shows the page background. A sample outside `screen`
 /// (the world rect the surface shows) is not looked at: nothing draws there, and
-/// nobody sees it.
+/// nobody sees it. Of a tile that shows no more than a strip between the samples,
+/// the strip is sampled: it is blank when nothing covers any of it.
 ///
 /// Asking "is THIS key cached" instead would count every tile of a freshly
 /// bumped bake scale as blank while the previous scale's tiles still fill the
 /// screen: the metric would report holes the user does not see, and could not
 /// tell them from the ones the user does.
-pub(super) fn count_blank_visible(
+pub(super) fn blank_visible(
     visible: &TileRange,
     bake_factor: f32,
     screen: &crate::tiles::grid::Bounds,
     covered: impl Fn(f32, f32) -> bool,
-) -> u32 {
+) -> std::collections::HashSet<Tile> {
     if bake_factor <= 0.0 {
-        return 0;
+        return Default::default();
     }
     let side = TILE_SIZE / bake_factor;
     const SAMPLES: [(f32, f32); 5] = [
@@ -389,16 +420,29 @@ pub(super) fn count_blank_visible(
         .tiles()
         .filter(|&(col, row)| {
             let (x, y) = (col as f32 * side, row as f32 * side);
-            SAMPLES.iter().any(|&(fx, fy)| {
-                let (px, py) = (x + fx * side, y + fy * side);
-                let shown = px >= screen.x
-                    && px < screen.x + screen.w
-                    && py >= screen.y
-                    && py < screen.y + screen.h;
-                shown && !covered(px, py)
-            })
+            let mut on_screen = SAMPLES
+                .iter()
+                .map(|&(fx, fy)| (x + fx * side, y + fy * side))
+                .filter(|&(px, py)| {
+                    px >= screen.x
+                        && px < screen.x + screen.w
+                        && py >= screen.y
+                        && py < screen.y + screen.h
+                })
+                .peekable();
+            if on_screen.peek().is_some() {
+                return on_screen.any(|(px, py)| !covered(px, py));
+            }
+            let (left, top) = (x.max(screen.x), y.max(screen.y));
+            let w = (x + side).min(screen.x + screen.w) - left;
+            let h = (y + side).min(screen.y + screen.h) - top;
+            w > 0.0
+                && h > 0.0
+                && SAMPLES
+                    .iter()
+                    .all(|&(fx, fy)| !covered(left + fx * w, top + fy * h))
         })
-        .count() as u32
+        .collect()
 }
 
 /// The WORLD rect the surface shows under `vp`: the inverse of the blit's
@@ -493,7 +537,7 @@ mod culling_tests {
 
     use super::{
         bake_space_viewport, clamped_bake_scale, retile_due_in_motion, retile_needed,
-        viewport_center_tile, visible_interest_rects, Viewport,
+        viewport_center_tile, visible_interest_rects, zoom_interest_rect, Viewport,
     };
 
     /// A dirty scene at 8000% schedules only the window it is seen through.
@@ -555,7 +599,8 @@ mod culling_tests {
         assert_eq!(stale, vec![(5, 5), (10, 10)]);
     }
     use crate::tiles::grid::{
-        tile_baked_world_rect, world_to_tiles, Bounds, TileGrid, CANONICAL_INDEX_FACTOR, TILE_SIZE,
+        tile_baked_world_rect, world_to_tiles, Bounds, TileGrid, TileRange, CANONICAL_INDEX_FACTOR,
+        TILE_SIZE,
     };
 
     /// The eager re-tile trigger: a small in-range zoom MUST re-tile (the old 2×
@@ -589,6 +634,38 @@ mod culling_tests {
             surface_w: 1024.0,
             surface_h: 1024.0,
         }
+    }
+
+    #[test]
+    fn a_zoom_needs_only_what_it_brings_into_view() {
+        let view = vp(2.0, -700.0, -900.0);
+        let (visible, interest) = visible_interest_rects(&view);
+        let still = (0.0, 0.0);
+        for zoom_in in [1.0, 1.4, f32::INFINITY] {
+            assert_eq!(zoom_interest_rect(&view, zoom_in, still), visible);
+        }
+        // Half the scale shows half a view more on every side.
+        let grown = zoom_interest_rect(&view, 0.5, still);
+        assert_eq!(
+            grown,
+            TileRange {
+                min_col: visible.min_col - 1,
+                max_col: visible.max_col + 1,
+                min_row: visible.min_row - 1,
+                max_row: visible.max_row + 1,
+            }
+        );
+        assert_eq!(zoom_interest_rect(&view, 0.0, still), interest);
+        // A view that travels needs what lies that way, and only that.
+        let tile = TILE_SIZE / view.factor();
+        assert_eq!(
+            zoom_interest_rect(&view, 1.0, (tile, -9.0 * tile)),
+            TileRange {
+                max_col: visible.max_col + 1,
+                min_row: interest.min_row,
+                ..visible
+            }
+        );
     }
 
     /// The visible range must cover every device pixel of the screen: each of the
@@ -774,7 +851,7 @@ mod culling_tests {
     /// predicate (so the frame loop can run it EVERY frame, including carried
     /// `Partial` settle frames).
     #[test]
-    fn count_blank_visible_counts_uncovered_visible_tiles() {
+    fn blank_visible_finds_uncovered_visible_tiles() {
         // A 3×2 visible range = 6 tiles at factor 1 (512 world units each).
         let visible = crate::tiles::grid::TileRange {
             min_col: 0,
@@ -793,15 +870,15 @@ mod culling_tests {
             h: 1024.0,
         };
         assert_eq!(
-            super::count_blank_visible(&visible, 1.0, &screen, |x, y| cached.contains(&at(x, y))),
+            super::blank_visible(&visible, 1.0, &screen, |x, y| cached.contains(&at(x, y))).len(),
             2
         );
         assert_eq!(
-            super::count_blank_visible(&visible, 1.0, &screen, |_, _| true),
+            super::blank_visible(&visible, 1.0, &screen, |_, _| true).len(),
             0
         );
         assert_eq!(
-            super::count_blank_visible(&visible, 1.0, &screen, |_, _| false),
+            super::blank_visible(&visible, 1.0, &screen, |_, _| false).len(),
             6
         );
         // A tile the screen shows none of is never blank.
@@ -812,7 +889,13 @@ mod culling_tests {
             h: 400.0,
         };
         assert_eq!(
-            super::count_blank_visible(&visible, 1.0, &half, |_, _| false),
+            super::blank_visible(&visible, 1.0, &half, |_, _| false).len(),
+            3
+        );
+        // One it shows a narrow strip of is.
+        let strip = crate::tiles::grid::Bounds { h: 520.0, ..half };
+        assert_eq!(
+            super::blank_visible(&visible, 1.0, &strip, |_, y| y < 512.0).len(),
             3
         );
     }
@@ -838,7 +921,7 @@ mod culling_tests {
             h: 512.0,
         };
         assert_eq!(
-            super::count_blank_visible(&visible, 2.0, &screen, old_cover),
+            super::blank_visible(&visible, 2.0, &screen, old_cover).len(),
             2
         );
     }

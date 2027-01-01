@@ -207,7 +207,8 @@ pub struct FrameMetrics {
     /// µs composing cached tiles onto the screen (`blit_visible`, incl. the
     /// canvas-background pass). Nonzero every frame (the screen is always recomposed).
     pub blit_visible_us: u32,
-    /// µs in the screen-space chrome pass (`blit_chrome`). ~0 with empty chrome.
+    /// µs painting the overlay onto the screen, or handing it to a target that
+    /// paints it (`render/overlay`).
     pub blit_chrome_us: u32,
     /// µs in the GPU `flush_and_submit` (command-buffer submit). The cost of the
     /// frame's drawing actually reaching the GPU.

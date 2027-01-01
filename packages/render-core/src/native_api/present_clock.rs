@@ -213,6 +213,16 @@ impl PresentClock {
         }
     }
 
+    /// The first refresh at or after `at` when refreshes are `interval` apart,
+    /// or `None` when nothing was shown for so long that the phase is lost.
+    #[cfg(any(test, all(feature = "metal", target_os = "macos")))]
+    pub(crate) fn refresh_from(&self, at: f64, interval: f64) -> Option<f64> {
+        let last = *self.shown.back()?;
+        (-MAX_GAP_MS..=STALE_MS)
+            .contains(&(at - last))
+            .then(|| last + ((at - last) / interval).ceil() * interval)
+    }
+
     /// Camera projections share this display, but own no scene prediction.
     pub(crate) fn observe_display(&mut self, presented: f64) -> bool {
         if !presented.is_finite()

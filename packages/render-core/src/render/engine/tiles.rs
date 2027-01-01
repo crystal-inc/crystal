@@ -48,7 +48,7 @@ pub(super) fn restore_edges(state: &mut RenderState, visible: TileRange, bake_fa
 /// Rebuild the tile grid from the current pool + viewport scale/dpr: drop ids
 /// the pool no longer knows about (dirtying their vacated tiles), then re-derive
 /// every root subtree. Used for BULK resets; a zoom-settle is a `bake_scale` bump
-/// (`start_settle_retile`), not a rebuild, and the incremental delta path touches
+/// (`start_retile`), not a rebuild, and the incremental delta path touches
 /// only the affected subtrees.
 pub(super) fn reindex_grid(state: &mut RenderState) {
     let live: std::collections::HashSet<u32> = state.pool.ids().collect();
@@ -144,7 +144,8 @@ impl RenderState {
     }
 }
 
-/// On zoom-settle, advance the bake anchor to the new live scale. The tile→shape
+/// Move the bake anchor to `scale`: the live one once a zoom settles, or the one
+/// it is about to reach. The tile→shape
 /// index is SCALE-INVARIANT (canonical, `ids_in_world`), so a zoom needs NO grid
 /// rebuild: the index is already correct at the new scale. This bumps `bake_scale`
 /// so the visible BAKE tiles get fresh coords → uncached → the schedule re-bakes
@@ -153,7 +154,7 @@ impl RenderState {
 /// bake in (Chrome-cc model), so the screen never goes blank during the settle.
 /// (This replaced the old O(scene) timesliced grid reindex, the 300–566 ms zoom
 /// stall, with a scalar bump + a fresh schedule.)
-pub(super) fn start_settle_retile(state: &mut RenderState) {
+pub(super) fn start_retile(state: &mut RenderState, scale: f32) {
     #[cfg(debug_assertions)]
     let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
         crate::diagnostics::functions::Function::TileRetile,
@@ -167,8 +168,9 @@ pub(super) fn start_settle_retile(state: &mut RenderState) {
     // stay: a settle can follow the previous one before it finished re-baking, and
     // those generations are still what covers the rest of the screen.
     // `blit_visible` draws them UNDER the fresh tiles; the per-frame coverage-drain
-    // drops each tile once something newer covers it.
-    let vp = state.content_viewport(); // already the NEW live scale (the settle just fired)
+    // drops each tile once something newer covers it. Until an edit, a coarser
+    // tile painted ahead of a zoom-out only fills gaps in sharper coverage.
+    let vp = state.content_viewport(); // the live scale, even when painting ahead
     let outgoing_factor = state.bake_scale * state.viewport.dpr;
     let outgoing: Vec<Tile> = state
         .bake_factors
@@ -194,14 +196,14 @@ pub(super) fn start_settle_retile(state: &mut RenderState) {
 
     // B3: clamp to the giant-tile floor so an extreme zoom-out bakes bounded-coverage
     // tiles (the blit stretches them down) instead of scene-spanning monsters.
-    state.bake_scale = clamped_bake_scale(state.viewport.scale, state.viewport.dpr);
+    state.bake_scale = clamped_bake_scale(scale, state.viewport.dpr);
+    state.painted_ahead = scale < state.viewport.scale;
     state.baked_step = state.zoom_step;
     #[cfg(desktop_zoom_preview)]
     super::zoom_preview::restore(state);
     // Held reveal pixels belong to the outgoing band; the settle shows the
     // new one as it bakes.
     state.reveal_hold.release();
-    state.pending = None; // the carried schedule was built in the OLD bake space
 }
 
 /// Re-derive tile ranges for `root` and every descendant, at the stable BAKE

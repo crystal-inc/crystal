@@ -14,7 +14,8 @@ use objc2::runtime::ProtocolObject;
 #[cfg(target_os = "macos")]
 use objc2_metal::{MTLDevice, MTLResource};
 use skia_safe::{
-    ClipOp, Color, Contains, FilterMode, Image, Paint, QuickReject, Rect, SamplingOptions, Surface,
+    Canvas, ClipOp, Color, Contains, FilterMode, Image, Paint, QuickReject, Rect, SamplingOptions,
+    Surface,
 };
 use std::cmp::Reverse;
 use std::collections::HashMap;
@@ -57,19 +58,26 @@ fn preview_budget(tile_pool_bytes: usize) -> usize {
     (tile_pool_bytes / 4).min(MAX_TILES * TILE_BYTES)
 }
 
-/// The preview is charged to the tile pool, so it never takes the room the
-/// live tiles of the current interest range need.
+/// What is left for retained tiles or for one more picture. The preview is
+/// charged to the tile pool. New pictures leave room for the current interest
+/// range, which can grow while a picture is still in use.
 fn preview_quota(state: &mut RenderState, interest: TileRange) -> usize {
     let pool = state.budget.tile_pool_bytes();
+    let pictures = state.zoom_overview_leases.live_bytes() + state.zoom_rim_bytes();
     preview_budget(pool)
         .min(pool.saturating_sub(interest.tiles().count() * TILE_BYTES))
-        .saturating_sub(state.zoom_overview_leases.live_bytes())
+        .saturating_sub(pictures)
 }
 
 #[derive(Default)]
 pub(super) struct OverviewLeases(Vec<(Weak<ZoomOverview>, usize)>);
 
 impl OverviewLeases {
+    #[cfg(target_os = "macos")]
+    fn push(&mut self, picture: &Arc<ZoomOverview>, bytes: usize) {
+        self.0.push((Arc::downgrade(picture), bytes));
+    }
+
     fn live_bytes(&mut self) -> usize {
         self.0.retain(|(lease, _)| lease.strong_count() > 0);
         self.0.iter().map(|(_, bytes)| bytes).sum()
@@ -82,7 +90,11 @@ type Priority = (Reverse<u32>, u64, Tile);
 
 mod overview;
 mod restore;
+#[cfg(target_os = "macos")]
+mod rim;
 pub(super) use restore::restore;
+#[cfg(target_os = "macos")]
+pub(super) use rim::ZoomRim;
 
 struct ExactBake {
     dpr: f32,
@@ -122,6 +134,11 @@ pub(super) struct ZoomPreview {
 }
 
 impl ZoomPreview {
+    /// Whether the view has gaps for these pictures.
+    pub(super) fn fills_view(&self) -> bool {
+        self.draw
+    }
+
     fn held_bytes(&self) -> usize {
         self.tiles.iter().filter(|t| t.surface.is_some()).count() * TILE_BYTES
     }
@@ -323,12 +340,22 @@ impl RenderState {
         self.zoom_preview.held_bytes()
             + self.zoom_overview_leases.live_bytes()
             + self.zoom_preview.pending.as_ref().map_or(0, |p| p.bytes)
+            + self.zoom_rim_bytes()
     }
 
     pub(crate) fn idle_zoom_overview_pose(&self) -> Option<CameraPose> {
-        self.zoom_preview
-            .idle_capture
-            .then(|| CameraPose::from_viewport(self.viewport))
+        #[cfg(target_os = "macos")]
+        let owed = self.zoom_preview.idle_capture || self.zoom_rim_owed();
+        #[cfg(not(target_os = "macos"))]
+        let owed = self.zoom_preview.idle_capture;
+        owed.then(|| CameraPose::from_viewport(self.viewport))
+    }
+
+    fn zoom_rim_bytes(&self) -> usize {
+        #[cfg(target_os = "macos")]
+        return self.zoom_rim.bytes();
+        #[cfg(not(target_os = "macos"))]
+        0
     }
 
     #[cfg(target_os = "macos")]
@@ -342,12 +369,16 @@ impl RenderState {
 
 /// Cut out every newer source, including known-empty cells. The underlying
 /// page and translucent paint are consequently composed exactly once.
-pub(super) fn draw(state: &mut RenderState, vp: &Viewport, sampling: SamplingOptions) {
+pub(super) fn draw(
+    state: &mut RenderState,
+    canvas: &Canvas,
+    vp: &Viewport,
+    sampling: SamplingOptions,
+) {
     let preview = &mut state.zoom_preview;
-    if !preview.draw {
+    if preview.tiles.is_empty() && preview.wide.is_none() {
         return;
     }
-    let canvas = state.screen.canvas();
     canvas.save();
     for (&tile, &factor) in &state.bake_factors {
         if state.textures.contains(tile) && tile_on_screen(tile, factor, vp) {
@@ -403,6 +434,14 @@ mod tests {
     use super::*;
     use skia_safe::{Color, FilterMode};
 
+    fn draw_in_view(state: &mut RenderState, vp: &Viewport) {
+        if state.zoom_preview.fills_view() {
+            let mut screen = state.screen.clone();
+            let sampling = SamplingOptions::from(FilterMode::Linear);
+            draw(state, screen.canvas(), vp, sampling);
+        }
+    }
+
     fn single(tile: Tile) -> TileRange {
         TileRange {
             min_col: tile.0,
@@ -431,7 +470,11 @@ mod tests {
 
     #[test]
     fn returning_to_the_same_bake_moves_the_surface_and_preserves_its_stamp() {
-        use super::super::{resource_needs::prepare_resource_needs, tiles::start_settle_retile};
+        use super::super::{resource_needs::prepare_resource_needs, tiles::start_retile};
+        fn at_live_scale(state: &mut RenderState) {
+            let scale = state.viewport.scale;
+            start_retile(state, scale);
+        }
         let vp = Viewport {
             surface_w: 32.,
             surface_h: 32.,
@@ -448,7 +491,7 @@ mod tests {
         state.tile_content_versions.insert(tile, 17);
         prepare(&mut state, true, area, area);
         state.viewport.scale = 4.;
-        start_settle_retile(&mut state);
+        at_live_scale(&mut state);
         assert!(!state.textures.contains(tile));
         assert_eq!(state.zoom_preview.held_bytes(), TILE_BYTES);
         assert!(state.retained_prev.covers_point(1., 1.));
@@ -456,7 +499,7 @@ mod tests {
         // Same product, wrong pixel density. The preview must remain usable.
         state.viewport.dpr = 2.;
         state.viewport.scale = 0.5;
-        start_settle_retile(&mut state);
+        at_live_scale(&mut state);
         assert!(!state.textures.contains(tile));
         state.viewport = vp;
         state.bake_scale = 1.;
@@ -472,7 +515,7 @@ mod tests {
         state.bake_scale = 4.;
         install_tile(&mut state, tile, 4., Some(Color::BLUE));
         state.fast_baked_tiles.insert(tile);
-        start_settle_retile(&mut state);
+        at_live_scale(&mut state);
         assert_eq!(
             state.textures.get_mut(tile).unwrap().generation_id(),
             generation
@@ -603,7 +646,7 @@ mod tests {
             super::super::tile_space::visible_interest_rects(&state.bake_viewport());
         prepare(&mut state, false, visible, interest);
         state.screen.canvas().clear(Color::WHITE);
-        draw(&mut state, &vp, SamplingOptions::from(FilterMode::Linear));
+        draw_in_view(&mut state, &vp);
         let rgba = state.read_screen_rgba_for_test();
         let at = |x: usize| &rgba[(2 * 160 + x) * 4..(2 * 160 + x) * 4 + 4];
         assert_eq!(
@@ -618,7 +661,7 @@ mod tests {
     }
 
     #[test]
-    fn a_four_pixel_strip_draws_even_when_the_coverage_samples_miss_it() {
+    fn a_four_pixel_strip_counts_as_blank_and_is_drawn() {
         let vp = Viewport {
             surface_w: 516.,
             surface_h: 512.,
@@ -637,16 +680,16 @@ mod tests {
         prepare(&mut state, true, visible, interest);
         retire_tile(&mut state, (1, 0), 1.);
         install_tile(&mut state, (0, 0), 1., None);
-        let sampled = super::super::tile_space::count_blank_visible(
+        let blank = super::super::tile_space::blank_visible(
             &visible,
             1.,
             &super::super::tile_space::screen_world_rect(&vp),
             |x, _| x < 512.,
         );
-        assert_eq!(sampled, 0);
+        assert_eq!(blank, [(1, 0)].into());
         prepare(&mut state, false, visible, interest);
         state.screen.canvas().clear(Color::WHITE);
-        draw(&mut state, &vp, SamplingOptions::from(FilterMode::Linear));
+        draw_in_view(&mut state, &vp);
         let rgba = state.read_screen_rgba_for_test();
         assert_eq!(&rgba[511 * 4..512 * 4], &[255; 4]);
         assert_eq!(&rgba[514 * 4..515 * 4], &[127, 127, 255, 255]);
@@ -1238,7 +1281,7 @@ mod tests {
         prepare(&mut state, false, single((0, 0)), single((0, 0)));
         let samples = |state: &mut RenderState| {
             state.screen.canvas().clear(Color::WHITE);
-            draw(state, &vp, SamplingOptions::from(FilterMode::Linear));
+            draw_in_view(state, &vp);
             let rgba = state.read_screen_rgba_for_test();
             [32, 96].map(|x| <[u8; 4]>::try_from(&rgba[x * 4..x * 4 + 4]).unwrap())
         };

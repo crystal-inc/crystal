@@ -27,7 +27,7 @@ fn renderer(dpr: f32) -> RenderState {
     let w = (192.0 * dpr) as i32;
     let h = (144.0 * dpr) as i32;
     let screen = super::super::alloc_render_target(&mut ctx, w, h).unwrap();
-    RenderState::new(
+    let mut state = RenderState::new(
         ctx,
         screen,
         crate::render::Viewport {
@@ -38,12 +38,14 @@ fn renderer(dpr: f32) -> RenderState {
             surface_w: w as f32,
             surface_h: h as f32,
         },
-    )
+    );
+    crate::testing::configure_test_background(&mut state);
+    state
 }
 
 fn pixels(state: &mut RenderState) -> Vec<u8> {
     state.screen.canvas().clear(Color::WHITE);
-    blit_chrome(state);
+    blit_overlay(state);
     state.ctx.flush_submit_and_sync_cpu().expect("Skia flush");
     let info = ImageInfo::new(
         (state.screen.width(), state.screen.height()),
@@ -58,12 +60,41 @@ fn pixels(state: &mut RenderState) -> Vec<u8> {
 }
 
 #[test]
+fn a_replaced_screen_does_not_get_the_overlay_of_the_old_one() {
+    for resized in [false, true] {
+        let mut state = renderer(1.);
+        state.chrome.selection = vec![member(10., true)];
+        state.chrome.component_selection_color = 0x9747FFFF;
+        state.leave_overlay_out(true, 0);
+        state.render(100., &crate::render::test_fixtures::FakeClock::new(0.));
+        let (width, height) = if resized {
+            (250, 170)
+        } else {
+            state.screen_size()
+        };
+        let mut screen = super::super::alloc_render_target(&mut state.ctx, width, height).unwrap();
+        screen.canvas().clear(Color::WHITE);
+        if resized {
+            assert!(state.resize_screen(width as f32, height as f32, |_| Some(screen)));
+        } else {
+            state.swap_screen(screen);
+        }
+        let read = state.sample_pixels(0, 0, width, height);
+        assert_eq!(read.len(), (width * height * 4) as usize);
+        assert!(
+            read.iter().all(|&channel| channel == 255),
+            "resized: {resized}"
+        );
+    }
+}
+
+#[test]
 fn coincident_translucent_contours_preserve_coverage_during_fractional_pan() {
     for dpr in [1.0, 2.0] {
         let mut state = renderer(dpr);
         for phase in 0..8 {
             state.viewport.tx = phase as f32 * 0.137 / dpr;
-            state.chrome = ChromeState {
+            *state.chrome = ChromeState {
                 selection: vec![member(10.0, true)],
                 component_selection_color: 0x9747FF80,
                 ..Default::default()
@@ -110,7 +141,7 @@ fn shared_composition_preserves_component_overlap_hover_and_handles() {
             is_drop_target: false,
             handle_mask: 255,
         };
-        state.chrome = ChromeState {
+        *state.chrome = ChromeState {
             selection: vec![member(10.0, false), member(30.0, true), frame],
             selection_color: 0x0000FFFF,
             component_selection_color: 0x9747FFFF,
@@ -137,7 +168,7 @@ fn shared_composition_preserves_component_overlap_hover_and_handles() {
 #[test]
 fn coverage_lifetime_follows_renderer_and_budget_not_swapchain_surface() {
     let mut state = renderer(2.0);
-    state.chrome = ChromeState {
+    *state.chrome = ChromeState {
         selection: vec![member(10.0, true)],
         component_selection_color: 0x9747FFFF,
         ..Default::default()
@@ -198,13 +229,33 @@ fn coverage_lifetime_follows_renderer_and_budget_not_swapchain_surface() {
 #[test]
 fn abandoned_context_releases_coverage_without_panicking() {
     let mut state = renderer(2.0);
-    state.chrome = ChromeState {
+    *state.chrome = ChromeState {
         selection: vec![member(10.0, true)],
         ..Default::default()
     };
     pixels(&mut state);
     assert!(state.coverage.has_surface());
     state.ctx.abandon();
-    blit_chrome(&mut state);
+    blit_overlay(&mut state);
     assert!(!state.coverage.has_surface());
+}
+
+#[test]
+fn retiring_a_scene_releases_overlay_images_and_preserves_screen_reads() {
+    let mut state = renderer(1.);
+    *state.chrome = ChromeState {
+        selection: vec![member(10., true)],
+        component_selection_color: 0x9747FF80,
+        ..Default::default()
+    };
+    state.screen.canvas().clear(Color::WHITE);
+    hand_out_overlay(&mut state);
+    let mut atlas = skia_safe::surfaces::raster_n32_premul((4, 4)).unwrap();
+    state.overlay_images.insert(77, (1, atlas.image_snapshot()));
+    assert!(state.retire_closed_scene());
+    assert!(state.overlay_images.is_empty());
+    assert!(state.overlay_left_out.is_none());
+    for _ in 0..2 {
+        assert_eq!(state.sample_pixels(20, 10, 1, 1), [203, 163, 255, 255]);
+    }
 }

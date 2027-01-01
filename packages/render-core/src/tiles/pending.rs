@@ -1,4 +1,4 @@
-// Tile scheduling: spiral ordering + 4 priority classes.
+// Tile scheduling: spiral ordering + priority classes.
 //
 // The renderer paints dirty tiles in an order that puts the most important
 // region in front of the user first: tiles nearest the viewport center, the
@@ -17,16 +17,24 @@
 //   distance equals `r`. This is stable and deterministic; callers depend on it.
 //
 // PRIORITY CLASSES (highest precedence first):
-//   VisibleCached → VisibleUncached → InterestCached → InterestUncached.
+//   VisibleEdited → VisibleBlank → VisibleCached → VisibleUncached →
+//   InterestCached → InterestUncached.
 //   A dirty tile outside `visible ∪ interest` is NOT scheduled.
 
 use crate::tiles::grid::{Tile, TileRange};
 
-/// The four scheduling priority classes, in precedence order (highest first).
+/// The scheduling priority classes, in precedence order (highest first).
 /// `Ord` is derived so the enum's declaration order IS the precedence: lower
 /// discriminant = higher priority = scheduled earlier.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum TilePriority {
+    /// Inside the visible rect, where the screen still shows what was there before
+    /// an edit.
+    VisibleEdited,
+    /// Inside the visible rect, where nothing painted earlier covers for it.
+    /// During a zoom-out that is the rim: the tiles of the last scale still fill
+    /// the middle, and sharply.
+    VisibleBlank,
     /// Inside the visible rect AND already cached: repaint these first.
     VisibleCached,
     /// Inside the visible rect, not yet cached.
@@ -41,17 +49,20 @@ pub enum TilePriority {
 struct ScheduledTile {
     tile: Tile,
     priority: TilePriority,
+    edited: bool,
+    cached: bool,
 }
 
 /// One rectangular unit of raster work. A batch is either one tile or a full,
-/// aligned 2×2 block whose members have the same scheduling priority. Keeping
+/// aligned 2×2 block of compatible priorities. Keeping
 /// the rectangle complete lets the renderer share one paint/effect pass without
-/// pulling lower-priority or already-clean tiles into the work.
+/// pulling incompatible or already-clean tiles into the work.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TileBatch {
     origin: Tile,
     width: u8,
     height: u8,
+    edited: bool,
 }
 
 impl TileBatch {
@@ -69,6 +80,12 @@ impl TileBatch {
 
     pub fn is_empty(&self) -> bool {
         self.width == 0 || self.height == 0
+    }
+
+    /// Whether an edit changed one of its tiles.
+    #[cfg(test)]
+    pub(crate) fn is_edited(&self) -> bool {
+        self.edited
     }
 
     pub fn tiles(&self) -> impl Iterator<Item = Tile> + '_ {
@@ -151,7 +168,53 @@ pub fn spiral_from(center: Tile) -> TileSpiral {
     }
 }
 
-/// Classify a tile into one of the four priority classes, or `None` if it is
+/// Scheduling and eviction must agree on which tiles fit. A visible corner
+/// can be farther from the centre than a tile beyond the top of a wide view.
+#[derive(Clone, Copy)]
+pub(crate) struct TileWindow {
+    pub visible: TileRange,
+    pub ahead: TileRange,
+    pub interest: TileRange,
+    pub center: Tile,
+}
+
+impl TileWindow {
+    pub(crate) fn rank(self, tile: Tile) -> impl Ord {
+        (
+            !self.visible.contains(tile),
+            !self.ahead.contains(tile),
+            !self.interest.contains(tile),
+            chebyshev(tile, self.center),
+            tile,
+        )
+    }
+
+    /// Count clean tiles too, so another frame asks for the same neighbourhood.
+    pub(crate) fn admits(self, capacity: usize) -> impl Fn(Tile) -> bool {
+        let cutoff = if self.interest.tiles().nth(capacity).is_some() {
+            let spare = capacity.saturating_sub(self.visible.tiles().count());
+            let mut ring: Vec<_> = self
+                .interest
+                .tiles()
+                .filter(|&t| !self.visible.contains(t))
+                .map(|t| self.rank(t))
+                .collect();
+            ring.sort_unstable();
+            ring.into_iter().nth(spare)
+        } else {
+            None
+        };
+        move |tile| {
+            self.visible.contains(tile)
+                || (self.interest.contains(tile)
+                    && cutoff
+                        .as_ref()
+                        .is_none_or(|first_out| self.rank(tile) < *first_out))
+        }
+    }
+}
+
+/// Classify a tile into one of the priority classes, or `None` if it is
 /// outside `visible ∪ interest` (and therefore must not be scheduled).
 ///
 /// "Visible" = inside `visible`. "Interest-only" = inside `interest` but not
@@ -162,10 +225,16 @@ fn classify(
     tile: Tile,
     visible: &TileRange,
     interest: &TileRange,
+    is_edited: bool,
+    is_blank: &impl Fn(Tile) -> bool,
     is_cached: &impl Fn(Tile) -> bool,
 ) -> Option<TilePriority> {
     if visible.contains(tile) {
-        Some(if is_cached(tile) {
+        Some(if is_blank(tile) {
+            TilePriority::VisibleBlank
+        } else if is_edited {
+            TilePriority::VisibleEdited
+        } else if is_cached(tile) {
             TilePriority::VisibleCached
         } else {
             TilePriority::VisibleUncached
@@ -187,6 +256,7 @@ fn classify(
 /// `visible ∪ interest`, and sorts the rest by `(priority class, Chebyshev
 /// distance from center, stable within-ring tiebreak)`. The result is fully
 /// deterministic: no `HashSet` iteration order leaks into the output.
+#[derive(Default)]
 pub struct PendingTiles {
     /// Tiles in scheduled order; `next()` pops from the front.
     ordered: std::collections::VecDeque<ScheduledTile>,
@@ -199,6 +269,8 @@ impl PendingTiles {
     /// * `visible`: the viewport's visible tile rect.
     /// * `interest`: the interest tile rect (the ring just outside visible;
     ///   expected to contain `visible`).
+    /// * `is_edited` (predicate): did an edit change what this tile shows?
+    /// * `is_blank` (predicate): does nothing painted cover this visible tile?
     /// * `is_cached` (predicate): is this tile already cached?
     /// * `center`: the viewport center tile (drives the spiral ordering).
     ///
@@ -207,6 +279,8 @@ impl PendingTiles {
         dirty: impl IntoIterator<Item = Tile>,
         visible: TileRange,
         interest: TileRange,
+        is_edited: impl Fn(Tile) -> bool,
+        is_blank: impl Fn(Tile) -> bool,
         is_cached: impl Fn(Tile) -> bool,
         center: Tile,
     ) -> Self {
@@ -215,7 +289,7 @@ impl PendingTiles {
         // knowing the max distance; instead we sort by (class, distance) and
         // break ties with the ring's row-major key, which matches the spiral's
         // documented within-ring traversal (row-major over the shell).
-        let mut scheduled: Vec<(TilePriority, i32, (i32, i32), Tile)> = Vec::new();
+        let mut scheduled: Vec<(i32, (i32, i32), ScheduledTile)> = Vec::new();
 
         // Dedup defensively so a tile listed twice in `dirty` is scheduled once.
         let mut seen = std::collections::HashSet::new();
@@ -224,33 +298,41 @@ impl PendingTiles {
             if !seen.insert(tile) {
                 continue;
             }
-            let Some(class) = classify(tile, &visible, &interest, &is_cached) else {
+            let edited = is_edited(tile);
+            let Some(priority) = classify(tile, &visible, &interest, edited, &is_blank, &is_cached)
+            else {
                 continue; // outside visible ∪ interest: skip entirely.
             };
             let dist = chebyshev(tile, center);
             // Within-ring tiebreak = row-major offset key (drow, dcol), matching
             // the spiral's documented traversal order.
             let tiebreak = (tile.1 - center.1, tile.0 - center.0);
-            scheduled.push((class, dist, tiebreak, tile));
+            let entry = ScheduledTile {
+                tile,
+                priority,
+                edited,
+                cached: is_cached(tile),
+            };
+            scheduled.push((dist, tiebreak, entry));
         }
 
         // Sort by class (precedence), then distance (nearest first), then the
         // stable within-ring key. `TilePriority`'s derived `Ord` makes the
         // declaration order the precedence.
-        scheduled.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+        scheduled.sort_by_key(|(dist, tiebreak, entry)| (entry.priority, *dist, *tiebreak));
 
         PendingTiles {
-            ordered: scheduled
-                .into_iter()
-                .map(|(priority, _, _, tile)| ScheduledTile { tile, priority })
-                .collect(),
+            ordered: scheduled.into_iter().map(|(_, _, entry)| entry).collect(),
         }
     }
 
     /// Pop the next raster unit. A complete aligned 2×2 block is coalesced only
-    /// when all four tiles are pending in the same priority class; otherwise the
-    /// head tile remains a one-tile batch. This is one deterministic algorithm
-    /// for every scene size and never manufactures work for a clean tile.
+    /// when all four tiles are pending and their priorities allow it; otherwise the
+    /// head tile remains a one-tile batch. A blank tile takes the rest of its block along
+    /// if that is visible too, an edited one if it is also as far (all cached, or none):
+    /// painted alone, it would leave the others to be painted one by one, and the view
+    /// would be sharp later. This is one deterministic
+    /// algorithm for every scene size and never manufactures work for a clean tile.
     pub fn next_batch(&mut self) -> Option<TileBatch> {
         let anchor = self.ordered.pop_front()?;
         let origin = (
@@ -263,6 +345,17 @@ impl PendingTiles {
             (origin.0 + 1, origin.1),
             (origin.0 + 1, origin.1 + 1),
         ];
+        let joins = |entry: &ScheduledTile| match anchor.priority {
+            // The first paint of a tile can take several frames, which a repaint of what
+            // is on screen does not wait for: the next edit would start it again.
+            TilePriority::VisibleEdited => {
+                entry.priority <= TilePriority::VisibleUncached && entry.cached == anchor.cached
+            }
+            TilePriority::VisibleBlank => (TilePriority::VisibleBlank
+                ..=TilePriority::VisibleUncached)
+                .contains(&entry.priority),
+            class => entry.priority == class,
+        };
         let mut remove = Vec::with_capacity(3);
         for tile in required {
             if tile == anchor.tile {
@@ -271,24 +364,27 @@ impl PendingTiles {
             let Some(index) = self
                 .ordered
                 .iter()
-                .position(|entry| entry.tile == tile && entry.priority == anchor.priority)
+                .position(|entry| entry.tile == tile && joins(entry))
             else {
                 return Some(TileBatch {
                     origin: anchor.tile,
                     width: 1,
                     height: 1,
+                    edited: anchor.edited,
                 });
             };
             remove.push(index);
         }
         remove.sort_unstable_by(|a, b| b.cmp(a));
+        let mut edited = anchor.edited;
         for index in remove {
-            self.ordered.remove(index);
+            edited |= self.ordered.remove(index).is_some_and(|entry| entry.edited);
         }
         Some(TileBatch {
             origin,
             width: 2,
             height: 2,
+            edited,
         })
     }
 
@@ -296,14 +392,34 @@ impl PendingTiles {
         PendingTileBatches { pending: self }
     }
 
+    /// Take back a batch that was not painted to its end. The next frame orders what is
+    /// left here anew, so where in the line it stands does not matter.
+    pub(crate) fn give_back(&mut self, batch: TileBatch) {
+        let entry = |tile| ScheduledTile {
+            tile,
+            priority: TilePriority::VisibleCached,
+            edited: batch.edited,
+            cached: true,
+        };
+        self.ordered.extend(batch.tiles().map(entry));
+    }
+
     /// All visible priorities precede prefetch, including after a batch pop.
     pub(crate) fn has_visible_work(&self) -> bool {
-        self.ordered.front().is_some_and(|entry| {
-            matches!(
-                entry.priority,
-                TilePriority::VisibleCached | TilePriority::VisibleUncached
-            )
-        })
+        self.ordered
+            .front()
+            .is_some_and(|entry| entry.priority < TilePriority::InterestCached)
+    }
+
+    pub(crate) fn tiles(&self) -> impl Iterator<Item = Tile> + '_ {
+        self.ordered.iter().map(|entry| entry.tile)
+    }
+
+    /// The remaining tiles that an edit changed.
+    pub(crate) fn edited(&self) -> impl Iterator<Item = Tile> + '_ {
+        self.ordered
+            .iter()
+            .filter_map(|entry| entry.edited.then_some(entry.tile))
     }
 
     /// Remaining scheduled tiles.
@@ -406,6 +522,8 @@ mod tests {
             [(0, 0), (1, 0), (0, 1), (1, 1)],
             rect(0, 0, 1, 1),
             rect(0, 0, 1, 1),
+            |_| false,
+            |_| false,
             |_| true,
             (0, 0),
         );
@@ -426,6 +544,8 @@ mod tests {
             [(0, 0), (1, 0), (0, 1), (1, 1)],
             rect(0, 0, 1, 1),
             rect(0, 0, 1, 1),
+            |_| false,
+            |_| false,
             |tile| tile != (1, 1),
             (0, 0),
         );
@@ -438,6 +558,8 @@ mod tests {
             [(0, 0), (1, 0), (0, 1)],
             rect(0, 0, 1, 1),
             rect(0, 0, 1, 1),
+            |_| false,
+            |_| false,
             |_| true,
             (0, 0),
         );
@@ -498,7 +620,15 @@ mod tests {
             vis_cached,
         ];
 
-        let mut pending = PendingTiles::new(dirty, visible, interest, cached, center);
+        let mut pending = PendingTiles::new(
+            dirty,
+            visible,
+            interest,
+            |_| false,
+            |_| false,
+            cached,
+            center,
+        );
 
         assert_eq!(pending.next(), Some(vis_cached), "VisibleCached first");
         assert_eq!(pending.next(), Some(vis_uncached), "VisibleUncached second");
@@ -522,7 +652,15 @@ mod tests {
         let inside = (1, 1); // a control tile that DOES get scheduled
 
         let dirty = vec![far, inside];
-        let mut pending = PendingTiles::new(dirty, visible, interest, |_| false, center);
+        let mut pending = PendingTiles::new(
+            dirty,
+            visible,
+            interest,
+            |_| false,
+            |_| false,
+            |_| false,
+            center,
+        );
 
         // Only the inside tile is yielded; `far` never appears.
         assert_eq!(pending.next(), Some(inside));
@@ -531,6 +669,83 @@ mod tests {
             None,
             "out-of-bounds tile must never be yielded"
         );
+    }
+
+    /// A zoom-out leaves the middle to the sharp tiles of the last scale, and the
+    /// rim to nobody.
+    #[test]
+    fn what_nothing_covers_comes_before_the_middle() {
+        let view = rect(0, 0, 4, 2);
+        let rim = |tile: Tile| tile.0 == 0 || tile.0 == 4;
+        let order: Vec<Tile> =
+            PendingTiles::new(view.tiles(), view, view, |_| false, rim, |_| true, (2, 1)).collect();
+        assert_eq!(order.len(), 15);
+        assert!(order[..6].iter().all(|&tile| rim(tile)), "{order:?}");
+        assert_eq!(order[6], (2, 1));
+    }
+
+    /// An old picture misleads more than an empty place, which the overview fills.
+    #[test]
+    fn what_an_edit_changed_comes_first_and_is_remembered() {
+        let view = rect(0, 0, 4, 2);
+        let interest = rect(0, 0, 5, 2);
+        let edited = |tile: Tile| [(1, 0), (3, 2), (4, 0), (5, 0)].contains(&tile);
+        let rim = |tile: Tile| tile.0 == 0 || tile.0 == 4;
+        let mut pending = PendingTiles::new(
+            interest.tiles(),
+            view,
+            interest,
+            edited,
+            rim,
+            |_| true,
+            (2, 1),
+        );
+        // The edited tile that nothing covers shows nothing old.
+        assert_eq!(
+            [pending.next(), pending.next()],
+            [Some((1, 0)), Some((3, 2))]
+        );
+        assert!(pending.next().is_some_and(rim));
+        assert_eq!(pending.edited().collect::<Vec<_>>(), [(4, 0), (5, 0)]);
+    }
+
+    #[test]
+    fn an_edited_tile_does_not_wait_for_neighbours_that_were_never_painted() {
+        // Their first paint can take several frames, and the next edit starts it again.
+        let block = rect(0, 0, 1, 1);
+        let one = |tile: Tile| tile == (0, 0);
+        let sizes = |cached: fn(Tile) -> bool| {
+            let mut pending =
+                PendingTiles::new(block.tiles(), block, block, one, |_| false, cached, (0, 0));
+            pending.batches().map(|b| b.len()).collect::<Vec<_>>()
+        };
+        assert_eq!(sizes(|tile| tile == (0, 0)), [1, 1, 1, 1]);
+        assert_eq!(sizes(|_| true), [4]);
+        assert_eq!(sizes(|_| false), [4]);
+    }
+
+    #[test]
+    fn a_blank_tile_does_not_split_its_block() {
+        // The rim is one tile wide: its block comes first, and whole.
+        let view = rect(0, 0, 3, 1);
+        let rim = |tile: Tile| tile.0 == 3;
+        let mut pending =
+            PendingTiles::new(view.tiles(), view, view, |_| false, rim, |_| true, (1, 0));
+        let blocks: Vec<_> = pending.batches().map(|b| (b.origin(), b.len())).collect();
+        assert_eq!(blocks, [((2, 0), 4), ((0, 0), 4)]);
+
+        // What is outside the view waits for its turn.
+        let (column, ring) = (rect(0, 0, 0, 1), rect(0, 0, 1, 1));
+        let mut pending = PendingTiles::new(
+            ring.tiles(),
+            column,
+            ring,
+            |_| false,
+            |_| true,
+            |_| true,
+            (0, 0),
+        );
+        assert_eq!(pending.next_batch().map(|b| b.len()), Some(1));
     }
 
     #[test]
@@ -546,7 +761,15 @@ mod tests {
         // Both uncached → both VisibleUncached; order must be near-before-far.
         // Feed far-first to prove ordering isn't input-order.
         let dirty = vec![far, near];
-        let mut pending = PendingTiles::new(dirty, visible, interest, |_| false, center);
+        let mut pending = PendingTiles::new(
+            dirty,
+            visible,
+            interest,
+            |_| false,
+            |_| false,
+            |_| false,
+            center,
+        );
 
         assert_eq!(pending.next(), Some(near), "nearer-to-center comes first");
         assert_eq!(pending.next(), Some(far));
@@ -560,7 +783,15 @@ mod tests {
         let center = (1, 1);
 
         let dirty = vec![(1, 1), (1, 1), (1, 1)];
-        let mut pending = PendingTiles::new(dirty, visible, interest, |_| true, center);
+        let mut pending = PendingTiles::new(
+            dirty,
+            visible,
+            interest,
+            |_| false,
+            |_| false,
+            |_| true,
+            center,
+        );
 
         assert_eq!(pending.next(), Some((1, 1)));
         assert_eq!(
@@ -588,7 +819,15 @@ mod tests {
         ];
 
         let run = || {
-            let p = PendingTiles::new(dirty, visible, interest, |t| (t.0 + t.1) % 2 == 0, center);
+            let p = PendingTiles::new(
+                dirty,
+                visible,
+                interest,
+                |_| false,
+                |_| false,
+                |t| (t.0 + t.1) % 2 == 0,
+                center,
+            );
             let mut out = Vec::new();
             for t in p {
                 out.push(t);

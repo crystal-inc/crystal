@@ -101,6 +101,7 @@ fn only_disposal_of_the_last_bulk_owner_can_retire_a_scene() {
     assert!(scene.due.is_none());
 }
 
+/// When a frame that found no drawable is tried again, whatever messages come until then.
 const DRAWABLE_RETRY_INTERVAL: Duration = Duration::from_millis(16);
 const EXPORT_STEP_BUDGET_MS: f64 = 4.0;
 const MAX_SAFE_FRAME_ID: u64 = 9_007_199_254_740_991;
@@ -306,7 +307,7 @@ enum PresentAttempt {
 struct OwedWork {
     dirty: bool,
     fresh: bool,
-    retry_after_missing_drawable: bool,
+    retry_at: Option<Instant>,
 }
 
 impl OwedWork {
@@ -315,21 +316,21 @@ impl OwedWork {
             PresentAttempt::PrivateRaster => Self {
                 dirty: true,
                 fresh: false,
-                retry_after_missing_drawable: false,
+                retry_at: None,
             },
             // Owed work is the frame's result, not what started it: a settle
             // frame begins with `dirty` false and may still end Partial.
             PresentAttempt::Presented(frame_type) => Self {
                 dirty: frame_type != FrameType::Full,
                 fresh: false,
-                retry_after_missing_drawable: false,
+                retry_at: None,
             },
             // Rendering may have consumed the demand (a settle, a tile slice)
             // that the display has not shown yet.
             PresentAttempt::MissingDrawable | PresentAttempt::SubmitFailed => Self {
                 dirty: true,
                 fresh: self.fresh,
-                retry_after_missing_drawable: true,
+                retry_at: Some(Instant::now() + DRAWABLE_RETRY_INTERVAL),
             },
         }
     }
@@ -811,17 +812,15 @@ pub(crate) fn receive_strategy(
     frame_due: bool,
     pending_export: bool,
     has_background: bool,
-    retry_after_missing_drawable: bool,
+    retry_in: Option<Duration>,
     wake_in: Option<Duration>,
 ) -> ReceiveStrategy {
     if pending_export {
         ReceiveStrategy::Poll
     } else if has_background && frame_due {
-        if retry_after_missing_drawable {
-            ReceiveStrategy::Wait(DRAWABLE_RETRY_INTERVAL)
-        } else {
-            ReceiveStrategy::Poll
-        }
+        retry_in
+            .filter(|wait| !wait.is_zero())
+            .map_or(ReceiveStrategy::Poll, ReceiveStrategy::Wait)
     } else if let Some(wake_in) = wake_in.filter(|_| has_background) {
         ReceiveStrategy::Wait(wake_in)
     } else {
@@ -1233,7 +1232,7 @@ pub(crate) fn run_thread(
     let mut fresh = false;
     let mut resource_active = true;
     let mut window_seen = true;
-    let mut retry_after_missing_drawable = false;
+    let mut retry_at: Option<Instant> = None;
     let mut export_replies = ExportReplies::new();
     let mut surface_reads = SurfaceReads::default();
     let mut presentations = PendingPresentations::default();
@@ -1244,7 +1243,9 @@ pub(crate) fn run_thread(
     if let (Some(pacing), Some(camera)) = (&pacing, target.camera_presentation()) {
         pacing.attach_camera(camera);
         let pacing = Arc::clone(pacing);
-        target.set_camera_admission(Arc::new(move |observer| pacing.observe_camera(observer)));
+        target.set_camera_admission(Arc::new(move |moved, observer| {
+            pacing.observe_camera(moved, observer)
+        }));
     }
     #[cfg(debug_assertions)]
     let mut trace = trace.map(RenderTraceState::new);
@@ -1262,7 +1263,9 @@ pub(crate) fn run_thread(
             // The terminal pose may have no further animation of its own.
             // A window nobody sees drops every drawable, and its return draws anew.
             dirty |= window_seen;
-            retry_after_missing_drawable |= window_seen;
+            if window_seen {
+                retry_at.get_or_insert_with(|| Instant::now() + DRAWABLE_RETRY_INTERVAL);
+            }
         }
         if surface_reads.has_parked() {
             let rest = !resource_active || at_rest(dirty, &state);
@@ -1345,7 +1348,7 @@ pub(crate) fn run_thread(
             admission.ready().is_some(),
             export_replies.has_pending(),
             state.has_background(),
-            retry_after_missing_drawable,
+            retry_at.map(|at| at.saturating_duration_since(Instant::now())),
             wake_in,
         ) {
             ReceiveStrategy::Poll => match rx.try_recv() {
@@ -1433,9 +1436,10 @@ pub(crate) fn run_thread(
                     drop(reply);
                     continue;
                 };
-                let result = with_resource_host_identity(
+                let result = host_resource_budget(
                     state.claim_resource_budget(generation),
                     presentation.snapshot().host_instance,
+                    target.as_ref(),
                 );
                 let _ = reply.send(result);
             }
@@ -1449,9 +1453,10 @@ pub(crate) fn run_thread(
                     drop(reply);
                     continue;
                 };
-                let result = with_resource_host_identity(
+                let result = host_resource_budget(
                     state.apply_resource_budget(generation, revision, cap_bytes),
                     presentation.snapshot().host_instance,
+                    target.as_ref(),
                 );
                 let _ = reply.send(result);
             }
@@ -1460,9 +1465,10 @@ pub(crate) fn run_thread(
                     drop(reply);
                     continue;
                 };
-                let result = with_resource_host_identity(
+                let result = host_resource_budget(
                     state.read_resource_budget(generation),
                     presentation.snapshot().host_instance,
+                    target.as_ref(),
                 );
                 let _ = reply.send(result);
             }
@@ -1481,19 +1487,20 @@ pub(crate) fn run_thread(
                 };
                 if result.is_ok() && !resource_active {
                     target.discard_derived_resources();
-                    retry_after_missing_drawable = false;
+                    retry_at = None;
                     dirty = true;
                 }
-                let _ = reply.send(with_resource_host_identity(
+                let _ = reply.send(host_resource_budget(
                     result,
                     presentation.snapshot().host_instance,
+                    target.as_ref(),
                 ));
             }
             Some(Msg::CancelSceneRetirement) => retirement.replace(0),
             Some(Msg::SetResourceActive { active, retired }) => {
                 retirement.activity(active, retired);
                 resource_active = active;
-                retry_after_missing_drawable = false;
+                retry_at = None;
                 if active {
                     dirty = true;
                     fresh = true;
@@ -1512,7 +1519,7 @@ pub(crate) fn run_thread(
                     presentations.covered_generation = Some(snapshot.scene_generation);
                     presentations.covered_until = Some(deadline);
                     // A pass nobody sees needs no drawable: do not wait for one.
-                    retry_after_missing_drawable &= !presentations.covered(&snapshot);
+                    retry_at = retry_at.filter(|_| !presentations.covered(&snapshot));
                 }
                 // A drawable/command buffer may have been unavailable at the
                 // previous attempt. Re-arm painting; the read is never itself proof.
@@ -1529,7 +1536,7 @@ pub(crate) fn run_thread(
                     // The picture in the window is the one it was left with.
                     dirty = true;
                     fresh = true;
-                    retry_after_missing_drawable = false;
+                    retry_at = None;
                 }
                 window_seen = seen;
             }
@@ -1658,12 +1665,12 @@ pub(crate) fn run_thread(
                     let owed = OwedWork {
                         dirty,
                         fresh,
-                        retry_after_missing_drawable,
+                        retry_at,
                     }
                     .after(attempt);
                     dirty = owed.dirty;
                     fresh = owed.fresh;
-                    retry_after_missing_drawable = owed.retry_after_missing_drawable;
+                    retry_at = owed.retry_at;
                 }
                 if export_replies.has_pending() {
                     state.export_step(EXPORT_STEP_BUDGET_MS, &clock);
@@ -2345,7 +2352,7 @@ mod owed_work_tests {
     const IDLE: OwedWork = OwedWork {
         dirty: false,
         fresh: false,
-        retry_after_missing_drawable: false,
+        retry_at: None,
     };
 
     #[test]
@@ -2426,9 +2433,11 @@ mod owed_work_tests {
         };
         let mut tracker = PresentationTracker::new();
         tracker.advance();
-        let mut pending = PendingPresentations::default();
-        pending.covered_generation = Some(1);
-        pending.covered_until = Some(Instant::now() + Duration::from_secs(5));
+        let mut pending = PendingPresentations {
+            covered_generation: Some(1),
+            covered_until: Some(Instant::now() + Duration::from_secs(5)),
+            ..Default::default()
+        };
         let mut recorder = PresentRecorder::new();
         let mut gpu = GpuRecorder::new();
         let clock = InstantClock::new();
@@ -2456,7 +2465,7 @@ mod owed_work_tests {
                 &tracker,
                 FrameDemand::Continuation,
             ));
-            assert!(owing.dirty && !owing.fresh && !owing.retry_after_missing_drawable);
+            assert!(owing.dirty && !owing.fresh && owing.retry_at.is_none());
             assert_eq!(tracker.snapshot().presented_scene_generation, None);
         }
         assert_eq!(target.acquired, 0, "hidden partials spent display credits");
@@ -2583,7 +2592,7 @@ mod owed_work_tests {
         for (settle, read) in [(Some(100.), None), (None, Some(100.))] {
             let wake = next_wake_in(settle, read, None, 99., 101.);
             assert_eq!(
-                receive_strategy(false, false, true, false, wake),
+                receive_strategy(false, false, true, None, wake),
                 ReceiveStrategy::Wait(Duration::ZERO)
             );
         }
@@ -2659,10 +2668,7 @@ mod owed_work_tests {
             PresentAttempt::SubmitFailed,
         ] {
             let owed = IDLE.after(attempt);
-            assert!(
-                owed.dirty && owed.retry_after_missing_drawable,
-                "{attempt:?}"
-            );
+            assert!(owed.dirty && owed.retry_at.is_some(), "{attempt:?}");
         }
     }
 }
@@ -3326,18 +3332,20 @@ mod trace_tests {
     }
 }
 
-fn with_resource_host_identity(
+fn host_resource_budget(
     result: Result<
         crate::resource_budget::ResourceBudgetSnapshot,
         crate::resource_budget::ResourceBudgetError,
     >,
     host_instance: u64,
+    target: &dyn FrameTarget,
 ) -> Result<
     crate::resource_budget::ResourceBudgetSnapshot,
     crate::resource_budget::ResourceBudgetError,
 > {
     result.map(|mut snapshot| {
         snapshot.host_instance = Some(host_instance);
+        snapshot.context_budgeted_bytes += target.overlay_bytes();
         snapshot
     })
 }

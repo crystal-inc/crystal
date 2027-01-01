@@ -19,6 +19,8 @@ mod presentation;
 mod surface_reads;
 mod thread_priority;
 
+#[cfg(all(feature = "metal", target_os = "macos"))]
+pub(crate) use animation_pacing::{MAX_DISPLAY_DEPTH, STALE_DRAWABLE};
 #[cfg(target_os = "macos")]
 pub use camera_gesture::{CameraMotion, CAMERA_EVENT_CLOCK_MARGIN_MS};
 #[cfg(all(feature = "metal", target_os = "macos"))]
@@ -26,6 +28,8 @@ pub(crate) use camera_presentation::CameraOrder;
 #[cfg(desktop_zoom_preview)]
 pub(crate) use camera_presentation::CameraPose;
 pub use camera_presentation::{CameraActivation, CameraPresentation};
+#[cfg(all(feature = "metal", target_os = "macos"))]
+pub(crate) use present_clock::PresentClock;
 #[cfg(all(feature = "metal", target_os = "macos"))]
 pub(crate) use thread_priority::mark_render_thread as mark_presentation_thread;
 
@@ -41,8 +45,8 @@ pub use frame_commit::{
     FRAME_ERR_VERSION, FRAME_MAGIC,
 };
 pub use frame_target::{
-    offscreen_surface, CameraAdmission, CameraDisplayObserver, CameraFrameAdmission,
-    FramePresentOutcome, FrameTarget, OffscreenTarget,
+    offscreen_surface, CameraAdmission, CameraDisplayObserver, FramePresentOutcome, FrameTarget,
+    OffscreenTarget,
 };
 pub use gpu_metrics::{
     GpuFrameSpan, GpuTimingDrain, NativeGpuMetrics, GPU_TIMING_MEASURED, GPU_TIMING_UNSUPPORTED,
@@ -135,33 +139,40 @@ mod protocol_tests {
             autonomous_frame(clock, |_| Wait, true, RenderDrivePolicy::Autonomous),
             Wait
         );
+        let retry = Some(Duration::from_millis(16));
         assert_eq!(
-            receive_strategy(due.ready().is_some(), false, true, true, None),
+            receive_strategy(due.ready().is_some(), false, true, retry, None),
             ReceiveStrategy::Wait(Duration::from_millis(16))
         );
         assert_eq!(
-            receive_strategy(false, false, true, true, None),
+            receive_strategy(false, false, true, retry, None),
             ReceiveStrategy::Block
         );
     }
 
     #[test]
     fn missing_drawable_keeps_dirty_work_on_a_bounded_retry() {
+        let retry = Some(Duration::from_millis(5));
         assert_eq!(
-            receive_strategy(false, false, false, false, None),
+            receive_strategy(false, false, false, None, None),
             ReceiveStrategy::Block
         );
         assert_eq!(
-            receive_strategy(true, false, false, false, None),
+            receive_strategy(true, false, false, None, None),
             ReceiveStrategy::Block
         );
         assert_eq!(
-            receive_strategy(true, false, true, false, None),
+            receive_strategy(true, false, true, None, None),
             ReceiveStrategy::Poll
         );
         assert_eq!(
-            receive_strategy(true, false, true, true, None),
-            ReceiveStrategy::Wait(Duration::from_millis(16))
+            receive_strategy(true, false, true, retry, None),
+            ReceiveStrategy::Wait(Duration::from_millis(5))
+        );
+        // The time is up: the frame is due like any other.
+        assert_eq!(
+            receive_strategy(true, false, true, Some(Duration::ZERO), None),
+            ReceiveStrategy::Poll
         );
     }
 
@@ -171,16 +182,16 @@ mod protocol_tests {
     fn an_open_settle_window_wakes_the_idle_loop_without_frames() {
         let window = Some(Duration::from_millis(80));
         assert_eq!(
-            receive_strategy(false, false, true, false, window),
+            receive_strategy(false, false, true, None, window),
             ReceiveStrategy::Wait(Duration::from_millis(80))
         );
         // A frame already due is served first; no background means no frame.
         assert_eq!(
-            receive_strategy(true, false, true, false, window),
+            receive_strategy(true, false, true, None, window),
             ReceiveStrategy::Poll
         );
         assert_eq!(
-            receive_strategy(false, false, false, false, window),
+            receive_strategy(false, false, false, None, window),
             ReceiveStrategy::Block
         );
     }
@@ -193,12 +204,13 @@ mod protocol_tests {
         // Clean canvas, job in flight → poll anyway, with or without a background
         // and without waiting out the frame's no-drawable back-off, which an
         // offscreen, never-presented export has no reason to serve.
+        let retry = Some(Duration::from_millis(16));
         for (due, background, retry) in [
-            (false, true, false),
-            (false, false, false),
-            (true, false, false),
-            (false, true, true),
-            (true, true, true),
+            (false, true, None),
+            (false, false, None),
+            (true, false, None),
+            (false, true, retry),
+            (true, true, retry),
         ] {
             assert_eq!(
                 receive_strategy(due, true, background, retry, Some(Duration::from_millis(5))),
@@ -1593,6 +1605,69 @@ mod metal_tests {
 mod production_resource_budget_tests {
     use super::*;
     use crate::{budget::VramBudget, render::Viewport, resource_budget::ResourceBudgetError};
+
+    #[test]
+    fn budget_reads_follow_the_overlay_between_scene_frames() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        struct Target(Arc<AtomicUsize>);
+        impl FrameTarget for Target {
+            fn overlay_bytes(&self) -> usize {
+                self.0.load(Ordering::Acquire)
+            }
+            fn discard_derived_resources(&mut self) {
+                self.0.store(0, Ordering::Release);
+            }
+            fn begin_frame(
+                &mut self,
+                _: &mut DirectContext,
+                _: &mut crate::render::RenderState,
+            ) -> bool {
+                unreachable!("no scene frames requested")
+            }
+            fn end_frame(&mut self, _: &mut DirectContext) -> FramePresentOutcome {
+                unreachable!()
+            }
+        }
+
+        let bytes = Arc::new(AtomicUsize::new(0));
+        let target = Target(bytes.clone());
+        let host = RenderHost::spawn(
+            move || {
+                let mut built = OffscreenTarget::build_metal(64, 64)?;
+                built.target = Box::new(target);
+                Some(built)
+            },
+            HostConfig {
+                viewport: Viewport {
+                    surface_w: 64.,
+                    surface_h: 64.,
+                    ..Default::default()
+                },
+                budget: None,
+                frame_budget_ms: 16.,
+                render_drive: RenderDrivePolicy::Explicit,
+            },
+        )
+        .unwrap();
+
+        let initial = host
+            .claim_resource_budget(1)
+            .unwrap()
+            .context_budgeted_bytes;
+        bytes.store(8 << 20, Ordering::Release);
+        let read = || host.read_resource_budget(1).unwrap().context_budgeted_bytes;
+        assert_eq!(read(), initial + (8 << 20));
+        bytes.store(4 << 20, Ordering::Release);
+        assert_eq!(read(), initial + (4 << 20));
+        host.set_resource_active(false).unwrap();
+        let trimmed = host.discard_derived_resources(1).unwrap();
+        assert_eq!(trimmed.context_budgeted_bytes, read());
+        assert!(read() <= initial);
+        host.shutdown();
+    }
+
     #[test]
     fn production_quota_and_derived_discard_preserve_sole_rgba_sources_and_fence_replaced_owners() {
         let host = RenderHost::spawn(

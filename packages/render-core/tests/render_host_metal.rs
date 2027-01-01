@@ -474,3 +474,83 @@ fn offscreen_rendering_never_claims_an_on_screen_receipt() {
     );
     host.shutdown();
 }
+
+/// One frame finds no drawable while the camera keeps sending.
+struct OnceWithoutADrawable {
+    asked: usize,
+    shown: Arc<std::sync::Mutex<Vec<Instant>>>,
+    refused: Arc<std::sync::Mutex<Option<Instant>>>,
+}
+
+impl render_core::native_api::FrameTarget for OnceWithoutADrawable {
+    fn begin_frame(
+        &mut self,
+        _ctx: &mut skia_safe::gpu::DirectContext,
+        _state: &mut RenderState,
+    ) -> bool {
+        true
+    }
+
+    fn acquire_presentation(
+        &mut self,
+        ctx: &mut skia_safe::gpu::DirectContext,
+        _state: &mut RenderState,
+    ) -> bool {
+        ctx.flush_and_submit().expect("Skia flush");
+        self.asked += 1;
+        if self.asked == 20 {
+            *self.refused.lock().unwrap() = Some(Instant::now());
+        }
+        self.asked != 20
+    }
+
+    fn end_frame(&mut self, _ctx: &mut skia_safe::gpu::DirectContext) -> FramePresentOutcome {
+        self.shown.lock().unwrap().push(Instant::now());
+        FramePresentOutcome::Presented
+    }
+}
+
+/// A camera step every few milliseconds never leaves the loop a quiet moment.
+#[test]
+fn a_moving_hand_does_not_hold_back_the_frame_after_a_missing_drawable() {
+    let shown = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let refused = Arc::new(std::sync::Mutex::new(None));
+    let (target_shown, target_refused) = (Arc::clone(&shown), Arc::clone(&refused));
+    let Ok(host) = RenderHost::spawn(
+        move || {
+            let (ctx, screen) = metal::offscreen_pair(SIZE, SIZE)?;
+            Some(BuiltTarget {
+                ctx,
+                screen,
+                target: Box::new(OnceWithoutADrawable {
+                    asked: 0,
+                    shown: target_shown,
+                    refused: target_refused,
+                }),
+                resize: Box::new(metal::offscreen_surface),
+            })
+        },
+        HostConfig {
+            viewport: viewport(SIZE as f32, SIZE as f32),
+            budget: None,
+            frame_budget_ms: 16.0,
+            render_drive: RenderDrivePolicy::Autonomous,
+        },
+    ) else {
+        eprintln!("SKIP: no Metal device");
+        return;
+    };
+    host.set_background(0xF6F7F8, 0xE0E0E0, 1).unwrap();
+    // A second and a half of steps, 4 ms apart.
+    for step in 0..375 {
+        host.set_viewport(step as f32, 0., 1., SIZE as f32, SIZE as f32, 1.)
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    host.shutdown();
+    let refused = refused.lock().unwrap().expect("one frame had no drawable");
+    let shown = shown.lock().unwrap();
+    let next = shown.iter().find(|at| **at > refused);
+    let paused = *next.expect("painted again") - refused;
+    assert!(paused < Duration::from_millis(500), "paused for {paused:?}");
+}

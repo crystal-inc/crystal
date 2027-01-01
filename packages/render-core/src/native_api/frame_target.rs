@@ -30,13 +30,16 @@ pub enum FramePresentOutcome {
 
 pub type CameraDisplayObserver = std::sync::Arc<dyn Fn(f64) + Send + Sync>;
 
-pub enum CameraFrameAdmission {
-    Ready(super::PresentedFrameCallback),
-    WaitUntil(std::time::Instant),
-}
-
+/// Tells the loop that a finished scene goes to the display moved to a newer
+/// camera, and wraps the observer of that picture. The instant is when the
+/// scene was submitted, unless its own pixels are still on their way.
 pub type CameraAdmission = std::sync::Arc<
-    dyn Fn(Option<super::PresentedFrameCallback>) -> CameraFrameAdmission + Send + Sync,
+    dyn Fn(
+            Option<std::time::Instant>,
+            Option<super::PresentedFrameCallback>,
+        ) -> super::PresentedFrameCallback
+        + Send
+        + Sync,
 >;
 
 /// Per-frame surface lifecycle on the render thread.
@@ -73,6 +76,11 @@ pub trait FrameTarget {
     /// Install host-owned capabilities once, using the same device/queue as this
     /// target's Skia context. Per-frame painting stays platform-independent.
     fn initialize_renderer(&mut self, _state: &mut RenderState) {}
+
+    /// GPU bytes the presenter holds for the overlay in its own context.
+    fn overlay_bytes(&self) -> usize {
+        0
+    }
 
     /// Release cached presentation resources when the render loop trims a hidden canvas.
     fn discard_derived_resources(&mut self) {}

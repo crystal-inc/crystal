@@ -175,6 +175,7 @@ impl RenderState {
         if x < 0 || y < 0 || x + w > sw || y + h > sh {
             return Vec::new();
         }
+        super::compose::add_overlay_left_out(self);
         let info = ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Unpremul, None);
         let row_bytes = (w as usize) * 4;
         let mut pixels = vec![0u8; row_bytes * (h as usize)];

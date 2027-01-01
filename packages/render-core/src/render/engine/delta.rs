@@ -222,6 +222,7 @@ impl RenderState {
         {
             return false;
         }
+        self.discard_overlay();
         let grid = std::mem::take(&mut self.grid);
         self.apply_scene_edit(|pool| {
             let previous = std::mem::replace(pool, ShapesPool::with_pin_registry(pins));
@@ -377,6 +378,8 @@ impl RenderState {
             // last scale is not a motion sample for this new scene.
             self.last_render_scale = None;
             self.zoom_motion.end();
+            self.zoom_speed = Default::default();
+            self.travel_speed = Default::default();
             self.zoom_settled = true;
             self.drawn_scale = None;
             self.scale_motion.end();

@@ -37,6 +37,7 @@ pub mod geometry;
 pub mod images;
 pub mod instances;
 pub mod lod;
+pub(crate) mod overlay;
 pub mod paint;
 pub(crate) mod paint_extent;
 pub mod paints;

@@ -140,10 +140,9 @@ const BASELINE: ViewportArgs = (0.0, 0.0, 1.0, 256.0, 256.0, 1.0);
 /// `NaN → 0`. A bad `w`/`h` alone drives `max_x` to `+inf` while `min_x` stays
 /// finite, so the range's `max_col` saturates to `i32::MAX` while `min_col`
 /// stays small: a `TileRange` spanning billions of columns.
-/// `count_blank_visible` (`render/engine/frame.rs`, called unconditionally at
-/// the TOP of `render()`, before any budget check) walks `visible.tiles()`
-/// once. That walk alone is the hang, before the schedule/bake budget ever
-/// gets a chance to run.
+/// `blank_visible` (`render/engine/tile_space.rs`, called by `render()` before any
+/// tile is painted) walks `visible.tiles()` once. That walk alone is the hang,
+/// before the bake budget ever gets a chance to run.
 fn corrupt_cases() -> Vec<(&'static str, ViewportArgs)> {
     vec![
         (
@@ -216,7 +215,7 @@ fn corrupt_cases() -> Vec<(&'static str, ViewportArgs)> {
 /// INSIDE the closure: a Metal `DirectContext`/`Surface` aren't `Send`, so it
 /// can't be built outside and moved in), paint a baseline frame, corrupt the
 /// viewport, render again (the actual hang site: `visible_interest_rects` /
-/// `count_blank_visible` run inside `render()`, NOT inside `set_viewport`
+/// `blank_visible` run inside `render()`, NOT inside `set_viewport`
 /// itself), then recover with a good `set_viewport` and confirm the SAME
 /// baseline pixel still paints, proving the corrupted call left `RenderState`
 /// usable, not just "didn't crash this one call".

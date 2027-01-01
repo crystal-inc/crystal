@@ -894,14 +894,13 @@ fn bulk_reset_does_not_ghost_the_previous_scene() {
 /// gone before the new-factor tile covering that region is baked; with >48 visible
 /// tiles the farthest ones lag, so the corners USED TO flash blank for ~1 frame.
 ///
-/// The fix (`start_settle_retile` → `retained_prev`): before the `bake_scale` bump,
-/// snapshot the outgoing on-screen tiles (Skia COW, zero FBO allocs). `blit_visible`
-/// draws them UNDER the fresh tiles (stretched by the same projection), and a
-/// per-frame coverage-drain drops each once a current-factor tile covers its region.
-/// So the corners keep showing the retained (stretched) tile through the settle,
-/// never blank, then sharpen as the new-factor tiles land. One generation deep,
-/// bounded, empty at rest (goldens unaffected). This is Chromium `cc`'s coverage
-/// model without a `(col,row,factor)` re-key.
+/// So a settle keeps the outgoing tiles on screen in `retained_prev` (Skia COW, zero
+/// FBO allocs) before `bake_scale` changes. `blit_visible` draws them UNDER the fresh
+/// tiles (stretched by the same projection), and each goes once newer tiles cover its
+/// region. The corners show the retained (stretched) tile through the settle, never
+/// blank, then sharpen as the new-factor tiles land. A few generations at most, empty
+/// at rest (goldens unaffected). This is Chromium `cc`'s coverage model without a
+/// `(col,row,factor)` re-key.
 #[test]
 fn retina_zoom_settle_never_flashes_edge_tiles() {
     // 4096² @ scale 1 dpr 1 → 8×8 = 64 visible tiles > the 48 bake cap, so a settle
