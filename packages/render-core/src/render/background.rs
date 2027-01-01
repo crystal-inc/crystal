@@ -137,7 +137,7 @@ fn ramp(x: f32, lo: f32, hi: f32) -> f32 {
 /// `PIXEL_GRID_FULL`, fading IN linearly over the short band of width
 /// `PIXEL_GRID_FADE_SPAN` just below it, and 0 beneath that, a quick "appear"
 /// animation. The dot grid crossfades against this.
-pub(crate) fn pixel_grid_presence(scale: f32) -> f32 {
+fn pixel_grid_presence(scale: f32) -> f32 {
     ramp(
         scale,
         PIXEL_GRID_FULL - PIXEL_GRID_FADE_SPAN,
@@ -185,35 +185,26 @@ fn grid_origin(viewport: &Viewport, step: f32) -> [f32; 2] {
 }
 
 /// Device-space grid parameters for newly exposed pixels in the Metal camera preview.
-/// Each geometry is `[spacing, origin_x, origin_y, radius_or_half_width]`.
+/// The dots are `[spacing, origin_x, origin_y, radius]`.
 #[cfg(all(feature = "metal", target_os = "macos"))]
 pub(crate) struct CameraGrid {
     pub dots: [f32; 4],
-    pub pixels: [f32; 4],
-    pub opacity: [f32; 2],
+    pub opacity: f32,
 }
 
 #[cfg(all(feature = "metal", target_os = "macos"))]
 pub(crate) fn camera_grid(bg: &BackgroundState, viewport: &Viewport) -> CameraGrid {
     let mut grid = CameraGrid {
         dots: [0.; 4],
-        pixels: [0.; 4],
-        opacity: [0.; 2],
+        opacity: 0.,
     };
     let dpr = viewport.dpr;
     if bg.pattern == BackgroundPattern::Dots {
         if let Some((step, opacity)) = dot_grid_spacing(viewport.scale, dpr) {
             let [x, y] = grid_origin(viewport, step);
             grid.dots = [step, x, y, DOT_RADIUS_PX * dpr];
-            grid.opacity[0] = opacity * dot_crossfade(viewport.scale);
+            grid.opacity = opacity * dot_crossfade(viewport.scale);
         }
-    }
-    let pixel_opacity = pixel_grid_presence(viewport.scale) * PIXEL_GRID_MAX_ALPHA;
-    if pixel_opacity > 0. {
-        let step = viewport.factor();
-        let [x, y] = grid_origin(viewport, step);
-        grid.pixels = [step, x, y, HAIRLINE_PX * dpr * 0.5];
-        grid.opacity[1] = pixel_opacity;
     }
     grid
 }
@@ -403,7 +394,7 @@ mod tests {
             dot_color: 0x445566,
             pattern: BackgroundPattern::Dots,
         };
-        let mut viewport = Viewport {
+        let viewport = Viewport {
             tx: -3.,
             ty: 4.,
             dpr: 2.,
@@ -420,18 +411,13 @@ mod tests {
                 DOT_RADIUS_PX * 2.,
             ]
         );
-        assert!(dots.opacity[0] > 0.);
-        assert_eq!(dots.opacity[1], 0.);
+        assert!(dots.opacity > 0.);
 
         let plain = BackgroundState {
             pattern: BackgroundPattern::Plain,
             ..background
         };
-        assert_eq!(camera_grid(&plain, &viewport).opacity, [0., 0.]);
-        viewport.scale = PIXEL_GRID_FULL;
-        let precision = camera_grid(&plain, &viewport);
-        assert_eq!(precision.opacity, [0., PIXEL_GRID_MAX_ALPHA]);
-        assert_eq!(precision.pixels[3], HAIRLINE_PX);
+        assert_eq!(camera_grid(&plain, &viewport).opacity, 0.);
     }
 
     #[test]

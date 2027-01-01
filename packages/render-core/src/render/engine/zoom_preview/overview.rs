@@ -198,9 +198,7 @@ impl RenderState {
             return;
         };
         self.zoom_preview.set_tile_capacity(remaining);
-        self.zoom_overview_leases
-            .0
-            .push((Arc::downgrade(&overview), allocated));
+        self.zoom_overview_leases.push(&overview, allocated);
         self.zoom_preview.wide = Some(WideView { image, overview });
     }
 }

@@ -175,6 +175,7 @@ impl RenderState {
         if x < 0 || y < 0 || x + w > sw || y + h > sh {
             return Vec::new();
         }
+        super::compose::add_overlay_left_out(self);
         let info = ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Unpremul, None);
         let row_bytes = (w as usize) * 4;
         let mut pixels = vec![0u8; row_bytes * (h as usize)];
@@ -324,14 +325,9 @@ impl RenderState {
         }
     }
 
-    /// TEST-ONLY: the LAST `render()` frame's fast-mode (`interacting`) decision
-    /// (B1). `true` ⇒ that frame skipped shadows/blur/AA (fast-mode engaged); `false`
-    /// ⇒ full fidelity. Used by the fast-mode engage-gating test to assert the
-    /// magnitude + sustain logic directly, without depending on tile-cache raster
-    /// timing (`save_layers` is only nonzero on frames that actually re-rasterize).
-    /// Not part of the FFI surface: a native test helper, like `vram_report`.
+    /// The last frame's fast-mode decision, even if it reused all its tiles.
     pub fn fast_mode_active_for_test(&self) -> bool {
-        self.last_interacting_for_test
+        self.was_interacting
     }
 
     /// TEST-ONLY: content hashes recomputed (memo misses) in the last frame's

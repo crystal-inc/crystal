@@ -21,6 +21,14 @@ unsafe impl Send for ZoomOverview {}
 unsafe impl Sync for ZoomOverview {}
 
 impl ZoomOverview {
+    /// The same texture, painted again for another camera.
+    pub(crate) fn at(&self, pose: CameraPose) -> Self {
+        Self {
+            pose,
+            texture: self.texture.clone(),
+        }
+    }
+
     /// Maps destination pixels back into the original wide viewport. Both
     /// compositors use this transform, including the same resize/DPR guard.
     pub(crate) fn projection(&self, destination: CameraPose) -> Option<[f32; 3]> {

@@ -40,10 +40,12 @@ impl PlaybackClock {
         self.elapsed_ms + (now - self.accepted_ms).max(0.)
     }
 }
+#[derive(Clone)]
 struct PlayingPlacement {
     track: WorldPlacementTransition,
     clock: PlaybackClock,
 }
+#[derive(Clone)]
 pub(super) struct Playing {
     pub instance: AnimationInstance,
     clip_clock: PlaybackClock,
@@ -57,13 +59,10 @@ pub(super) struct Playing {
     /// follow sync re-expresses against the newly measured box.
     pub(super) departs_from_drawn: bool,
 }
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct AnimationPlayer {
     pub(super) instances: Vec<Playing>,
-    pub(super) frame_demand: bool,
-    /// Set by the last screen paint after clipping, sampling and resource admission.
-    #[cfg(all(feature = "metal", target_os = "macos"))]
-    pub(crate) painted_fixed_pixels: bool,
+    pub(crate) frame_demand: bool,
     pub(crate) growth: super::frame_growth::FrameGrowthPlayer,
 }
 impl AnimationPlayer {
@@ -108,6 +107,9 @@ impl AnimationPlayer {
     }
     pub fn phase(&self, id: u32, clip: &AnimationClip, now_ms: f64) -> Option<f32> {
         self.elapsed(id, now_ms).map(|elapsed| phase(clip, elapsed))
+    }
+    pub(crate) fn is_playing(&self) -> bool {
+        !self.instances.is_empty()
     }
     /// The previous paint establishes visible, drawable demand. Keep the terminal
     /// finite frame pending even if the caller wakes after its exact end time.

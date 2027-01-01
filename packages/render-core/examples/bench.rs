@@ -70,7 +70,7 @@ mod metal_bench {
         /// pan-sweep at a fixed px/frame.
         pan_step_x: f32,
         /// Per-frame scale multiplier applied each held frame: drives the
-        /// zoom-sweep continuously across ladder bands (e.g. 0.92 → zoom-out).
+        /// zoom-sweep continuously (e.g. 0.92 → zoom-out).
         scale_mul: f32,
     }
 
@@ -107,22 +107,22 @@ mod metal_bench {
     /// THE FIXED CAMERA SCRIPT. Phases, in order:
     ///   * cold-idle  (1 frame, empty cache): the first paint of the scene.
     ///   * warm-idle  (~30 frames): steady state, cache resident.
-    ///   * pan        (~60 frames): translate at a fixed px/frame within the band.
+    ///   * pan        (~60 frames): translate at a fixed px/frame, scale unchanged.
     ///   * drag-1x    (~30 frames): a presence drag overlay on a node at NORMAL
     ///     zoom (scale 1.0). The dragged tile re-walks its STATIC neighbors at a
     ///     realistic working zoom; the data point that justifies (or refutes) a
     ///     level-2 deferral: on a dense scene this measures the re-walk cost of the
     ///     drag at the zoom a user actually edits at, not the extreme zoom-out the
     ///     scale-0.05 `drag` phase below measures.
-    ///   * zoom       (~60 frames): continuous zoom-out crossing ≥6 ladder bands.
+    ///   * zoom       (~60 frames): continuous zoom-out.
     ///   * settle     (~10 frames): stop; holds past SETTLE_FRAMES so the
-    ///     timesliced settle reindex fires + the grid re-bakes.
+    ///     visible tiles re-bake at the scale it holds.
     ///   * drag       (~30 frames): a presence drag overlay on a node, at the
     ///     extreme zoom-out (scale 0.05) the original phase measured.
     ///
     /// The zoom phase starts at 1.0 and multiplies by 0.85 for 60 frames →
-    /// 0.85^60 ≈ 5e-5, which crosses every ZOOM_LADDER band well past 6. The
-    /// settle phase pins a low scale so the band differs from the baked band.
+    /// 0.85^60 ≈ 5e-5, far past the stretch at which tiles re-bake mid-sweep. The
+    /// settle phase pins a low scale that differs from the one the tiles have.
     const CAMERA_SCRIPT: &[CameraKeyframe] = &[
         CameraKeyframe::hold("cold-idle", 0.0, 0.0, 1.0, 2.0, 1),
         CameraKeyframe::hold("warm-idle", 0.0, 0.0, 1.0, 2.0, 30),
@@ -138,15 +138,15 @@ mod metal_bench {
         //
         // `recenter` resets the camera back to a working zoom (scale 0.8) before the
         // burst sweep: a single hold frame (NOT measured against the smoothness gate)
-        // so the sweep starts from a realistic working-zoom band, not from the
+        // so the sweep starts from a realistic working zoom, not from the
         // extreme-zoom-out `drag` phase that precedes it. (Jumping straight from 0.05
         // to a working scale would re-raster the whole scene at the stale low bake
-        // band: the few-giant-tiles C.1 caveat, unrelated to the bake storm under
-        // test; the recenter settles the bake band first.)
+        // scale: the few-giant-tiles C.1 caveat, unrelated to the bake storm under
+        // test; the recenter settles the bake scale first.)
         //
         // Each "zin-N" burst zooms in ~5 frames (×1.18/frame) then "settle-N" pauses
         // 6 frames (long enough to cross SETTLE_FRAMES and fire the deferred re-tile
-        // + re-bake), repeated across several working-zoom bands. The metric to watch
+        // + re-bake), repeated at several working-zoom scales. The metric to watch
         // is the per-settle / per-burst spike: it must stay bounded (no 600 ms bake
         // storm), not a multi-frame stall.
         CameraKeyframe::hold("recenter", 0.0, 0.0, 0.8, 2.0, 8),
