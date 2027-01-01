@@ -1797,7 +1797,8 @@ fn a_blank_column_does_not_wait_for_edits_elsewhere() {
         state.rebake_tiles.insert((0, row), 1.0);
     }
     let clock = crate::render::test_fixtures::FakeClock::new(0.);
-    for frame in 0..2 {
+    // The first edit stops the block. Its blank tiles then take a frame each.
+    for frame in 0..3 {
         state.apply_edit_for_test(
             vec![Shape {
                 id: 500,

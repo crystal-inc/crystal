@@ -174,6 +174,8 @@ fn classify(
 pub struct PendingTiles {
     /// Tiles in scheduled order; `next()` pops from the front.
     ordered: std::collections::VecDeque<ScheduledTile>,
+    /// Origins of the blocks to paint tile by tile, see [`Self::paint_apart`].
+    apart: Vec<Tile>,
 }
 
 impl PendingTiles {
@@ -230,12 +232,29 @@ impl PendingTiles {
 
         PendingTiles {
             ordered: scheduled.into_iter().map(|(_, _, entry)| entry).collect(),
+            apart: Vec::new(),
         }
     }
 
+    /// Paint these blocks tile by tile. A block painted over several frames starts again
+    /// with every edit, wherever that is, and its blank tiles would stay blank for as long
+    /// as edits go on. One tile seldom takes more than a frame.
+    pub(crate) fn paint_apart(&mut self, origins: Vec<Tile>) {
+        self.apart = origins;
+    }
+
+    /// The blocks that this schedule paints tile by tile.
+    pub(crate) fn apart(&self) -> &[Tile] {
+        &self.apart
+    }
+
     /// Pop the next raster unit. A complete aligned 2×2 block is coalesced only
-    /// when all four tiles are pending and their priorities allow it. Keep first
-    /// paints separate from repaints so a new edit cannot restart both together.
+    /// when all four tiles are pending and their priorities allow it; otherwise the
+    /// head tile remains a one-tile batch. A blank tile takes the rest of its block along
+    /// if that is visible too, an edited one if it is also as far (all cached, or none):
+    /// painted alone, it would leave the others to be painted one by one, and the view
+    /// would be sharp later. This is one deterministic
+    /// algorithm for every scene size and never manufactures work for a clean tile.
     pub fn next_batch(&mut self) -> Option<TileBatch> {
         let anchor = self.ordered.pop_front()?;
         let origin = (
@@ -248,10 +267,17 @@ impl PendingTiles {
             (origin.0 + 1, origin.1),
             (origin.0 + 1, origin.1 + 1),
         ];
+        let apart = self.apart.contains(&origin);
         let joins = |entry: &ScheduledTile| match anchor.priority {
-            TilePriority::VisibleEdited | TilePriority::VisibleBlank => {
+            _ if apart => false,
+            // The first paint of a tile can take several frames, which a repaint of what
+            // is on screen does not wait for: the next edit would start it again.
+            TilePriority::VisibleEdited => {
                 entry.priority <= TilePriority::VisibleUncached && entry.cached == anchor.cached
             }
+            TilePriority::VisibleBlank => (TilePriority::VisibleBlank
+                ..=TilePriority::VisibleUncached)
+                .contains(&entry.priority),
             class => entry.priority == class,
         };
         let mut remove = Vec::with_capacity(3);
@@ -514,19 +540,23 @@ mod tests {
     }
 
     #[test]
-    fn a_blank_column_does_not_wait_for_a_repaint_beside_it() {
-        let mut pending = PendingTiles::new(
-            BLOCK_TILES,
-            BLOCK,
-            BLOCK,
-            |_| false,
-            |tile| tile.0 == 1,
-            |tile| tile.0 == 0,
-            (0, 0),
+    fn a_block_to_paint_apart_goes_tile_by_tile_and_blank_tiles_first() {
+        let view = rect(0, 0, 3, 1);
+        let blank = |tile: Tile| tile.0 == 1;
+        let mut pending =
+            PendingTiles::new(view.tiles(), view, view, |_| false, blank, |_| true, (0, 0));
+        pending.paint_apart(vec![(0, 0)]);
+        let blocks: Vec<_> = pending.batches().map(|b| (b.origin(), b.len())).collect();
+        assert_eq!(
+            blocks,
+            [
+                ((1, 0), 1),
+                ((1, 1), 1),
+                ((0, 0), 1),
+                ((0, 1), 1),
+                ((2, 0), 4)
+            ]
         );
-        let first = pending.next_batch().unwrap();
-        assert_eq!(first.origin(), (1, 0));
-        assert_eq!(first.len(), 1);
     }
 
     #[test]

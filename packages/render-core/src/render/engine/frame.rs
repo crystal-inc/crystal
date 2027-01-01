@@ -945,12 +945,12 @@ impl RenderState {
             state.lod_flags,
             interacting,
         );
-        if state
-            .inflight_metatile
-            .as_ref()
-            .is_some_and(|job| !job.is_current(metatile_key) || !job.batch().tiles().any(&admitted))
-        {
-            cancel_inflight_metatile(state);
+        let mut stopped_block = None;
+        if let Some(job) = &state.inflight_metatile {
+            if !job.is_current(metatile_key) || !job.batch().tiles().any(&admitted) {
+                stopped_block = job.stopped_by_edit(metatile_key).then(|| job.batch());
+                cancel_inflight_metatile(state);
+            }
         }
 
         // BLANK-ON-SCREEN metric (dev-tools): computed EVERY frame. Visible tiles
@@ -980,6 +980,9 @@ impl RenderState {
             })
         };
         crate::metrics::with_metrics(|m| m.blank_visible_tiles = blank.len() as u32);
+        let stopped_block = stopped_block
+            .filter(|block| block.len() > 1 && block.tiles().any(|tile| blank.contains(&tile)))
+            .map(|block| block.origin());
 
         if !interacting {
             restore_edges(state, visible, bake_vp.factor());
@@ -1027,10 +1030,12 @@ impl RenderState {
         // The carried remainder, and the tiles in it whose content an edit changed.
         let mut dirty: std::collections::HashSet<Tile> = std::collections::HashSet::new();
         let mut edited: std::collections::HashSet<Tile> = std::collections::HashSet::new();
+        let mut apart: Vec<Tile> = stopped_block.into_iter().collect();
         let pending_factor = std::mem::replace(&mut state.pending_factor, bake_vp.factor());
         match state.pending.take() {
             Some(carried) if pending_factor == bake_vp.factor() => {
                 edited.extend(carried.edited());
+                apart.extend(carried.apart());
                 dirty.extend(carried);
             }
             // The scale moved on. What an edit changed is still owed, and ahead of the
@@ -1171,6 +1176,7 @@ impl RenderState {
                 )
             }
         };
+        pending.paint_apart(apart);
 
         #[cfg(debug_assertions)]
         drop(_schedule_scope);

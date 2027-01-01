@@ -92,6 +92,19 @@ impl InflightMetatile {
         self.key == key
     }
 
+    /// Whether an edit alone outdated it. A block of another scale or detail is a
+    /// different one.
+    pub(super) fn stopped_by_edit(&self, key: MetatilePaintKey) -> bool {
+        !self.is_current(key)
+            && self.key
+                == MetatilePaintKey {
+                    content_epoch: self.key.content_epoch,
+                    grid_revision: self.key.grid_revision,
+                    modifiers_revision: self.key.modifiers_revision,
+                    ..key
+                }
+    }
+
     pub(super) fn bake_factor(&self) -> f32 {
         f32::from_bits(self.key.bake_factor)
     }
