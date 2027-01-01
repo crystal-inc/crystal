@@ -222,15 +222,24 @@ impl ProjectionBuildJob {
             effective.effects.clear();
         }
         effective.visible = occurrence_visible;
+        let own_values = crate::render::paint::ComponentValuesSource::Shape(job.source_id);
         let values_source = match job.overrides.as_ref() {
             Some(lens) => self
                 .override_plan
-                .effective_values_source(lens, job.source_id)?,
-            None => crate::render::paint::ComponentValuesSource::Shape(job.source_id),
+                .record_values_source(lens, job.source_id)?
+                .unwrap_or(own_values),
+            None => own_values,
         };
-        let values = match job.overrides.as_ref() {
-            Some(lens) if values_source == lens.values_source => lens.values.as_ref(),
-            _ => effective.component_props.as_deref().unwrap_or(&[]),
+        // References name properties of the component holding this layer.
+        let bound = match job.overrides.as_ref() {
+            Some(lens) => crate::render::paint::ComponentValueBinding {
+                source: lens.values_source,
+                values: &lens.values,
+            },
+            None => crate::render::paint::ComponentValueBinding {
+                source: own_values,
+                values: effective.component_props.as_deref().unwrap_or(&[]),
+            },
         };
         let normalized_text_source = match job.overrides.as_ref() {
             Some(lens) => self
@@ -242,10 +251,7 @@ impl ProjectionBuildJob {
             job.source_id,
             effective.component_prop_refs.and_then(|refs| refs[1]),
             normalized_text_source,
-            crate::render::paint::ComponentValueBinding {
-                source: values_source,
-                values,
-            },
+            bound,
         );
         let text_source = text_selection.source;
         if let Some(value) = text_selection.component_text {
@@ -450,6 +456,7 @@ impl<'a> crate::render::paint::OrderedOverrideLayerAdapter<'a> for ProjectionLay
         for binding in self
             .inherited
             .iter()
+            .rev()
             .filter(|binding| binding.depth < self.depth)
         {
             reduction.apply_normalized(base, Self::normalized_layer(binding), true);
@@ -463,7 +470,11 @@ impl<'a> crate::render::paint::OrderedOverrideLayerAdapter<'a> for ProjectionLay
         reduction: &mut crate::render::paint::OverrideReduction<'a>,
     ) -> Result<(), Self::Error> {
         if let Some(bindings) = self.body {
-            for binding in bindings.iter().filter(|binding| binding.depth < self.depth) {
+            for binding in bindings
+                .iter()
+                .rev()
+                .filter(|binding| binding.depth < self.depth)
+            {
                 reduction.apply_body(base, &binding.records[binding.index]);
             }
         }
@@ -777,30 +788,17 @@ impl ProjectionOverridePlan {
     ) -> Result<bool, PdfExportError> {
         let mut visible = base.visible;
         let mut refs = base.component_prop_refs;
-        let mut apply = |record: &InstanceNodeOverride| {
-            if record.core_mask
-                & crate::delta::generated_layout_v2::INSTANCE_OVERRIDE_CORE_FLAG_VISIBLE
-                != 0
-            {
-                visible = record.visible;
-            }
-            if record.section_mask & crate::delta::generated_layout_v2::SECTION_BIT_COMPONENT_PROPS
-                != 0
-            {
-                refs = record.component_prop_refs;
-            }
-        };
+        for binding in self
+            .record_slice(lens.scope, id)?
+            .iter()
+            .rev()
+            .filter(|binding| binding.depth <= lens.depth)
         {
-            let records = self.record_slice(lens.scope, id)?;
-            for binding in records.iter().filter(|binding| binding.depth < lens.depth) {
-                apply(&binding.records[binding.index]);
-            }
-        }
-        {
-            let records = self.record_slice(lens.scope, id)?;
-            for binding in records.iter().filter(|binding| binding.depth == lens.depth) {
-                apply(&binding.records[binding.index]);
-            }
+            crate::render::paint::apply_record_visibility(
+                &binding.records[binding.index],
+                &mut visible,
+                &mut refs,
+            );
         }
         Ok(refs
             .and_then(|refs| refs[0])
@@ -816,7 +814,6 @@ impl ProjectionOverridePlan {
         Ok(self
             .record_slice(lens.scope, id)?
             .iter()
-            .rev()
             .find(|binding| {
                 let record = &binding.records[binding.index];
                 record.section_mask & crate::delta::generated_layout_v2::SECTION_BIT_TEXT != 0
@@ -828,25 +825,27 @@ impl ProjectionOverridePlan {
             }))
     }
 
-    fn effective_values_source(
+    /// The property values a record sets on the nested instance `id`, the
+    /// outermost one's first. `None` leaves the instance its own.
+    fn record_values_source(
         &mut self,
         lens: &ProjectionOverrides,
         id: u32,
-    ) -> Result<crate::render::paint::ComponentValuesSource, PdfExportError> {
-        let mut source = lens.values_source;
-        let records = self.record_slice(lens.scope, id)?;
-        for binding in records {
-            let record = &binding.records[binding.index];
-            if record.section_mask & crate::delta::generated_layout_v2::SECTION_BIT_COMPONENT_PROPS
-                != 0
-            {
-                source = crate::render::paint::ComponentValuesSource::Record {
+    ) -> Result<Option<crate::render::paint::ComponentValuesSource>, PdfExportError> {
+        Ok(self
+            .record_slice(lens.scope, id)?
+            .iter()
+            .find(|binding| {
+                binding.records[binding.index].section_mask
+                    & crate::delta::generated_layout_v2::SECTION_BIT_COMPONENT_PROPS
+                    != 0
+            })
+            .map(
+                |binding| crate::render::paint::ComponentValuesSource::Record {
                     owner: binding.owner,
                     index: binding.index,
-                };
-            }
-        }
-        Ok(source)
+                },
+            ))
     }
 }
 
@@ -2127,6 +2126,99 @@ mod bounded_walk_tests {
         assert_eq!(
             plan.limitations(1).backdrop_unsupported_nodes.len(),
             NODES as usize
+        );
+    }
+
+    #[test]
+    fn projection_applies_the_instances_around_a_layer_from_the_nearest_out() {
+        use crate::delta::generated_layout_v2::{
+            INSTANCE_OVERRIDE_CORE_FLAG_VISIBLE, INSTANCE_OVERRIDE_CORE_FLAG_WIDTH,
+            INSTANCE_OVERRIDE_CORE_FLAG_X, SECTION_BIT_TEXT,
+        };
+        const SHOWN: u32 = 7;
+        let text = || Some(crate::text::doc::TextData::default());
+        let instance = |id, parent, variant, records| Shape {
+            id,
+            parent,
+            kind: Kind::Instance,
+            instance_variant: Some(variant),
+            instance_overrides: Some(crate::scene::shape::InstanceOverrides { hash: 1, records }),
+            ..Shape::default()
+        };
+        let frame = |id| Shape {
+            id,
+            kind: Kind::Frame,
+            ..Shape::default()
+        };
+        let mut pool = ShapesPool::new();
+        pool.upsert(instance(
+            1,
+            ROOT_PARENT,
+            10,
+            vec![InstanceNodeOverride {
+                source_id: 42,
+                scope: vec![30],
+                core_mask: INSTANCE_OVERRIDE_CORE_FLAG_WIDTH | INSTANCE_OVERRIDE_CORE_FLAG_VISIBLE,
+                width: 20.0,
+                visible: true,
+                section_mask: SECTION_BIT_TEXT,
+                text: text(),
+                ..InstanceNodeOverride::default()
+            }],
+        ));
+        pool.upsert(frame(10));
+        pool.upsert(Shape {
+            component_props: Some(vec![(SHOWN, PropValue::Bool(false))]),
+            ..instance(
+                30,
+                10,
+                40,
+                vec![InstanceNodeOverride {
+                    source_id: 42,
+                    core_mask: INSTANCE_OVERRIDE_CORE_FLAG_WIDTH | INSTANCE_OVERRIDE_CORE_FLAG_X,
+                    width: 30.0,
+                    x: 3.0,
+                    section_mask: SECTION_BIT_TEXT,
+                    text: text(),
+                    ..InstanceNodeOverride::default()
+                }],
+            )
+        });
+        pool.upsert(frame(40));
+        for id in [42, 43] {
+            pool.upsert(Shape {
+                id,
+                parent: 40,
+                kind: Kind::Text,
+                text: text(),
+                component_prop_refs: Some([Some(SHOWN), None, None]),
+                ..Shape::default()
+            });
+        }
+        let projection = EffectSubtreeProjection::build(
+            &pool,
+            &Modifiers::new(),
+            &[1],
+            &EmptyTextLayoutProvider,
+        )
+        .expect("bounded projection");
+        let (&projected, key) = projection
+            .text_keys
+            .iter()
+            .find_map(|(id, (source, key))| (*source == 42).then_some((id, key)))
+            .expect("the explicitly shown layer is projected");
+        let layer = &projection.shapes[&projected];
+        assert_eq!((layer.w, layer.x), (20.0, 3.0));
+        assert!(matches!(
+            key.as_ref().map(|key| key.source),
+            Some(OccurrenceTextSource::Normalized { owner: 1, .. })
+        ));
+        assert!(
+            projection
+                .text_keys
+                .values()
+                .all(|(source, _)| *source != 43),
+            "the nested instance's own value hides the layer bound to it"
         );
     }
 

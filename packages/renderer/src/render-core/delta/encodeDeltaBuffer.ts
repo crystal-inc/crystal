@@ -1,4 +1,10 @@
-import type { LocalScene, SceneGraph } from '@repo/engine/scene';
+import {
+  resolveInstanceTreeResult,
+  type ComponentSourceScene,
+  type LocalScene,
+  type ResolveInstanceTreeResult,
+  type SceneGraph,
+} from '@repo/engine/scene';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import type { BlendMode } from '@repo/paint';
 import {
@@ -22,10 +28,11 @@ import { resolveInstanceWireDependency } from './nodeWireIdentity';
 import { cornerRadiusToWireTuple } from './geometryWire';
 import type { DeltaWireRegistry } from './deltaWireRegistry';
 import { setWireF32 } from './wireF32';
-import type {
-  InstanceOverrideDigests,
-  InstanceOverrideResolutionContext,
-} from './instanceOverrideWire';
+import type { InstanceOverrideResolutionContext } from './instanceOverrideWire';
+import {
+  createInstanceRecordBatch,
+  type InstanceRecordBatch,
+} from './nestedRecordReach';
 import { encodeNodeSections, measureNodeSections } from './encodeNodeSections';
 import {
   projectWireAutoLayout,
@@ -55,6 +62,8 @@ export type RecordV2 =
       parentId: string | null;
       /** Page that owns this node and therefore scopes raw component refs. */
       sourcePageId?: string;
+      /** Hierarchy of that page, for a node the active scene does not hold. */
+      sourceScene?: ComponentSourceScene;
     }
   | { op: typeof OPS.REMOVE; removeId: number }
   | { op: typeof OPS.REORDER; parent: number; childIds: readonly number[] };
@@ -237,6 +246,63 @@ function appendReflowedRecords(
   }
 }
 
+/** What the mirror holds for the instances nested in this batch's components. */
+function instanceRecordBatch(
+  ctx: EncodeContext,
+  projection: WireAutoLayoutProjection<SceneGraph> | undefined,
+): InstanceRecordBatch {
+  const resolution = ctx.instanceResolution;
+  return createInstanceRecordBatch({
+    sentTransform: (id) =>
+      projection?.nodes.get(id)?.components.transform ??
+      ctx.registry.projectedTransform(id),
+    resolve(nested, component) {
+      if (resolution === undefined) return { status: 'unavailable' };
+      if (component.pageId === resolution.pageId && projection !== undefined)
+        return projection.sentOccurrence(nested.id);
+      const source = resolution.components.resolveComponentSet(component);
+      if (source === undefined) return { status: 'unavailable' };
+      return resolveInstanceTreeResult({
+        pageId: component.pageId,
+        graph: source.scene,
+        components: resolution.components,
+        instanceId: nested.id,
+        memo: resolution.memo,
+      });
+    },
+  });
+}
+
+/**
+ * Whether an instance nested in another page's component shows its own
+ * component as it is, so it has no records to send. Resolving every level of a
+ * chain of such instances to find that out would cost the chain squared.
+ */
+function showsComponentAsItIs(
+  { components: { instance, instanceOverrides, transform } }: BaseNode,
+  resolution: InstanceOverrideResolutionContext | undefined,
+): boolean {
+  if (
+    instance === undefined ||
+    resolution === undefined ||
+    (instanceOverrides?.properties.length ?? 0) > 0
+  )
+    return false;
+  const source = resolution.components.resolveComponentSet({
+    pageId: resolution.pageId,
+    nodeId: instance.componentSetId,
+  });
+  const box =
+    source &&
+    resolution.components.getVariant({
+      pageId: source.address.pageId,
+      componentSetId: source.address.nodeId,
+      variantId: instance.variantId,
+    })?.components.transform;
+  return box?.width === transform.width && box.height === transform.height;
+}
+const NO_RECORDS: ResolveInstanceTreeResult = { status: 'unavailable' };
+
 /** Write the 12 B header at offset 0. Little-endian. */
 function writeHeaderV2(view: DataView, count: number, flags: number): void {
   DELTA_MAGIC_BYTES.forEach((byte, i) =>
@@ -332,10 +398,10 @@ function encodeMeasuredRecords(
     return node === undefined ? record : { ...record, node };
   });
 
-  const overrideDigests: InstanceOverrideDigests = new Map();
+  const recordBatch = instanceRecordBatch(ctx, projection);
   const plans: RecordPlan[] = effectiveRecords.map((record) => {
     if (record.op === OPS.UPSERT) {
-      const active = isActiveUpsert(record);
+      const active: boolean = isActiveUpsert(record);
       const baseResolution = active
         ? projection?.resolution
         : ctx.instanceResolution;
@@ -348,12 +414,20 @@ function encodeMeasuredRecords(
             };
       const sections = sectionsOf(
         record.node,
-        active ? (projection?.graph ?? ctx.graph) : ctx.graph,
+        active
+          ? (projection?.graph ?? ctx.graph)
+          : (record.sourceScene ?? ctx.graph),
         ctx.registry,
         instanceResolution,
-        instanceTextProjection,
-        active ? projection?.occurrences.get(record.node.id) : undefined,
-        overrideDigests,
+        // Another page's instances keep the text boxes their page stored: a
+        // measurement this batch puts off is owed to this page's nodes only.
+        active ? instanceTextProjection : undefined,
+        active
+          ? projection?.occurrences.get(record.node.id)
+          : showsComponentAsItIs(record.node, instanceResolution)
+            ? NO_RECORDS
+            : undefined,
+        recordBatch,
       );
       return {
         record,

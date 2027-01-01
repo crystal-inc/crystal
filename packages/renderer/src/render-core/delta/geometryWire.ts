@@ -3,10 +3,13 @@ import {
   getGeometryConfig,
   type BaseNode,
   type NodeComponents,
+  type PathComponent,
+  type RadialShapeComponent,
   type SubPath,
 } from '@repo/engine/nodes';
 import type { Stroke } from '@repo/paint';
 import { cornersToTuple, expandCornerValue } from '@repo/shared';
+import type { RadialWireData } from './encodeSections';
 
 export function cornerRadiusToWireTuple(
   corner: NodeComponents['cornerRadius'],
@@ -38,4 +41,33 @@ export function borderContourFor(
     stroke.position,
   );
   return contour.length > 0 ? contour : undefined;
+}
+
+/**
+ * The canonical node primitive owns its geometry section. This prevents stale
+ * component data from crossing the renderer boundary as both PATH and RADIAL:
+ * polygon/star own RADIAL, authored paths own PATH, and every other primitive
+ * owns neither of these sections.
+ */
+export function geometryWireSectionFor(
+  node: BaseNode,
+):
+  | { kind: 'path'; path: PathComponent }
+  | { kind: 'radial'; radial: RadialWireData }
+  | undefined {
+  switch (getGeometryConfig(node).primitive) {
+    case 'path': {
+      const path = node.components.path;
+      return path !== undefined && path.subPaths.length > 0
+        ? { kind: 'path', path }
+        : undefined;
+    }
+    case 'radial': {
+      const radial: RadialShapeComponent | undefined =
+        node.components.radialShape;
+      return radial !== undefined ? { kind: 'radial', radial } : undefined;
+    }
+    default:
+      return undefined;
+  }
 }

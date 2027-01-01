@@ -1122,6 +1122,7 @@ export class DeltaSerializerV2 {
         node: wireNode,
         parentId,
         sourcePageId: source.address.pageId,
+        sourceScene: source.scene,
       });
       this.registry.intern(sourceNode.id);
       const previousParent = this.registry.parentOf.get(sourceNode.id) ?? null;

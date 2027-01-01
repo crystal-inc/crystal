@@ -1,13 +1,15 @@
 import {
-  resolveInstanceTreeResult,
-  materializePropertyOverrideOnNode,
+  materializeInstancePropertyOverrides,
   normalizedInstanceOverridesHash,
+  resolveInstanceTreeResult,
   type ComponentLayerPath,
-  type SceneGraph,
+  type InstancePropertyOverride,
+  type InstanceTreeGraph,
+  type ResolvedInstanceLayerTarget,
   type ResolveInstanceTreeResult,
 } from '@repo/engine/scene';
 import { canonicalJsonStringify, sha256 } from '@repo/shared';
-import type { BaseNode } from '@repo/engine/nodes';
+import { getGeometryConfig, type BaseNode } from '@repo/engine/nodes';
 import {
   INSTANCE_OVERRIDE_CORE_FLAGS,
   INSTANCE_OVERRIDE_HEADER_OFFSETS,
@@ -21,26 +23,31 @@ import { flattenTextNode } from '../readback/flattenTextDoc';
 import type { DeltaWireRegistry } from './deltaWireRegistry';
 import { setWireF32 } from './wireF32';
 import type { NodeSections } from './collectNodeSections';
-import { borderContourFor, cornerRadiusToWireTuple } from './geometryWire';
+import {
+  borderContourFor,
+  cornerRadiusToWireTuple,
+  geometryWireSectionFor,
+} from './geometryWire';
 import { encodeBaseSections, measureBaseSections } from './encodeBaseSections';
-import { instanceComponentPropsSection } from './componentPropsWire';
+import { resolvedComponentPropsSection } from './componentPropsWire';
 import { coreBlendMode } from './coreBlendWire';
 import { resolveInstanceWireDependency, variantRef } from './nodeWireIdentity';
 import { assertU16Count, carriedList } from './encodeSections';
 import type { ComponentWireResolution } from './componentWireResolution';
+import {
+  createInstanceRecordBatch,
+  recordReachBelow,
+  recordReachOf,
+  type InstanceRecordBatch,
+  type NestedRecordReach,
+  type ReachedLayer,
+} from './nestedRecordReach';
 import {
   projectInstanceLayoutNode,
   type InstanceTextLayoutProjection,
 } from '../../systems/sceneGeometry/instanceTextLayoutProjection';
 
 export type InstanceOverrideResolutionContext = ComponentWireResolution;
-
-/**
- * Canonical override value → its SHA-256 hex, shared by one wire batch.
- * Call-local scratch: created per encode and dropped with it, so it needs no
- * lifecycle beyond the batch (the digest of a string never goes stale).
- */
-export type InstanceOverrideDigests = Map<string, string>;
 
 export interface FlatInstanceOverrideRecord {
   readonly sourceId: number;
@@ -72,28 +79,7 @@ function pathKey(path: ComponentLayerPath): string {
   return JSON.stringify(path);
 }
 
-function materializeDirectOverrides(
-  node: BaseNode,
-  overrides: readonly NonNullable<
-    BaseNode['components']['instanceOverrides']
-  >['properties'][number][],
-): BaseNode {
-  let effective = node;
-  for (const override of overrides) {
-    effective = materializePropertyOverrideOnNode(
-      effective,
-      override.property,
-      override.value,
-    );
-  }
-  return effective;
-}
-
-function coreMaskFor(
-  properties: NonNullable<
-    BaseNode['components']['instanceOverrides']
-  >['properties'],
-): number {
+function coreMaskFor(properties: readonly InstancePropertyOverride[]): number {
   let mask = 0;
   for (const { property } of properties) {
     if (property.kind !== 'component-field') continue;
@@ -106,7 +92,7 @@ function coreMaskFor(
       mask |= INSTANCE_OVERRIDE_CORE_FLAGS.CLIP_CONTENT;
     if (property.component === 'appearance' && field === 'blendMode')
       mask |= INSTANCE_OVERRIDE_CORE_FLAGS.BLEND_MODE;
-    if (property.component === 'instance' && field === 'variantId')
+    if (property.component === 'instance')
       mask |= INSTANCE_OVERRIDE_CORE_FLAGS.INSTANCE_VARIANT;
     if (property.component === 'cornerRadius' && field === 'cornerRadius')
       mask |= INSTANCE_OVERRIDE_CORE_FLAGS.CORNER_RADIUS;
@@ -116,15 +102,17 @@ function coreMaskFor(
       mask |= INSTANCE_OVERRIDE_CORE_FLAGS.WIDTH;
     if (property.component === 'transform' && field === 'height')
       mask |= INSTANCE_OVERRIDE_CORE_FLAGS.HEIGHT;
+    if (property.component === 'transform' && field === 'x')
+      mask |= INSTANCE_OVERRIDE_CORE_FLAGS.X;
+    if (property.component === 'transform' && field === 'y')
+      mask |= INSTANCE_OVERRIDE_CORE_FLAGS.Y;
   }
   return mask;
 }
 
-function sectionDomain(
-  property: NonNullable<
-    BaseNode['components']['instanceOverrides']
-  >['properties'][number]['property'],
-):
+type SectionDomain =
+  /** PATH or RADIAL, whichever the layer's primitive owns. */
+  | 'geometry'
   | keyof Pick<
       NodeSections,
       | 'fills'
@@ -134,8 +122,11 @@ function sectionDomain(
       | 'image'
       | 'text'
       | 'componentProps'
-    >
-  | null {
+    >;
+
+function sectionDomain({
+  property,
+}: InstancePropertyOverride): SectionDomain | null {
   if (property.kind === 'collection-item-field') return property.component;
   if (property.kind === 'text-field') return 'text';
   if (property.kind !== 'component-field') return null;
@@ -148,6 +139,9 @@ function sectionDomain(
       return property.component;
     case 'endpoints':
       return 'points';
+    case 'path':
+    case 'radialShape':
+      return 'geometry';
     case 'componentProperties':
       return 'componentProps';
     default:
@@ -155,18 +149,23 @@ function sectionDomain(
   }
 }
 
+function addSectionDomains(
+  domains: Set<SectionDomain>,
+  overrides: readonly InstancePropertyOverride[],
+): void {
+  for (const override of overrides) {
+    const domain = sectionDomain(override);
+    if (domain !== null) domains.add(domain);
+  }
+}
+
 function overrideSections(
   effective: BaseNode,
-  direct: NonNullable<
-    BaseNode['components']['instanceOverrides']
-  >['properties'],
-  graph: SceneGraph,
+  domains: ReadonlySet<SectionDomain>,
+  graph: InstanceTreeGraph,
   registry: DeltaWireRegistry,
   resolution: InstanceOverrideResolutionContext,
 ): NodeSections {
-  const domains = new Set(
-    direct.map(({ property }) => sectionDomain(property)),
-  );
   const sections: NodeSections = { mask: 0 };
   if (domains.has('fills') && effective.components.fills !== undefined) {
     sections.fills = effective.components.fills.fills;
@@ -188,6 +187,16 @@ function overrideSections(
     sections.endpoints = effective.components.endpoints;
     sections.mask |= SECTION_BITS.points;
   }
+  if (domains.has('geometry')) {
+    const geometry = geometryWireSectionFor(effective);
+    if (geometry?.kind === 'path') {
+      sections.path = geometry.path;
+      sections.mask |= SECTION_BITS.path;
+    } else if (geometry?.kind === 'radial') {
+      sections.radial = geometry.radial;
+      sections.mask |= SECTION_BITS.radial;
+    }
+  }
   if (domains.has('image') && effective.components.image !== undefined) {
     sections.image = effective.components.image;
     sections.mask |= SECTION_BITS.image;
@@ -199,7 +208,7 @@ function overrideSections(
     sections.mask |= SECTION_BITS.text;
   }
   if (domains.has('componentProps')) {
-    const props = instanceComponentPropsSection(
+    const props = resolvedComponentPropsSection(
       effective,
       graph,
       registry,
@@ -213,14 +222,307 @@ function overrideSections(
   return sections;
 }
 
+const { X, Y, WIDTH, HEIGHT, CORNER_RADIUS } = INSTANCE_OVERRIDE_CORE_FLAGS;
+const SIZE = WIDTH | HEIGHT;
+
+type Box = Readonly<
+  Pick<BaseNode['components']['transform'], 'x' | 'y' | 'width' | 'height'>
+>;
+
+function changedBoxFields(from: Box, to: Box): number {
+  return (
+    (from.x === to.x ? 0 : X) |
+    (from.y === to.y ? 0 : Y) |
+    (from.width === to.width ? 0 : WIDTH) |
+    (from.height === to.height ? 0 : HEIGHT)
+  );
+}
+
+/** A per-side border goes out as a ring drawn for one box. */
+function hasBoxDrawnBorder(node: BaseNode): boolean {
+  return (
+    node.components.strokes?.strokes.some(
+      ({ weight }) => weight.kind === 'per-side',
+    ) === true && getGeometryConfig(node).primitive === 'rect'
+  );
+}
+
+/** Sections whose value is drawn for one size, when the record changes it. */
+function addBoxDrawnDomains(
+  domains: Set<SectionDomain>,
+  shown: BaseNode,
+  coreMask: number,
+): void {
+  if (coreMask & (SIZE | CORNER_RADIUS) && hasBoxDrawnBorder(shown))
+    domains.add('strokes');
+  if ((coreMask & SIZE) === 0) return;
+  const { primitive } = getGeometryConfig(shown);
+  if (primitive === 'path') domains.add('geometry');
+  else if (primitive === 'polyline') domains.add('points');
+}
+
+interface PersistentScope {
+  readonly parent: PersistentScope | null;
+  readonly sourceId: number;
+  readonly length: number;
+}
+
+interface OccurrenceWireEntry extends ReachedLayer {
+  readonly parent: OccurrenceWireEntry | null;
+  readonly scope: PersistentScope | null;
+}
+
+/** What one record carries: the fields and sections the mirror lacks. */
+interface RecordPlan {
+  readonly source: BaseNode;
+  /** The node its values are read from. */
+  readonly shown: BaseNode;
+  readonly scope: PersistentScope | null;
+  readonly coreMask: number;
+  readonly domains: ReadonlySet<SectionDomain>;
+  /** Page whose component holds the layer: its references resolve there. */
+  readonly pageId: string;
+}
+
+const NO_OVERRIDES: readonly InstancePropertyOverride[] = [];
+const NO_DOMAINS: ReadonlySet<SectionDomain> = new Set();
+
+/**
+ * Overrides the instances nested around a layer keep on it that the mirror
+ * cannot apply: their records name the layers of another variant.
+ */
+function undeliveredOverrides(
+  layer: ResolvedInstanceLayerTarget,
+  at: NestedRecordReach,
+  below: NestedRecordReach,
+): readonly InstancePropertyOverride[] {
+  if (at === 'same') return NO_OVERRIDES;
+  const reached = typeof at === 'string' ? undefined : at;
+  const activeVariantId = layer.activeVariant?.id;
+  const standsIn =
+    reached !== undefined && reached.variantId === activeVariantId;
+  let undelivered = NO_OVERRIDES;
+  for (const { ownerKey, direct } of layer.keptOverrides)
+    if (!standsIn || ownerKey < reached.ownerKey)
+      undelivered = undelivered.concat(direct);
+  const own = layer.sourceNode.components.instanceOverrides?.properties;
+  const ownRecordStands =
+    activeVariantId === undefined ||
+    standsIn ||
+    below === 'same' ||
+    (reached === undefined &&
+      typeof below !== 'string' &&
+      below.ownerKey === layer.occurrenceKey);
+  if (own !== undefined && !ownRecordStands)
+    for (const override of own)
+      if (override.layerPath.length === 0)
+        undelivered = undelivered.concat(override);
+  return undelivered;
+}
+
+/** Whether an inner instance's record holds this layer's whole text, so that a
+ * property value changed around it would not show through. */
+function keepsBoundText(layer: ResolvedInstanceLayerTarget): boolean {
+  return (
+    layer.sourceNode.components.componentPropertyRefs?.characters !==
+      undefined &&
+    layer.keptOverrides.some(({ direct }) =>
+      direct.some((override) => sectionDomain(override) === 'text'),
+    )
+  );
+}
+
+function planRootRecord(
+  rootSource: BaseNode,
+  resolvedRoot: BaseNode,
+  direct: readonly InstancePropertyOverride[],
+  pageId: string,
+  batch: InstanceRecordBatch,
+): RecordPlan | undefined {
+  const box = resolvedRoot.components.transform;
+  const moved = changedBoxFields(rootSource.components.transform, box);
+  if (moved === 0 && direct.length === 0) return undefined;
+  const sent = batch.sentTransform(rootSource.id);
+  const coreMask =
+    (moved | (sent ? changedBoxFields(sent, box) : 0) | coreMaskFor(direct)) &
+    // The instance's own record places it.
+    ~(X | Y);
+  const shown = materializeInstancePropertyOverrides(rootSource, [], direct);
+  const placed = {
+    ...shown,
+    components: { ...shown.components, transform: box },
+  };
+  const domains = new Set<SectionDomain>();
+  addSectionDomains(domains, direct);
+  // Strokes of the instance itself go out with it, drawn for its box.
+  if (
+    coreMask & (SIZE | CORNER_RADIUS) &&
+    resolvedRoot.components.strokes === undefined &&
+    hasBoxDrawnBorder(placed)
+  )
+    domains.add('strokes');
+  return {
+    source: rootSource,
+    shown: placed,
+    scope: null,
+    coreMask,
+    domains,
+    pageId,
+  };
+}
+
+function planLayerRecord(
+  entry: OccurrenceWireEntry,
+  layer: ResolvedInstanceLayerTarget,
+  at: NestedRecordReach,
+  batch: InstanceRecordBatch,
+): RecordPlan | undefined {
+  const { sourceNode: source, node: shown, directOverrides: direct } = layer;
+  const box = shown.components.transform;
+  let coreMask = changedBoxFields(source.components.transform, box);
+  if (at !== 'same') {
+    const drawn =
+      typeof at === 'string'
+        ? batch.sentTransform(source.id)
+        : at.node.components.transform;
+    if (drawn !== undefined) coreMask |= changedBoxFields(drawn, box);
+  }
+  const undelivered = undeliveredOverrides(layer, at, entry.below);
+  const sendsText = typeof at !== 'string' && keepsBoundText(layer);
+  if (
+    coreMask === 0 &&
+    direct.length === 0 &&
+    undelivered.length === 0 &&
+    !sendsText
+  )
+    return undefined;
+  coreMask |= coreMaskFor(direct) | coreMaskFor(undelivered);
+  const domains = new Set<SectionDomain>();
+  addSectionDomains(domains, direct);
+  addSectionDomains(domains, undelivered);
+  if (sendsText) domains.add('text');
+  addBoxDrawnDomains(domains, shown, coreMask);
+  return {
+    source,
+    shown,
+    scope: entry.scope,
+    coreMask,
+    domains,
+    pageId: layer.enclosingComponent.pageId,
+  };
+}
+
+/** A nested instance's variant is drawn at its own size; where the instance
+ * stands at another, the record says so on the variant. */
+function planVariantBoxRecord(
+  entry: OccurrenceWireEntry,
+  layer: ResolvedInstanceLayerTarget,
+  registry: DeltaWireRegistry,
+  batch: InstanceRecordBatch,
+): RecordPlan | undefined {
+  const { below } = entry;
+  const { activeVariant: variant, node: shown } = layer;
+  if (variant === undefined || below === 'same') return undefined;
+  const drawn =
+    typeof below === 'string'
+      ? (batch.sentTransform(variant.id) ?? variant.components.transform)
+      : below.node.components.transform;
+  const coreMask = changedBoxFields(drawn, shown.components.transform) & SIZE;
+  if (coreMask === 0) return undefined;
+  const body = {
+    ...variant,
+    components: {
+      ...variant.components,
+      ...(shown.components.strokes && { strokes: shown.components.strokes }),
+      ...(shown.components.cornerRadius && {
+        cornerRadius: shown.components.cornerRadius,
+      }),
+      transform: shown.components.transform,
+    },
+  };
+  return {
+    source: variant,
+    shown: body,
+    scope: scopeBelow(entry, registry),
+    coreMask,
+    domains: hasBoxDrawnBorder(body) ? new Set(['strokes']) : NO_DOMAINS,
+    pageId: layer.componentSourcePageId ?? layer.enclosingComponent.pageId,
+  };
+}
+
+function scopeBelow(
+  { source, scope }: OccurrenceWireEntry,
+  registry: DeltaWireRegistry,
+): PersistentScope | null {
+  return source.components.instance === undefined
+    ? scope
+    : {
+        parent: scope,
+        sourceId: registry.intern(source.id),
+        length: (scope?.length ?? 0) + 1,
+      };
+}
+
+function instanceOverrideRecord(
+  { source, shown, scope: lastScope, coreMask, domains, pageId }: RecordPlan,
+  graph: InstanceTreeGraph,
+  registry: DeltaWireRegistry,
+  resolution: InstanceOverrideResolutionContext,
+): FlatInstanceOverrideRecord {
+  const scope = new Array<number>(lastScope?.length ?? 0);
+  let scopeEntry = lastScope;
+  for (let index = scope.length - 1; index >= 0; index -= 1) {
+    scope[index] = scopeEntry!.sourceId;
+    scopeEntry = scopeEntry!.parent;
+  }
+  const { components } = shown;
+  const dependency = resolveInstanceWireDependency(
+    pageId,
+    resolution.components,
+    shown,
+  );
+  return {
+    sourceId: registry.intern(source.id),
+    scope,
+    coreMask,
+    sections: overrideSections(shown, domains, graph, registry, {
+      ...resolution,
+      pageId,
+    }),
+    opacity: components.appearance.opacity,
+    visible: components.appearance.visible,
+    clipContent: components.children?.clipContent ?? false,
+    blendMode: coreBlendMode(
+      components.instance === undefined
+        ? KINDS_V2[shown.type]
+        : KINDS_V2.instance,
+      components.appearance.blendMode,
+    ),
+    instanceVariant:
+      components.instance === undefined || dependency === undefined
+        ? 0
+        : variantRef(
+            dependency.source.scene,
+            registry,
+            components.instance.variantId,
+          ),
+    cornerRadius: cornerRadiusToWireTuple(components.cornerRadius),
+    cornerSmoothing: components.cornerSmoothing?.cornerSmoothing ?? 0,
+    width: components.transform.width,
+    height: components.transform.height,
+    x: components.transform.x,
+    y: components.transform.y,
+  };
+}
+
 export function collectInstanceOverrideWire(
   instance: BaseNode,
-  graph: SceneGraph,
+  graph: InstanceTreeGraph,
   registry: DeltaWireRegistry,
   resolution: InstanceOverrideResolutionContext | undefined,
   textProjection?: InstanceTextLayoutProjection,
   resolvedOccurrence?: ResolveInstanceTreeResult,
-  digests?: InstanceOverrideDigests,
+  recordBatch?: InstanceRecordBatch,
 ): FlatInstanceOverrides | undefined {
   if (resolution?.blockedInstanceIds?.has(instance.id)) return undefined;
   const properties = instance.components.instanceOverrides?.properties ?? [];
@@ -231,23 +533,23 @@ export function collectInstanceOverrideWire(
     );
   }
 
-  const occurrenceResult =
-    resolvedOccurrence ??
+  const resolve = (nested: BaseNode, { pageId }: { readonly pageId: string }) =>
     resolveInstanceTreeResult({
-      pageId: resolution.pageId,
+      pageId,
       graph,
       components: resolution.components,
-      instanceId: instance.id,
+      instanceId: nested.id,
       memo: resolution.memo,
       projectLayoutNode: (node, occurrenceKey, sourceNode) =>
         projectInstanceLayoutNode(
           textProjection,
-          instance.id,
+          nested.id,
           node,
           occurrenceKey,
           sourceNode,
         ),
     });
+  const occurrenceResult = resolvedOccurrence ?? resolve(instance, resolution);
   if (occurrenceResult.status === 'rejected') {
     throw new Error(
       `Instance ${instance.id} occurrence encoding failed; refusing a partial section`,
@@ -268,94 +570,66 @@ export function collectInstanceOverrideWire(
     variantId: component.variantId,
   });
   if (rootSource === undefined) return undefined;
+  const batch =
+    recordBatch ??
+    createInstanceRecordBatch({ sentTransform: () => undefined, resolve });
 
-  const directByPath = new Map<string, Array<(typeof properties)[number]>>();
-  const requestedPathKeys: string[] = [];
+  const requestedPathKeys = new Set<string>();
+  const rootDirect: InstancePropertyOverride[] = [];
   for (const override of properties) {
-    const key = pathKey(override.layerPath);
-    const direct = directByPath.get(key);
-    if (direct === undefined) {
-      directByPath.set(key, [override]);
-      requestedPathKeys.push(key);
-    } else direct.push(override);
+    requestedPathKeys.add(pathKey(override.layerPath));
+    if (override.layerPath.length === 0) rootDirect.push(override);
   }
-  interface OccurrenceWireEntry {
-    readonly source: BaseNode;
-    readonly effective: BaseNode;
-    readonly projected: BaseNode;
-    readonly direct: readonly (typeof properties)[number][];
-    readonly scope: PersistentScope | null;
+  const rootPlan = planRootRecord(
+    rootSource,
+    occurrence.root.node,
+    rootDirect,
+    componentSet.address.pageId,
+    batch,
+  );
+  const authoredPlans = new Map<string, RecordPlan>();
+  const derivedPlans: RecordPlan[] = [];
+  if (rootPlan !== undefined) {
+    if (rootDirect.length > 0) authoredPlans.set(pathKey([]), rootPlan);
+    else derivedPlans.push(rootPlan);
   }
-  interface PersistentScope {
-    readonly parent: PersistentScope | null;
-    readonly sourceId: number;
-    readonly length: number;
-  }
-  const rootDirect = directByPath.get('[]') ?? [];
   const entriesByKey = new Map<number, OccurrenceWireEntry>([
     [
       0,
       {
         source: rootSource,
-        effective: materializeDirectOverrides(rootSource, rootDirect),
-        projected: occurrence.root.node,
-        direct: rootDirect,
+        layer: null,
+        parent: null,
+        below: 'none',
         scope: null,
       },
     ],
   ]);
-  const occurrenceKeyByPath = new Map<string, number>([['[]', 0]]);
-  const derivedKeys = new Set<number>();
   for (const layer of occurrence.layers) {
     const parent = entriesByKey.get(layer.occurrenceParentKey);
     if (parent === undefined) {
       throw new Error('Instance occurrence parent metadata is incomplete');
     }
-    const direct = layer.directOverrides;
-    const scope =
-      parent.source.components.instance === undefined
-        ? parent.scope
-        : {
-            parent: parent.scope,
-            sourceId: registry.intern(parent.source.id),
-            length: (parent.scope?.length ?? 0) + 1,
-          };
-    const effective = materializeDirectOverrides(layer.sourceNode, direct);
-    entriesByKey.set(layer.occurrenceKey, {
+    const at = recordReachOf(parent, layer);
+    const entry: OccurrenceWireEntry = {
       source: layer.sourceNode,
-      effective,
-      projected: layer.node,
-      direct,
-      scope,
-    });
-    if (direct.length)
-      occurrenceKeyByPath.set(
-        pathKey(direct[0]!.layerPath),
-        layer.occurrenceKey,
-      );
-    const before = effective.components.transform;
-    const after = layer.node.components.transform;
-    if (
-      before.x !== after.x ||
-      before.y !== after.y ||
-      before.width !== after.width ||
-      before.height !== after.height
-    ) {
-      derivedKeys.add(layer.occurrenceKey);
+      layer,
+      parent,
+      below: recordReachBelow(at, parent, layer, batch),
+      scope: scopeBelow(parent, registry),
+    };
+    entriesByKey.set(layer.occurrenceKey, entry);
+    const plan = planLayerRecord(entry, layer, at, batch);
+    if (plan !== undefined) {
+      const [authored] = layer.directOverrides;
+      if (authored === undefined) derivedPlans.push(plan);
+      else authoredPlans.set(pathKey(authored.layerPath), plan);
     }
-  }
-  const rootEffective = entriesByKey.get(0)!.effective;
-  const rootBefore = rootEffective.components.transform;
-  const rootAfter = occurrence.root.node.components.transform;
-  if (
-    rootBefore.x !== rootAfter.x ||
-    rootBefore.y !== rootAfter.y ||
-    rootBefore.width !== rootAfter.width ||
-    rootBefore.height !== rootAfter.height
-  ) {
-    derivedKeys.add(0);
+    const variantPlan = planVariantBoxRecord(entry, layer, registry, batch);
+    if (variantPlan !== undefined) derivedPlans.push(variantPlan);
   }
   const physicalRoot = instance.components.transform;
+  const rootAfter = occurrence.root.node.components.transform;
   const rootGeometryChanged =
     physicalRoot.x !== rootAfter.x ||
     physicalRoot.y !== rootAfter.y ||
@@ -363,101 +637,19 @@ export function collectInstanceOverrideWire(
     physicalRoot.height !== rootAfter.height;
   if (
     properties.length === 0 &&
-    derivedKeys.size === 0 &&
+    derivedPlans.length === 0 &&
     !rootGeometryChanged
   ) {
     return undefined;
   }
-  const recordKeys: number[] = [];
-  const selected = new Set<number>();
+  const plans: RecordPlan[] = [];
   for (const path of requestedPathKeys) {
-    const key = occurrenceKeyByPath.get(path);
-    if (key !== undefined && !selected.has(key)) {
-      selected.add(key);
-      recordKeys.push(key);
-    }
+    const plan = authoredPlans.get(path);
+    if (plan !== undefined) plans.push(plan);
   }
-  for (const key of derivedKeys) {
-    if (selected.has(key)) continue;
-    selected.add(key);
-    recordKeys.push(key);
-  }
-  const records: FlatInstanceOverrideRecord[] = [];
-  for (const key of recordKeys) {
-    const entry = entriesByKey.get(key);
-    if (entry === undefined) continue;
-    const { source, effective, projected, direct } = entry;
-    const scope = new Array<number>(entry.scope?.length ?? 0);
-    let scopeEntry = entry.scope;
-    for (let index = scope.length - 1; index >= 0; index -= 1) {
-      scope[index] = scopeEntry!.sourceId;
-      scopeEntry = scopeEntry!.parent;
-    }
-    const authoredMask = coreMaskFor(direct);
-    const projectsPosition = key !== 0;
-    const projectsX =
-      projectsPosition &&
-      projected.components.transform.x !== effective.components.transform.x;
-    const projectsY =
-      projectsPosition &&
-      projected.components.transform.y !== effective.components.transform.y;
-    const projectsWidth =
-      projected.components.transform.width !==
-      effective.components.transform.width;
-    const projectsHeight =
-      projected.components.transform.height !==
-      effective.components.transform.height;
-    records.push({
-      sourceId: registry.intern(source.id),
-      scope,
-      coreMask:
-        authoredMask |
-        (projectsX ? INSTANCE_OVERRIDE_CORE_FLAGS.X : 0) |
-        (projectsY ? INSTANCE_OVERRIDE_CORE_FLAGS.Y : 0) |
-        (projectsWidth ? INSTANCE_OVERRIDE_CORE_FLAGS.WIDTH : 0) |
-        (projectsHeight ? INSTANCE_OVERRIDE_CORE_FLAGS.HEIGHT : 0),
-      sections: overrideSections(
-        effective,
-        direct,
-        graph,
-        registry,
-        resolution,
-      ),
-      opacity: effective.components.appearance.opacity,
-      visible: effective.components.appearance.visible,
-      clipContent: effective.components.children?.clipContent ?? false,
-      blendMode: coreBlendMode(
-        effective.components.instance === undefined
-          ? KINDS_V2[effective.type]
-          : KINDS_V2.instance,
-        effective.components.appearance.blendMode,
-      ),
-      instanceVariant:
-        effective.components.instance === undefined
-          ? 0
-          : (() => {
-              const dependency = resolveInstanceWireDependency(
-                componentSet.address.pageId,
-                resolution.components,
-                effective,
-              );
-              return dependency === undefined
-                ? 0
-                : variantRef(
-                    dependency.source.scene,
-                    registry,
-                    effective.components.instance.variantId,
-                  );
-            })(),
-      cornerRadius: cornerRadiusToWireTuple(effective.components.cornerRadius),
-      cornerSmoothing:
-        effective.components.cornerSmoothing?.cornerSmoothing ?? 0,
-      width: projected.components.transform.width,
-      height: projected.components.transform.height,
-      x: projected.components.transform.x,
-      y: projected.components.transform.y,
-    });
-  }
+  const records = plans
+    .concat(derivedPlans)
+    .map((plan) => instanceOverrideRecord(plan, graph, registry, resolution));
 
   const canonical = canonicalJsonStringify({
     overrides: normalizedInstanceOverridesHash(properties),
@@ -481,10 +673,10 @@ export function collectInstanceOverrideWire(
   });
   // The same canonical value hashes to the same digest: instances of one
   // component in like positions share it, so a batch digests each value once.
-  let hex = digests?.get(canonical);
+  let hex = batch.digests.get(canonical);
   if (hex === undefined) {
     hex = sha256(canonical);
-    digests?.set(canonical, hex);
+    batch.digests.set(canonical, hex);
   }
   return {
     hashHigh: Number.parseInt(hex.slice(0, 8), 16) >>> 0,

@@ -4142,6 +4142,58 @@ fn nested_instance_body_fill_is_composited_once() {
     );
 }
 
+/// What TypeScript's instance tree shows of the fixture's `root`.
+#[derive(serde::Deserialize)]
+struct ShownInstance {
+    rects: Vec<ShownRect>,
+}
+
+#[derive(serde::Deserialize)]
+struct ShownRect {
+    name: String,
+    red: u8,
+    #[serde(rename = "box")]
+    bounds: [f32; 4],
+}
+
+/// An instance three levels deep, changed by each of them, written by the
+/// TypeScript serializer (`genFixturesV2.test.ts`): every rectangle has to be
+/// painted where the instance tree puts it.
+#[test]
+fn nested_instances_paint_where_the_instance_tree_shows_them() {
+    let shown: ShownInstance = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/v2-nested-instances.shown.json"
+    ))
+    .expect("tree fixture");
+    let mut pool = ShapesPool::new();
+    crate::scene::apply_delta_v2(
+        &mut pool,
+        include_bytes!("../../../tests/fixtures/v2-nested-instances.bin"),
+    )
+    .expect("delta fixture");
+    let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+
+    assert_eq!(shown.rects.len(), 3);
+    for ShownRect { name, red, bounds } in shown.rects {
+        let [x, y, w, h] = bounds.map(|value| value as i32);
+        for (px, py) in [(x, y), (x + w - 1, y), (x + w / 2, y + 1), (x, y + h - 3)] {
+            assert_px_close(
+                read_px(&mut surface, px, py),
+                [red, 0, 0, 255],
+                2,
+                &format!("{name} at {px},{py}"),
+            );
+        }
+        for (px, py) in [(x + w, y), (x, y + h)] {
+            assert_ne!(
+                read_px(&mut surface, px, py),
+                [red, 0, 0, 255],
+                "{name} ends before {px},{py}"
+            );
+        }
+    }
+}
+
 #[test]
 fn nested_scope_separates_two_occurrences_of_the_same_source_layer() {
     let outer = Shape {
@@ -4204,159 +4256,263 @@ fn nested_scope_separates_two_occurrences_of_the_same_source_layer() {
     assert_eq!(second.apply_shape(42, &source).unwrap().opacity, 0.8);
 }
 
-#[test]
-fn borrowed_and_indexed_occurrence_adapters_share_layer_and_text_precedence() {
-    const TEXT_DEF: u32 = 77;
-    let outer = Shape {
-        id: 1,
+/// One occurrence as live paint reads it: the lens of the instances `path`,
+/// outermost first, over the layer `id`.
+fn borrowed_lens<'a>(pool: &'a ShapesPool, path: &[u32]) -> OverrideContext<'a> {
+    let mut lens: Option<OverrideContext> = None;
+    for &id in path {
+        let instance = pool.get(id).unwrap();
+        let variant = instance.instance_variant.unwrap();
+        lens = OverrideContext::for_nested_instance(instance, instance, id, variant, lens.as_ref());
+    }
+    lens.expect("an instance on the path changes something")
+}
+
+/// The same occurrence as the resource walk of live and exported frames reads it.
+fn indexed_occurrence<'a>(
+    pool: &'a ShapesPool,
+    path: &[u32],
+    id: u32,
+) -> super::EffectiveOccurrence<'a> {
+    let mut resolver = OccurrenceResolver::new();
+    let mut scope = None;
+    for &id in path {
+        let instance = pool.get(id).unwrap();
+        let occurrence = resolver
+            .resolve(pool, id, instance, scope.as_ref())
+            .expect("instance occurrence");
+        scope = resolver
+            .nested_scope(
+                pool,
+                NestedOccurrenceScope {
+                    instance,
+                    appearance_source: instance,
+                    source_id: id,
+                    root_id: occurrence.variant.unwrap(),
+                    parent: scope.as_ref(),
+                    values: occurrence.values,
+                },
+            )
+            .expect("instance scope");
+    }
+    resolver
+        .resolve(pool, id, pool.get(id).unwrap(), scope.as_ref())
+        .expect("layer occurrence")
+}
+
+fn instance_with_records(id: u32, variant: u32, records: Vec<InstanceNodeOverride>) -> Shape {
+    Shape {
+        id,
         kind: Kind::Instance,
-        instance_variant: Some(10),
-        instance_overrides: Some(InstanceOverrides {
-            hash: 1,
-            records: vec![
-                InstanceNodeOverride {
-                    source_id: 30,
-                    section_mask: SECTION_BIT_FILLS,
-                    fills: solid_fills(0x22AA22FF),
-                    ..InstanceNodeOverride::default()
-                },
-                InstanceNodeOverride {
-                    source_id: 40,
-                    scope: vec![30],
-                    core_mask: INSTANCE_OVERRIDE_CORE_FLAG_OPACITY,
-                    opacity: 0.2,
-                    ..InstanceNodeOverride::default()
-                },
-            ],
+        instance_variant: Some(variant),
+        instance_overrides: (!records.is_empty()).then(|| InstanceOverrides {
+            hash: id.into(),
+            records,
         }),
         ..Shape::default()
-    };
-    let variant = Shape {
+    }
+}
+
+#[test]
+fn outer_instance_decides_over_a_nested_one_in_every_reader() {
+    const TEXT_DEF: u32 = 77;
+    let mut pool = ShapesPool::new();
+    pool.upsert(instance_with_records(
+        1,
+        10,
+        vec![
+            InstanceNodeOverride {
+                source_id: 30,
+                section_mask: SECTION_BIT_FILLS,
+                fills: solid_fills(0x22AA22FF),
+                ..InstanceNodeOverride::default()
+            },
+            InstanceNodeOverride {
+                source_id: 40,
+                scope: vec![30],
+                core_mask: INSTANCE_OVERRIDE_CORE_FLAG_OPACITY,
+                opacity: 0.2,
+                ..InstanceNodeOverride::default()
+            },
+        ],
+    ));
+    pool.upsert(Shape {
         id: 10,
         kind: Kind::Frame,
         ..Shape::default()
-    };
-    let nested = Shape {
-        id: 30,
+    });
+    pool.upsert(Shape {
         parent: 10,
-        kind: Kind::Instance,
-        instance_variant: Some(40),
         instance_appearance_overrides: SECTION_BIT_FILLS,
         fills: solid_fills(0x2255CCFF),
-        instance_overrides: Some(InstanceOverrides {
-            hash: 2,
-            records: vec![InstanceNodeOverride {
+        component_props: Some(vec![(TEXT_DEF, PropValue::Text("own text".to_owned()))]),
+        ..instance_with_records(
+            30,
+            40,
+            vec![InstanceNodeOverride {
                 source_id: 40,
                 core_mask: INSTANCE_OVERRIDE_CORE_FLAG_OPACITY,
                 opacity: 0.4,
-                section_mask: SECTION_BIT_FILLS | SECTION_BIT_COMPONENT_PROPS,
+                section_mask: SECTION_BIT_FILLS,
                 fills: solid_fills(0xEEAA22FF),
-                component_prop_refs: Some([None, Some(TEXT_DEF), None]),
-                component_props: Some(vec![(TEXT_DEF, PropValue::Text("record text".to_owned()))]),
                 ..InstanceNodeOverride::default()
             }],
-        }),
-        ..Shape::default()
-    };
-    let root = Shape {
+        )
+    });
+    pool.upsert(Shape {
         id: 40,
         kind: Kind::Text,
         opacity: 1.0,
         fills: solid_fills(0xCC2222FF),
         text: Some(crate::text::doc::TextData::default()),
+        component_prop_refs: Some([None, Some(TEXT_DEF), None]),
         ..Shape::default()
-    };
+    });
 
-    let outer_lens = OverrideContext::for_instance(&outer, variant.id).expect("outer lens");
-    let effective_nested = outer_lens
-        .apply_shape(nested.id, &nested)
-        .unwrap_or_else(|| nested.clone());
-    let nested_lens = OverrideContext::for_nested_instance(
-        &effective_nested,
-        &nested,
-        nested.id,
-        root.id,
-        Some(&outer_lens),
-    )
-    .expect("nested lens");
-    let borrowed_shape = nested_lens
-        .apply_shape(root.id, &root)
-        .expect("ordered borrowed overrides");
-    let borrowed_text_source = nested_lens.text_source(
-        root.id,
-        borrowed_shape.component_prop_refs.and_then(|refs| refs[1]),
-    );
+    let lens = borrowed_lens(&pool, &[1, 30]);
+    let shape = lens.apply_shape(40, pool.get(40).unwrap()).unwrap();
+    let indexed = indexed_occurrence(&pool, &[1, 30], 40);
 
-    let mut pool = ShapesPool::new();
-    pool.upsert(outer.clone());
-    pool.upsert(variant);
-    pool.upsert(nested.clone());
-    pool.upsert(root.clone());
-    let mut resolver = OccurrenceResolver::new();
-    let outer_occurrence = resolver
-        .resolve(&pool, outer.id, pool.get(outer.id).unwrap(), None)
-        .expect("outer occurrence");
-    let outer_scope = resolver
-        .nested_scope(
-            &pool,
-            NestedOccurrenceScope {
-                instance: pool.get(outer.id).unwrap(),
-                appearance_source: pool.get(outer.id).unwrap(),
-                source_id: outer.id,
-                root_id: 10,
-                parent: None,
-                values: outer_occurrence.values,
-            },
-        )
-        .expect("outer scope")
-        .expect("outer overrides");
-    let nested_occurrence = resolver
-        .resolve(
-            &pool,
-            nested.id,
-            pool.get(nested.id).unwrap(),
-            Some(&outer_scope),
-        )
-        .expect("nested occurrence");
-    let nested_scope = resolver
-        .nested_scope(
-            &pool,
-            NestedOccurrenceScope {
-                instance: pool.get(nested.id).unwrap(),
-                appearance_source: pool.get(nested.id).unwrap(),
-                source_id: nested.id,
-                root_id: root.id,
-                parent: Some(&outer_scope),
-                values: nested_occurrence.values,
-            },
-        )
-        .expect("nested scope")
-        .expect("nested overrides");
-    let indexed = resolver
-        .resolve(
-            &pool,
-            root.id,
-            pool.get(root.id).unwrap(),
-            Some(&nested_scope),
-        )
-        .expect("indexed root occurrence");
-
-    assert_eq!(borrowed_shape.opacity, 0.4, "current record wins inherited");
-    assert_eq!(borrowed_shape.fills, solid_fills(0xEEAA22FF));
-    assert_eq!(
-        indexed.resources.fills(&pool),
-        Some(borrowed_shape.fills.as_slice())
-    );
+    assert_eq!(shape.opacity, 0.2);
+    assert_eq!(shape.fills, solid_fills(0x22AA22FF));
+    assert_eq!(indexed.resources.fills(&pool), Some(shape.fills.as_slice()));
     let expected_source = crate::render::text::OccurrenceTextSource::Component {
-        values: crate::render::text::OccurrenceComponentValuesSource::Record {
-            owner: nested.id,
-            record: 0,
-        },
+        values: crate::render::text::OccurrenceComponentValuesSource::Shape { owner: 30 },
         definition: TEXT_DEF,
     };
     assert_eq!(indexed.text_source, expected_source);
-    assert_eq!(indexed.component_text, Some("record text"));
-    assert_eq!(borrowed_text_source, expected_source);
+    assert_eq!(indexed.component_text, Some("own text"));
+    assert_eq!(lens.text_source(40, Some(TEXT_DEF)), expected_source);
+}
+
+#[test]
+fn records_of_three_nested_instances_join_property_by_property() {
+    use crate::delta::generated_layout_v2::{
+        INSTANCE_OVERRIDE_CORE_FLAG_HEIGHT, INSTANCE_OVERRIDE_CORE_FLAG_WIDTH,
+        INSTANCE_OVERRIDE_CORE_FLAG_X, INSTANCE_OVERRIDE_CORE_FLAG_Y, SECTION_BIT_STROKES,
+    };
+    let record = |scope: &[u32], core_mask: u16, section_mask: u16, value: f32, rgba: u32| {
+        InstanceNodeOverride {
+            source_id: 62,
+            scope: scope.to_vec(),
+            core_mask,
+            section_mask,
+            x: value,
+            y: value,
+            width: value,
+            height: value,
+            opacity: value,
+            fills: solid_fills(rgba),
+            ..InstanceNodeOverride::default()
+        }
+    };
+    let x = INSTANCE_OVERRIDE_CORE_FLAG_X;
+    let y = INSTANCE_OVERRIDE_CORE_FLAG_Y;
+    let width = INSTANCE_OVERRIDE_CORE_FLAG_WIDTH;
+    let height = INSTANCE_OVERRIDE_CORE_FLAG_HEIGHT;
+    let inner = record(
+        &[],
+        x | y | width | height,
+        SECTION_BIT_FILLS | SECTION_BIT_STROKES,
+        3.0,
+        0x333333FF,
+    );
+    let middle = record(&[50], y | width, SECTION_BIT_FILLS, 2.0, 0x222222FF);
+    let outer = record(&[30, 50], width, 0, 1.0, 0x111111FF);
+
+    let mut pool = ShapesPool::new();
+    pool.upsert(instance_with_records(1, 10, vec![outer]));
+    pool.upsert(Shape {
+        parent: 10,
+        ..instance_with_records(30, 40, vec![middle])
+    });
+    pool.upsert(Shape {
+        parent: 40,
+        ..instance_with_records(50, 60, vec![inner])
+    });
+    pool.upsert(Shape {
+        id: 62,
+        parent: 60,
+        x: 9.0,
+        y: 9.0,
+        w: 9.0,
+        h: 9.0,
+        fills: solid_fills(0x999999FF),
+        ..Shape::default()
+    });
+
+    let path = [1, 30, 50];
+    let shape = borrowed_lens(&pool, &path)
+        .apply_shape(62, pool.get(62).unwrap())
+        .unwrap();
+    assert_eq!((shape.w, shape.y, shape.x, shape.h), (1.0, 2.0, 3.0, 3.0));
+    assert_eq!(shape.fills, solid_fills(0x222222FF));
+
+    let indexed = indexed_occurrence(&pool, &path, 62);
+    let local = indexed.resources.local(62, &Modifiers::new());
+    assert_eq!((local.w, local.y, local.x, local.h), (1.0, 2.0, 3.0, 3.0));
+    assert_eq!(
+        indexed.resources.fills(&pool),
+        Some(solid_fills(0x222222FF).as_slice())
+    );
+}
+
+#[test]
+fn nested_instance_keeps_its_own_property_values_inside_a_changed_instance() {
+    const SHOWN: u32 = 7;
+    let mut pool = ShapesPool::new();
+    // The outer instance changes something and has values of its own component.
+    pool.upsert(Shape {
+        component_props: Some(vec![(3, PropValue::Bool(true))]),
+        ..instance_with_records(1, 10, Vec::new())
+    });
+    pool.upsert(Shape {
+        parent: 10,
+        component_props: Some(vec![(SHOWN, PropValue::Bool(false))]),
+        ..instance_with_records(30, 40, Vec::new())
+    });
+    pool.upsert(Shape {
+        id: 42,
+        parent: 40,
+        component_prop_refs: Some([Some(SHOWN), None, None]),
+        ..Shape::default()
+    });
+    let layer = pool.get(42).unwrap();
+    assert!(!borrowed_lens(&pool, &[1, 30]).resolve_shape_visible(layer));
+    assert!(!indexed_occurrence(&pool, &[1, 30], 42).visible);
+}
+
+#[test]
+fn explicit_visibility_decides_over_the_property_a_layer_is_bound_to() {
+    use crate::delta::generated_layout_v2::INSTANCE_OVERRIDE_CORE_FLAG_VISIBLE;
+    const SHOWN: u32 = 7;
+    for explicit in [true, false] {
+        let mut pool = ShapesPool::new();
+        pool.upsert(Shape {
+            component_props: Some(vec![(SHOWN, PropValue::Bool(!explicit))]),
+            ..instance_with_records(
+                1,
+                10,
+                vec![InstanceNodeOverride {
+                    source_id: 12,
+                    core_mask: INSTANCE_OVERRIDE_CORE_FLAG_VISIBLE,
+                    visible: explicit,
+                    ..InstanceNodeOverride::default()
+                }],
+            )
+        });
+        pool.upsert(Shape {
+            id: 12,
+            parent: 10,
+            visible: !explicit,
+            component_prop_refs: Some([Some(SHOWN), None, None]),
+            ..Shape::default()
+        });
+        let lens = borrowed_lens(&pool, &[1]);
+        let shape = lens.apply_shape(12, pool.get(12).unwrap()).unwrap();
+        assert_eq!(lens.resolve_shape_visible(&shape), explicit);
+        assert_eq!(indexed_occurrence(&pool, &[1], 12).visible, explicit);
+    }
 }
 
 // ── B.1a override lens: resolve_visible / resolve_text / resolve_swap edges ──
