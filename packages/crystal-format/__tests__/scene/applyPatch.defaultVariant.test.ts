@@ -129,6 +129,47 @@ describe.each(['yjs', 'compact'] as const)(
       expect(button()?.defaultVariantId).toBe('pressed');
     });
 
+    it('writes the rest of the patch beside axes that say no values', async () => {
+      const { doc, apply, button } = await open(backend);
+      const axes = [{ id: 'state', name: 'State', options: ['Default'] }];
+      const broken = await apply(
+        [{ op: 'set', id: 'button', attrs: { axes }, unset: [] }],
+        AGENT,
+      );
+      expect(broken.rejected).toEqual([]);
+
+      const result = await apply(
+        [
+          { op: 'set', id: 'hover', attrs: { name: 'Over' }, unset: [] },
+          { op: 'remove', id: 'default' },
+        ],
+        AGENT,
+      );
+
+      expect(result).toMatchObject({ applied: 2, rejected: [] });
+      const graph = doc.getPages()[0]!.sceneGraph;
+      expect(graph.getNode('hover')?.name).toBe('Over');
+      expect(graph.getNode('hover')?.components.componentVariant).toEqual({
+        coordinates: { [STATE]: 'Hover' },
+      });
+      expect(button()).toEqual({
+        defaultVariantId: 'hover',
+        variantAxes: axes,
+      });
+    });
+
+    it('repairs the component around a variant it may only write inside', async () => {
+      const { apply, button } = await open(backend);
+
+      const result = await apply(
+        [{ op: 'set', id: 'default', attrs: {}, unset: ['variant'] }],
+        { kind: 'agent', scopeRootIds: ['default'] },
+      );
+
+      expect(result.rejected).toEqual([]);
+      expect(button()?.defaultVariantId).toBe('hover');
+    });
+
     it('removes a component with all its variants', async () => {
       const { apply, button } = await open(backend);
 

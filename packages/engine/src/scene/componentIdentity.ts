@@ -28,6 +28,16 @@ export interface VariantAxis {
   readonly defaultValue: string;
 }
 
+/** Whether a stored axis says what it is: a patch can write one of any shape. */
+export function isVariantAxis(value: VariantAxis): boolean {
+  const text = (field: unknown) => typeof field === 'string' && field !== '';
+  return (
+    [value.id, value.name, value.defaultValue].every(text) &&
+    Array.isArray(value.values) &&
+    value.values.every(text)
+  );
+}
+
 /**
  * Brand a validated persistence value at an Engine boundary. Identity remains
  * independent from mutable display names.

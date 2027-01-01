@@ -206,6 +206,7 @@ const PROPERTY_C: CrystalPatch = [
 const DEFAULT_VARIANT_C: CrystalPatch = [
   { op: 'set', id: 'c', attrs: { defaultVariant: 'c-v2' }, unset: [] },
 ];
+const REMOVE_DEFAULT_C: CrystalPatch = [{ op: 'remove', id: 'c-v' }];
 
 /** Patches applied in order; the last one leaves `i`'s slot showing the dark C. */
 const sequences: Record<string, readonly CrystalPatch[]> = {
@@ -218,6 +219,7 @@ const sequences: Record<string, readonly CrystalPatch[]> = {
     PROPERTY_C,
   ],
   "the swapped set's default variant alone": [PROPERTY_C, DEFAULT_VARIANT_C],
+  "the swapped set's default variant removed": [PROPERTY_C, REMOVE_DEFAULT_C],
 };
 
 describe('applyPatch component source scope', () => {

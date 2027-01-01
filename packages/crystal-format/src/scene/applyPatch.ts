@@ -568,7 +568,7 @@ class Writer {
    * root the patch later gave a position, or moved under a parent, is left
    * where it is; one moved to another page is placed on that page.
    */
-  placeUnpositionedRoots(): void {
+  private placeUnpositionedRoots(): void {
     const pending = new Set(this.unpositionedRoots);
     for (const id of this.unpositionedRoots) {
       pending.delete(id);
@@ -617,11 +617,20 @@ class Writer {
   }
 
   /**
-   * An agent takes a variant out as the editor does: the component stays whole.
-   * Once the patch is written, so that a default it names itself stands. A
-   * user's patch states the component's default too, and is written exactly.
+   * What the patch decides as a whole, once every op is written: a default
+   * variant it names itself stands, and a root is placed beside its final size.
    */
-  repairComponentSets(): void {
+  completeStructure(): void {
+    this.repairComponentSets();
+    this.placeUnpositionedRoots();
+  }
+
+  /**
+   * An agent takes a variant out as the editor does: the component stays whole,
+   * also around a variant the agent may only write inside. A user's patch
+   * states the component's default too, and is written exactly.
+   */
+  private repairComponentSets(): void {
     if (this.authority.kind !== 'agent') return;
     for (const setId of this.setsLosingVariants) {
       const found = this.locate(setId);
@@ -1670,8 +1679,7 @@ async function applyPatchAttempt(
       ? async () => {
           begin();
           await writeInSlices(slices, writeSlice);
-          writer.repairComponentSets();
-          writer.placeUnpositionedRoots();
+          writer.completeStructure();
           // Resolving what the patch wrote takes a turn of its own.
           await slices.yield();
           const invalidation = finish();
@@ -1685,8 +1693,7 @@ async function applyPatchAttempt(
       : () => {
           begin();
           writeSlice(() => true);
-          writer.repairComponentSets();
-          writer.placeUnpositionedRoots();
+          writer.completeStructure();
           const invalidation = finish();
           if (invalidation) reconcileValueSources(workspace, invalidation);
         };
