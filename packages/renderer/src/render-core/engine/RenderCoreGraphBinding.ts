@@ -638,6 +638,8 @@ export class RenderCoreGraphBinding {
       // until every occurrence is measured.
       const owed = serializer.pendingInstanceTextIds();
       if (owed.length > 0) this.host.markNodesDirty(owed, 'request-render');
+      if (serializer.pendingDefinitionTextIds().length > 0)
+        this.host.requestSceneStreamFrame();
       // A page streaming in owes its remaining roots: the next frame streams more.
       this.continueSceneStream();
     }

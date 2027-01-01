@@ -761,6 +761,41 @@ export class DeltaSerializerV2 {
     );
   }
 
+  /**
+   * The same, for the instances inside a component of another page. No node of
+   * this page stands for them, so they are never marked dirty: the next batch
+   * sends them again by itself, and the owner only has to ask for its frame.
+   */
+  pendingDefinitionTextIds(): readonly string[] {
+    return [...this.deferredInstanceText].filter(
+      (id) =>
+        !this.localScene.getEffectiveNode(id) &&
+        this.definitionHolding(id)?.source.scene.getNode(id),
+    );
+  }
+
+  private definitionHolding(nodeId: string): InstalledDependency | undefined {
+    const key = this.foreignVariantUsers.userOwners.get(nodeId);
+    return key === undefined ? undefined : this.installedDependencies.get(key);
+  }
+
+  /** Those of an invalidated definition go out with it. */
+  private resendDefinitionInstances(records: RecordV2[]): void {
+    for (const id of this.pendingDefinitionTextIds()) {
+      const { source } = this.definitionHolding(id)!;
+      const { pageId, nodeId } = source.address;
+      if (this.invalidatedDependencies.has(dependencyKey(pageId, nodeId)))
+        continue;
+      records.push({
+        op: OPS.UPSERT,
+        node: source.scene.getNode(id)!,
+        parentId: this.registry.parentOf.get(id) ?? null,
+        sourcePageId: pageId,
+        sourceScene: source.scene,
+      });
+    }
+  }
+
   private serializeBulkAttempt(): ArrayBuffer {
     this.registry.resetIdSpace();
     this.componentDefOwnerIds.clear();
@@ -1658,9 +1693,10 @@ export class DeltaSerializerV2 {
       this.revealing = revealed.length === 0 ? EMPTY_REVEAL : new Set(revealed);
     }
     const owed = this.pendingInstanceTextIds();
+    const owedCount = owed.length + this.pendingDefinitionTextIds().length;
     let changed = changedIds;
     let tailOnly = false;
-    if (owed.length > 0) {
+    if (owedCount > 0) {
       const owedSet = new Set(owed);
       const incoming = changedIds ?? this.drainGraphChanges();
       tailOnly = [...incoming].every((id) => owedSet.has(id));
@@ -1684,7 +1720,7 @@ export class DeltaSerializerV2 {
       // the owed instances every batch: a batch that re-encoded only what was
       // owed and still owes as many drops the debt rather than spinning.
       // Those occurrences keep their source boxes.
-      const stalled = tailOnly && collected.size >= owed.length;
+      const stalled = tailOnly && collected.size >= owedCount;
       this.deferredInstanceText = stalled ? new Set() : collected;
       return buffer;
     } catch (error) {
@@ -1726,6 +1762,7 @@ export class DeltaSerializerV2 {
       changedIds ?? this.drainGraphChanges(),
     );
     this.refreshBlockedConsumers(graphChanged);
+    this.resendDefinitionInstances(dependencyRecords);
     const sourceConsumers =
       this.refreshInvalidatedDependencies(dependencyRecords);
     const allChanged =

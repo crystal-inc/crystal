@@ -7,11 +7,14 @@
  * that every instance ends up sized from its own text.
  */
 import { afterEach, describe, expect, it } from 'vitest';
+import { createInstanceNode } from '@repo/engine/nodes';
 import {
   createTestComponentIndex,
+  createTestNode,
   createStandaloneSceneGraph,
 } from '@repo/engine/testing';
 import {
+  componentLayerId,
   LocalScene,
   type ComponentIndexChange,
   type ComponentIndexChangeSource,
@@ -19,6 +22,7 @@ import {
 } from '@repo/engine/scene';
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
 import { setActiveTextLayoutMetricsProvider } from '../../../src/text-metrics';
+import { applyDeltaV2ToPool, DecodedPoolV2 } from './_deltaDecodeV2';
 import { BoxMirror, cardDesign, overrideProvider } from './_instanceTextDesign';
 
 afterEach(() => setActiveTextLayoutMetricsProvider(null));
@@ -139,6 +143,91 @@ describe('instance occurrence text beyond one wire batch', () => {
     } finally {
       serializer.dispose();
     }
+  });
+
+  it('sizes the instances a component of another page holds', () => {
+    const { graph: library, instanceIds } = cardDesign(60);
+    const addComponent = (id: string, variantIds: readonly string[]) => {
+      const set = createTestNode('frame', {
+        componentSet: { defaultVariantId: variantIds[0]!, variantAxes: [] },
+      });
+      set.id = id;
+      library.addNode(set);
+      for (const variantId of variantIds) {
+        const variant = createTestNode('frame', {
+          componentVariant: { coordinates: {} },
+        });
+        variant.id = variantId;
+        library.addNode(variant, id);
+      }
+    };
+    const instanceOf = (
+      id: string,
+      componentSetId: string,
+      variantId: string,
+    ) => {
+      const node = createInstanceNode({
+        transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+        componentSetId,
+        variantId,
+      });
+      node.id = id;
+      node.components.componentLayer = { id: componentLayerId(id) };
+      return node;
+    };
+    addComponent('badgeSet', ['badgePlain', 'badgeNew']);
+    library.addNode(instanceOf('badge', 'badgeSet', 'badgePlain'), 'variant');
+    addComponent('panelSet', ['panel']);
+    // Each card of the panel shows its own label and another badge.
+    for (const id of instanceIds) {
+      const card = instanceOf(id, 'set', 'variant');
+      card.components.instanceOverrides = {
+        properties: [
+          ...library.getNode(id)!.components.instanceOverrides!.properties,
+          {
+            layerPath: [componentLayerId('badge')],
+            property: {
+              kind: 'component-field',
+              component: 'instance',
+              path: ['variantId'],
+            },
+            value: { kind: 'value', value: 'badgeNew' },
+          },
+        ],
+      };
+      library.removeNode(id);
+      library.addNode(card, 'panel');
+    }
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(instanceOf('placed', 'panelSet', 'panel'));
+    const index = createTestComponentIndex(library, 'library');
+    const components: ComponentIndexReader = {
+      ...index,
+      resolveComponentSet: ({ nodeId }) =>
+        index.resolveComponentSet({ pageId: 'library', nodeId }),
+    };
+    const serializer = new DeltaSerializerV2(graph, new LocalScene(graph), {
+      pageId: 'page',
+      components,
+    });
+    const pool = new DecodedPoolV2();
+    overrideProvider();
+    applyDeltaV2ToPool(pool, serializer.serializeBulk());
+    let frames = 0;
+    while (serializer.pendingDefinitionTextIds().length > 0) {
+      applyDeltaV2ToPool(pool, serializer.serializeIncremental(new Set()));
+      if (++frames > 4) throw new Error('never went back to sleep');
+    }
+    const label = serializer.internedId('label');
+    const unsized = instanceIds.filter((id) => {
+      const card = pool.get(serializer.internedId(id)!);
+      const record = card?.instanceOverrides?.records.find(
+        ({ sourceId }) => sourceId === label,
+      );
+      return record?.width !== 120;
+    });
+    serializer.dispose();
+    expect(unsized).toEqual([]);
   });
 
   it('sizes every instance of a one-update design, not just the first 4 KiB', () => {
