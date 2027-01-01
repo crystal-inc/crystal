@@ -46,6 +46,21 @@ describe('persistent view tabs', () => {
     expect(tabNames()).toEqual(['Page 1', 'Page 2', 'Page 3']);
   });
 
+  it('answers a click on a tab before it changes the page', async () => {
+    const { doc } = await renderTopBar({
+      setup: (doc) => void doc.addPage('Page 2'),
+    });
+    const [first, second] = doc.getPages();
+    const active = () => useActivePageStore.getState().activePageId;
+    fireEvent.click(within(strip()).getByRole('tab', { name: 'Page 2' }));
+    // Binding a large page holds the thread, so the tab has to be painted first.
+    expect(
+      within(strip()).getByRole('tab', { name: 'Page 2', selected: true }),
+    ).toBeTruthy();
+    expect(active()).toBe(first!.id);
+    await waitFor(() => expect(active()).toBe(second!.id));
+  });
+
   it('shows the new page order after a drop without switching the active page', async () => {
     const { doc } = await renderTopBar({
       setup: (doc) => void doc.addPage('Page 2'),

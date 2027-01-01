@@ -50,6 +50,7 @@ export function EditorCanvasPlaceholder({
   lifted = false,
   workspaceId,
   canvasColor,
+  quietStart = false,
   className,
   style,
   children,
@@ -62,6 +63,8 @@ export function EditorCanvasPlaceholder({
   readonly canvasColor?: string;
   /** The file being opened: the loading bar shows how far its opening has come. */
   readonly workspaceId?: string;
+  /** Hold the pulse and the bar back for a moment, where the wait is mostly too short to see. */
+  readonly quietStart?: boolean;
   readonly className?: string;
   readonly style?: CSSProperties;
   /** Drawn over the pulse: a picture of the file, when one is known. */
@@ -90,21 +93,25 @@ export function EditorCanvasPlaceholder({
       }}
     >
       <div
-        aria-hidden='true'
-        className={cn(
-          'absolute inset-0 bg-foreground/[0.025]',
-          LOADING_PULSE_CLASS_NAME,
-        )}
-      />
-      {children}
-      {/* The bar always reads over the file's picture: `isolate` keeps whatever
-          stacking the picture brings inside it, and the bar's own layer sits above. */}
-      <div
-        aria-hidden='true'
-        className='absolute z-10 flex items-center justify-center'
-        style={OPENING_BOX_STYLE}
+        className={cn('absolute inset-0', quietStart && 'canvas-quiet-start')}
       >
-        <CanvasLoadingBar workspaceId={workspaceId} />
+        <div
+          aria-hidden='true'
+          className={cn(
+            'absolute inset-0 bg-foreground/[0.025]',
+            LOADING_PULSE_CLASS_NAME,
+          )}
+        />
+        {children}
+        {/* The bar always reads over the file's picture: `isolate` keeps whatever
+          stacking the picture brings inside it, and the bar's own layer sits above. */}
+        <div
+          aria-hidden='true'
+          className='absolute z-10 flex items-center justify-center'
+          style={OPENING_BOX_STYLE}
+        >
+          <CanvasLoadingBar workspaceId={workspaceId} />
+        </div>
       </div>
     </div>
   );

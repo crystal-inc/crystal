@@ -18,6 +18,7 @@ import { useWorkspaceDoc } from '../workspace/WorkspaceDocContext';
 import { runWorkspaceAction } from '../workspace/workspaceActions';
 import { nextPageName } from '../operations/pages/nextPageName';
 import { neighborPageId } from '../operations/pages/neighborPageId';
+import { showPage as showPageOperation } from '../operations/pages/showPage';
 import { useCanvasPageStore, useCanvasPorts } from './useCanvasState';
 import { useEditorNavigationIntent } from './useEditorNavigationIntent';
 import { useOptionalEditorTabsOwner } from './useEditorTabs';
@@ -140,9 +141,14 @@ export function usePageActions() {
     [doc, setActivePageId, captureNavigation],
   );
 
-  const setActivePage = useCallback(
-    (id: string) => setActivePageId(id),
-    [setActivePageId],
+  /** `onShown` runs once the page is the active one, and never when a newer choice replaces it. */
+  const showPage = useCallback(
+    (id: string, onShown?: () => void) =>
+      showPageOperation(ports, id, {
+        exists: () => doc.getPage(id) !== undefined,
+        onShown,
+      }),
+    [doc, ports],
   );
 
   const getPages = useCallback(
@@ -162,7 +168,7 @@ export function usePageActions() {
     renamePage,
     reorderPages,
     duplicatePage,
-    setActivePage,
+    showPage,
     getPages,
     getActivePageId,
   };

@@ -323,7 +323,7 @@ describe('MainCanvasLoadingPlaceholder', () => {
       placeholder,
     );
 
-    act(() => useRendererStatusStore.getState().markFirstFramePainted());
+    act(() => useRendererStatusStore.getState().markFirstFramePainted(null));
     expect(screen.queryByRole('status', { name: 'Loading canvas' })).toBeNull();
     // It fades rather than vanishing, then leaves the tree.
     expect(placeholder.classList.contains('opacity-0')).toBe(true);

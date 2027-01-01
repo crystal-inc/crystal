@@ -37,6 +37,7 @@ function paintFirstFrame(): void {
 }
 const forkEngine = {
   subscribeFirstFrame,
+  requestFirstFrame: vi.fn(),
   sceneReveal,
   canvasAnimations,
   init: forkInit,
@@ -109,6 +110,7 @@ import { useCanvasEngine } from '@/features/editor/core/workspace/useCanvasEngin
 import { getCurrentCanvasEngine } from '@/features/editor/core/engine/currentCanvasEngine';
 import { getCurrentPresence } from '@/features/editor/core/engine/presenceProvider';
 import { readEditorExportChannel } from '@/features/editor/core/engine/editorExportCapability';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useRendererStatusStore } from '@/features/editor/core/stores/rendererStatus';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { usePerformanceTab } from '@/features/editor/devtools/tabs/performance/usePerformanceTab';
@@ -218,7 +220,22 @@ describe('useCanvasEngine: one render-core backend', () => {
     act(() => paintFirstFrame());
 
     expect(useRendererStatusStore.getState().firstFramePainted).toBe(true);
-    // One mount, one record: the listener releases itself.
+  });
+
+  it('waits for the first painted frame of each page, until it unmounts', async () => {
+    firstFrameListeners.clear();
+    const { result } = mountWithContainer();
+    await waitFor(() => expect(firstFrameListeners.size).toBe(1));
+    act(() => paintFirstFrame());
+    const opening = () => useRendererStatusStore.getState().openingPageId;
+    expect(opening()).toBeNull();
+
+    act(() => useActivePageStore.getState().setActivePageId('next-page'));
+    expect(opening()).toBe('next-page');
+    act(() => paintFirstFrame());
+    expect(opening()).toBeNull();
+
+    result.unmount();
     expect(firstFrameListeners.size).toBe(0);
   });
 
