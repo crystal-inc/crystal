@@ -24,8 +24,8 @@ pub(super) const EXPORT_SURFACE_PX: i32 = 4096;
 const MAX_EXPORT_PIXELS: i64 = (1 << 30) - 1;
 /// Keep the PNG row buffers and the smallest band bounded.
 const MAX_PNG_PX: i32 = 262_144;
-/// A JPEG stores each side in 16 bits.
-const MAX_JPEG_PX: i32 = 65_535;
+/// The longest side libjpeg, and so most programs, can open.
+const MAX_JPEG_PX: i32 = 65_500;
 
 const PART_STEP: i32 = 16;
 /// Where on its surface a part ends at the latest. A graphics chip may place an edge
@@ -216,7 +216,7 @@ pub(super) mod tests {
             (4097, 10),
             (10, 4097),
             (9000, 9001),
-            (65_535, 700),
+            (65_500, 700),
             (3, 1_000_000),
             (4_000_000, 5),
         ] {
@@ -274,8 +274,8 @@ pub(super) mod tests {
     fn only_a_format_or_the_size_of_the_file_ends_an_export() {
         use super::super::{EXPORT_FORMAT_JPEG, EXPORT_FORMAT_PNG};
         assert!(exportable(EXPORT_FORMAT_PNG, (2880, 4400)));
-        assert!(exportable(EXPORT_FORMAT_JPEG, (1440, 65_535)));
-        assert!(!exportable(EXPORT_FORMAT_JPEG, (1440, 65_536)));
+        assert!(exportable(EXPORT_FORMAT_JPEG, (1440, 65_500)));
+        assert!(!exportable(EXPORT_FORMAT_JPEG, (1440, 65_501)));
         assert!(exportable(EXPORT_FORMAT_PNG, (1440, 65_536)));
         assert!(!exportable(EXPORT_FORMAT_PNG, (1_000_000, 1_000_000)));
         assert!(!exportable(EXPORT_FORMAT_PNG, (0, 10)));

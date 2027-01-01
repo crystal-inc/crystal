@@ -1,3 +1,5 @@
+import { resolveExportChannelTarget } from '@repo/engine/export';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import { useSceneStore } from '../stores/scene';
 import type { CanvasSession } from '../workspace/canvasSession';
 import { exportFilename } from './exportFilename';
@@ -32,6 +34,10 @@ export async function exportNodes(
     if (!canonicalGraph.getNode(input.nodeId)) continue;
     const shown = scene.getState().graph === canonicalGraph;
     if (!shown && !doc) return;
+    if (!shown && !isDrawnAlone(graph, input)) {
+      notice(`${input.setting.format.toUpperCase()} export failed`);
+      continue;
+    }
     const result = await runExport(input, canvas, {
       filename,
       notice,
@@ -42,4 +48,21 @@ export async function exportNodes(
     });
     if (result.error?.code === 'save-cancelled') return;
   }
+}
+
+/** Whether a file shows its layer only. What is around one, as in a slice, can be
+ *  drawn while its page is shown; an SVG is written from the page itself. */
+function isDrawnAlone(
+  graph: SceneGraphLike,
+  { nodeId, setting }: RunExportInput,
+): boolean {
+  return (
+    setting.format === 'svg' ||
+    resolveExportChannelTarget(
+      graph,
+      nodeId,
+      setting.contentsOnly ?? true,
+      false,
+    )?.contentsOnly === true
+  );
 }

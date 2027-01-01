@@ -253,7 +253,7 @@ they are drawn in and let go of behind it, within 256 MiB; those in a text or un
 a program effect, which reads its whole layer, are held from start to end.
 
 A raster export must have fewer than 2^30 pixels. PNG sides can be at most
-262,144 px and JPEG sides at most 65,535 px. The file limit is 256 MiB.
+262,144 px and JPEG sides at most 65,500 px. The file limit is 256 MiB.
 A region and a fitted selection preview are always one surface.
 
 ## Images in PDF exports

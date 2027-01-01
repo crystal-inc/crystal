@@ -31,8 +31,8 @@ describe('export budgets', () => {
 
   it('knows the longest side a JPG can have, after device scaling', () => {
     const jpg = plan({ format: 'jpg', scale: 2 });
-    expect(withinFormatSides(jpg, 1440, 32_767.5)).toBe(true);
-    expect(withinFormatSides(jpg, 1440, 32_768)).toBe(false);
+    expect(withinFormatSides(jpg, 1440, 32_750)).toBe(true);
+    expect(withinFormatSides(jpg, 1440, 32_750.5)).toBe(false);
     expect(withinFormatSides(plan({ scale: 2 }), 1440, 32_768)).toBe(true);
   });
 

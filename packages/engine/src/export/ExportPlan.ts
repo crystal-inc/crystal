@@ -60,8 +60,8 @@ export function withinPixelBudget(
   return devicePixels <= max;
 }
 
-/** A JPG stores each side in 16 bits. */
-const MAX_JPG_SIDE = 65_535;
+/** The longest side libjpeg, and so most programs, can open. */
+const MAX_JPG_SIDE = 65_500;
 /** Keep PNG row buffers bounded on both hosts. */
 const MAX_PNG_SIDE = 262_144;
 

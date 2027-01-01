@@ -168,7 +168,7 @@ describe('exportNodes', () => {
       })),
     );
     expect(notify).toHaveBeenCalledExactlyOnceWith(
-      'JPG max size is 65,535 px',
+      'JPG max size is 65,500 px',
       {
         severity: 'error',
       },
@@ -229,13 +229,86 @@ describe('exportNodes', () => {
       format: 'png',
     });
   });
+
+  it('says so instead of saving what a page that is gone cannot show', async () => {
+    const { doc, graph } = await setup();
+    const box = { x: 0, y: 0, width: 24, height: 24, rotation: 0 };
+    await doc.atomic('add a slice', () =>
+      graph.addNode({
+        ...createNode('slice', { transform: box }),
+        id: 'slice',
+        name: 'Crop',
+      }),
+    );
+    const other = doc.getPage(doc.addPage('Other'))!.sceneGraph;
+    vi.mocked(saveFile).mockImplementationOnce(async () => {
+      cleanups.push(attachSceneGraph(other));
+      return 'saved';
+    });
+    await exportNodes([
+      { nodeId: 'rect', setting: svg },
+      // Both show the layers behind them, which a render of the layer alone lacks.
+      { nodeId: 'slice', setting: { ...svg, format: 'png' } },
+      {
+        nodeId: 'rect',
+        setting: { ...svg, format: 'png', contentsOnly: false },
+      },
+      { nodeId: 'slice', setting: svg },
+    ]);
+    expect(renderDetached).not.toHaveBeenCalled();
+    expect(vi.mocked(saveFile).mock.calls.map(([, name]) => name)).toEqual([
+      'Hero.svg',
+      'Crop.svg',
+    ]);
+    expect(notify).toHaveBeenCalledExactlyOnceWith('PNG export failed', {
+      severity: 'error',
+    });
+  });
+
+  it('never draws the layer of another page that has the same id', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'repeated-ids',
+      backend: 'yjs',
+    });
+    setCurrentDoc(doc);
+    const first = doc.getPages()[0]!.sceneGraph;
+    const source = doc.getPage(doc.addPage('Source'))!.sceneGraph;
+    const other = doc.getPage(doc.addPage('Other'))!.sceneGraph;
+    await doc.atomic('seed', () => {
+      for (const [graph, name] of [
+        [first, 'Wrong'],
+        [source, 'Right'],
+      ] as const)
+        graph.addNode({ ...createNode('rect'), id: 'pick', name });
+    });
+    cleanups.push(attachSceneGraph(source), () => {
+      setCurrentDoc(null);
+      void doc.destroy();
+    });
+    vi.mocked(saveFile).mockImplementationOnce(async () => {
+      cleanups.push(attachSceneGraph(other));
+      return 'saved';
+    });
+    vi.mocked(renderDetached).mockResolvedValueOnce({
+      op: 'export',
+      ok: false,
+      reason: 'empty-scope',
+      detail: 'no such layer',
+    });
+    await exportNodes([
+      { nodeId: 'pick', setting: svg },
+      { nodeId: 'pick', setting: { ...svg, format: 'png' } },
+    ]);
+    const job = vi.mocked(renderDetached).mock.calls[0]?.[0];
+    expect(job && 'crystal' in job && job.crystal).not.toContain('Wrong');
+  });
 });
 
 describe('runExport', () => {
   it.each([
     ['png', 262_145, 1, 'Export is too large, try a smaller scale'],
     ['png', 32_768, 32_768, 'Export is too large, try a smaller scale'],
-    ['jpg', 65_536, 1, 'JPG max size is 65,535 px'],
+    ['jpg', 65_501, 1, 'JPG max size is 65,500 px'],
   ] as const)(
     'reports an oversized detached %s of %i by %i before rendering',
     async (format, width, height, message) => {
@@ -757,7 +830,7 @@ describe('runExport', () => {
     );
 
     const refused = await run('jpg');
-    expect(refused.error?.message).toBe('JPG max size is 65,535 px');
+    expect(refused.error?.message).toBe('JPG max size is 65,500 px');
     expect(notify).toHaveBeenCalledWith(refused.error?.message, {
       severity: 'error',
     });

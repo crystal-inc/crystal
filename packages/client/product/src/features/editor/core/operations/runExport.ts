@@ -61,7 +61,7 @@ function sizeAdvice(
 ): string | null {
   if (error.kind !== 'resource-limit') return null;
   if (error.limit === 'sides' && format === 'jpg')
-    return 'JPG max size is 65,535 px';
+    return 'JPG max size is 65,500 px';
   return error.limit === 'pixels' || error.limit === 'sides' || error.fileBytes
     ? 'Export is too large, try a smaller scale'
     : null;
@@ -415,7 +415,15 @@ async function produceDetachedExport(
     {
       op: 'export',
       documentId: page.doc.id,
-      crystal: print(fromWorkspaceRenderScope(page.doc, { rootIds: [nodeId] })),
+      crystal: print(
+        fromWorkspaceRenderScope(page.doc, {
+          rootIds: [nodeId],
+          // An old document can hold the same id on another page too.
+          pageId: page.doc
+            .getPages()
+            .find(({ sceneGraph }) => sceneGraph === page.graph)?.id,
+        }),
+      ),
       rootId: nodeId,
       format,
       scale: setting.scale,
