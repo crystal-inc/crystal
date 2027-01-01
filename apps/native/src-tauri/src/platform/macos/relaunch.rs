@@ -12,23 +12,28 @@ use std::{
 use tauri::{AppHandle, Manager};
 
 // LaunchServices, which the Dock follows, still lists an app for up to 0.2 s
-// after its process is gone, so the script waits for both. A process stuck
-// while exiting must not leave the person without Crystal: the wait ends after
-// 200 tries, 10 to 15 seconds. An update may rename the executable, so the
-// fallback reads its name from the installed bundle.
-const SCRIPT: &str = r#"pid=$1 open=$2 lsappinfo=$3 bundle=$4
-shift 4
+// after its process is gone, so the script waits for both. By then a link or a
+// Dock click may have opened Crystal, and `open` without -n joins that copy.
+// A process stuck while exiting must not leave the person without Crystal:
+// after 200 tries, at least 10 seconds, -n opens a new copy beside it. An
+// update may rename the executable, so the fallback prefers the name in the
+// installed bundle.
+const SCRIPT: &str = r#"pid=$1 open=$2 lsappinfo=$3 bundle=$4 executable=$5
+shift 5
 running() {
   kill -0 "$pid" 2>/dev/null || [ -n "$("$lsappinfo" find pid="$pid" 2>/dev/null)" ]
 }
+new=-n
 tries=0
-while running && [ "$tries" -lt 200 ]; do
+while [ "$tries" -lt 200 ]; do
+  running || { new=; break; }
   /bin/sleep 0.05
   tries=$((tries + 1))
 done
-"$open" -n -g "$bundle" --args "$@" && exit
-name=$(/usr/bin/plutil -extract CFBundleExecutable raw "$bundle/Contents/Info.plist") || exit
-exec "$bundle/Contents/MacOS/$name" "$@"
+"$open" ${new:+"$new"} -g "$bundle" --args "$@" && exit
+name=$(/usr/bin/plutil -extract CFBundleExecutable raw "$bundle/Contents/Info.plist") &&
+  [ -x "$bundle/Contents/MacOS/$name" ] && executable=$bundle/Contents/MacOS/$name
+exec "$executable" "$@"
 "#;
 
 struct Tools<'a> {
@@ -53,6 +58,7 @@ pub(crate) fn exit_and_relaunch(app: &AppHandle) {
         },
         std::process::id(),
         bundle,
+        &executable,
         env.args_os.iter().skip(1),
     ) {
         Ok(_) => {
@@ -69,6 +75,7 @@ fn spawn_waiter(
     tools: Tools,
     pid: u32,
     bundle: &Path,
+    executable: &Path,
     args: impl IntoIterator<Item = impl AsRef<OsStr>>,
 ) -> io::Result<Child> {
     Command::new("/bin/sh")
@@ -77,6 +84,7 @@ fn spawn_waiter(
         .arg(tools.open)
         .arg(tools.lsappinfo)
         .arg(bundle)
+        .arg(executable)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -114,7 +122,8 @@ mod tests {
             open: &open,
             lsappinfo: &lsappinfo,
         };
-        let mut waiter = spawn_waiter(tools, old.id(), &bundle, ["two words"]).unwrap();
+        let mut waiter =
+            spawn_waiter(tools, old.id(), &bundle, &file("unused"), ["two words"]).unwrap();
 
         std::thread::sleep(Duration::from_millis(300));
         let while_running = log.exists();
@@ -129,18 +138,38 @@ mod tests {
         assert!(!while_listed, "opened while macOS still listed the old app");
         assert_eq!(
             fs::read_to_string(&log).unwrap(),
-            format!("-n\n-g\n{}\n--args\ntwo words\n", bundle.display())
+            format!("-g\n{}\n--args\ntwo words\n", bundle.display())
         );
     }
 
     #[test]
-    fn a_failed_open_runs_the_executable_the_installed_bundle_names() {
+    fn a_failed_open_runs_the_installed_executable_directly() {
         let dir = tempfile::tempdir().unwrap();
-        let bundle = dir.path().join("Crystal Test.app");
+        let bundle = dir.path().join("Crystal's \"Test\".app");
         let log = dir.path().join("log");
-        script(
-            &bundle.join("Contents/MacOS/renamed"),
-            &format!("printf '%s\\n' \"$@\" > '{}'", log.display()),
+        let executable = |name: &str| bundle.join("Contents/MacOS").join(name);
+        for name in ["original", "renamed"] {
+            let body = format!("printf '%s\\n' {name} \"$@\" > '{}'", log.display());
+            script(&executable(name), &body);
+        }
+        let relaunch = || {
+            let mut old = Command::new("/usr/bin/true").spawn().unwrap();
+            old.wait().unwrap();
+            let tools = Tools {
+                open: Path::new("/usr/bin/false"),
+                lsappinfo: Path::new("/usr/bin/true"),
+            };
+            let original = executable("original");
+            let mut waiter =
+                spawn_waiter(tools, old.id(), &bundle, &original, ["two words"]).unwrap();
+            assert!(waiter.wait().unwrap().success());
+            fs::read_to_string(&log).unwrap()
+        };
+
+        assert_eq!(
+            relaunch(),
+            "original\ntwo words\n",
+            "no readable Info.plist"
         );
         fs::write(
             bundle.join("Contents/Info.plist"),
@@ -148,15 +177,6 @@ mod tests {
 <plist version="1.0"><dict><key>CFBundleExecutable</key><string>renamed</string></dict></plist>"#,
         )
         .unwrap();
-        let mut old = Command::new("/usr/bin/true").spawn().unwrap();
-        old.wait().unwrap();
-
-        let tools = Tools {
-            open: Path::new("/usr/bin/false"),
-            lsappinfo: Path::new("/usr/bin/true"),
-        };
-        let mut waiter = spawn_waiter(tools, old.id(), &bundle, ["two words"]).unwrap();
-        assert!(waiter.wait().unwrap().success());
-        assert_eq!(fs::read_to_string(&log).unwrap(), "two words\n");
+        assert_eq!(relaunch(), "renamed\ntwo words\n");
     }
 }
