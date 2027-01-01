@@ -54,14 +54,21 @@ address with `.md` after it (`/docs/editor/vectors.md`, `/ja/pricing.md`,
 Markdown in `<link rel="alternate" type="text/markdown">`. The legal pages and
 `/download` are HTML only.
 
-Nobody writes this Markdown, and there is none to keep up to date:
+The docs' and the blog's Markdown writes itself; the other pages' follows their
+copy, and needs a hand when a page or a section is new:
 
 - A docs page or a post is its MDX file. The build exports the file's own text
   beside the component (`src/lib/mdx/remark-markdown-export.mjs`), with the
   site's components written as Markdown. A new component fails the build until
   it is written there.
 - Any other page is its copy (`src/lib/markdown/copy-pages.ts`), in each
-  language. A new one does not compile until it is written there.
+  language. Changed words change in both.
+- **A new section** on one of those pages is added to its entry in
+  `copy-pages.ts` too. Nothing reports one left out.
+- **A new page** in every language is added to `COPY_PAGES` in `site-pages.ts`,
+  without which it is missing from the sitemap as well; then it does not
+  compile until `copy-pages.ts` has it. `/llms.txt` links it from
+  `src/lib/llms-txt.ts`.
 - Links between pages lead to the other page's Markdown, and each page opens
   with the address of `/llms.txt`.
 
