@@ -84,6 +84,7 @@ export function* settleNestedFlexLayoutSteps<K>(
   let completedAllocationSweep = false;
   // How many of these passes each container was still moving in.
   const unsettledPasses = new Map<K, number>();
+  let carried = 0;
   let remaining = order.size * FLEX_SOLVES_PER_CONTAINER;
   while (pending.length) {
     if (remaining < pending.length) return settlement(false, pending);
@@ -152,16 +153,20 @@ export function* settleNestedFlexLayoutSteps<K>(
       completedAllocationSweep = true;
       allocationSweep = false;
     }
-    // Each container brings its own allowance. A lone oscillating row cannot
-    // spend that of layouts that already settled, and a change that runs through
-    // one row finds that of the many columns below it untouched.
-    let allowance = 0;
+    // A shrinking group can share its remaining solves, capped by its
+    // current size. When the group grows again, returning containers still
+    // have their own unspent passes. The aggregate work cap bounds both.
+    let individual = 0;
     for (const id of next) {
       const spent = unsettledPasses.get(id) ?? 0;
+      if (spent === 0) carried += FLEX_SOLVES_PER_CONTAINER;
       unsettledPasses.set(id, spent + 1);
-      allowance += Math.max(0, FLEX_SOLVES_PER_CONTAINER - spent);
+      individual += Math.max(0, FLEX_SOLVES_PER_CONTAINER - spent);
     }
-    if (allowance < next.size) return settlement(false, [...next]);
+    carried = Math.min(carried, next.size * FLEX_SOLVES_PER_CONTAINER);
+    if (Math.max(carried, individual) < next.size)
+      return settlement(false, [...next]);
+    carried = Math.max(0, carried - next.size);
     pending = [...next].sort((a, b) => order.get(a)! - order.get(b)!);
   }
   return settlement(true, []);

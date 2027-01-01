@@ -19,11 +19,13 @@ interface Box {
   y: number;
   width: number;
   height: number;
+  rotation?: number;
 }
 interface TreeNode {
   readonly parent: number | null;
   readonly container: {
     readonly direction: 'horizontal' | 'vertical';
+    readonly padding?: typeof DEFAULT_FLEX_LAYOUT.padding;
     readonly sizing: {
       horizontal: FlexContainerSizing;
       vertical: FlexContainerSizing;
@@ -93,8 +95,7 @@ function solver(nodes: readonly TreeNode[], boxes: Map<number, Box>) {
       provenance: { surface: 'test', revision: 'current' },
       container: {
         ...DEFAULT_FLEX_LAYOUT,
-        direction: container.direction,
-        sizing: container.sizing,
+        ...container,
         geometry: boxes.get(id)!,
       },
       items: children.map((child) => ({
@@ -264,4 +265,42 @@ it('[AL-SETTLE-005] a lone moving row stops without spending the allowance of se
   });
   expect(settled).toMatchObject({ converged: false, unsettled: [0] });
   expect(solves).toBe(101 + FLEX_SOLVES_PER_CONTAINER);
+});
+
+it('[AL-SETTLE-006] two rotated Fill rows can settle at different rates', () => {
+  const nodes: TreeNode[] = [];
+  for (const rotation of [22, 8]) {
+    const parent = nodes.length;
+    nodes.push(
+      {
+        parent: null,
+        container: {
+          direction: 'horizontal',
+          sizing: { horizontal: 'fixed', vertical: 'hug' },
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        },
+        item: { horizontal: 'fixed', vertical: 'fixed' },
+        box: { x: 0, y: 0, width: 300, height: 100 },
+      },
+      {
+        parent,
+        container: null,
+        item: { horizontal: 'fixed', vertical: 'fill' },
+        box: { x: 0, y: 0, width: 20, height: 40, rotation },
+      },
+      {
+        parent,
+        container: null,
+        item: { horizontal: 'fill', vertical: 'fixed' },
+        box: { x: 0, y: 0, width: 100, height: 30, rotation },
+      },
+    );
+  }
+  const boxes = new Map(nodes.map((node, id) => [id, { ...node.box }]));
+  const result = settleNestedFlexLayout(
+    bottomUpContainers(nodes),
+    solver(nodes, boxes),
+  );
+  expect(result.converged).toBe(true);
+  expect(boxes).toEqual(referenceFixedPoint(nodes));
 });
