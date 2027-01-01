@@ -804,6 +804,13 @@ impl crate::native_api::FrameTarget for LayerTarget {
     }
 
     #[cfg(target_os = "macos")]
+    fn overlay_bytes(&self) -> usize {
+        self.camera
+            .as_ref()
+            .map_or(0, |camera| camera.overlay_bytes())
+    }
+
+    #[cfg(target_os = "macos")]
     fn discard_derived_resources(&mut self) {
         if let Some(camera) = &mut self.camera {
             camera.discard_derived_resources();

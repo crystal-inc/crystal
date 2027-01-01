@@ -1737,7 +1737,7 @@ fn assert_passthrough_frame_slices_match_recursive_paint(filled: bool) {
     );
 }
 
-fn seeded_production_state() -> Option<(RenderState, Vec<Vec<u8>>)> {
+pub(super) fn seeded_production_state() -> Option<(RenderState, Vec<Vec<u8>>)> {
     seeded_production_state_with_effects(false)
 }
 

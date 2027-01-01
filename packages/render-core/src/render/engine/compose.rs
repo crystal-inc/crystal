@@ -845,16 +845,6 @@ fn margin_claimed_by(pool: &ShapesPool, shape: &Shape) -> f32 {
     }
 }
 
-/// 7a.3: draw the editor CHROME (selection + handles, snap lines, marquee, hover,
-/// container labels, remote cursors) as a SCREEN-SPACE pass over the already-blit
-/// content. Uses the SAME `state.viewport` the blit used, so the chrome is
-/// sync-by-construction. No clip, no transform on the canvas: `paint_chrome`
-/// projects each world box to device px itself. Empty `ChromeState` draws nothing.
-/// Run + TIME the four compose passes the paint path ends with:
-/// `blit_visible` (incl. the canvas-background pass), `blit_chrome`, and the
-/// GPU `flush_and_submit`. Each pass is bracketed with the
-/// REAL monotonic clock (`metrics::now`) and its µs stamped onto the per-frame
-/// metrics.
 /// DEV-TOOLS: outline each cached tile on the screen canvas using the SAME
 /// world→device projection as `blit_visible`, so an outline lands exactly where
 /// the tile's pixels were composited. GREEN = a current-factor (crisp) tile;
@@ -904,6 +894,8 @@ pub(super) enum VisibleRaster {
     Ready,
 }
 
+/// Run and time the passes every painted frame ends with: the design with the
+/// background of the canvas, the overlay and the submission to the GPU.
 pub(super) fn time_compose_passes(
     state: &mut RenderState,
     instance_images: &ResolvedSnapshots,
@@ -1613,8 +1605,13 @@ pub(super) fn blit_tiles(
     // Newest first. Live tiles whose factor is not the current bake's have no
     // recorded age; the closest one is the sharpest.
     let bake_factor = state.bake_viewport().factor();
-    let waiting = state.pending.iter().filter(|_| around);
-    let waiting: std::collections::HashSet<Tile> = waiting.flat_map(|p| p.tiles()).collect();
+    let mut waiting = std::collections::HashSet::new();
+    if around {
+        waiting.extend(state.pending.iter().flat_map(|p| p.tiles()));
+        if let Some(job) = &state.inflight_metatile {
+            waiting.extend(job.batch().tiles());
+        }
+    }
     let RenderState {
         textures,
         retained_prev,

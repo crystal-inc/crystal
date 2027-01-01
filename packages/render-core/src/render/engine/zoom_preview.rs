@@ -59,8 +59,8 @@ fn preview_budget(tile_pool_bytes: usize) -> usize {
 }
 
 /// What is left for retained tiles or for one more picture. The preview is
-/// charged to the tile pool, so it never takes the room the live tiles of the
-/// current interest range need.
+/// charged to the tile pool. New pictures leave room for the current interest
+/// range, which can grow while a picture is still in use.
 fn preview_quota(state: &mut RenderState, interest: TileRange) -> usize {
     let pool = state.budget.tile_pool_bytes();
     let pictures = state.zoom_overview_leases.live_bytes() + state.zoom_rim_bytes();

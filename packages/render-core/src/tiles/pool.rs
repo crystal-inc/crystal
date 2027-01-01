@@ -20,24 +20,25 @@
 //   that would overflow.
 //
 // EVICTION POLICY (farthest-from-view, NOT time-LRU):
-//   When the pool is full and a new tile must be cached, we evict the cached tile
-//   FARTHEST (by Chebyshev distance `max(|dcol|, |drow|)`: the same metric the
-//   tiling and the spiral scheduler use) from the CURRENT viewport center. The
-//   center is recomputed each eviction, so a pan moves it and the "farthest" tile
+//   When the pool is full and a new tile must be cached, we keep visible tiles
+//   first, then those ahead of a zoom, then the rest of the interest ring.
+//   Within each group we evict the cached tile FARTHEST (by Chebyshev distance
+//   `max(|dcol|, |drow|)`: the same metric the tiling and the spiral scheduler
+//   use) from the CURRENT viewport center. The
+//   center is recomputed each frame, so a pan moves it and the "farthest" tile
 //   changes accordingly. This keeps the on-screen / near-screen region resident and
 //   sheds the tiles the user is least likely to look at next. An evicted tile
 //   becomes UNCACHED (`contains == false`), so D.2's scheduler reclassifies it from
 //   *Cached → *Uncached and re-rasterizes it when it re-enters the interest ring.
 //
 //   TIEBREAK among equidistant farthest tiles: the largest `(col, row)` key
-//   (col first, then row), purely for DETERMINISM. It is not semantically
-//   meaningful: tests that pin a specific eviction hand-pick coordinates so the
-//   farthest is unambiguous and never lean on this tiebreak.
+//   (col first, then row), for DETERMINISM. The scheduler uses the same
+//   tiebreak so the last tile admitted stays ahead of every excluded tile.
 
 use std::collections::HashMap;
 
-use crate::tiles::grid::Tile;
-use crate::tiles::pending::chebyshev;
+use crate::tiles::grid::{Tile, TileRange};
+use crate::tiles::pending::TileWindow;
 
 /// Bytes one cached tile texture occupies in VRAM: 512×512 RGBA8 = 1 MiB.
 pub const TILE_BYTES: usize = 512 * 512 * 4;
@@ -63,9 +64,8 @@ pub struct TexturePool<T> {
     resident_textures: usize,
     /// VRAM budget in BYTES. The derived slot capacity is `budget_bytes / TILE_BYTES`.
     budget_bytes: usize,
-    /// The viewport center tile used as the origin for farthest-eviction distance.
-    /// Recomputed-against on every eviction, so a pan changes which tile is farthest.
-    viewport_center: Tile,
+    /// The current bake-space ranges and viewport center used for eviction.
+    window: TileWindow,
 }
 
 impl<T> TexturePool<T> {
@@ -77,7 +77,12 @@ impl<T> TexturePool<T> {
             textures: HashMap::new(),
             resident_textures: 0,
             budget_bytes,
-            viewport_center: (0, 0),
+            window: TileWindow {
+                center: (0, 0),
+                visible: TileRange::empty(),
+                ahead: TileRange::empty(),
+                interest: TileRange::empty(),
+            },
         }
     }
 
@@ -102,12 +107,18 @@ impl<T> TexturePool<T> {
     /// moves the center, so the next eviction targets the tile now-farthest from
     /// the NEW center.
     pub fn set_viewport_center(&mut self, center: Tile) {
-        self.viewport_center = center;
+        self.window.center = center;
+    }
+
+    /// Use the same bake-space coordinates as the texture keys. The live
+    /// scale would misplace the center during a zoom and evict on-screen tiles.
+    pub(crate) fn set_window(&mut self, window: TileWindow) {
+        self.window = window;
     }
 
     /// Acquire the texture handle for `tile`, building it with `make` if absent.
-    /// If adding a NEW tile would exceed the byte budget, the cached tile farthest
-    /// from the current viewport center is evicted FIRST, so the byte usage never
+    /// If adding a NEW tile would exceed the byte budget, the last tile in the
+    /// scheduler's order is evicted FIRST, so the byte usage never
     /// exceeds the budget. Returns a reference to the (existing or freshly inserted)
     /// handle.
     pub fn acquire(&mut self, tile: Tile, make: impl FnOnce() -> T) -> &T {
@@ -191,18 +202,15 @@ impl<T> TexturePool<T> {
         self.resident_textures * TILE_BYTES
     }
 
-    /// Evict the cached tile farthest (Chebyshev) from the current viewport center.
+    /// Evict the last tile in the same order used to admit prefetch.
     /// No-op if the pool is empty. The evicted tile becomes uncached.
     fn evict_farthest(&mut self) -> Option<T> {
-        let center = self.viewport_center;
-        // Pick the farthest tile; tiebreak by the largest (col, row) key for a
-        // stable, deterministic choice among equidistant candidates. The map is
-        // ≤ capacity ≤ 128, so a linear scan is cheap: no heap needed.
+        // The map is bounded by the tile budget, so a linear scan needs no heap.
         let victim = self
             .textures
             .keys()
             .copied()
-            .max_by_key(|&tile| (chebyshev(tile, center), tile.0, tile.1));
+            .max_by_key(|&tile| self.window.rank(tile));
         victim.and_then(|victim| {
             // METRICS (8a.1): one farthest-from-view eviction this frame. Pure
             // observability: same contract as the save-layer tally.

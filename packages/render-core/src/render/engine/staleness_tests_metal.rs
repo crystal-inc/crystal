@@ -192,8 +192,12 @@ fn compositor_translation_fingerprints_the_committed_tile_contents() {
 #[test]
 fn implicit_texture_pool_eviction_drops_diagnostic_metadata() {
     let mut state = fixture();
-    state.textures = TexturePool::with_budget_bytes(4 * crate::tiles::pool::TILE_BYTES);
-    state.render(1000., &InstantClock::default());
+    let clock = crate::render::test_fixtures::FakeClock::new(0.);
+    state.set_resource_budget(crate::budget::VramBudget::with_cap_bytes(8 << 20));
+    state.render(16., &clock);
+    // Pan a full pool by one column to force a slot to change hands.
+    assert!(state.set_viewport(-512., 0., 1., 1024., 768., 1.));
+    state.render(16., &clock);
     assert!(crate::metrics::frame_metrics().evictions > 0);
     assert_eq!(state.textures.len(), 4);
     assert!(

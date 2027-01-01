@@ -1605,6 +1605,69 @@ mod metal_tests {
 mod production_resource_budget_tests {
     use super::*;
     use crate::{budget::VramBudget, render::Viewport, resource_budget::ResourceBudgetError};
+
+    #[test]
+    fn budget_reads_follow_the_overlay_between_scene_frames() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        struct Target(Arc<AtomicUsize>);
+        impl FrameTarget for Target {
+            fn overlay_bytes(&self) -> usize {
+                self.0.load(Ordering::Acquire)
+            }
+            fn discard_derived_resources(&mut self) {
+                self.0.store(0, Ordering::Release);
+            }
+            fn begin_frame(
+                &mut self,
+                _: &mut DirectContext,
+                _: &mut crate::render::RenderState,
+            ) -> bool {
+                unreachable!("no scene frames requested")
+            }
+            fn end_frame(&mut self, _: &mut DirectContext) -> FramePresentOutcome {
+                unreachable!()
+            }
+        }
+
+        let bytes = Arc::new(AtomicUsize::new(0));
+        let target = Target(bytes.clone());
+        let host = RenderHost::spawn(
+            move || {
+                let mut built = OffscreenTarget::build_metal(64, 64)?;
+                built.target = Box::new(target);
+                Some(built)
+            },
+            HostConfig {
+                viewport: Viewport {
+                    surface_w: 64.,
+                    surface_h: 64.,
+                    ..Default::default()
+                },
+                budget: None,
+                frame_budget_ms: 16.,
+                render_drive: RenderDrivePolicy::Explicit,
+            },
+        )
+        .unwrap();
+
+        let initial = host
+            .claim_resource_budget(1)
+            .unwrap()
+            .context_budgeted_bytes;
+        bytes.store(8 << 20, Ordering::Release);
+        let read = || host.read_resource_budget(1).unwrap().context_budgeted_bytes;
+        assert_eq!(read(), initial + (8 << 20));
+        bytes.store(4 << 20, Ordering::Release);
+        assert_eq!(read(), initial + (4 << 20));
+        host.set_resource_active(false).unwrap();
+        let trimmed = host.discard_derived_resources(1).unwrap();
+        assert_eq!(trimmed.context_budgeted_bytes, read());
+        assert!(read() <= initial);
+        host.shutdown();
+    }
+
     #[test]
     fn production_quota_and_derived_discard_preserve_sole_rgba_sources_and_fence_replaced_owners() {
         let host = RenderHost::spawn(

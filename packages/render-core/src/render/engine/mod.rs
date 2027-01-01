@@ -259,6 +259,7 @@ pub struct RenderState {
     /// BEFORE the `bake_scale` bump (Skia copy-on-write: the live surface is still
     /// overwritten in place), blitted UNDER the fresh tiles in `blit_visible`, and
     /// drained per-frame once a tile's world region is covered by something newer.
+    /// Until an edit, coarser tiles painted ahead only fill gaps in sharper ones.
     /// EMPTY at rest, so it never affects a static (golden) frame.
     retained_prev: retained_tiles::RetainedTiles<Image>,
     #[cfg(desktop_zoom_preview)]
@@ -451,8 +452,8 @@ pub struct RenderState {
     /// Whether the target paints the overlay itself, over the scene as it moves
     /// it (see `leave_overlay_out`).
     target_paints_overlay: bool,
-    /// What the target holds for it, on the same budget as this context.
-    overlay_bytes: usize,
+    /// The presenter's share at frame start, used for this frame's eviction.
+    overlay_bytes_at_frame_start: usize,
     /// The overlay the last frame left out, `None` when that frame painted it.
     overlay_left_out: Option<crate::render::overlay::Overlay>,
     /// PRODUCTION canvas-background mirror (9b.5): the document's
@@ -836,7 +837,7 @@ impl RenderState {
             overlay_images: Default::default(),
             chrome: Default::default(),
             target_paints_overlay: false,
-            overlay_bytes: 0,
+            overlay_bytes_at_frame_start: 0,
             overlay_left_out: None,
             background: BackgroundSlot::default(),
             effect_executor: None,

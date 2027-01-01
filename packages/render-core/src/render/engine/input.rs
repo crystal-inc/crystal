@@ -1,4 +1,4 @@
-use super::tile_space::{viewport_center_tile, zoom_step};
+use super::tile_space::zoom_step;
 use super::tiles::update_subtrees_tiles;
 use super::RenderState;
 use crate::scene::chrome_state::{decode_chrome, ChromeState};
@@ -271,7 +271,7 @@ impl RenderState {
     /// frame leaves it out. `held` is what the target keeps in memory for it.
     #[cfg(all(feature = "metal", target_os = "macos"))]
     pub(crate) fn leave_overlay_out(&mut self, target_paints_it: bool, held: usize) {
-        self.overlay_bytes = held;
+        self.overlay_bytes_at_frame_start = held;
         if target_paints_it && !self.target_paints_overlay {
             self.coverage.clear();
         }
@@ -422,13 +422,6 @@ impl RenderState {
         self.pushed_pan = (x, y);
         // Live band of the current scale: read (debounced) by `render`.
         self.zoom_step = zoom_step(scale);
-
-        // Keep the texture pool's eviction origin at the viewport center tile
-        // so a pan sheds the now-farthest tiles. Computed in BAKE space (the tile
-        // coordinates the pool actually keys on), not the live continuous scale;
-        // otherwise a zoom would mis-locate the center and shed on-screen tiles.
-        let center = viewport_center_tile(&self.bake_viewport());
-        self.textures.set_viewport_center(center);
 
         // The zoom-settle counter is RENDER-driven (`zoom_motion`, sampled in
         // `render`), NOT tracked here: a `set_viewport`-driven counter froze the moment

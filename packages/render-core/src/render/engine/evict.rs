@@ -56,7 +56,7 @@ pub(super) fn run_priority_eviction_if_over_target(state: &mut RenderState) -> E
     // the pinned working set crosses the hard ceiling. In-flight snapshots stay
     // charged until the existing pressure drain below completes.
     let (_, mut resource_bytes, mut purgeable) = crate::metrics::read_vram(&state.ctx);
-    let budget = state.budget.beside(state.overlay_bytes);
+    let budget = state.budget.beside(state.overlay_bytes_at_frame_start);
     if resource_bytes.saturating_sub(purgeable) > budget.cap_bytes() {
         state.coverage.clear();
         (_, resource_bytes, purgeable) = crate::metrics::read_vram(&state.ctx);

@@ -355,6 +355,35 @@ mod tests {
     }
 
     #[test]
+    fn the_rim_omits_a_deleted_layer_while_its_metatile_is_being_painted() {
+        use crate::render::engine::metatile_tests::seeded_production_state;
+        let Some((mut state, _)) = seeded_production_state() else {
+            return;
+        };
+        let device = objc2_metal::MTLCreateSystemDefaultDevice().unwrap();
+        state.clear_fast_mode();
+        let core = core_bytes(500, 0, KIND_RECT, 0., 0., 1024., 1024., SECTION_BIT_FILLS);
+        let add = delta(false, &[upsert_record(&core, &solid_fills(0xFF00FFFF))]);
+        assert_eq!(state.apply_deltas(&add), 0);
+        let clock = FakeClock::new(0.);
+        assert!((0..15).any(|_| state.render(16., &clock) == crate::render::FrameType::Full));
+        state.zoom_rim_of_scene(&device);
+        state.idle_zoom_rim(&device).unwrap();
+        assert_eq!(at(&mut state, 985., 950.), [255, 0, 255, 255]);
+
+        // The pan takes this pixel just outside the picture. The blurs underneath
+        // the deleted layer need several frames to finish.
+        let mut edit = crate::testing::delta::header(1, 0);
+        crate::testing::delta::write_remove(&mut edit, 500);
+        assert_eq!(state.apply_deltas(&edit), 0);
+        state.set_viewport(100., 0., 1., 1024., 1024., 1.);
+        state.render(16., &clock);
+        assert!(state.inflight_metatile.is_some());
+        state.zoom_rim_of_scene(&device).unwrap();
+        assert_eq!(at(&mut state, 985., 950.), [0; 4]);
+    }
+
+    #[test]
     fn rims_and_spare_tiles_share_one_allowance() {
         let budget = VramBudget::with_cap_bytes(128 << 20);
         let Some((mut state, device)) = stage_within(budget) else {
@@ -398,6 +427,42 @@ mod tests {
             assert!(bytes <= preview_budget(VramBudget::desktop().tile_pool_bytes()) / 2);
             assert!(size.0 as f32 / (w * SPAN) > 0.17, "{w}: {size:?}");
         }
+    }
+
+    #[test]
+    fn a_pan_settles_when_the_rim_leaves_room_for_only_part_of_the_ring() {
+        use crate::render::FrameType;
+
+        let Some((mut state, device)) = stage_within(VramBudget::with_cap_bytes(112 << 20)) else {
+            return;
+        };
+        let clock = FakeClock::new(0.);
+        assert!((0..10).any(|_| state.render(16., &clock) == FrameType::Full));
+        state.zoom_rim_of_scene(&device);
+        let shown = state.idle_zoom_rim(&device).unwrap();
+
+        // First the view spans another row and column. Then a row of cached
+        // tiles leaves the ring and has to make way for the new one.
+        let clock = FakeClock::new(3.);
+        for y in [-360., -872.] {
+            state.set_viewport(-400., y, 1., 1200., 800., 1.);
+            let settled = (0..60).any(|_| {
+                let frame = state.render(16., &clock);
+                state.zoom_rim_of_scene(&device);
+                frame == FrameType::Full
+            });
+            assert!(
+                settled,
+                "prefetch must fit beside the visible tiles and the rim"
+            );
+            assert_eq!(state.render(16., &clock), FrameType::Full);
+            assert_eq!(crate::metrics::frame_metrics().tiles_painted, 0);
+        }
+
+        drop(shown);
+        state.release_zoom_preview();
+        assert_eq!(state.render(16., &FakeClock::new(0.)), FrameType::Full);
+        assert!(crate::metrics::frame_metrics().tiles_painted > 0);
     }
 
     #[test]

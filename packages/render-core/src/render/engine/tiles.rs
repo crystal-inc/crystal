@@ -168,8 +168,9 @@ pub(super) fn start_retile(state: &mut RenderState, scale: f32) {
     // stay: a settle can follow the previous one before it finished re-baking, and
     // those generations are still what covers the rest of the screen.
     // `blit_visible` draws them UNDER the fresh tiles; the per-frame coverage-drain
-    // drops each tile once something newer covers it.
-    let vp = state.content_viewport(); // already the NEW live scale (the settle just fired)
+    // drops each tile once something newer covers it. Until an edit, a coarser
+    // tile painted ahead of a zoom-out only fills gaps in sharper coverage.
+    let vp = state.content_viewport(); // the live scale, even when painting ahead
     let outgoing_factor = state.bake_scale * state.viewport.dpr;
     let outgoing: Vec<Tile> = state
         .bake_factors

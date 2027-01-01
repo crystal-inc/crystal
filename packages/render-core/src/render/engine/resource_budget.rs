@@ -172,6 +172,8 @@ impl RenderState {
         if generation != self.resource_owner_generation {
             return Err(ResourceBudgetError::StaleOwner);
         }
+        #[cfg(all(feature = "native-driver", not(target_os = "emscripten")))]
+        self.discard_overlay();
         self.clear_derived_resources();
         self.ctx
             .purge_unlocked_resources(gpu::PurgeResourceOptions::AllResources);
@@ -233,7 +235,7 @@ impl RenderState {
             tile_pool_bytes: self.budget.tile_pool_bytes(),
             cpu_decoded_limit_bytes: self.budget.cpu_decoded_limit_bytes(),
             retained_text_limit_bytes: self.budget.retained_text_limit_bytes(),
-            context_budgeted_bytes: usage.resource_bytes + self.overlay_bytes,
+            context_budgeted_bytes: usage.resource_bytes,
             context_purgeable_bytes: self.ctx.resource_cache_purgeable_bytes(),
             external_effect_bytes: self.effect_transient_bytes(),
             cpu_encoded_bytes_estimate: encoded,

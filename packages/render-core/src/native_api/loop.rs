@@ -1436,9 +1436,10 @@ pub(crate) fn run_thread(
                     drop(reply);
                     continue;
                 };
-                let result = with_resource_host_identity(
+                let result = host_resource_budget(
                     state.claim_resource_budget(generation),
                     presentation.snapshot().host_instance,
+                    target.as_ref(),
                 );
                 let _ = reply.send(result);
             }
@@ -1452,9 +1453,10 @@ pub(crate) fn run_thread(
                     drop(reply);
                     continue;
                 };
-                let result = with_resource_host_identity(
+                let result = host_resource_budget(
                     state.apply_resource_budget(generation, revision, cap_bytes),
                     presentation.snapshot().host_instance,
+                    target.as_ref(),
                 );
                 let _ = reply.send(result);
             }
@@ -1463,9 +1465,10 @@ pub(crate) fn run_thread(
                     drop(reply);
                     continue;
                 };
-                let result = with_resource_host_identity(
+                let result = host_resource_budget(
                     state.read_resource_budget(generation),
                     presentation.snapshot().host_instance,
+                    target.as_ref(),
                 );
                 let _ = reply.send(result);
             }
@@ -1483,14 +1486,14 @@ pub(crate) fn run_thread(
                     state.discard_derived_resources(generation)
                 };
                 if result.is_ok() && !resource_active {
-                    state.discard_overlay();
                     target.discard_derived_resources();
                     retry_at = None;
                     dirty = true;
                 }
-                let _ = reply.send(with_resource_host_identity(
+                let _ = reply.send(host_resource_budget(
                     result,
                     presentation.snapshot().host_instance,
+                    target.as_ref(),
                 ));
             }
             Some(Msg::CancelSceneRetirement) => retirement.replace(0),
@@ -3329,18 +3332,20 @@ mod trace_tests {
     }
 }
 
-fn with_resource_host_identity(
+fn host_resource_budget(
     result: Result<
         crate::resource_budget::ResourceBudgetSnapshot,
         crate::resource_budget::ResourceBudgetError,
     >,
     host_instance: u64,
+    target: &dyn FrameTarget,
 ) -> Result<
     crate::resource_budget::ResourceBudgetSnapshot,
     crate::resource_budget::ResourceBudgetError,
 > {
     result.map(|mut snapshot| {
         snapshot.host_instance = Some(host_instance);
+        snapshot.context_budgeted_bytes += target.overlay_bytes();
         snapshot
     })
 }

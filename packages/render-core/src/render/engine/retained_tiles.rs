@@ -11,7 +11,8 @@
 //!
 //! So every generation is kept until it is no longer visible: a tile leaves once
 //! it is off screen, or once its world region is covered by the current factor's
-//! textures or by one newer generation. Each draws only what nothing newer shows
+//! textures or by one newer generation. Until an edit, coarser tiles painted
+//! ahead of a zoom-out only fill gaps in sharper coverage. Each draws only its part
 //! (`tile_layers`), so a screen region composes exactly one source (no doubled
 //! shadows or halos).
 //!

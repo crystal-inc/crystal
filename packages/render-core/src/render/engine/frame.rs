@@ -25,7 +25,7 @@ use crate::render::paint::reset_save_layer_count;
 use crate::render::programs::LivePrograms;
 use crate::render::{next_lod_flags, run_frame_admitted, Clock, FrameType, Viewport};
 use crate::tiles::grid::{Tile, TileRange};
-use crate::tiles::pending::{PendingTiles, TileBatch};
+use crate::tiles::pending::{PendingTiles, TileBatch, TileWindow};
 
 /// S1 UNIFIED PER-FRAME DEADLINE. Fraction of the frame budget the decode/upload
 /// pre-pass may consume before it yields, so a heavy upload batch can't eat the
@@ -751,7 +751,7 @@ impl RenderState {
         // cached tile textures so the visible region re-bakes against the new
         // detail level THIS frame (the schedule below unions uncached visible
         // tiles into the dirty set). Container labels ride the same held flag but
-        // are consumed screen-space in `blit_chrome` every frame (no re-bake).
+        // are consumed screen-space in the overlay every frame (no re-bake).
         update_lod_flags(state);
 
         // RENDER-DRIVEN SETTLE DETECTOR. `stable_frames` advances only in
@@ -797,9 +797,7 @@ impl RenderState {
             .scale_motion
             .active(settle_clock, SETTLE_FRAMES, now_ms);
 
-        // EAGER ZOOM RE-TILING. During a continuous sweep the scale
-        // moves every frame so `zoom_motion` never rests → blit-only (~9 ms/
-        // frame). The MOMENT the user pauses (≥ SETTLE_FRAMES stable RENDER frames)
+        // EAGER ZOOM RE-TILING. The MOMENT the zoom settles
         // AND the baked tiles are at another scale than the live one
         // (`retile_needed`, however small the zoom), the grid is re-tiled at the EXACT
         // current scale. Old (stale-factor) textures keep filling the screen via the
@@ -808,23 +806,19 @@ impl RenderState {
         //
         // The settle is a `bake_scale` bump (`start_retile`), NOT a grid
         // rebuild: the scale-invariant index is already correct at the new scale,
-        // so only the visible tiles re-bake (O(visible)). Combined with the eager
+        // so only the visible tiles and nearby tiles re-bake (O(visible)). Combined with the eager
         // trigger this is the "immediate + progressive" sharpening, not a
         // debounced snap.
-        // STRETCH BOUND (symmetric: finishes Stage-2's "constant tile count at any
-        // zoom"). Force a re-tile mid-sweep once the live scale runs past
+        // STRETCH BOUND. Force a re-tile mid-sweep once the live scale runs past
         // MAX_BLIT_STRETCH× the baked scale, or below it by MAX_BLIT_SHRINK:
         //   • UPSCALE (zoom-in) past 2× → blur/blob territory (the original bound).
-        //   • DOWNSCALE (zoom-out) → each baked tile covers far less than the
+        //   • DOWNSCALE (zoom-out) past 1.5× → each baked tile covers far less than the
         //     viewport, so the visible BAKE-tile range EXPLODES (measured
         //     `tiles_pending_remaining` ~3470 vs ~30 at a matched scale) and the
         //     schedule starves at `MAX_TILE_BAKES_PER_FRAME` → content pops in
         //     progressively. A minified tile is still sharp, but the tile-COUNT blows
-        //     up, so re-tile in ~2× steps to keep `bake_scale` tracking live and the
-        //     visible count bounded. The old comment ("downscale stays on the settle
-        //     path, a minified tile is sharp") missed this COUNT consequence; the
-        //     settle path only fires once the user PAUSES, so a continuous zoom-out
-        //     left `bake_scale` frozen high for the whole sweep.
+        //     up, so re-tile during the sweep to keep `bake_scale` tracking live and
+        //     the visible count bounded.
         // The first one is due where the tiles painted around the view end, and
         // new ones are for the scale the zoom is about to reach: made for the
         // present one, they would shrink away from the rim while they are painted.
@@ -969,6 +963,24 @@ impl RenderState {
         let bake_vp = state.bake_viewport();
         let (visible, interest) = visible_interest_rects(&bake_vp);
         let center = viewport_center_tile(&bake_vp);
+        // A moving zoom prefetches only what it can reach before the next scale.
+        let ahead = if state.scale_rests {
+            interest
+        } else {
+            zoom_interest_rect(
+                &bake_vp,
+                state.zoom_speed.factor_in(ZOOM_INTEREST_MS),
+                state.travel_speed.way_in(ZOOM_INTEREST_MS),
+            )
+        };
+        let tiles = TileWindow {
+            visible,
+            ahead,
+            interest,
+            center,
+        };
+        state.textures.set_window(tiles);
+        let admitted = tiles.admits(state.textures.capacity());
         let raster_modifier_revision = if state.tiles_use_committed_geometry() {
             0
         } else {
@@ -982,23 +994,20 @@ impl RenderState {
             state.lod_flags,
             interacting,
         );
-        if state.inflight_metatile.as_ref().is_some_and(|job| {
-            !job.is_current(metatile_key)
-                || !job
-                    .batch()
-                    .tiles()
-                    .any(|tile| visible.contains(tile) || interest.contains(tile))
-        }) {
+        if state
+            .inflight_metatile
+            .as_ref()
+            .is_some_and(|job| !job.is_current(metatile_key) || !job.batch().tiles().any(&admitted))
+        {
             cancel_inflight_metatile(state);
         }
 
         // BLANK-ON-SCREEN metric (dev-tools): computed EVERY frame. Visible tiles
         // with NO cached texture are gaps the user actually SEES until they paint (a
         // stale-factor tile still blits stretched, so it is NOT blank). Computing it
-        // only in the schedule-REBUILD branch below under-reported the blank window on
-        // carried `Partial` settle frames (which reuse the schedule and skip that
-        // branch), exactly the frames that blank. Persistently > 0 means content was
-        // missing while a frame ran, otherwise invisible in the per-frame counters.
+        // only at the start of a drain would miss gaps on carried `Partial` settle
+        // frames. Persistently > 0 means content was missing while a frame ran,
+        // otherwise invisible in the per-frame counters.
         let blank = {
             // Every source the compose blit draws this frame: live textures at
             // their own bake factor, plus the retained previous generations.
@@ -1152,10 +1161,9 @@ impl RenderState {
                 // `bake_scale`; the stale texture still blits stretched this frame, so
                 // re-baking sharpens it without a gap). The blank-count METRIC is
                 // computed every frame ABOVE, not here, so a carried `Partial`
-                // continuation, which skips this rebuild branch, still reports the true
-                // blank window.
+                // continuation still reports the true blank window.
                 // In-place re-bakes marked at this factor. One marked at an
-                // older factor is a stale-factor tile now, scheduled above when
+                // older factor is a stale-factor tile now, scheduled below when
                 // in range and dropped otherwise.
                 for (tile, factor) in state.rebake_tiles.drain() {
                     if factor == current_bake_factor {
@@ -1172,12 +1180,7 @@ impl RenderState {
                         && !image_held.contains(&tile)
                         && !inflight.is_some_and(|batch| batch.tiles().any(|t| t == tile))
                 };
-                for tile in visible.tiles() {
-                    if needs_bake(tile) {
-                        dirty.insert(tile);
-                    }
-                }
-                // OVERSCAN: schedule the INTEREST ring (one tile-ring BEYOND the
+                // OVERSCAN: schedule the INTEREST ring (up to two tiles BEYOND the
                 // screen) when uncached, so a tile is baked BEFORE it scrolls into
                 // view; a pan reveals ready content instead of a leading-edge blank
                 // (the "elements disappear at the screen edge, should happen
@@ -1187,36 +1190,26 @@ impl RenderState {
                 // pan), never stealing a frame from the visible region.
                 // A zoom paints all of them anew for its next scale, so until it
                 // rests only those that come into view before that are worth it.
-                let ahead = if state.scale_rests {
-                    interest
-                } else {
-                    zoom_interest_rect(
-                        &bake_vp,
-                        state.zoom_speed.factor_in(ZOOM_INTEREST_MS),
-                        state.travel_speed.way_in(ZOOM_INTEREST_MS),
-                    )
-                };
                 for tile in ahead.tiles() {
                     if needs_bake(tile) {
                         dirty.insert(tile);
                     }
                 }
-                // OUT-OF-RANGE dirty tiles are dropped from the schedule (only
-                // visible∪interest is baked), so a CACHED one must lose its
+                // OUT-OF-RANGE dirty tiles are dropped from the schedule along with
+                // prefetch that cannot fit. A CACHED one must lose its
                 // texture NOW, or its stale pixels blit on scroll-back until the
                 // AA-settle sweep repairs them (a visible flash of old content).
                 // Same "off-screen costs nothing" rule `invalidate_stale_textures`
                 // applies: uncached tiles re-bake when they scroll back in.
-                let out_of_range: Vec<Tile> = dirty
-                    .iter()
-                    .copied()
-                    .filter(|&t| {
-                        !visible.contains(t) && !interest.contains(t) && state.textures.contains(t)
-                    })
-                    .collect();
-                for tile in out_of_range {
-                    drop_tile(state, tile);
-                }
+                dirty.retain(|&tile| {
+                    if admitted(tile) {
+                        return true;
+                    }
+                    if state.textures.contains(tile) {
+                        drop_tile(state, tile);
+                    }
+                    false
+                });
                 let cached_snapshot: std::collections::HashSet<Tile> = visible
                     .tiles()
                     .chain(interest.tiles())
@@ -1583,7 +1576,7 @@ impl RenderState {
         // baked world rect to the current device rect (current pan + continuous
         // scale × dpr), so tiles baked at a different scale still fill the screen
         // (stretched), never a blank frame mid-zoom. The helper times each compose
-        // pass (blit_visible / blit_chrome / flush_submit).
+        // pass (blit_visible / blit_overlay / flush_submit).
         // A reveal shows when its held tiles and what they paint are ready.
         if state.reveal_hold.is_active() {
             let held = state.reveal_hold.range().intersection(&visible);
@@ -1740,7 +1733,9 @@ impl RenderState {
         // scheduled, so it would never become covered: dropping keeps the buffer
         // leak-free) OR its world region is FULLY covered by CURRENT-factor cached
         // tiles or by one newer retained generation (the under-layer is redundant
-        // there). What remains is exactly the still-bridging periphery. Empty at
+        // there). Until an edit, coarser tiles painted ahead of a zoom-out fill
+        // gaps without replacing sharper tiles.
+        // What remains is exactly the still-bridging periphery. Empty at
         // rest → no-op. Content edits are handled upstream
         // (`invalidate_stale_textures` drops/dirties the edited tile before this),
         // so a retained tile can't ghost stale content.

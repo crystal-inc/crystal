@@ -54,9 +54,9 @@ struct ScheduledTile {
 }
 
 /// One rectangular unit of raster work. A batch is either one tile or a full,
-/// aligned 2×2 block whose members have the same scheduling priority. Keeping
+/// aligned 2×2 block of compatible priorities. Keeping
 /// the rectangle complete lets the renderer share one paint/effect pass without
-/// pulling lower-priority or already-clean tiles into the work.
+/// pulling incompatible or already-clean tiles into the work.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TileBatch {
     origin: Tile,
@@ -165,6 +165,52 @@ pub fn spiral_from(center: Tile) -> TileSpiral {
         ring: 0,
         row: 0,
         col: 0,
+    }
+}
+
+/// Scheduling and eviction must agree on which tiles fit. A visible corner
+/// can be farther from the centre than a tile beyond the top of a wide view.
+#[derive(Clone, Copy)]
+pub(crate) struct TileWindow {
+    pub visible: TileRange,
+    pub ahead: TileRange,
+    pub interest: TileRange,
+    pub center: Tile,
+}
+
+impl TileWindow {
+    pub(crate) fn rank(self, tile: Tile) -> impl Ord {
+        (
+            !self.visible.contains(tile),
+            !self.ahead.contains(tile),
+            !self.interest.contains(tile),
+            chebyshev(tile, self.center),
+            tile,
+        )
+    }
+
+    /// Count clean tiles too, so another frame asks for the same neighbourhood.
+    pub(crate) fn admits(self, capacity: usize) -> impl Fn(Tile) -> bool {
+        let cutoff = if self.interest.tiles().nth(capacity).is_some() {
+            let spare = capacity.saturating_sub(self.visible.tiles().count());
+            let mut ring: Vec<_> = self
+                .interest
+                .tiles()
+                .filter(|&t| !self.visible.contains(t))
+                .map(|t| self.rank(t))
+                .collect();
+            ring.sort_unstable();
+            ring.into_iter().nth(spare)
+        } else {
+            None
+        };
+        move |tile| {
+            self.visible.contains(tile)
+                || (self.interest.contains(tile)
+                    && cutoff
+                        .as_ref()
+                        .is_none_or(|first_out| self.rank(tile) < *first_out))
+        }
     }
 }
 
@@ -281,7 +327,7 @@ impl PendingTiles {
     }
 
     /// Pop the next raster unit. A complete aligned 2×2 block is coalesced only
-    /// when all four tiles are pending in the same priority class; otherwise the
+    /// when all four tiles are pending and their priorities allow it; otherwise the
     /// head tile remains a one-tile batch. A blank tile takes the rest of its block along
     /// if that is visible too, an edited one if it is also as far (all cached, or none):
     /// painted alone, it would leave the others to be painted one by one, and the view

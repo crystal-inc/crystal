@@ -5,8 +5,8 @@ use crate::tiles::grid::{Tile, TileRange, TILE_SIZE};
 
 /// Overscan interest-ring margin, in TILES, on each side of the visible rect (see
 /// `visible_interest_rects`). A small FIXED margin, NOT proportional to the visible
-/// span, so `visible ∪ interest` stays ≈ visible + a constant perimeter and fits
-/// the tile pool at any screen size. A proportional ring (the old `span/2`) made the
+/// span, so `visible ∪ interest` stays ≈ visible + a constant perimeter before
+/// the scheduler caps it to fit the pool. A proportional ring (the old `span/2`) made the
 /// interest area ~4× the visible area, which on a retina screen (~50 visible tiles)
 /// overflowed the 128-tile pool → eviction thrash (8% cache hit-rate, 98% Partial
 /// frames in the live profiler). 2 tiles ≈ a 1024-device-px reveal margin each side.
@@ -337,7 +337,7 @@ pub(super) fn visible_interest_rects(vp: &Viewport) -> (TileRange, TileRange) {
     // eviction shed tiles that were needed next frame → re-bake → re-evict (the
     // measured 8% cache hit-rate, 98% Partial frames). A FIXED `INTEREST_RING_TILES`
     // margin keeps `visible ∪ interest` ≈ visible + a constant perimeter, so the
-    // working set scales with the screen (not its square) and fits the pool. The ring
+    // working set scales with the screen (not its square) and is capped to fit the pool. The ring
     // still bakes at the LOWEST priority (spare budget only) so it never steals a
     // visible-tile frame; a non-thrashing cache then fills a revealed region in 1–2
     // frames, which is what actually keeps zoom-out/pan from going blank.

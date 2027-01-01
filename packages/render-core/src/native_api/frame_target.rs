@@ -77,6 +77,11 @@ pub trait FrameTarget {
     /// target's Skia context. Per-frame painting stays platform-independent.
     fn initialize_renderer(&mut self, _state: &mut RenderState) {}
 
+    /// GPU bytes the presenter holds for the overlay in its own context.
+    fn overlay_bytes(&self) -> usize {
+        0
+    }
+
     /// Release cached presentation resources when the render loop trims a hidden canvas.
     fn discard_derived_resources(&mut self) {}
 
