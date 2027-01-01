@@ -37,6 +37,9 @@ import {
 
 const outcomes = { compared: 0, intendedDifference: 0 };
 
+const bold = (on: boolean) =>
+  ({ kind: 'textBold', target: 'n2', bold: on }) as const;
+
 /**
  * Run one sequence in both worlds, comparing after every action. A sequence
  * reaching a documented, intended rule difference (see
@@ -81,7 +84,20 @@ describe('HistoryManager ≡ Y.UndoManager (differential)', () => {
         fc.array(action, { minLength: 1, maxLength: 30 }),
         (actions) => runScenario(actions),
       ),
-      { numRuns: 1000 },
+      {
+        numRuns: 1000,
+        examples: [
+          // Both bold the same words; what one takes back leaves the other's.
+          [
+            [
+              { kind: 'remote', edit: bold(true) },
+              { kind: 'atomic', edits: [bold(true), bold(false)] },
+              { kind: 'pull' },
+              { kind: 'undo' },
+            ],
+          ],
+        ],
+      },
     );
     // The documented differences are rare; nearly every run compares fully.
     expect(outcomes.compared).toBeGreaterThan(outcomes.intendedDifference * 10);
