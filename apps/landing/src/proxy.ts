@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
+import { isSitePage } from './content/site-pages';
 import {
   AUTO_LOCALE_COOKIE,
   DEFAULT_LOCALE,
@@ -12,17 +13,62 @@ import {
   type Locale,
 } from './i18n/locales';
 import {
+  prefersMarkdown,
+  readMarkdownAddress,
+} from './lib/markdown/markdown-request';
+import {
   INVITE_SESSION_COOKIE,
   readInviteSession,
 } from './server/access-invites/browser-session';
 
-/** Every page; not the API, the build's files or anything with an extension. */
-export const config = { matcher: ['/((?!api/|_next/|@|.*\\.).*)'] };
+/**
+ * Every page, and its Markdown; not the API, the build's files or anything
+ * else with an extension.
+ */
+export const config = {
+  matcher: ['/((?!api/|_next/|@|.*\\.).*)', '/(.*\\.md)'],
+};
 
 /** The reader's own choice of language, from the footer or the prompt. */
 function chosenLocale(request: NextRequest): Locale | undefined {
   const chosen = request.cookies.get(LOCALE_COOKIE)?.value;
   return isLocale(chosen) ? chosen : undefined;
+}
+
+/** A page's Markdown, from the route that writes it (app/markdown/). */
+function serveMarkdown(
+  request: NextRequest,
+  locale: Locale,
+  path: string,
+): NextResponse {
+  const page = path === '/' ? '' : path;
+  return NextResponse.rewrite(
+    new URL(`/markdown/${locale}${page}`, request.url),
+  );
+}
+
+/**
+ * A page at its own address: its Markdown to an agent that asks for it
+ * (`Accept: text/markdown`), HTML to everyone else.
+ */
+function servePage(
+  request: NextRequest,
+  locale: Locale,
+  path: string,
+): NextResponse {
+  const hasMarkdown = isSitePage(path);
+  if (hasMarkdown && prefersMarkdown(request.headers.get('accept'))) {
+    return serveMarkdown(request, locale, path);
+  }
+  const { search } = request.nextUrl;
+  const response =
+    locale === DEFAULT_LOCALE
+      ? NextResponse.rewrite(
+          new URL(`/en${path === '/' ? '' : path}${search}`, request.url),
+        )
+      : NextResponse.next();
+  if (hasMarkdown) response.headers.append('vary', 'Accept');
+  return response;
 }
 
 /**
@@ -38,6 +84,10 @@ function chosenLocale(request: NextRequest): Locale | undefined {
  */
 function route(request: NextRequest): NextResponse {
   const { pathname, search } = request.nextUrl;
+  // A `.md` address names its page and its language: nobody is moved from it.
+  const markdown = readMarkdownAddress(pathname);
+  if (markdown) return serveMarkdown(request, markdown.locale, markdown.path);
+
   const redirect = (path: string, status: number) =>
     NextResponse.redirect(new URL(`${path}${search}`, request.url), status);
 
@@ -48,7 +98,7 @@ function route(request: NextRequest): NextResponse {
   if (locale !== DEFAULT_LOCALE) {
     return ENGLISH_ONLY_PATHS.includes(path)
       ? redirect(path, 308)
-      : NextResponse.next();
+      : servePage(request, locale, path);
   }
 
   const chosen = chosenLocale(request);
@@ -68,9 +118,7 @@ function route(request: NextRequest): NextResponse {
     }
     return response;
   }
-  return NextResponse.rewrite(
-    new URL(`/en${pathname === '/' ? '' : pathname}${search}`, request.url),
-  );
+  return servePage(request, DEFAULT_LOCALE, pathname);
 }
 
 export function proxy(request: NextRequest): NextResponse {

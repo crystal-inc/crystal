@@ -1,47 +1,48 @@
 import { landingCopy } from '../content/landing-copy';
-import { SITE_URL } from './seo';
+import { DEFAULT_LOCALE } from '../i18n/locales';
+import {
+  blocks,
+  capabilities,
+  docsIndex,
+  oneLine,
+  questions,
+} from './markdown/copy-pages';
+import { linkMarkdown } from './markdown/page-markdown';
 
 /**
  * /llms.txt (llmstxt.org): the site in plain Markdown for language models,
- * built from the copy the landing shows: what Crystal is, what it costs, what it
- * does, the FAQ, and where to read more.
+ * built from the copy the landing shows: what Crystal is, what it costs, what
+ * it does, the FAQ, then every page there is, each linked as Markdown. The
+ * docs are listed from their registry, so a new page lists itself.
  */
 export function llmsText(): string {
   const copy = landingCopy;
-
-  return [
+  const text = blocks(
     `# ${copy.brandName}`,
-    '',
     `> ${copy.metadataDescription}`,
-    '',
-    `${copy.agentSection.title} ${copy.agentSection.lead}`,
-    `${copy.effects.title} ${copy.effects.lead}`,
-    '',
+    'The links below that end in `.md` are Markdown. The same pages without `.md` are HTML, or Markdown when asked for with the header `Accept: text/markdown`.',
+    [
+      `${copy.agentSection.title} ${copy.agentSection.lead}`,
+      `${copy.effects.title} ${copy.effects.lead}`,
+    ].join('\n'),
     '## What it costs',
-    '',
-    `${copy.pricing.title.replace('\n', ' ')} ${copy.pricing.lead}`,
-    '',
+    `${oneLine(copy.pricing.title)} ${copy.pricing.lead}`,
     '## What it does',
-    '',
-    ...copy.toolkit.rows.map((row) => `- ${row.capability}. ${row.detail}`),
-    '',
+    capabilities(copy),
     '## FAQ',
-    '',
-    ...copy.faq.items.flatMap((item) => [
-      `### ${item.question}`,
-      '',
-      item.answer,
-      '',
-    ]),
+    questions(copy),
+    docsIndex(copy),
     '## Links',
-    '',
-    `- [Download for Mac](${SITE_URL}/download)`,
-    `- [Pricing](${SITE_URL}/pricing)`,
-    `- [Contact](${SITE_URL}/contact)`,
-    `- [Docs](${SITE_URL}/docs)`,
-    `- [Blog](${SITE_URL}/blog)`,
-    `- [Source on GitHub](${copy.sourceHref})`,
-    `- [Crystal on X](${copy.xHref})`,
-    '',
-  ].join('\n');
+    [
+      '- [Download for Mac](/download)',
+      '- [Home](/)',
+      '- [Pricing](/pricing)',
+      '- [Docs](/docs)',
+      '- [Blog](/blog)',
+      '- [Contact](/contact)',
+      `- [Source on GitHub](${copy.sourceHref})`,
+      `- [Crystal on X](${copy.xHref})`,
+    ].join('\n'),
+  );
+  return `${linkMarkdown(text, DEFAULT_LOCALE, copy)}\n`;
 }
