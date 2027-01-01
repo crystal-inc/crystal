@@ -657,9 +657,15 @@ describe('NativeSceneSnapshotV4', () => {
       true,
     ],
     [
+      'nothing for a property that says its values as booleans',
+      { [variantAxisId('state')]: true as never },
+      { values: [false, true], defaultValue: false },
+      true,
+    ],
+    [
       'nothing for a property that lists one',
       { [variantAxisId('state')]: 'Default' },
-      { values: ['Default', true], defaultValue: 'Default' },
+      { values: ['Default', null, ''], defaultValue: 'Default' },
       true,
     ],
   ])('leaves out only %s', (_, coordinates, property, drawsSet) => {

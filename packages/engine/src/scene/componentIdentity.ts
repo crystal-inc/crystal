@@ -28,6 +28,28 @@ export interface VariantAxis {
   readonly defaultValue: string;
 }
 
+/**
+ * A stored variant value as text. A patch can write any JSON: `true` or `24` is
+ * the value with that text, and what has none is no value.
+ */
+export function variantValueText(value: unknown): string | undefined {
+  if (typeof value === 'boolean' || typeof value === 'number')
+    return String(value);
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
+/** A stored axis with its values as text, those that are no value left out. */
+export function axisInText(axis: VariantAxis): VariantAxis {
+  const { values, defaultValue } = axis;
+  return {
+    ...axis,
+    values: Array.isArray(values)
+      ? values.flatMap((value) => variantValueText(value) ?? [])
+      : values,
+    defaultValue: variantValueText(defaultValue) ?? defaultValue,
+  };
+}
+
 /** Whether a stored axis says what it is: a patch can write one of any shape. */
 export function isVariantAxis(value: VariantAxis): boolean {
   const text = (field: unknown) => typeof field === 'string' && field !== '';

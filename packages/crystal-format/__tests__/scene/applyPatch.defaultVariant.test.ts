@@ -168,6 +168,33 @@ describe.each(['yjs', 'compact'] as const)(
       ).toEqual({ [STATE]: 'true' });
     });
 
+    it('says as text what a component said in booleans', async () => {
+      const { apply, button } = await open(backend);
+      const axes = button()!.variantAxes.map((axis) => ({
+        ...axis,
+        values: [false, true],
+        defaultValue: false,
+      }));
+      await apply(
+        [
+          { op: 'set', id: 'button', attrs: { axes }, unset: [] },
+          ...['default', 'hover'].map((id, index) => ({
+            op: 'set' as const,
+            id,
+            attrs: { variant: { [STATE]: index === 1 } },
+            unset: [],
+          })),
+        ],
+        AGENT,
+      );
+
+      await apply([{ op: 'remove', id: 'pressed' }], AGENT);
+
+      expect(button()?.variantAxes).toMatchObject([
+        { values: ['false', 'true'], defaultValue: 'false' },
+      ]);
+    });
+
     it('writes the rest of the patch beside axes that say no values', async () => {
       const { doc, apply, button } = await open(backend);
       const axes = [{ id: 'state', name: 'State', options: ['Default'] }];

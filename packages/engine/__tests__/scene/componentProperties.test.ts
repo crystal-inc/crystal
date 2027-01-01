@@ -211,6 +211,14 @@ describe('variantValuesFor', () => {
     ).toEqual({ 'axis-size': 'Small', 'axis-state': value });
   });
 
+  it('reads a stored default that is a boolean as its text', () => {
+    expect(
+      variantValuesFor(variant('v', 'V', {}), [
+        { ...established.axes[0]!, defaultValue: false as never },
+      ]),
+    ).toEqual({ 'axis-size': 'false' });
+  });
+
   it('reads only what the variant holds on an axis called like a member of every object', () => {
     const id = variantAxisId('constructor');
     expect(

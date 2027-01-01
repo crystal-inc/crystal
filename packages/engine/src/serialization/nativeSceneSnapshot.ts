@@ -7,7 +7,7 @@ import {
   type TextDocJson,
 } from '../nodes/text/textDocFragment';
 import { getVariantsOf } from '../scene/componentHelpers';
-import type { VariantAxis } from '../scene/componentIdentity';
+import { axisInText, type VariantAxis } from '../scene/componentIdentity';
 import { variantValuesFor } from '../scene/componentProperties';
 import { SceneGraph } from '../scene/SceneGraph';
 import { portableTextFillSources } from '../scene/textFillSourceHydration';
@@ -671,23 +671,24 @@ function variantIdentityOf(
 ): Pick<NodeComponents, 'componentSet' | 'componentVariant'> | undefined {
   const { componentSet, componentVariant } = node.components;
   if (componentSet) {
-    if (!componentSet.variantAxes.every(isReadableAxis)) return undefined;
+    const stored = componentSet.variantAxes.map(axisInText);
+    if (!stored.every(isReadableAxis)) return undefined;
     const { axes } = readVariantProperties(
-      componentSet.variantAxes,
+      stored,
       getVariantsOf(node.id, (id) => graph.getChildren(id)),
       componentSet.defaultVariantId,
     );
-    const variantAxes = componentSet.variantAxes.map((axis, index) => ({
+    const variantAxes = stored.map((axis, index) => ({
       ...axis,
-      values: [...new Set([...axis.values, ...axes[index]!.values])].filter(
-        (value) => typeof value === 'string' && value !== '',
-      ),
+      values: [...new Set([...axis.values, ...axes[index]!.values])],
     }));
     return { componentSet: { ...componentSet, variantAxes } };
   }
   const axes =
     componentVariant && node.parentId !== null
-      ? graph.getNode(node.parentId)?.components.componentSet?.variantAxes
+      ? graph
+          .getNode(node.parentId)
+          ?.components.componentSet?.variantAxes.map(axisInText)
       : undefined;
   return axes?.every(isReadableAxis)
     ? { componentVariant: { coordinates: variantValuesFor(node, axes) } }

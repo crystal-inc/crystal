@@ -1,5 +1,5 @@
 import type { BaseNode } from '../nodes/types';
-import { isVariantAxis } from '../scene/componentIdentity';
+import { axisInText, isVariantAxis } from '../scene/componentIdentity';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import { readVariantProperties } from '../scene/variantProperties';
 import { writeVariantProperties } from './writeVariantProperties';
@@ -21,7 +21,8 @@ export function repairComponentSet(
 ): boolean {
   const set = graph.getNode(setId)?.components.componentSet;
   if (!set) throw new Error(`Node ${setId} is not a component set`);
-  const { defaultVariantId, variantAxes } = set;
+  const { defaultVariantId } = set;
+  const variantAxes = set.variantAxes.map(axisInText);
   const defaultVariant =
     staying.find(({ id }) => id === defaultVariantId) ?? staying[0];
   if (!defaultVariant) return false;
