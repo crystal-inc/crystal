@@ -1,8 +1,8 @@
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index 817915936d2c4ae834a70ffcd114be80a9794fc0..431616b39493c0ef2606f3f66b206c252305f97d 100644
+index 2329f1171667ad58c396e3c237e0dc87fee60943..bc817ed05b8b432e5e79e21c75f125ae6eed9bbf 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
-@@ -1357,6 +1357,8 @@ interface DocxImportResult {
+@@ -1380,6 +1380,8 @@ interface DocxImportResult {
      timings?: DocxImportWorkerTimings;
  }
  interface DocxImportOptions extends DocxParseOptions {
@@ -12,10 +12,10 @@ index 817915936d2c4ae834a70ffcd114be80a9794fc0..431616b39493c0ef2606f3f66b206c25
      transferBuffer?: boolean;
      useWorker?: boolean | "required";
 diff --git a/dist/index.js b/dist/index.js
-index 98242ae21c22450045cc5133d3594b4db567c358..f7b4ba43b78ec22ef56973a563bcca328eaeb3bf 100644
+index e58f3729964dfb8299318901e6a215895d99c8b7..7d6ae50e2489baa475a6c85e4ef6695969bb7f5d 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -679,7 +679,7 @@ async function importDocxBuffer(buffer, options = {}) {
+@@ -778,7 +778,7 @@ async function importDocx(buffer, options) {
    }
    let worker;
    try {
@@ -24,7 +24,7 @@ index 98242ae21c22450045cc5133d3594b4db567c358..f7b4ba43b78ec22ef56973a563bcca32
    } catch (error) {
      if (options.useWorker === "required") {
        throw new Error("Unable to start the DOCX import worker", { cause: error });
-@@ -22200,7 +22200,12 @@ function resolveEffectiveZoomScale(element) {
+@@ -22621,7 +22621,12 @@ function resolveEffectiveZoomScale(element) {
    let current = element;
    let scale = 1;
    while (current) {
@@ -38,7 +38,7 @@ index 98242ae21c22450045cc5133d3594b4db567c358..f7b4ba43b78ec22ef56973a563bcca32
      if (zoomRaw && zoomRaw !== "normal") {
        const zoom = Number.parseFloat(zoomRaw);
        if (Number.isFinite(zoom) && zoom > 0) {
-@@ -50221,9 +50226,19 @@ function DocxEditorViewer({
+@@ -50526,9 +50531,19 @@ function DocxEditorViewer({
      };
      const resizeObserver = typeof ResizeObserver === "function" ? new ResizeObserver(bumpZoomProbe) : void 0;
      resizeObserver?.observe(rootElement);
@@ -58,18 +58,18 @@ index 98242ae21c22450045cc5133d3594b4db567c358..f7b4ba43b78ec22ef56973a563bcca32
        window.removeEventListener("resize", bumpZoomProbe);
      };
    }, [editor.documentLoadNonce]);
-@@ -70875,7 +70890,8 @@ async function parseDocxForViewer(source, options = {}) {
-     signal: options.signal,
+@@ -71211,7 +71226,8 @@ async function parseDocxForViewer(source, options = {}) {
      transferBuffer: options.transferBuffer ?? !(source instanceof ArrayBuffer),
      useWorker: options.useWorker,
--    include3dModels: options.include3dModels
-+    include3dModels: options.include3dModels,
+     include3dModels: options.include3dModels,
+-    loadExternalImages: options.loadExternalImages
++    loadExternalImages: options.loadExternalImages,
 +    createWorker: options.createWorker
    });
+   nameEmbeddedFonts(importResult.model, importResult.package);
    const importFinishedAt = now();
-   let faces = [];
 diff --git a/package.json b/package.json
-index ff8e69750d6507dbae067e4d7243b095f3165160..65368960d84ea1131f08a1fe88d930d5c8848402 100644
+index 88ab61ffb34a1d95c8c0743288ee1c473820d7da..7631e86b6941400d85892f21b86005c70416d730 100644
 --- a/package.json
 +++ b/package.json
 @@ -40,7 +40,8 @@

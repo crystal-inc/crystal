@@ -386,7 +386,7 @@ overrides:
 pnpmfileChecksum: sha256-iyot+kBKAvbNa0v/dM6cWL0tsKCi/gDtjl9sCJW0t10=
 
 patchedDependencies:
-  '@extend-ai/react-docx@0.16.0': d84943a90d24561a0f3b0b1467e594689f5c1b48649bbeb0bf964e8dd4d422fa
+  '@extend-ai/react-docx@0.16.1': a113294b2b71d07b5d38ec5b26523a8a8f3677be2b3a77f638147c9e5093e496
   '@extend-ai/react-xlsx@0.27.0': 15ae3915f377389d5b55cdf752bd4d4f139d30d758375e579d9473b5d84ff9ec
   wawoff2@2.0.1: 48f287c566ae18707c317ddac4d46f9d8122623a34890f62c7e5970f1daef94f
   yjs@13.6.33: 82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c
@@ -1071,7 +1071,7 @@ importers:
         version: 3.10.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@extend-ai/react-docx':
         specifier: 0.16.1
-        version: 0.16.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 0.16.1(patch_hash=a113294b2b71d07b5d38ec5b26523a8a8f3677be2b3a77f638147c9e5093e496)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@extend-ai/react-pptx':
         specifier: 0.8.0
         version: 0.8.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -11444,7 +11444,7 @@ snapshots:
     optionalDependencies:
       '@noble/hashes': 2.5.0
 
-  '@extend-ai/react-docx@0.16.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@extend-ai/react-docx@0.16.1(patch_hash=a113294b2b71d07b5d38ec5b26523a8a8f3677be2b3a77f638147c9e5093e496)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@chenglou/pretext': 1.0.0
       csstype: 3.2.3
