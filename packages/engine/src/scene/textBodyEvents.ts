@@ -21,7 +21,7 @@ export function createTextBodyEventEffect(): TextBodyEventEffect {
 }
 
 /** What one event did to the children of its type. */
-interface ChildChanges {
+export interface ChildChanges {
   readonly content: boolean;
   readonly formats: ReadonlySet<string>;
 }
@@ -75,7 +75,10 @@ function textChanges(event: Y.YTextEvent): ChildChanges {
   return { content, formats };
 }
 
-function childChanges(event: Y.YEvent<Y.AbstractType<unknown>>): ChildChanges {
+/** What `event` did to the children of its type, a text or any sequence. */
+export function childChanges(
+  event: Y.YEvent<Y.AbstractType<unknown>>,
+): ChildChanges {
   if (event instanceof Y.YTextEvent) return textChanges(event);
   return {
     content: event.changes.delta.some(

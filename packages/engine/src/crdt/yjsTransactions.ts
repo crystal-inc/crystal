@@ -4,8 +4,8 @@ import type * as Y from 'yjs';
  * The Yjs transaction boundary.
  *
  * Yjs keeps its transaction bookkeeping on private fields (`_transaction`,
- * `_transactionCleanups`). This module is the ONE place in the engine that
- * reads them; everything above it asks the questions below instead. The
+ * `_transactionCleanups`, `_needFormattingCleanup`). This module is the ONE
+ * place in the engine that touches them; everything above it asks the questions below instead. The
  * scene graph's read-your-own-writes path no longer needs Yjs's per-type
  * change sets at all (it answers from its own `SceneTransaction` overlay)
  * and only uses this module to learn WHETHER a transaction is open, whether
@@ -36,6 +36,23 @@ export function isSoleUnpublishedTransaction(
 ): boolean {
   const cleanups = ydoc._transactionCleanups;
   return cleanups.length === 1 && cleanups[0] === transaction;
+}
+
+/**
+ * Keep every text format peers write to `ydoc`, also where two say the same.
+ *
+ * After a change it receives, Yjs deletes the first of two equal formats, which
+ * may be the one a peer means to keep once the other is undone. Released
+ * clients delete the second as they read a change, so beside one of them both
+ * would go. Two equal formats read as one, so keeping them shows nothing.
+ */
+export function keepRepeatedFormats(ydoc: Y.Doc): void {
+  ydoc.on('afterTransaction', skipFormattingCleanup);
+}
+
+/** Yjs asks for the cleanup in observers and runs it after this event. */
+function skipFormattingCleanup(transaction: Y.Transaction): void {
+  transaction._needFormattingCleanup = false;
 }
 
 /** Weak transaction provenance only: no document data is retained here. */

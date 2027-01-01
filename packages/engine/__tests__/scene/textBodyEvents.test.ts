@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
+import { keepRepeatedFormats } from '../../src/crdt/yjsTransactions';
 import {
   addTextBodyEvent,
   createTextBodyEventEffect,
@@ -47,6 +48,41 @@ describe('reading what a change did to a text body', () => {
       Y.applyUpdate(doc, Y.encodeStateAsUpdate(theirs));
 
     expect(Y.encodeStateAsUpdate(mine)).toEqual(Y.encodeStateAsUpdate(unread));
+  });
+
+  it('reports no format when one of two equal ones goes', () => {
+    const { mine, theirs } = peers();
+    keepRepeatedFormats(theirs);
+    const text = theirs.getText('body');
+    const undo = new Y.UndoManager(text, { trackedOrigins: new Set(['edit']) });
+    theirs.transact(() => text.format(1, 3, BOLD), 'edit');
+    mine.getText('body').format(1, 3, BOLD);
+    Y.applyUpdate(theirs, Y.encodeStateAsUpdate(mine));
+    const read = readChanges(theirs);
+
+    undo.undo();
+
+    expect(text.toDelta()).toMatchObject([
+      { insert: 'h' },
+      { insert: 'ell', attributes: BOLD },
+      { insert: 'o' },
+    ]);
+    expect(read).toEqual([{ content: false, formats: new Set() }]);
+  });
+
+  it('reports the attributes of a paragraph', () => {
+    const body = new Y.Doc().getXmlFragment('body');
+    const paragraph = new Y.XmlElement('paragraph');
+    body.insert(0, [paragraph]);
+    const effect = createTextBodyEventEffect();
+    body.observeDeep((events) => {
+      for (const event of events)
+        addTextBodyEvent(effect, event as Y.YEvent<Y.AbstractType<unknown>>);
+    });
+
+    paragraph.setAttribute('textAlign', 'center');
+
+    expect(effect).toEqual({ content: false, formats: new Set(['textAlign']) });
   });
 
   it.each([

@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import { keepRepeatedFormats } from '../crdt/yjsTransactions';
 import {
   revertTextBodyChange,
   textBodyChangeIsLive,
@@ -131,6 +132,7 @@ export class CompactTextBodies {
     // builds every text body for the font scan. The guid only names a
     // subdocument; a body document is never one.
     const doc = new Y.Doc({ gc: false, guid: `compact-text-body-${nodeId}` });
+    keepRepeatedFormats(doc);
     doc.clientID = this.host.clientID;
     const fragment = doc.getXmlFragment(TEXT_BODY_FRAGMENT);
     const body: Body = { doc, fragment, effect: null };
