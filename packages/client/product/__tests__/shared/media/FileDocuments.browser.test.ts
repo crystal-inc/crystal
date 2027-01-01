@@ -24,6 +24,10 @@ declare module 'vitest/browser' {
   }
 }
 
+/** The viewer registers a file's font under a name of that document's own. */
+const isEmbeddedFont = (face: FontFace) =>
+  /^"?PreviewEmbedded docx-/.test(face.family);
+
 for (const kind of ['docx', 'xlsx', 'pptx', 'text', 'markdown'] as const) {
   it(`renders a real local ${kind} without edit controls or an Office service`, async () => {
     await page.viewport(1000, 850);
@@ -186,8 +190,7 @@ for (const kind of ['docx', 'xlsx', 'pptx', 'text', 'markdown'] as const) {
         await expect
           .poll(() =>
             [...document.fonts].some(
-              (face) =>
-                face.family === 'PreviewEmbedded' && face.status === 'loaded',
+              (face) => isEmbeddedFont(face) && face.status === 'loaded',
             ),
           )
           .toBe(true);
@@ -459,9 +462,7 @@ for (const kind of ['docx', 'xlsx', 'pptx', 'text', 'markdown'] as const) {
             predicate: (query) => query.state.data !== undefined,
           }),
         ).toHaveLength(1);
-        expect(
-          [...document.fonts].some((face) => face.family === 'PreviewEmbedded'),
-        ).toBe(false);
+        expect([...document.fonts].some(isEmbeddedFont)).toBe(false);
       }
     } finally {
       flushSync(() => root.unmount());

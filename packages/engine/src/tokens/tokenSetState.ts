@@ -13,16 +13,21 @@ import { assertMatchingIdentityString, assertValidSetName } from './validation';
 import { SYS_ID, SYS_NAME } from './keys';
 import { decodePersistedTokenRecord } from './persistedToken';
 import {
-  persistentOrderedMapFrom,
-  PersistentOrderedMap,
-} from '../collections/PersistentOrderedMap';
+  PersistentPositionedMap,
+  type PositionedEntry,
+} from '../collections/PersistentPositionedMap';
+import type { FlatTokenState } from './flatTokenState';
+import { KeyRanks } from './tokenPositions';
 import type { SetOwnershipSource } from './NameOwnershipIndex';
 import { readCanonicalTokenSetTokens } from './persistedEntityValidation';
 
 export interface TokenSetState {
   readonly id: string;
   name: string;
-  tokens: PersistentOrderedMap<TokenId, MaterializedToken>;
+  /** In document order (see `tokenPositions.ts`), whatever was written last. */
+  tokens: PersistentPositionedMap<TokenId, MaterializedToken>;
+  /** Key order of the legacy nested map; null while it never held a Token. */
+  nestedRanks: KeyRanks | null;
   snapshot: MaterializedTokenSet | null;
 }
 
@@ -38,22 +43,33 @@ export interface TokenSetState {
 export function rebuildSetState(
   ySet: Y.Map<unknown>,
   setId: string,
-  flatMembers?: ReadonlyMap<TokenId, MaterializedToken>,
+  flatTokens: FlatTokenState,
 ): TokenSetState {
   const yTokens = readCanonicalTokenSetTokens(ySet);
   assertMatchingIdentityString(ySet.get(SYS_ID), setId, 'sets.id');
   const name = ySet.get(SYS_NAME);
   assertValidSetName(name, 'sets.name');
-  const tokens = new Map<TokenId, MaterializedToken>();
+  const nestedRanks = yTokens._map.size > 0 ? KeyRanks.of(yTokens) : null;
+  const flatMembers = flatTokens.membersOf(setId);
+  const entries: PositionedEntry<TokenId, MaterializedToken>[] = [];
   yTokens.forEach((yToken, rawTokenId) => {
-    const tokenId = rawTokenId as TokenId;
-    tokens.set(tokenId, decodeNestedToken(yToken, setId, tokenId));
+    const key = rawTokenId as TokenId;
+    entries.push({
+      key,
+      value: flatMembers?.get(key) ?? decodeNestedToken(yToken, setId, key),
+      position: nestedRanks!.get(key)!,
+    });
   });
-  for (const [tokenId, token] of flatMembers ?? []) tokens.set(tokenId, token);
+  for (const [key, value] of flatMembers ?? [])
+    if (!yTokens.has(key))
+      entries.push({ key, value, position: flatTokens.positionOf(key) });
+  // Already in order unless a Token joined this Set after a newer one.
+  entries.sort((left, right) => left.position - right.position);
   return {
     id: setId,
     name,
-    tokens: persistentOrderedMapFrom(tokens),
+    tokens: PersistentPositionedMap.from(entries),
+    nestedRanks,
     snapshot: null,
   };
 }

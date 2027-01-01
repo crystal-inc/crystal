@@ -121,3 +121,66 @@ describe('the language of a page', () => {
     expect(redirectedTo(visit('/zh/privacy'))).toBe('/privacy');
   });
 });
+
+describe('a page as Markdown', () => {
+  const visit = (path: string, headers: Record<string, string> = {}) =>
+    proxy(new NextRequest(`https://crystal.design${path}`, { headers }));
+  const servedFrom = (response: Response) => {
+    const rewrite = response.headers.get('x-middleware-rewrite');
+    return rewrite ? new URL(rewrite).pathname : undefined;
+  };
+  /** What each agent sends, as observed at an echo server. */
+  const CLAUDE_CODE = 'text/markdown, text/html, */*';
+  const OPENCODE =
+    'text/markdown;q=1.0, text/x-markdown;q=0.9, text/plain;q=0.8, text/html;q=0.7, */*;q=0.1';
+  const BROWSER =
+    'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,*/*;q=0.8';
+
+  it('is at the page’s address with .md after it, in its language', () => {
+    expect(servedFrom(visit('/docs/editor/vectors.md'))).toBe(
+      '/markdown/en/docs/editor/vectors',
+    );
+    expect(servedFrom(visit('/ja/pricing.md'))).toBe('/markdown/ja/pricing');
+    for (const home of ['/index.md', '/ja/index.md', '/ja.md'])
+      expect(servedFrom(visit(home))).toBe(
+        home.startsWith('/ja') ? '/markdown/ja' : '/markdown/en',
+      );
+    expect(servedFrom(visit('/docs/index.md'))).toBe('/markdown/en/docs');
+    // The address names its language: a browser's does not move it.
+    expect(servedFrom(visit('/docs.md', { 'accept-language': 'es' }))).toBe(
+      '/markdown/en/docs',
+    );
+  });
+
+  it('answers an agent that asks for it at the page’s own address', () => {
+    for (const accept of [CLAUDE_CODE, OPENCODE]) {
+      expect(servedFrom(visit('/', { accept }))).toBe('/markdown/en');
+      expect(servedFrom(visit('/zh/docs', { accept }))).toBe(
+        '/markdown/zh/docs',
+      );
+    }
+  });
+
+  it('is never what a browser or a crawler gets', () => {
+    for (const accept of [
+      BROWSER,
+      '*/*',
+      '',
+      'text/html, text/markdown;q=0.5',
+      'text/markdown;q=0, */*',
+    ])
+      expect(servedFrom(visit('/pricing', { accept }))).toBe('/en/pricing');
+  });
+
+  it('tells caches the page depends on what was asked for', () => {
+    expect(visit('/pricing').headers.get('vary')).toContain('Accept');
+    expect(visit('/ja/docs').headers.get('vary')).toContain('Accept');
+  });
+
+  it('leaves a page without a Markdown version in HTML', () => {
+    for (const path of ['/download', '/privacy', '/no-such-page'])
+      expect(servedFrom(visit(path, { accept: CLAUDE_CODE }))).toBe(
+        `/en${path}`,
+      );
+  });
+});

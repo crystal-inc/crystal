@@ -245,6 +245,23 @@ impl EffectiveTextNeeds {
         }));
     }
 
+    pub(super) fn uses_only_owned_text(&self, root: u32) -> bool {
+        use crate::render::text::{OccurrenceComponentValuesSource, OccurrenceTextSource};
+        self.retained_users.get(&root).is_some_and(|edges| {
+            !edges.is_empty()
+                && edges.iter().all(|edge| match edge.key.1.source {
+                    OccurrenceTextSource::Base { .. } => false,
+                    OccurrenceTextSource::Normalized { owner, .. }
+                    | OccurrenceTextSource::Component {
+                        values:
+                            OccurrenceComponentValuesSource::Shape { owner }
+                            | OccurrenceComponentValuesSource::Record { owner, .. },
+                        ..
+                    } => owner == root,
+                })
+        })
+    }
+
     pub(super) fn root_ready(&self, root: u32, layouts: &OverrideTextLayoutCache) -> bool {
         !self.failed_roots.contains_key(&root)
             && self.required.get(&root).is_none_or(|keys| {

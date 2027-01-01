@@ -1,4 +1,8 @@
-import { AGENT_LIST_SCROLL } from '@/features/agent-apps/agentListScroll';
+import {
+  AGENT_LIST_MAX_HEIGHT,
+  AGENT_LIST_SCROLL,
+} from '@/features/agent-apps/agentListScroll';
+import { CanvasScrollList } from '@/shared/pan-zoom/CanvasScrollList';
 import {
   ProviderConnector,
   type ConnectorMode,
@@ -129,14 +133,27 @@ function ManagedAgentList({
   return (
     <>
       {unavailable ? <ModelCatalogErrorToast onReload={refresh} /> : null}
-      <SettingsGroup>
-        {shown.length > 0 ? (
+      <SettingsGroup onCanvas={surface === 'onboarding'}>
+        {shown.length === 0 ? null : surface === 'onboarding' ? (
+          <>
+            <CanvasScrollList
+              className={cn(AGENT_LIST_MAX_HEIGHT, '-mx-2')}
+              contentClassName='px-2'
+            >
+              {shown.map(renderRow)}
+            </CanvasScrollList>
+            <div
+              aria-hidden='true'
+              className='h-px shrink-0 bg-[var(--dashboard-border-subtle)]'
+            />
+          </>
+        ) : (
           <div className='border-b border-[var(--dashboard-border-subtle)]'>
             <div className={cn(AGENT_LIST_SCROLL, '-mx-2 px-2')}>
               {shown.map(renderRow)}
             </div>
           </div>
-        ) : null}
+        )}
         <AddAgentsButton
           ref={browseTrigger}
           onClick={() =>

@@ -436,6 +436,8 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     let builder = builder.on_web_content_process_terminate(web_content::on_termination);
 
+    #[cfg(target_os = "macos")]
+    let mut restarting = false;
     builder
         // Native file export (save dialog + fs write) for the native ClientHost.
         .plugin(tauri_plugin_dialog::init())
@@ -976,6 +978,8 @@ pub fn run() {
             #[cfg(desktop)]
             web_content::sync_web_content_diagnostic,
             #[cfg(desktop)]
+            web_content::report_page_state,
+            #[cfg(desktop)]
             native_crash_host::native_crash_pending,
             #[cfg(desktop)]
             native_crash_host::native_crash_health,
@@ -1114,9 +1118,11 @@ pub fn run() {
         ])
         .build(context)
         .expect("error while building tauri application")
-        .run(|app_handle, event| {
+        .run(move |app_handle, event| {
             #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::ExitRequested { ref api, .. } = event {
+            if let tauri::RunEvent::ExitRequested { ref api, code, .. } = event {
+                // Like Tauri, which cannot take a requested restart back.
+                restarting |= code == Some(tauri::RESTART_EXIT_CODE);
                 if local_close::emit(app_handle, local_close::CloseKind::Quit) {
                     api.prevent_exit();
                 }
@@ -1214,6 +1220,10 @@ pub fn run() {
                     .clear();
                 #[cfg(windows)]
                 app_updates::install_on_exit(app_handle);
+                #[cfg(target_os = "macos")]
+                if restarting {
+                    platform::macos::relaunch::exit_and_relaunch(app_handle);
+                }
             }
         });
 }

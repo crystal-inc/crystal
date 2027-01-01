@@ -759,7 +759,40 @@ export interface ClientHost {
       pageMemoryMb: number | null;
       losses: number;
       recoveredAfterMs: number;
+      /** Whether the computer has more than 16 GB, where a page may grow larger. */
+      largeMemory: boolean | null;
+      /** How long the page had been out of sight; 0 while in sight. */
+      outOfSightMs: number | null;
+      /** Null when the page never told its state. */
+      pageState: {
+        /** Since the page last told it. */
+        ageMs: number;
+        fileOpen: boolean;
+        fileLayers: number | null;
+        filesOpened: number;
+        closedFilesInMemory: number;
+        agentWorking: boolean;
+        textCoreMb: number;
+        checkpointRunning: boolean;
+      } | null;
     } | null>;
+    /**
+     * Has the shell keep the page's state for the report of a lost page. Reads
+     * it now, and again when the shell's own part of the page changes.
+     */
+    reportPageState?(
+      read: () => {
+        inSight: boolean;
+        fileOpen: boolean;
+        /** Of the pages already loaded; null while a write is open. */
+        fileLayers: number | null;
+        /** Since the page loaded. */
+        filesOpened: number;
+        /** Closed, but not reclaimed yet. */
+        closedFilesInMemory: number;
+        agentWorking: boolean;
+      },
+    ): Promise<void>;
     setIdentity(authorization: string | null): Promise<void>;
     setPrivacyPolicy(policy: {
       allowed: boolean;

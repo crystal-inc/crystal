@@ -14,6 +14,12 @@ cleanup() {
 trap cleanup EXIT HUP INT TERM
 
 mkdir -p "$app_icon_test_output"
+jq -f "$app_icon_test_script_dir/dark-icon-fills.jq" "$app_icon_source/icon.json" |
+  jq -e 'all(.. | objects | .["fill-specializations"]? | arrays;
+    map(select(.appearance == "dark"))[0] as $dark |
+    $dark == null or map(select(.appearance == null))[0].value == $dark.value
+  )' >/dev/null
+
 "$app_icon_generator" "$app_icon_source" "$app_icon_test_output"
 
 for app_icon_output in Assets.car icon.icns icon-light.icns icon-dark.icns; do
@@ -33,8 +39,8 @@ if cmp -s "$app_icon_test_output/icon-light.icns" "$app_icon_test_output/icon-da
   exit 1
 fi
 
-app_icon_catalog_info=$(xcrun assetutil --info "$app_icon_test_output/Assets.car")
-printf '%s\n' "$app_icon_catalog_info" | grep -q 'NSAppearanceNameAqua'
-printf '%s\n' "$app_icon_catalog_info" | grep -q 'NSAppearanceNameDarkAqua'
+xcrun assetutil --info "$app_icon_test_output/Assets.car" > "$app_icon_test_tmp_dir/catalog.json"
+grep -q 'NSAppearanceNameAqua' "$app_icon_test_tmp_dir/catalog.json"
+grep -q 'NSAppearanceNameDarkAqua' "$app_icon_test_tmp_dir/catalog.json"
 
 echo "macOS Icon Composer outputs are valid"

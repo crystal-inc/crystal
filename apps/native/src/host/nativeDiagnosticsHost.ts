@@ -1,5 +1,10 @@
 import type { ClientHost } from '@repo/product/platform';
 import { z } from 'zod';
+import {
+  isJournalCheckpointRunning,
+  onJournalCheckpointChange,
+  textCoreMegabytes,
+} from './pageMemory';
 const metadata = z
   .array(
     z
@@ -32,7 +37,28 @@ export function createNativeDiagnosticsHost(
     input?: Record<string, unknown>,
   ) => Promise<unknown>,
 ): NonNullable<ClientHost['nativeDiagnostics']> {
+  type ReadPageState = Parameters<
+    NonNullable<NonNullable<ClientHost['nativeDiagnostics']>['reportPageState']>
+  >[0];
+  let readPageState: ReadPageState | undefined;
+  const sendPageState = async (read: ReadPageState) => {
+    await invoke('report_page_state', {
+      state: {
+        ...read(),
+        textCoreMb: textCoreMegabytes(),
+        checkpointRunning: isJournalCheckpointRunning(),
+      },
+    });
+  };
   return {
+    async reportPageState(read) {
+      if (!readPageState)
+        onJournalCheckpointChange(() => {
+          if (readPageState) void sendPageState(readPageState).catch(() => {});
+        });
+      readPageState = read;
+      await sendPageState(read);
+    },
     async syncWebContentDiagnostic(receipt) {
       return z
         .object({
@@ -48,6 +74,21 @@ export function createNativeDiagnosticsHost(
           pageMemoryMb: count.nullable(),
           losses: count,
           recoveredAfterMs: count,
+          largeMemory: z.boolean().nullable(),
+          outOfSightMs: count.nullable(),
+          pageState: z
+            .object({
+              ageMs: count,
+              fileOpen: z.boolean(),
+              fileLayers: count.nullable(),
+              filesOpened: count,
+              closedFilesInMemory: count,
+              agentWorking: z.boolean(),
+              textCoreMb: count,
+              checkpointRunning: z.boolean(),
+            })
+            .strict()
+            .nullable(),
         })
         .strict()
         .nullable()

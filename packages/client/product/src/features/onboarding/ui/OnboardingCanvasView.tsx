@@ -100,7 +100,7 @@ function isChosen(session: OnboardingSessionValue, value: string): boolean {
 
 export function OnboardingCanvas() {
   const session = useOnboardingSession();
-  const { surfaceProps, contentStyle, view, zoomTo, marquee } =
+  const { surfaceProps, contentProps, view, zoomTo, marquee } =
     useCanvasPanZoom(LIMITS, {
       // As on the canvas, the marquee selects what it touches; one answer is allowed, so the one
       // it covers most.
@@ -135,9 +135,9 @@ export function OnboardingCanvas() {
         </ZoomCapsule>
       </AppShell.RightPanel.Controls>
       <section
+        {...contentProps}
         aria-label='Get started with Crystal'
         className='flex w-[360px] max-w-[calc(100%-32px)] flex-col items-center gap-9'
-        style={contentStyle}
       >
         {isQuestionStep(session.current) ? (
           <QuestionStep session={session} step={session.current} />

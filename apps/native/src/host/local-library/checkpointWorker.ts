@@ -1,4 +1,5 @@
 import { createSameOriginModuleWorker } from '@repo/product/platform';
+import { beginJournalCheckpoint } from '../pageMemory';
 import type { CompactJournal } from './journalCompactor';
 import checkpointWorkerUrl from './checkpoint.worker.ts?worker&url';
 
@@ -15,6 +16,7 @@ export const compactInWorker: CompactJournal = (prefix, signal) =>
       ),
       'journal-checkpoint',
     );
+    const ended = beginJournalCheckpoint();
     const timeout = setTimeout(
       () => finish(new Error('CHECKPOINT_WORKER_TIMEOUT')),
       30_000,
@@ -22,6 +24,7 @@ export const compactInWorker: CompactJournal = (prefix, signal) =>
     function finish(error: unknown, snapshot?: Uint8Array) {
       clearTimeout(timeout);
       worker.terminate();
+      ended();
       if (error) reject(error);
       else if (snapshot) resolve(snapshot);
     }

@@ -80,7 +80,7 @@ export function hydrateTokenStoreState(params: {
 
   flatTokens.hydrate(yTokens);
   ySets.forEach((yMap, id) => {
-    const state = rebuildSetState(yMap, id, flatTokens.membersOf(id));
+    const state = rebuildSetState(yMap, id, flatTokens);
     setStates.set(id, state);
     setSnapshots = setSnapshots.withEntry(id, materializeTokenSet(state));
   });

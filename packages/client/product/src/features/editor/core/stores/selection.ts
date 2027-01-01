@@ -108,6 +108,9 @@ function selectionIntent(
     : { selectionCommitVersion: state.selectionCommitVersion + 1 };
 }
 
+/** Stands for the graph of a capture made while no page was shown. */
+const NO_GRAPH = {};
+
 /** One pending intent belongs to one view's store and graph attachment. */
 export function createSelectionStore(
   getGraph: () => SceneGraph | null = () => useSceneStore.getState().graph,
@@ -125,22 +128,28 @@ export function createSelectionStore(
   };
   // Owned by this store: what the last creation-property capture read, for
   // the selection it captured. One slot, replaced by every capture; valid
-  // while that selection, its graph and the values it read are current.
+  // while that selection, its graph and the values it read are current. The
+  // main canvas's store outlives every file it shows, and a graph reaches its
+  // whole document, so what was read is held by its graph, never by the slot.
   const captureScope = createCacheScope();
   const lastCapture = captureScope.slot<{
     readonly selection: SceneSelection;
-    readonly graph: SceneGraph | null;
-    version: number | undefined;
-    readonly reads: CreationPropertyReads | null;
+    readonly byGraph: WeakMap<
+      object,
+      {
+        version: number | undefined;
+        readonly reads: CreationPropertyReads | null;
+      }
+    >;
   } | null>(null);
   const captureSelection = (selection: SceneSelection) => {
     const reads = capture(sceneSelectionTargets(selection)) ?? null;
     const graph = getGraph();
     lastCapture.current = {
       selection: store.getState().selection,
-      graph,
-      version: graph?.getVersion(),
-      reads,
+      byGraph: new WeakMap([
+        [graph ?? NO_GRAPH, { version: graph?.getVersion(), reads }],
+      ]),
     };
   };
   const initialSelection = createSceneSelection();
@@ -320,8 +329,12 @@ export function createSelectionStore(
       followCreationProperties: () => {
         const selection = get().selection;
         const graph = getGraph();
-        const last = lastCapture.current;
-        if (last?.selection === selection && last.graph === graph) {
+        const captured = lastCapture.current;
+        const last =
+          captured?.selection === selection
+            ? captured.byGraph.get(graph ?? NO_GRAPH)
+            : undefined;
+        if (last) {
           const version = graph?.getVersion();
           if (last.version === version) return;
           if (

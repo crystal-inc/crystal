@@ -157,3 +157,11 @@ fn interrupted_independent_roots_keep_bounded_text_and_reuse_irrelevant_inputs()
 fn interrupted_single_large_root_keeps_bounded_text_and_reuses_irrelevant_inputs() {
     interrupted_retention_remains_bounded(true);
 }
+
+#[test]
+fn bulk_replacement_drops_previous_scene_text_overrides() {
+    let (mut state, _) = retention_fixture(false);
+    let empty_scene = crate::testing::delta::bulk_header(0);
+    assert_eq!(state.apply_deltas(&empty_scene), 0);
+    assert_eq!(state.text_override_layout.len(), 0);
+}
