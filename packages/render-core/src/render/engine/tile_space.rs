@@ -355,23 +355,34 @@ pub(super) fn visible_interest_rects(vp: &Viewport) -> (TileRange, TileRange) {
     (visible, interest)
 }
 
-/// What of the interest rect a zoom needs that multiplies the scale by `reached`
-/// before its next tiles: the view as it will be then. A zoom-in leaves everything
-/// beyond the screen behind, so there it is the visible rect alone.
-pub(super) fn zoom_interest_rect(vp: &Viewport, reached: f32) -> TileRange {
-    let grown = (1.0 / reached.clamp(0.1, 1.0) - 1.0) / 2.0;
-    let (dx, dy) = (vp.surface_w * grown, vp.surface_h * grown);
-    let reached_view = Viewport {
-        tx: vp.tx + dx / vp.factor(),
-        ty: vp.ty + dy / vp.factor(),
-        surface_w: vp.surface_w + 2.0 * dx,
-        surface_h: vp.surface_h + 2.0 * dy,
+/// The point of the design in the middle of the screen.
+pub(super) fn view_middle(vp: &Viewport) -> (f32, f32) {
+    let half = 0.5 / vp.factor();
+    (vp.surface_w * half - vp.tx, vp.surface_h * half - vp.ty)
+}
+
+/// What of the interest rect a zoom needs before its next tiles: the view as it is
+/// and as it will be then, at `reached` times the scale and with its middle `way`
+/// farther. What a zoom-in leaves behind beyond the screen is not part of it.
+pub(super) fn zoom_interest_rect(vp: &Viewport, reached: f32, way: (f32, f32)) -> TileRange {
+    let (visible, interest) = visible_interest_rects(vp);
+    let wider = 1.0 / reached.clamp(0.1, 10.0);
+    let (w, h) = (vp.surface_w * wider, vp.surface_h * wider);
+    let half = 0.5 / vp.factor();
+    let (next, _) = visible_interest_rects(&Viewport {
+        tx: vp.tx + (w - vp.surface_w) * half - way.0,
+        ty: vp.ty + (h - vp.surface_h) * half - way.1,
+        surface_w: w,
+        surface_h: h,
         ..*vp
-    };
-    let (_, interest) = visible_interest_rects(vp);
-    visible_interest_rects(&reached_view)
-        .0
-        .intersection(&interest)
+    });
+    TileRange {
+        min_col: visible.min_col.min(next.min_col),
+        min_row: visible.min_row.min(next.min_row),
+        max_col: visible.max_col.max(next.max_col),
+        max_row: visible.max_row.max(next.max_row),
+    }
+    .intersection(&interest)
 }
 
 /// The VISIBLE bake tiles the user currently sees as blank; a visible tile
@@ -588,7 +599,8 @@ mod culling_tests {
         assert_eq!(stale, vec![(5, 5), (10, 10)]);
     }
     use crate::tiles::grid::{
-        tile_baked_world_rect, world_to_tiles, Bounds, TileGrid, CANONICAL_INDEX_FACTOR, TILE_SIZE,
+        tile_baked_world_rect, world_to_tiles, Bounds, TileGrid, TileRange, CANONICAL_INDEX_FACTOR,
+        TILE_SIZE,
     };
 
     /// The eager re-tile trigger: a small in-range zoom MUST re-tile (the old 2×
@@ -628,21 +640,32 @@ mod culling_tests {
     fn a_zoom_needs_only_what_it_brings_into_view() {
         let view = vp(2.0, -700.0, -900.0);
         let (visible, interest) = visible_interest_rects(&view);
+        let still = (0.0, 0.0);
         for zoom_in in [1.0, 1.4, f32::INFINITY] {
-            assert_eq!(zoom_interest_rect(&view, zoom_in), visible);
+            assert_eq!(zoom_interest_rect(&view, zoom_in, still), visible);
         }
         // Half the scale shows half a view more on every side.
-        let grown = zoom_interest_rect(&view, 0.5);
+        let grown = zoom_interest_rect(&view, 0.5, still);
         assert_eq!(
-            (grown.min_col, grown.max_col, grown.min_row, grown.max_row),
-            (
-                visible.min_col - 1,
-                visible.max_col + 1,
-                visible.min_row - 1,
-                visible.max_row + 1
-            )
+            grown,
+            TileRange {
+                min_col: visible.min_col - 1,
+                max_col: visible.max_col + 1,
+                min_row: visible.min_row - 1,
+                max_row: visible.max_row + 1,
+            }
         );
-        assert_eq!(zoom_interest_rect(&view, 0.0), interest);
+        assert_eq!(zoom_interest_rect(&view, 0.0, still), interest);
+        // A view that travels needs what lies that way, and only that.
+        let tile = TILE_SIZE / view.factor();
+        assert_eq!(
+            zoom_interest_rect(&view, 1.0, (tile, -9.0 * tile)),
+            TileRange {
+                max_col: visible.max_col + 1,
+                min_row: interest.min_row,
+                ..visible
+            }
+        );
     }
 
     /// The visible range must cover every device pixel of the screen: each of the

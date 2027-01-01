@@ -16,13 +16,12 @@ const VIEW: (i32, i32) = (1536, 1024);
 /// The tiles such a view shows at once, wherever they begin.
 const VISIBLE: u32 = 4 * 3;
 const REFRESH_MS: f64 = 1000.0 / 60.0;
-const TILE_MS: f64 = 1.5;
 
 /// Every tile painted takes its time.
-#[derive(Default)]
 struct WorkClock {
     now: Cell<f64>,
     counted: Cell<u32>,
+    tile_ms: f64,
 }
 
 impl Clock for WorkClock {
@@ -31,7 +30,7 @@ impl Clock for WorkClock {
         // A frame counts from zero.
         let before = self.counted.replace(painted);
         let new = painted.checked_sub(before).unwrap_or(painted);
-        self.now.set(self.now.get() + f64::from(new) * TILE_MS);
+        self.now.set(self.now.get() + f64::from(new) * self.tile_ms);
         self.now.get()
     }
 }
@@ -54,7 +53,11 @@ impl Hand {
         state.apply_deltas(&render_core::testing::grid_scene_delta_v2(200, 200));
         let mut hand = Self {
             state,
-            clock: WorkClock::default(),
+            clock: WorkClock {
+                now: Cell::default(),
+                counted: Cell::default(),
+                tile_ms: 1.5,
+            },
             at: (5000.0, 5000.0),
             scale,
         };
@@ -78,7 +81,7 @@ impl Hand {
     }
 
     /// Moves for `ms`; `to` sets the view for the part of the way that is done.
-    fn moves(&mut self, ms: f64, to: impl Fn(&mut Self, f32)) -> u32 {
+    fn moves(&mut self, ms: f64, mut to: impl FnMut(&mut Self, f32)) -> u32 {
         let begun = self.clock.now_ms();
         let mut painted = 0;
         loop {
@@ -132,6 +135,25 @@ fn a_zoom_out_paints_little_beyond_what_comes_into_view() {
     for ms in [250.0, 500.0, 1500.0] {
         let painted = Hand::new(1.0).zooms(0.25, ms);
         assert!((1..=5 * VISIBLE).contains(&painted), "{painted} in {ms} ms");
+    }
+}
+
+/// A move the editor makes by itself, as to a layer beside the view: place and
+/// scale change together. What it brings into view is there when it comes.
+#[test]
+fn a_view_that_travels_in_a_zoom_finds_its_tiles_painted() {
+    for (way, to) in [((1.0, 0.0), 1.03), ((1.0, 0.7), 0.9)] {
+        let mut hand = Hand::new(1.0);
+        hand.clock.tile_ms = 10.0;
+        let (from, way) = (hand.at, (way.0 * VIEW.0 as f32, way.1 * VIEW.1 as f32));
+        let mut blank = 0;
+        hand.moves(200.0, |hand, done| {
+            blank += frame_metrics().blank_visible_tiles;
+            let eased = 1.0 - (1.0 - done).powi(3);
+            hand.at = (from.0 + way.0 * eased, from.1 + way.1 * eased);
+            hand.scale = 1.0 + (to - 1.0) * eased;
+        });
+        assert_eq!(blank, 0, "{way:?} to {to}");
     }
 }
 

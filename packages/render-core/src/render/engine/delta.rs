@@ -379,6 +379,7 @@ impl RenderState {
             self.last_render_scale = None;
             self.zoom_motion.end();
             self.zoom_speed = Default::default();
+            self.travel_speed = Default::default();
             self.zoom_settled = true;
             self.drawn_scale = None;
             self.scale_motion.end();

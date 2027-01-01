@@ -14,7 +14,7 @@ use super::text_nodes::{layout_text_nodes, prelayout_staged_text};
 use super::tile_space::{
     bake_space_viewport, bake_tiles_for_canonical_dirty, blank_visible, mark_bake_tile_dirty,
     retile_due_in_motion, retile_needed, screen_world_rect, tile_at_world, tile_on_screen,
-    viewport_center_tile, visible_interest_rects, zoom_interest_rect,
+    view_middle, viewport_center_tile, visible_interest_rects, zoom_interest_rect,
 };
 use super::tiles::{drop_tile, projected_paint_bounds, restore_edges, start_retile};
 use super::{
@@ -120,7 +120,7 @@ const MAX_BLIT_SHRINK: f32 = 1.5;
 /// How far ahead of a zoom-out its new tiles are painted, in the time a view of
 /// them takes on a large design.
 const ZOOM_OUT_LEAD_MS: f64 = 150.0;
-/// How far ahead a zoom paints what is beyond the edges of the view.
+/// How far ahead a zoom paints what comes into view from beyond the edges.
 const ZOOM_INTEREST_MS: f64 = 100.0;
 /// The end of the editor's zoom range, `MIN_ZOOM` in `engine/geometry/zoom.ts`.
 const MIN_ZOOM: f32 = 0.0149;
@@ -782,6 +782,9 @@ impl RenderState {
             state.retained_prev.zoom_rests();
         }
         state.zoom_speed.observe(state.viewport.scale, now_ms);
+        state
+            .travel_speed
+            .observe(view_middle(&state.viewport), now_ms);
         state.zoom_settled = !state
             .zoom_motion
             .active(settle_clock, SETTLE_FRAMES, now_ms);
@@ -1187,8 +1190,11 @@ impl RenderState {
                 let ahead = if state.scale_rests {
                     interest
                 } else {
-                    let reached = state.zoom_speed.factor_in(ZOOM_INTEREST_MS);
-                    zoom_interest_rect(&bake_vp, reached)
+                    zoom_interest_rect(
+                        &bake_vp,
+                        state.zoom_speed.factor_in(ZOOM_INTEREST_MS),
+                        state.travel_speed.way_in(ZOOM_INTEREST_MS),
+                    )
                 };
                 for tile in ahead.tiles() {
                     if needs_bake(tile) {
