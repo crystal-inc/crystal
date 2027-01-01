@@ -6,7 +6,7 @@ import { isSitePage, SITE_PAGES } from '../../src/content/site-pages';
 import { LOCALES, splitLocale } from '../../src/i18n/locales';
 import { readMarkdownAddress } from '../../src/lib/markdown/markdown-request';
 import { pageMarkdown } from '../../src/lib/markdown/page-markdown';
-import { markdownUrl } from '../../src/lib/seo';
+import { markdownUrl, SITE_URL } from '../../src/lib/seo';
 
 const PUBLIC_DIR = join(__dirname, '../../public');
 
@@ -27,8 +27,9 @@ describe('the Markdown of a page', () => {
       // Every link is a full address; one of ours leads to a page there is.
       for (const [, href = ''] of text.matchAll(/\]\(([^)]*)\)/g)) {
         expect(href, name).toMatch(/^(https:\/\/|mailto:|#)/);
-        if (!href.startsWith('https://crystal.design')) continue;
-        const { pathname } = new URL(href);
+        if (href.startsWith('#')) continue;
+        const { origin, pathname } = new URL(href);
+        if (origin !== SITE_URL) continue;
         const page = readMarkdownAddress(pathname);
         if (page) {
           expect(isSitePage(page.path), `${name}: ${href}`).toBe(true);
