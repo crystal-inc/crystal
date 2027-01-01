@@ -1786,6 +1786,34 @@ fn seeded_production_state_with_effects(effects: bool) -> Option<(RenderState, V
 }
 
 #[test]
+fn a_blank_column_does_not_wait_for_edits_elsewhere() {
+    let Some((mut state, _)) = seeded_production_state() else {
+        return;
+    };
+    // A pan exposes the right column beside two cached tiles due for a refresh.
+    state.grid.take_dirty();
+    for row in 0..2 {
+        super::tiles::drop_tile(&mut state, (1, row));
+        state.rebake_tiles.insert((0, row), 1.0);
+    }
+    let clock = crate::render::test_fixtures::FakeClock::new(0.);
+    for frame in 0..2 {
+        state.apply_edit_for_test(
+            vec![Shape {
+                id: 500,
+                x: 100_000. + frame as f32,
+                w: 10.,
+                h: 10.,
+                ..Shape::default()
+            }],
+            &[],
+        );
+        state.render(0., &clock);
+    }
+    assert_eq!(state.visible_cached_tile_count(), 4);
+}
+
+#[test]
 fn private_metatile_is_not_scheduled_again_while_its_pixels_are_missing() {
     let Some((mut state, _)) = seeded_production_state() else {
         eprintln!("SKIP: no Metal device");

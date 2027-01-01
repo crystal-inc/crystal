@@ -47,11 +47,22 @@ impl ZoomRim {
     /// Nothing of it stays allocated but what a presentation still shows, which
     /// `leases` go on counting. The next view in motion makes a new one.
     pub(in crate::render::engine) fn release(&mut self, leases: &mut OverviewLeases) {
-        for picture in std::mem::take(self).pictures {
-            if !picture.is_free() {
+        self.current = None;
+        self.release_spares(leases);
+        *self = Self::default();
+    }
+
+    fn release_spares(&mut self, leases: &mut OverviewLeases) {
+        self.pictures.retain(|picture| {
+            let current = self
+                .current
+                .as_ref()
+                .is_some_and(|rim| Arc::ptr_eq(rim, &picture.shown));
+            if !current && !picture.is_free() {
                 leases.push(&picture.shown, picture.bytes);
             }
-        }
+            current
+        });
     }
 
     pub(in crate::render::engine) fn tiles_painted(&mut self) {
@@ -86,7 +97,7 @@ impl RenderState {
     }
 
     pub(in crate::render::engine) fn zoom_rim_owed(&self) -> bool {
-        self.zoom_rim.outdated && self.shows_tiles()
+        (self.zoom_rim.outdated || self.zoom_rim.pictures.len() > 1) && self.shows_tiles()
     }
 
     /// The rim to hand out beside the scene just painted. A view that moves is
@@ -122,12 +133,16 @@ impl RenderState {
         if !self.zoom_rim_owed() {
             return None;
         }
-        self.paint_zoom_rim(device);
-        self.zoom_rim.outdated = false;
-        // The current rim and any picture still on display have another owner.
-        self.zoom_rim.pictures.retain(|picture| !picture.is_free());
+        let updated = if self.zoom_rim.outdated {
+            self.paint_zoom_rim(device);
+            self.zoom_rim.outdated = false;
+            self.zoom_rim.current.clone()
+        } else {
+            None
+        };
+        self.zoom_rim.release_spares(&mut self.zoom_overview_leases);
         self.sync_tile_pool_target();
-        self.zoom_rim.current.clone()
+        updated
     }
 
     fn paint_zoom_rim(&mut self, device: &ProtocolObject<dyn MTLDevice>) -> bool {
@@ -177,6 +192,21 @@ impl RenderState {
             size.0 as f32 / view.surface_w,
             size.1 as f32 / view.surface_h,
         ));
+        // An edit makes the same spot wrong at every scale. A change of detail
+        // leaves the previous pixels usable until their replacements arrive.
+        let hide = |tile| {
+            let rect = tile_device_rect(tile, self.pending_factor, &wide);
+            canvas.clip_rect(rect, ClipOp::Difference, false);
+        };
+        if let Some(pending) = &self.pending {
+            pending.edited().for_each(hide);
+        }
+        if let Some(job) = &self.inflight_metatile {
+            let batch = job.batch();
+            if batch.is_edited() {
+                batch.tiles().for_each(hide);
+            }
+        }
         blit_tiles(self, canvas, &wide, true);
         canvas.restore();
         // The presenter orders publication after this submission.
@@ -267,6 +297,30 @@ mod tests {
     }
 
     #[test]
+    fn a_pan_over_cached_tiles_gives_back_the_previous_rim_at_rest() {
+        let Some((mut state, device)) = stage() else {
+            return;
+        };
+        let clock = FakeClock::new(0.);
+        assert!((0..10).any(|_| state.render(16., &clock) == crate::render::FrameType::Full));
+        state.zoom_rim_of_scene(&device);
+        let shown = state.idle_zoom_rim(&device).unwrap();
+        let previous = Arc::downgrade(&shown);
+        let bytes = state.zoom_rim.bytes();
+        state.set_viewport(-1., 0., 1., 1200., 800., 1.);
+        assert_eq!(state.render(16., &clock), crate::render::FrameType::Full);
+        assert_eq!(crate::metrics::frame_metrics().tiles_painted, 0);
+        let current = state.zoom_rim_of_scene(&device).unwrap();
+        assert!(!Arc::ptr_eq(&shown, &current));
+        // The display can finish using the previous picture after the renderer rests.
+        assert!(state.idle_zoom_rim(&device).is_none());
+        drop(shown);
+        assert!(previous.upgrade().is_none());
+        assert_eq!(state.zoom_rim.bytes(), bytes);
+        assert!(Arc::ptr_eq(&state.zoom_rim().unwrap(), &current));
+    }
+
+    #[test]
     fn a_rim_on_its_way_to_the_display_is_never_painted_over() {
         let Some((mut state, device)) = stage() else {
             return;
@@ -303,6 +357,7 @@ mod tests {
     fn at(state: &mut RenderState, x: f32, y: f32) -> [u8; 4] {
         let view = state.viewport;
         let place = |at: f32, pan: f32, side: f32, pixels: i32| {
+            let side = side / view.factor();
             let start = -pan - (SPAN - 1.) * 0.5 * side;
             ((at - start) / (side * SPAN) * pixels as f32) as i32
         };
@@ -350,6 +405,15 @@ mod tests {
 
     #[test]
     fn the_rim_omits_a_deleted_layer_while_its_metatile_is_being_painted() {
+        check_deleted_layer(100., 1., (985., 950.));
+    }
+
+    #[test]
+    fn the_rim_omits_a_deleted_layer_from_the_previous_scale() {
+        check_deleted_layer(0., 3., (375., 100.));
+    }
+
+    fn check_deleted_layer(tx: f32, scale: f32, (x, y): (f32, f32)) {
         use crate::render::engine::metatile_tests::seeded_production_state;
         let Some((mut state, _)) = seeded_production_state() else {
             return;
@@ -363,18 +427,42 @@ mod tests {
         assert!((0..15).any(|_| state.render(16., &clock) == crate::render::FrameType::Full));
         state.zoom_rim_of_scene(&device);
         state.idle_zoom_rim(&device).unwrap();
-        assert_eq!(at(&mut state, 985., 950.), [255, 0, 255, 255]);
+        assert_eq!(at(&mut state, x, y), [255, 0, 255, 255]);
 
-        // The pan takes this pixel just outside the picture. The blurs underneath
+        // The move takes this pixel just outside the picture. The blurs underneath
         // the deleted layer need several frames to finish.
         let mut edit = crate::testing::delta::header(1, 0);
         crate::testing::delta::write_remove(&mut edit, 500);
         assert_eq!(state.apply_deltas(&edit), 0);
-        state.set_viewport(100., 0., 1., 1024., 1024., 1.);
+        state.set_viewport(tx, 0., scale, 1024., 1024., 1.);
         state.render(16., &clock);
         assert!(state.inflight_metatile.is_some());
         state.zoom_rim_of_scene(&device).unwrap();
-        assert_eq!(at(&mut state, 985., 950.), [0; 4]);
+        assert_eq!(at(&mut state, x, y), [0; 4]);
+    }
+
+    #[test]
+    fn the_rim_keeps_tiles_waiting_for_a_change_of_detail() {
+        let Some((mut state, device)) = stage() else {
+            return;
+        };
+        let clock = FakeClock::new(0.);
+        state.set_viewport(3000., 0., 0.27, 1200., 800., 1.);
+        for _ in 0..10 {
+            state.render(16., &clock);
+        }
+        state.zoom_rim_of_scene(&device);
+        state.idle_zoom_rim(&device).unwrap();
+        let blue = at(&mut state, 2275., 75.);
+        assert_ne!(blue, [0; 4]);
+
+        // The detail changes before the scale of the tiles does. Only the first
+        // block has time to paint, and this layer is in the next one.
+        state.set_viewport(3000., 0., 0.23, 1200., 800., 1.);
+        state.render(0., &clock);
+        assert_eq!(state.bake_scale, 0.27);
+        state.zoom_rim_of_scene(&device).unwrap();
+        assert_eq!(at(&mut state, 2275., 75.), blue);
     }
 
     #[test]

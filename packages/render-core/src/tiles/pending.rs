@@ -63,7 +63,6 @@ impl TileBatch {
     }
 
     /// Whether an edit changed one of its tiles.
-    #[cfg(test)]
     pub(crate) fn is_edited(&self) -> bool {
         self.edited
     }
@@ -235,12 +234,8 @@ impl PendingTiles {
     }
 
     /// Pop the next raster unit. A complete aligned 2×2 block is coalesced only
-    /// when all four tiles are pending and their priorities allow it; otherwise the
-    /// head tile remains a one-tile batch. A blank tile takes the rest of its block along
-    /// if that is visible too, an edited one if it is also as far (all cached, or none):
-    /// painted alone, it would leave the others to be painted one by one, and the view
-    /// would be sharp later. This is one deterministic
-    /// algorithm for every scene size and never manufactures work for a clean tile.
+    /// when all four tiles are pending and their priorities allow it. Keep first
+    /// paints separate from repaints so a new edit cannot restart both together.
     pub fn next_batch(&mut self) -> Option<TileBatch> {
         let anchor = self.ordered.pop_front()?;
         let origin = (
@@ -254,14 +249,9 @@ impl PendingTiles {
             (origin.0 + 1, origin.1 + 1),
         ];
         let joins = |entry: &ScheduledTile| match anchor.priority {
-            // The first paint of a tile can take several frames, which a repaint of what
-            // is on screen does not wait for: the next edit would start it again.
-            TilePriority::VisibleEdited => {
+            TilePriority::VisibleEdited | TilePriority::VisibleBlank => {
                 entry.priority <= TilePriority::VisibleUncached && entry.cached == anchor.cached
             }
-            TilePriority::VisibleBlank => (TilePriority::VisibleBlank
-                ..=TilePriority::VisibleUncached)
-                .contains(&entry.priority),
             class => entry.priority == class,
         };
         let mut remove = Vec::with_capacity(3);
@@ -306,7 +296,7 @@ impl PendingTiles {
         let entry = |tile| ScheduledTile {
             tile,
             priority: TilePriority::VisibleCached,
-            edited: batch.edited,
+            edited: batch.is_edited(),
             cached: true,
         };
         self.ordered.extend(batch.tiles().map(entry));
@@ -317,10 +307,6 @@ impl PendingTiles {
         self.ordered
             .front()
             .is_some_and(|entry| entry.priority < TilePriority::InterestCached)
-    }
-
-    pub(crate) fn tiles(&self) -> impl Iterator<Item = Tile> + '_ {
-        self.ordered.iter().map(|entry| entry.tile)
     }
 
     /// The remaining tiles that an edit changed.
@@ -525,6 +511,22 @@ mod tests {
         assert_eq!(sizes(|tile| tile == (0, 0)), [1, 1, 1, 1]);
         assert_eq!(sizes(|_| true), [4]);
         assert_eq!(sizes(|_| false), [4]);
+    }
+
+    #[test]
+    fn a_blank_column_does_not_wait_for_a_repaint_beside_it() {
+        let mut pending = PendingTiles::new(
+            BLOCK_TILES,
+            BLOCK,
+            BLOCK,
+            |_| false,
+            |tile| tile.0 == 1,
+            |tile| tile.0 == 0,
+            (0, 0),
+        );
+        let first = pending.next_batch().unwrap();
+        assert_eq!(first.origin(), (1, 0));
+        assert_eq!(first.len(), 1);
     }
 
     #[test]

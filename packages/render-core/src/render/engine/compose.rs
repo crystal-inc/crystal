@@ -1605,13 +1605,6 @@ pub(super) fn blit_tiles(
     // Newest first. Live tiles whose factor is not the current bake's have no
     // recorded age; the closest one is the sharpest.
     let bake_factor = state.bake_viewport().factor();
-    let mut waiting = std::collections::HashSet::new();
-    if around {
-        waiting.extend(state.pending.iter().flat_map(|p| p.tiles()));
-        if let Some(job) = &state.inflight_metatile {
-            waiting.extend(job.batch().tiles());
-        }
-    }
     let RenderState {
         textures,
         retained_prev,
@@ -1653,9 +1646,6 @@ pub(super) fn blit_tiles(
         }) {
             for &(tile, factor, dest) in generation {
                 let parts = layers.take(dest);
-                if factor == bake_factor && waiting.contains(&tile) {
-                    continue;
-                }
                 // A tile held for a reveal keeps its pre-reveal pixels until release.
                 let image = match reveal_hold.image(tile, factor) {
                     Some(Some(image)) => image.clone(),
