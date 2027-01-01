@@ -109,6 +109,8 @@ export function createAgentMetadataQueries(
       readonly unknown[]
     >({
       ...policy,
+      // This device answers for its own files, with a network or without one.
+      ...(document.libraryId ? { networkMode: 'always' as const } : {}),
       queryKey: [...agentQueryKeys.sessions(document.key), owner, generation],
       queryFn: async ({ signal }) => {
         assertActive();
@@ -126,6 +128,9 @@ export function createAgentMetadataQueries(
   }
   const observerOptions = (documentId: string, libraryId?: string) => ({
     ...sessionsOptions(documentId, libraryId),
+    // An agent on this device ends its work, or needs the person, with the window hidden too.
+    refetchIntervalInBackground:
+      scope(documentId, libraryId).libraryId !== undefined,
     refetchInterval: (query: {
       state: { data: readonly AgentSessionSummary[] | undefined };
     }) =>

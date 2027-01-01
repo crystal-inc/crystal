@@ -10,6 +10,7 @@ import {
 import { deviceAgentOf } from '@/features/ai-agent/domain/deviceOfferingId';
 import { assertDeviceModelEnabled } from '@/features/ai-agent/core/stores/deviceAgentPreferences';
 import { createAgentChatNames, type AgentChatNames } from './agentChatNames';
+import { createAgentNews, type AgentNews } from './agentNews';
 import {
   createAgentComposerDrafts,
   type AgentComposerDrafts,
@@ -53,7 +54,7 @@ import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment'
 import { uploadStagedBytes } from '@/features/uploads/uploadStagedBytes';
 import { orpcErrorCode } from '@/shared/api/orpcError';
 import { inspectStream } from './eventStreamIteration';
-import { activeAgentTurn } from '../domain/agentTimeline';
+import { activeAgentTurn, isTerminalPhase } from '../domain/agentTimeline';
 import { waitForAgentTurnEnd } from './waitForAgentTurnEnd';
 import { countAgentUserMessages } from '../domain/agentOutgoing';
 import {
@@ -72,6 +73,15 @@ import {
   createAgentEventTransport,
   sameAgentEventSource,
 } from './agentEventTransport';
+import {
+  createAgentFileStatuses,
+  type AgentWorkFile,
+} from './agentFileStatuses';
+import {
+  createAgentWork,
+  type AgentBackgroundFiles,
+  type AgentWork,
+} from './keepAgentWork';
 
 export interface AgentModelCatalog {
   readonly models: readonly AgentSessionModelOption[];
@@ -196,6 +206,10 @@ export interface AgentSessionService {
   ): Promise<AgentLookImage>;
   readonly drafts: AgentComposerDrafts;
   readonly chatNames: AgentChatNames;
+  /** What each chat's status is, and which chat is on screen: seen there, it is no news. */
+  readonly chatNews: Pick<AgentNews, 'subscribe' | 'getSnapshot'> & {
+    view(sessionId: string): () => void;
+  };
   readonly userRequests?: Readonly<
     Pick<ReturnType<typeof createAgentUserRequestsRegistry>, 'getSnapshot'> & {
       subscribe(sessionId: string, listener: () => void): () => void;
@@ -209,6 +223,8 @@ export interface AgentSessionService {
   >;
   readonly timelines: AgentTimelineRegistry;
   readonly canvas: AgentCanvasActivityRegistry;
+  /** The agent's work in local files, shown or not; absent where no file can be kept open. */
+  readonly work?: Pick<AgentWork, 'statuses' | 'stopFile' | 'dispose'>;
   dispose(reason?: unknown): void;
 }
 
@@ -261,6 +277,8 @@ export interface AgentSessionServiceDependencies {
   localDevice?():
     | Pick<import('@/platform').LocalAiHost, 'localFile' | 'deviceId'>
     | undefined;
+  /** Keeps local files open while an agent works in them out of sight. */
+  readonly background?: AgentBackgroundFiles;
   readonly graceMs?: number;
   readonly reconnectDelaysMs?: readonly number[];
   readonly rebindRetryDelayMs?: number;
@@ -284,6 +302,7 @@ export function createAgentSessionService(
 ): AgentSessionService {
   const drafts = createAgentComposerDrafts(deps.draftAccountId);
   const chatNames = createAgentChatNames(deps.draftAccountId);
+  const news = createAgentNews(deps.draftAccountId);
   const userRequests = createAgentUserRequestsRegistry();
   const queries = createAgentMetadataQueries(
     deps.queryClient ?? createQueryClient(),
@@ -425,6 +444,7 @@ export function createAgentSessionService(
   const clearCaptured = () => {
     sessionRequests.clear();
     userRequests.clear();
+    fileWork?.renewRequestWatches();
     readerRequests.clear();
     pendingSends.clear();
     unresolvedSessions.clear();
@@ -951,6 +971,28 @@ export function createAgentSessionService(
     return created;
   };
 
+  /** The local file whose agent work this request starts, where such a file can be kept. */
+  const workFile = (
+    request: AgentRequestCapture,
+  ): AgentWorkFile | undefined => {
+    const documentId = request.workspaceDocumentId;
+    const libraryId = requestLibraries.get(request);
+    return documentId &&
+      libraryId &&
+      request.onDevice &&
+      getWorkspaceOriginKind(documentId) === 'local'
+      ? { documentId, libraryId }
+      : undefined;
+  };
+  /** The file stays open from here until the turn that `start` begins is over. */
+  const keepingFile = <T>(
+    request: AgentRequestCapture,
+    start: () => Promise<T>,
+  ): Promise<T> => {
+    const file = workFile(request);
+    return fileWork && file ? fileWork.around(file, start) : start();
+  };
+
   const localTurnAccessMode = async (
     model: AgentSessionSummary['model'] | undefined,
   ) => {
@@ -1266,6 +1308,7 @@ export function createAgentSessionService(
         snapshot.pending.some((turn) => turn.turnId === turnId);
       if (!turnRequests.has(turnId)) turnRequests.set(turnId, request);
       turnSessions.set(turnId, sessionId);
+      news.follow(sessionId, turnId);
       successful = true;
       // Steering returns the active turn. Its ordered message event owns the new
       // bubble; replaying optimistic turn setup would overwrite the active scope.
@@ -1455,7 +1498,12 @@ export function createAgentSessionService(
   ) {
     const sources = captureSources(documentId, libraryId);
     if (!sources.device) await deps.waitForDocument?.(documentId);
-    return listCapturedSessions(documentId, sources, signal);
+    const sessions = await listCapturedSessions(documentId, sources, signal);
+    if (signal.aborted) return sessions;
+    news.noteChats(sessions);
+    const file = workFile(sources.primary);
+    if (file) fileWork?.noteChats(file, sessions);
+    return sessions;
   }
 
   const listSessions = async (documentId: string, libraryId?: string) => {
@@ -1564,6 +1612,68 @@ export function createAgentSessionService(
       );
     }
   }
+  const subscribeUserRequests = (sessionId: string, listener: () => void) => {
+    const request = sessionRequests.get(sessionId);
+    if (!request?.onDevice || !request.userRequests || request.signal?.aborted)
+      return () => {};
+    const unsubscribe = userRequests.subscribe(
+      sessionId,
+      request.userRequests,
+      listener,
+    );
+    const retire = () => {
+      unsubscribe();
+      listener();
+    };
+    request.signal?.addEventListener('abort', retire, { once: true });
+    return () => {
+      request.signal?.removeEventListener('abort', retire);
+      unsubscribe();
+    };
+  };
+  const fileWork =
+    deps.background && deps.draftAccountId !== undefined
+      ? createAgentWork({
+          ...deps.background,
+          statuses: createAgentFileStatuses(deps.draftAccountId),
+          watchChats: ({ documentId, libraryId }) =>
+            queries.observeSessions(
+              documentId,
+              () => {},
+              () => true,
+              libraryId,
+            ),
+          refreshChats: ({ documentId, libraryId }) =>
+            queries.invalidateSessions(documentId, libraryId),
+          news,
+          watchRequests(sessionId, listener) {
+            const note = () =>
+              news.noteAsking(
+                sessionId,
+                userRequests.getSnapshot(sessionId).length > 0,
+              );
+            const unsubscribe = subscribeUserRequests(sessionId, () => {
+              note();
+              listener();
+            });
+            note();
+            return () => {
+              unsubscribe();
+              news.noteAsking(sessionId, false);
+            };
+          },
+          hasRequest: (sessionId) =>
+            userRequests.getSnapshot(sessionId).length > 0,
+          // Asked of the helper itself: a Stop turns a refused pause into a cancel.
+          async pauseTurn(sessionId, turnId) {
+            await forSession(sessionId).api.agent.pauseTurn({ turnId });
+          },
+          async cancelTurn(sessionId, turnId) {
+            await forSession(sessionId).api.agent.cancelTurn({ turnId });
+          },
+        })
+      : undefined;
+  fileWork?.resume();
   return {
     captureLaunch(documentId) {
       const doc = getCurrentDoc();
@@ -1585,7 +1695,7 @@ export function createAgentSessionService(
           const request = pinnedSource(sources, input.sessionId);
           if (!request) throw new Error('Agent launch has no session origin.');
           assertOriginal(input.documentId, request);
-          return sendMessage(input, request);
+          return keepingFile(request, () => sendMessage(input, request));
         },
       };
     },
@@ -1645,12 +1755,14 @@ export function createAgentSessionService(
       changedStatus();
       try {
         const sources = captureSources(input.documentId);
-        const request = await resolveSessionSource(
-          sources,
-          input.documentId,
-          input.sessionId,
-        );
-        return await sendMessage(input, request, localId);
+        return await keepingFile(sources.primary, async () => {
+          const request = await resolveSessionSource(
+            sources,
+            input.documentId,
+            input.sessionId,
+          );
+          return sendMessage(input, request, localId);
+        });
       } catch (error) {
         settleOutgoing(input.sessionId, localId, undefined);
         throw error;
@@ -1771,10 +1883,12 @@ export function createAgentSessionService(
     pauseTurn: (turnId) => requestStop(turnId, 'pauseTurn'),
     async resumeTurn(turnId) {
       const request = await forTurn(turnId);
-      assertMutation(request);
-      const { result } = await request.api.agent.resumeTurn({ turnId });
-      request.signal?.throwIfAborted();
-      return result;
+      return keepingFile(request, async () => {
+        assertMutation(request);
+        const { result } = await request.api.agent.resumeTurn({ turnId });
+        request.signal?.throwIfAborted();
+        return result;
+      });
     },
     readAttachment: async ({ sessionId, attachmentId }) => {
       const revision = timelines.getRevision(sessionId);
@@ -1804,6 +1918,15 @@ export function createAgentSessionService(
     },
     drafts,
     chatNames,
+    chatNews: {
+      subscribe: news.subscribe,
+      getSnapshot: news.getSnapshot,
+      view: (sessionId) =>
+        news.view(sessionId, () => {
+          const turn = timelines.getSnapshot(sessionId).timeline.turns.at(-1);
+          return turn && isTerminalPhase(turn.phase) ? turn.turnId : undefined;
+        }),
+    },
     userRequests: {
       getSnapshot: userRequests.getSnapshot,
       async answer(sessionId, requestId, answer, attachments) {
@@ -1832,34 +1955,15 @@ export function createAgentSessionService(
         });
         return userRequests.answer(requestId, answer, attachmentIds);
       },
-      subscribe(sessionId, listener) {
-        const request = sessionRequests.get(sessionId);
-        if (
-          !request?.onDevice ||
-          !request.userRequests ||
-          request.signal?.aborted
-        )
-          return () => {};
-        const unsubscribe = userRequests.subscribe(
-          sessionId,
-          request.userRequests,
-          listener,
-        );
-        const retire = () => {
-          unsubscribe();
-          listener();
-        };
-        request.signal?.addEventListener('abort', retire, { once: true });
-        return () => {
-          request.signal?.removeEventListener('abort', retire);
-          unsubscribe();
-        };
-      },
+      subscribe: subscribeUserRequests,
     },
     timelines,
     canvas,
+    ...(fileWork ? { work: fileWork } : {}),
     dispose: (reason = new Error('Agent session service is disposed')) => {
       disposed = true;
+      // First: what follows ends the chats' streams, which says nothing about the work.
+      void fileWork?.dispose();
       serviceLifetime.abort(reason);
       queries.dispose();
       userRequests.dispose();

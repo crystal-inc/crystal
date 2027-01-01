@@ -1,6 +1,7 @@
 import { QueryClient } from '@tanstack/react-query';
 import { createAgentMetadataQueries } from '@/features/agent/queries/agentMetadataQueries';
 import { createAgentChatNames } from '@/features/agent/application/agentChatNames';
+import { createAgentNews } from '@/features/agent/application/agentNews';
 import { createAgentComposerDrafts } from '@/features/agent/application/agentComposerDrafts';
 import type {
   AgentSessionEvent,
@@ -70,8 +71,11 @@ export function createFakeAgentSessionService(
   });
   const queries = createAgentMetadataQueries(new QueryClient(), {
     models: (_signal, documentId) => service.listModels(documentId),
-    sessions: (documentId, _signal, libraryId) =>
-      service.listSessions(documentId, libraryId),
+    async sessions(documentId, _signal, libraryId) {
+      const listed = await service.listSessions(documentId, libraryId);
+      chatNews.noteChats(listed);
+      return listed;
+    },
   });
   const canvas = createAgentCanvasActivityRegistry({
     timelines,
@@ -79,10 +83,12 @@ export function createFakeAgentSessionService(
       queries.observeSessions(documentId, notify, active, libraryId),
   });
   const drafts = createAgentComposerDrafts();
+  const chatNews = createAgentNews();
   const service: AgentSessionService = {
     queries,
     drafts,
     chatNames: createAgentChatNames(),
+    chatNews,
     captureLaunch: () => ({
       createSession: (input) => service.createSession(input),
       sendMessage: (input) => service.sendMessage(input),

@@ -311,7 +311,7 @@ describe('ProjectsSidebar', () => {
   it('opens chats, marks the open one and those at work, and pages the rest', async () => {
     const { user } = await renderSidebar();
     expect(
-      button('Chat 1')!.querySelector('[data-ai-flow-task-loading]'),
+      button('Chat 1Working')!.querySelector('[data-ai-flow-task-loading]'),
     ).toBeTruthy();
     const chats = within(screen.getByRole('group', { name: 'Chats' }));
     expect(button('Chat 6')).toBeNull();

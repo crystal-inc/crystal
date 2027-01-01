@@ -22,7 +22,9 @@ import {
 } from '@/features/agent/application/startAgentChat';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { WorkspaceEditDeniedError } from '@/features/editor/core/workspace/workspaceEditAuthority';
+import type { AgentChatStatusReader } from '@/features/agent/application/agentNews';
 import { useOptionalAgentSessionService } from '@/features/agent/context/AgentSessionContext';
+import type { AgentFileStatus } from '@/features/agent/domain/agentFileStatus';
 import { useAgentQueryCache } from '@/features/agent/queries/useAgentQueryCache';
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
 import { useAgentSessions } from '@/features/agent/queries/useAgentSessions';
@@ -48,8 +50,8 @@ export interface WorkSpaceSessionItem {
   readonly title: string;
   readonly createdAt: string;
   readonly running: boolean;
-  /** The last turn was stopped and can be resumed. */
-  readonly paused: boolean;
+  /** What its row says of it. */
+  readonly status: AgentFileStatus | null;
 }
 
 /**
@@ -154,6 +156,8 @@ const SHOWN_CHAT_TITLE = 'Chat';
 
 const NO_CHAT_NAMES: Readonly<Record<string, string>> = {};
 const noChatNames = () => NO_CHAT_NAMES;
+const NO_CHAT_STATUS: AgentChatStatusReader = () => null;
+const noChatStatus = () => NO_CHAT_STATUS;
 const subscribeToNothing = () => () => {};
 
 const NEW_CHAT: WorkSpaceView = { kind: 'new-chat', modelId: null };
@@ -216,6 +220,10 @@ export function useWorkSpaceValue({
     service?.chatNames.subscribe ?? subscribeToNothing,
     service?.chatNames.getSnapshot ?? noChatNames,
   );
+  const chatStatus = useSyncExternalStore(
+    service?.chatNews.subscribe ?? subscribeToNothing,
+    service?.chatNews.getSnapshot ?? noChatStatus,
+  );
   const setPresentation = presentationOwner.set;
   const updateOpenChats = presentationOwner.updateOpenChats;
   const view = presentation.view;
@@ -274,7 +282,7 @@ export function useWorkSpaceValue({
       running:
         session.lastTurn !== null &&
         ACTIVE_STATUSES.has(session.lastTurn.status),
-      paused: session.lastTurn?.status === 'paused',
+      status: chatStatus(session),
     }));
     const shownId = view.kind === 'chat' ? view.sessionId : null;
     const openChats = openChatIds.flatMap((id): OpenChat[] => {
@@ -476,6 +484,7 @@ export function useWorkSpaceValue({
     };
   }, [
     chatNames,
+    chatStatus,
     documentKey,
     open,
     toggle,

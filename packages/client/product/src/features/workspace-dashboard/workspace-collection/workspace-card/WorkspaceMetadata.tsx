@@ -1,4 +1,6 @@
 import type { WorkspaceSummary } from '@repo/workspace';
+import { useAgentFileStatuses } from '@/features/agent/hooks/useAgentFileStatuses';
+import { AgentStatusMark } from '@/features/agent/ui/AgentStatusMark';
 import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import { workspaceShortDateLabel } from './labels';
@@ -13,6 +15,7 @@ export function WorkspaceMetadata({
 }: {
   workspace: WorkspaceSummary;
 }) {
+  const status = useAgentFileStatuses()(workspace.id);
   return (
     <div className='flex h-7 min-w-0 items-baseline gap-2 px-3 pt-[3px]'>
       <OverflowFadeText
@@ -22,6 +25,12 @@ export function WorkspaceMetadata({
       >
         {workspace.name}
       </OverflowFadeText>
+      {status ? (
+        <AgentStatusMark
+          status={status}
+          className='mt-0.5 -mr-[3px] self-start'
+        />
+      ) : null}
       <span className='shrink-0 text-[11px] leading-5 text-[var(--editor-list-label)]'>
         {workspaceShortDateLabel(workspace)}
       </span>

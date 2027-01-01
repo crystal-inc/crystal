@@ -27,6 +27,7 @@ import {
   type LocalAgentEditorRequestHandler,
 } from './editor-requests/handleLocalAgentEditorRequest';
 import { untilAborted } from './untilAborted';
+import { noteAgentWork } from '@/shared/agent-work/agentWork';
 
 /**
  * Where a document stands with the on-device agent:
@@ -116,7 +117,21 @@ export function createLocalAgentDocuments(
   let answering: LocalAgentHost | undefined;
   // Canonical view ownership, including views constructed before resource registration.
   const editors = new WeakMap<WorkspaceDoc, number>();
+  /** The editors among them that show the document; the others hold it unseen. */
+  const views = new WeakMap<WorkspaceDoc, number>();
+  const count = (
+    owners: WeakMap<WorkspaceDoc, number>,
+    doc: WorkspaceDoc,
+    change: 1 | -1,
+  ): number => {
+    const next = (owners.get(doc) ?? 0) + change;
+    if (next > 0) owners.set(doc, next);
+    else owners.delete(doc);
+    return next;
+  };
   const hasEditor = (entry: Registered) => (editors.get(entry.doc) ?? 0) > 0;
+  const heldUnseen = ({ doc }: Registered) =>
+    (editors.get(doc) ?? 0) > (views.get(doc) ?? 0);
   const retainEditorRequests = (entry: Registered) => {
     if (entry.releaseRequests || !hasEditor(entry)) return;
     const handler = options.editorRequestHandler;
@@ -136,6 +151,7 @@ export function createLocalAgentDocuments(
           throw localAgentError('NOT_OPEN');
         entry.detach?.use();
         entry.detach?.start();
+        noteAgentWork();
         const lifetime = AbortSignal.any([signal, entry.lifetime.signal]);
         const note = (event: LocalAgentEditorWorkObservation) => {
           try {
@@ -411,16 +427,18 @@ export function createLocalAgentDocuments(
     if (hasEditor(entry)) retainEditorRequests(entry);
     else entry.releaseRequests?.();
     const used = entry.holds > 0 || entry.pinned;
+    // A file held unseen is painted by no canvas, so its copy has no better moment to wait for.
+    const awaited = entry.awaited || heldUnseen(entry);
     if (hasEditor(entry) && (entry.readyWithEditor || used)) {
       if (entry.detach) {
         if (used) entry.detach.use();
-        if (entry.awaited) entry.detach.start();
+        if (awaited) entry.detach.start();
         return;
       }
       const release = attachLocalAgentDocument(entry.doc, entry.host, {
         libraryId: entry.libraryId,
         prepareOnly: entry.readyWithEditor && !used,
-        ...(entry.prepareWhen && !entry.awaited
+        ...(entry.prepareWhen && !awaited
           ? { prepareWhen: entry.prepareWhen }
           : {}),
         ...(entry.hosted ? { hosted: true } : {}),
@@ -467,26 +485,33 @@ export function createLocalAgentDocuments(
 
   return {
     /**
-     * An editor of the exact document owns it until its signal aborts: a view, or the MCP host
-     * working on the file in the background (`features/mcp-host`), which answers the agent's
-     * looks the same way with no canvas.
+     * An editor of the exact document owns it until its signal aborts: a view, or, `unseen`,
+     * whoever keeps an agent working on a file no canvas shows (`borrowUnseenDocument`). Both
+     * answer the agent's looks the same way.
      */
-    retainEditor(doc: WorkspaceDoc, signal: AbortSignal): () => void {
+    retainEditor(
+      doc: WorkspaceDoc,
+      signal: AbortSignal,
+      { unseen = false }: { readonly unseen?: boolean } = {},
+    ): () => void {
       if (signal.aborted) return () => {};
-      editors.set(doc, (editors.get(doc) ?? 0) + 1);
+      count(editors, doc, 1);
+      if (!unseen) count(views, doc, 1);
       const entry = registered.get(doc.id);
-      if (entry?.doc === doc) reconcile(entry);
+      if (entry?.doc === doc) {
+        reconcile(entry);
+        if (!unseen) notify(doc.id);
+      }
       let released = false;
       const release = () => {
         if (released) return;
         released = true;
         signal.removeEventListener('abort', release);
-        const remaining = (editors.get(doc) ?? 1) - 1;
-        if (remaining > 0) editors.set(doc, remaining);
-        else editors.delete(doc);
+        const remaining = count(editors, doc, -1);
+        if (!unseen) count(views, doc, -1);
         const current = registered.get(doc.id);
         if (current?.doc !== doc) return;
-        if (!remaining) {
+        if (remaining <= 0) {
           current.pinned = false;
           current.awaited = false;
         }
@@ -495,6 +520,12 @@ export function createLocalAgentDocuments(
       };
       signal.addEventListener('abort', release, { once: true });
       return release;
+    },
+
+    /** Whether a canvas shows this document now; `subscribe` tells when that changes. */
+    isShown(documentId: string, libraryId: string): boolean {
+      const entry = registered.get(documentId);
+      return entry?.libraryId === libraryId && (views.get(entry.doc) ?? 0) > 0;
     },
 
     /** Register a resource; release waits for final helper delivery before local IO closes. */

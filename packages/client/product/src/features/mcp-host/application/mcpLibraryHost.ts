@@ -17,6 +17,7 @@ import {
 import type { LocalAgentHost } from '@/platform';
 import type { WorkspaceDocumentService } from '@/features/workspace-runtime/types';
 import type { LocalAgentDocuments } from '@/features/agent/local/localAgentDocuments';
+import { borrowUnseenDocument } from '@/features/agent/local/borrowUnseenDocument';
 import type { HelperPrincipalLease } from '@/features/agent/local/helperPrincipalLease';
 import { bindWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import {
@@ -186,11 +187,7 @@ function documentTools(library: McpLibrarySource, documentId: string) {
   };
 }
 
-/**
- * Borrow a library file unseen: the same pooled document an editor of it would hold (so a
- * file the user has open shows the agent's edits live), mirrored into the on-device helper
- * for as long as it is borrowed, with its tools on the helper's endpoint for that file.
- */
+/** Borrow a library file unseen, with its tools on the helper's endpoint for that file. */
 function openLibraryFile(library: McpLibrarySource) {
   return async (
     fileId: string,
@@ -203,12 +200,12 @@ function openLibraryFile(library: McpLibrarySource) {
         `no-file: there is no file ${fileId} in the user’s library. list_files answers the ids.`,
       );
     lifetime.throwIfAborted();
-    const opened = await library.documents.open(
-      library.documents.reference(fileId, library.origin),
-      lifetime,
-    );
-    // Held like an open editor holds it: its replica is kept and the agent's looks answered.
-    library.agentDocuments.retainEditor(opened.doc, lifetime);
+    const opened = await borrowUnseenDocument({
+      documents: library.documents,
+      agentDocuments: library.agentDocuments,
+      ref: library.documents.reference(fileId, library.origin),
+      signal: lifetime,
+    });
     return {
       doc: opened.doc,
       tools: documentTools(library, fileId),
@@ -244,7 +241,7 @@ async function withoutFile(
     library.documents.localAgent ?? library.agent,
   );
   const lifetime = new AbortController();
-  library.agentDocuments.retainEditor(doc, lifetime.signal);
+  library.agentDocuments.retainEditor(doc, lifetime.signal, { unseen: true });
   const tools = documentTools(library, documentId);
   try {
     return await sendDesignToolRequest(
