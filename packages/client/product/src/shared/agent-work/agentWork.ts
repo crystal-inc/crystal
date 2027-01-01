@@ -33,6 +33,11 @@ export function beginAgentWork(): () => void {
   };
 }
 
+/** Whether an agent is using Crystal; with a hold, also between its calls. */
+export function isAgentWorking(): boolean {
+  return running > 0 || release !== undefined;
+}
+
 /** An agent just did something, with no end of its own to wait for. */
 export function noteAgentWork(): void {
   beginAgentWork()();

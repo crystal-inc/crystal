@@ -3,7 +3,7 @@
 mod evidence;
 
 use crate::{local_close::CloseGate, local_library::commands::LibraryCommandState};
-use evidence::{Evidence, Reason, Watch};
+use evidence::{Evidence, PageState, Reason, Watch};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -129,6 +129,18 @@ pub(crate) fn sync_web_content_diagnostic(
         return None;
     }
     state.state.lock().ok()?.sync(receipt, now_ms())
+}
+
+/// Off the main thread: it waits for nothing there.
+#[tauri::command(async)]
+pub(crate) fn report_page_state(
+    webview: tauri::Webview,
+    recovery: tauri::State<'_, Recovery>,
+    state: PageState,
+) {
+    if webview.label() == "main" {
+        recovery.watch.page_told(state);
+    }
 }
 
 fn recover(page: &tauri::Webview, reason: Reason) {
@@ -297,6 +309,21 @@ mod tests {
             page_age_ms: Some(5),
             page_memory_mb: Some(300),
             memory_pressure: Some(evidence::MemoryPressure::Normal),
+            large_memory: Some(false),
+            out_of_sight_ms: Some(4),
+            page_state: Some(evidence::ToldState {
+                age_ms: 3,
+                state: PageState {
+                    in_sight: false,
+                    file_open: true,
+                    file_layers: Some(1_200),
+                    files_opened: 2,
+                    closed_files_in_memory: 1,
+                    agent_working: true,
+                    text_core_mb: 40,
+                    checkpoint_running: false,
+                },
+            }),
         }
     }
 
@@ -320,6 +347,18 @@ mod tests {
                 "pageAgeMs": 5,
                 "pageMemoryMb": 300,
                 "memoryPressure": "normal",
+                "largeMemory": false,
+                "outOfSightMs": 4,
+                "pageState": {
+                    "ageMs": 3,
+                    "fileOpen": true,
+                    "fileLayers": 1_200,
+                    "filesOpened": 2,
+                    "closedFilesInMemory": 1,
+                    "agentWorking": true,
+                    "textCoreMb": 40,
+                    "checkpointRunning": false,
+                },
                 "losses": 2,
                 "recovery": "start-screen",
                 "recoveredAfterMs": 7,

@@ -156,6 +156,7 @@ export const NATIVE_COMMANDS = [
   'register_program',
   'register_resources',
   'release_background_work',
+  'report_page_state',
   'resize_surface',
   'restore_canvas_cursor',
   'sample_pixels',

@@ -976,6 +976,8 @@ pub fn run() {
             #[cfg(desktop)]
             web_content::sync_web_content_diagnostic,
             #[cfg(desktop)]
+            web_content::report_page_state,
+            #[cfg(desktop)]
             native_crash_host::native_crash_pending,
             #[cfg(desktop)]
             native_crash_host::native_crash_health,

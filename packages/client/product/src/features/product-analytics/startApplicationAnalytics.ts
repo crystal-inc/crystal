@@ -5,6 +5,7 @@ import {
   isTransientPrivacyFailure,
 } from '@/features/analytics-privacy/analyticsPrivacy';
 import { createNativeDiagnosticSync } from '@/features/observability/nativeDiagnosticSync';
+import { watchPageState } from '@/features/observability/pageState';
 import type { ClientHost } from '@/platform/ClientHost';
 import { analyticsEnvironment, env } from '@/env';
 import type {
@@ -57,6 +58,7 @@ export function startApplicationAnalytics(
   let stopBrowser: (() => Promise<void>) | undefined;
   let stopAuth: (() => void) | undefined;
   let diagnosticsHost: ClientHost['nativeDiagnostics'];
+  let stopPageState: (() => void) | undefined;
   let nativeDiagnostics:
     ReturnType<typeof createNativeDiagnosticSync> | undefined;
   const store = new AnalyticsOutbox({ name: config.databaseName });
@@ -218,6 +220,7 @@ export function startApplicationAnalytics(
       if (info.nativeDiagnostics && !nativeDiagnostics) {
         diagnosticsHost = info.nativeDiagnostics;
         browser?.setNativeDiagnostics(diagnosticsHost);
+        stopPageState = watchPageState(diagnosticsHost);
         nativeDiagnostics = createNativeDiagnosticSync({
           host: info.nativeDiagnostics,
           session: () => session,
@@ -380,6 +383,7 @@ export function startApplicationAnalytics(
     window.removeEventListener('storage', storageChanged);
     stopAuth?.();
     stopSignals();
+    stopPageState?.();
     await nativeDiagnostics?.close();
     await stopBrowser?.();
     uninstall();
