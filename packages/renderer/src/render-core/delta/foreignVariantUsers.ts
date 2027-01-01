@@ -19,6 +19,8 @@ export class ForeignVariantUsers {
     readonly string[]
   >();
   private readonly authoredUsers = this.scope.map<string, Set<string>>();
+  /** Instances no definition could be read for, so their targets are unknown. */
+  readonly refused = this.scope.set<string>();
   readonly candidates = this.scope.set<string>();
   readonly variantOwners = this.scope.map<number, string>();
   readonly userOwners = this.scope.map<string, string>();
@@ -64,6 +66,7 @@ export class ForeignVariantUsers {
   forget(id: string): void {
     this.replace(id, 0);
     this.recordAuthoredTargets(id, undefined);
+    this.refused.delete(id);
     this.userOwners.delete(id);
   }
 

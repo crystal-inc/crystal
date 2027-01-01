@@ -236,6 +236,41 @@ describe('a component of another page that cannot be resolved', () => {
     },
   );
 
+  it('draws what an instance swaps in once that component is mended', async () => {
+    const f = await design();
+    const toIcon = (layer: string) => [
+      override(layer, 'instance', ['componentSetId'], 'iconSet'),
+      override(layer, 'instance', ['variantId'], 'icon'),
+    ];
+    await f.doc.atomic('Create', () => {
+      addComponent(f.library, 'iconSet', { icon: [rect('dot')] });
+      addComponent(f.library, 'plainSet', { plain: [rect('mark')] });
+      addComponent(f.library, 'card', {
+        cardOnly: [instance('slot', 'plainSet', 'plain', 60)],
+      });
+      addComponent(f.library, 'panel', {
+        panelOnly: [instance('held', 'card', 'cardOnly', 40, toIcon('slot'))],
+      });
+      f.page.addNode(instance('placed', 'panel', 'panelOnly', 60), null);
+    });
+    f.open();
+    const held = () => f.pool.get(f.wire.internedId('held')!);
+    await f.doc.atomic('Break', () =>
+      f.library.addNode(
+        instance('loop', 'card', 'cardOnly', 40, toIcon('slot')),
+        'icon',
+      ),
+    );
+    f.frame();
+    expect(held()?.instanceOverrides ?? null).toBeNull();
+    await f.doc.atomic('Mend', () => f.library.removeNode('loop'));
+    f.frame();
+    expect(held()?.instanceOverrides?.records).toContainEqual(
+      expect.objectContaining({ instanceVariant: f.wire.internedId('icon')! }),
+    );
+    f.expectAsSentWhole();
+  });
+
   it('still refuses the page that shows one', async () => {
     const f = await open('holds itself', 'other');
     expect(f.open).toThrow('layout projection failed');

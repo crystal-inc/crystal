@@ -6,8 +6,11 @@
  * tests drive the serializer the way the engine's frame loop does and assert
  * that every instance ends up sized from its own text.
  */
-import { afterEach, describe, expect, it } from 'vitest';
-import { createInstanceNode } from '@repo/engine/nodes';
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
+import {
+  createInstanceNode,
+  setPlainTextOnYFragment,
+} from '@repo/engine/nodes';
 import {
   createTestComponentIndex,
   createTestNode,
@@ -19,6 +22,7 @@ import {
   type ComponentIndexChange,
   type ComponentIndexChangeSource,
   type ComponentIndexReader,
+  type SceneGraph,
 } from '@repo/engine/scene';
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
 import { setActiveTextLayoutMetricsProvider } from '../../../src/text-metrics';
@@ -48,6 +52,98 @@ function pushUntilSettled(
   }
   const box = (id: string) => mirror.get(serializer.internedId(id));
   return { box, frames };
+}
+
+function instanceOf(id: string, componentSetId: string, variantId: string) {
+  const node = createInstanceNode({
+    transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+    componentSetId,
+    variantId,
+  });
+  node.id = id;
+  node.components.componentLayer = { id: componentLayerId(id) };
+  return node;
+}
+
+/**
+ * A page that shows one panel of a library page. Each of the panel's `count`
+ * cards has a label of its own and another badge than its component.
+ */
+function libraryPanel(
+  count: number,
+  addToPage: (page: SceneGraph) => void = () => {},
+) {
+  const { graph: library, instanceIds: cardIds } = cardDesign(count);
+  const addComponent = (id: string, variantIds: readonly string[]) => {
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: variantIds[0]!, variantAxes: [] },
+    });
+    set.id = id;
+    library.addNode(set);
+    for (const variantId of variantIds) {
+      const variant = createTestNode('frame', {
+        componentVariant: { coordinates: {} },
+      });
+      variant.id = variantId;
+      library.addNode(variant, id);
+    }
+  };
+  addComponent('badgeSet', ['badgePlain', 'badgeNew']);
+  library.addNode(instanceOf('badge', 'badgeSet', 'badgePlain'), 'variant');
+  addComponent('panelSet', ['panel']);
+  const rowIds = cardIds.map((id) => `row-${id}`);
+  for (const [index, id] of cardIds.entries()) {
+    const row = instanceOf(rowIds[index]!, 'set', 'variant');
+    row.components.instanceOverrides = {
+      properties: [
+        ...library.getNode(id)!.components.instanceOverrides!.properties,
+        {
+          layerPath: [componentLayerId('badge')],
+          property: {
+            kind: 'component-field',
+            component: 'instance',
+            path: ['variantId'],
+          },
+          value: { kind: 'value', value: 'badgeNew' },
+        },
+      ],
+    };
+    library.removeNode(id);
+    library.addNode(row, 'panel');
+  }
+  const graph = createStandaloneSceneGraph();
+  graph.addNode(instanceOf('placed', 'panelSet', 'panel'));
+  addToPage(graph);
+  const index = createTestComponentIndex(library, 'library');
+  const components: ComponentIndexReader = {
+    ...index,
+    resolveComponentSet: ({ nodeId }) =>
+      index.resolveComponentSet({ pageId: 'library', nodeId }),
+  };
+  const serializer = new DeltaSerializerV2(graph, new LocalScene(graph), {
+    pageId: 'page',
+    components,
+  });
+  onTestFinished(() => serializer.dispose());
+  overrideProvider();
+  return { serializer, pool: new DecodedPoolV2(), rowIds };
+}
+
+/** Those of the instances whose label was not sent at the size of its text. */
+function unsizedLabels(
+  serializer: DeltaSerializerV2,
+  pool: DecodedPoolV2,
+  instanceIds: readonly string[],
+) {
+  const label = serializer.internedId('label');
+  return instanceIds.filter((id) => {
+    const wireId = serializer.internedId(id);
+    const instance = wireId === undefined ? undefined : pool.get(wireId);
+    const record = instance?.instanceOverrides?.records.find(
+      ({ sourceId }) => sourceId === label,
+    );
+    return record?.width !== 120;
+  });
 }
 
 describe('instance occurrence text beyond one wire batch', () => {
@@ -146,88 +242,67 @@ describe('instance occurrence text beyond one wire batch', () => {
   });
 
   it('sizes the instances a component of another page holds', () => {
-    const { graph: library, instanceIds } = cardDesign(60);
-    const addComponent = (id: string, variantIds: readonly string[]) => {
-      const set = createTestNode('frame', {
-        componentSet: { defaultVariantId: variantIds[0]!, variantAxes: [] },
-      });
-      set.id = id;
-      library.addNode(set);
-      for (const variantId of variantIds) {
-        const variant = createTestNode('frame', {
-          componentVariant: { coordinates: {} },
-        });
-        variant.id = variantId;
-        library.addNode(variant, id);
-      }
-    };
-    const instanceOf = (
-      id: string,
-      componentSetId: string,
-      variantId: string,
-    ) => {
-      const node = createInstanceNode({
-        transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
-        componentSetId,
-        variantId,
-      });
-      node.id = id;
-      node.components.componentLayer = { id: componentLayerId(id) };
-      return node;
-    };
-    addComponent('badgeSet', ['badgePlain', 'badgeNew']);
-    library.addNode(instanceOf('badge', 'badgeSet', 'badgePlain'), 'variant');
-    addComponent('panelSet', ['panel']);
-    // Each card of the panel shows its own label and another badge.
-    for (const id of instanceIds) {
-      const card = instanceOf(id, 'set', 'variant');
-      card.components.instanceOverrides = {
-        properties: [
-          ...library.getNode(id)!.components.instanceOverrides!.properties,
-          {
-            layerPath: [componentLayerId('badge')],
-            property: {
-              kind: 'component-field',
-              component: 'instance',
-              path: ['variantId'],
-            },
-            value: { kind: 'value', value: 'badgeNew' },
-          },
-        ],
-      };
-      library.removeNode(id);
-      library.addNode(card, 'panel');
-    }
-    const graph = createStandaloneSceneGraph();
-    graph.addNode(instanceOf('placed', 'panelSet', 'panel'));
-    const index = createTestComponentIndex(library, 'library');
-    const components: ComponentIndexReader = {
-      ...index,
-      resolveComponentSet: ({ nodeId }) =>
-        index.resolveComponentSet({ pageId: 'library', nodeId }),
-    };
-    const serializer = new DeltaSerializerV2(graph, new LocalScene(graph), {
-      pageId: 'page',
-      components,
-    });
-    const pool = new DecodedPoolV2();
-    overrideProvider();
+    const { serializer, pool, rowIds } = libraryPanel(60);
     applyDeltaV2ToPool(pool, serializer.serializeBulk());
     let frames = 0;
     while (serializer.pendingDefinitionTextIds().length > 0) {
       applyDeltaV2ToPool(pool, serializer.serializeIncremental(new Set()));
       if (++frames > 4) throw new Error('never went back to sleep');
     }
-    const label = serializer.internedId('label');
-    const unsized = instanceIds.filter((id) => {
-      const card = pool.get(serializer.internedId(id)!);
-      const record = card?.instanceOverrides?.records.find(
-        ({ sourceId }) => sourceId === label,
-      );
-      return record?.width !== 120;
+    expect(unsizedLabels(serializer, pool, rowIds)).toEqual([]);
+  });
+
+  it('keeps what both pages owe while the open page streams in', () => {
+    const { graph: cards, instanceIds } = cardDesign(120);
+    const { serializer, pool, rowIds } = libraryPanel(20, (page) => {
+      for (const id of instanceIds) page.addNode(cards.getNode(id)!);
     });
-    serializer.dispose();
-    expect(unsized).toEqual([]);
+    serializer.setSceneStreamFocus(() => ['placed'], 30);
+    applyDeltaV2ToPool(pool, serializer.serializeBulk());
+    let frames = 0;
+    for (
+      let owed = serializer.pendingInstanceTextIds();
+      owed.length > 0 ||
+      serializer.pendingDefinitionTextIds().length > 0 ||
+      serializer.hasDeferredScene();
+      owed = serializer.pendingInstanceTextIds()
+    ) {
+      applyDeltaV2ToPool(pool, serializer.serializeIncremental(new Set(owed)));
+      if (++frames > 20) throw new Error('never went back to sleep');
+    }
+    expect(unsizedLabels(serializer, pool, rowIds)).toEqual([]);
+    expect(unsizedLabels(serializer, pool, instanceIds)).toEqual([]);
+  });
+
+  it('sizes every label of one instance whose text takes several batches', () => {
+    const { graph } = cardDesign(0);
+    const layers = Array.from({ length: 7 }, (_, index) => `line-${index}`);
+    for (const id of layers) {
+      const line = createTestNode('text', {
+        componentLayer: { id: componentLayerId(id) },
+        transform: { x: 0, y: 0, width: 20, height: 10 },
+      });
+      line.id = id;
+      line.components.text!.autoResize = 'auto-both';
+      setPlainTextOnYFragment(line.components.text!.doc, 'Base');
+      graph.addNode(line, 'variant');
+    }
+    const only = instanceOf('only', 'set', 'variant');
+    only.components.instanceOverrides = {
+      properties: layers.map((id) => ({
+        layerPath: [componentLayerId(id)],
+        property: { kind: 'text-field', field: 'content' },
+        value: { kind: 'value', value: 'override '.repeat(160) },
+      })),
+    };
+    graph.addNode(only);
+    const requests = overrideProvider();
+    const { box } = pushUntilSettled(graph);
+    // The component's own label, the seven lines and the padding.
+    expect(box('only')).toEqual({ w: 20 + 7 * 120 + 10, h: 30 });
+    expect(
+      requests.filter(({ nodeId }) => nodeId.startsWith('instance-')),
+    ).toHaveLength(7);
   });
 
   it('sizes every instance of a one-update design, not just the first 4 KiB', () => {

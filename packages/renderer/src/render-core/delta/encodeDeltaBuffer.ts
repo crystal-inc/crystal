@@ -92,9 +92,13 @@ export interface EncodeContext {
   /**
    * Told which instances' occurrence text this batch could not admit (see
    * `InstanceTextLayoutProjection.deferredInstanceIds`), once per batch that
-   * deferred any. The owner re-encodes them in a later batch.
+   * deferred any, and which texts it measured instead. The owner re-encodes
+   * the instances in a later batch.
    */
-  onDeferredInstanceText?: (instanceIds: ReadonlySet<string>) => void;
+  onDeferredInstanceText?: (
+    instanceIds: ReadonlySet<string>,
+    chargedKeys: ReadonlySet<string>,
+  ) => void;
   /** `undefined` supports legacy callers; `null` disables measurement for this host. */
   textLayoutMetrics?: TextLayoutMetricsProvider | null;
   /** Cold detached scenes opt into the same bounded whole-scene text policy. */
@@ -107,11 +111,13 @@ export interface EncodeContext {
    * mirror may hold now. Absent: every emitted node may.
    */
   admitsReflow?: (nodeId: string) => boolean;
-  /** Append any definitions selected by this instance's wire sections. */
+  /** Append any definitions selected by this instance's wire sections.
+   * `refused`: it is inside a definition and could not be read. */
   foreignSwaps?: (
     node: BaseNode,
     targets: readonly InstanceSwapTarget[] | undefined,
     records: RecordV2[],
+    refused: boolean,
   ) => void;
   /** Observe the exact references the encoded UPSERT leaves in the mirror. */
   recordVariantUsers?: (
@@ -400,6 +406,7 @@ function encodeMeasuredRecords(
           occurrence,
           overrideDigests,
         );
+      let refused = false;
       const sections = active
         ? collect(projection?.occurrences.get(node.id))
         : readDefinition(
@@ -407,11 +414,12 @@ function encodeMeasuredRecords(
             () => collect(undefined),
             () => {
               targets = undefined;
+              refused = true;
               return collect(NO_RECORDS);
             },
           );
       if (record.node.components.instance && instanceResolution) {
-        ctx.foreignSwaps?.(record.node, targets, records);
+        ctx.foreignSwaps?.(record.node, targets, records, refused);
         targets = undefined;
       }
       return {
@@ -443,7 +451,10 @@ function encodeMeasuredRecords(
     instanceTextProjection !== undefined &&
     instanceTextProjection.deferredInstanceIds.size > 0
   ) {
-    ctx.onDeferredInstanceText?.(instanceTextProjection.deferredInstanceIds);
+    ctx.onDeferredInstanceText?.(
+      instanceTextProjection.deferredInstanceIds,
+      instanceTextProjection.chargedKeys,
+    );
   }
   const buf = new ArrayBuffer(total);
   const view = new DataView(buf);

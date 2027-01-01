@@ -269,8 +269,14 @@ export class DeltaSerializerV2 {
    * wakes the loop for them. Empty once every occurrence has been measured.
    */
   private deferredInstanceText: ReadonlySet<string> = new Set();
-  /** Collects the current batch's deferrals; `null` outside a serialize call. */
-  private collectingDeferred: Set<string> | null = null;
+  /** Ledger keys of every text measured since something is owed. */
+  private measuredInstanceText: ReadonlySet<string> = new Set();
+  /** Collects what the current batch defers and what it measures meanwhile;
+   * `null` outside a serialize call. */
+  private collectingDeferred: {
+    readonly ids: Set<string>;
+    readonly measured: Set<string>;
+  } | null = null;
 
   /**
    * The set of overlay-affected ids the LAST active-overlay frame emitted, with
@@ -708,12 +714,14 @@ export class DeltaSerializerV2 {
           this.deferredUnits.unitOf(this.graph, id, (other) =>
             this.registry.isEmitted(other),
           ) === undefined),
-      onDeferredInstanceText: (ids) => {
-        for (const id of ids) this.collectingDeferred?.add(id);
+      onDeferredInstanceText: (ids, chargedKeys) => {
+        for (const id of ids) this.collectingDeferred?.ids.add(id);
+        for (const key of chargedKeys)
+          this.collectingDeferred?.measured.add(key);
       },
       recordVariantUsers: this.recordVariantUsers,
-      foreignSwaps: (node, targets, records) =>
-        this.foreignSwaps(node, targets, records),
+      foreignSwaps: (node, targets, records, refused) =>
+        this.foreignSwaps(node, targets, records, refused),
       instanceResolution:
         this.instanceResolution === undefined
           ? undefined
@@ -734,12 +742,13 @@ export class DeltaSerializerV2 {
    * `entry.parentId` (the effective parent), never `node.parentId`.
    */
   serializeBulk(): ArrayBuffer {
-    const collected = new Set<string>();
+    const collected = { ids: new Set<string>(), measured: new Set<string>() };
     this.collectingDeferred = collected;
     try {
       const buffer = this.serializeBulkAttempt();
       this.needsBulkReseed = false;
-      this.deferredInstanceText = collected;
+      this.deferredInstanceText = collected.ids;
+      this.measuredInstanceText = collected.measured;
       return buffer;
     } catch (error) {
       this.needsBulkReseed = true;
@@ -1098,7 +1107,10 @@ export class DeltaSerializerV2 {
     node: BaseNode,
     targets: readonly InstanceSwapTarget[] | undefined,
     records: RecordV2[],
+    refused: boolean,
   ): void {
+    if (refused) this.foreignVariantUsers.refused.add(node.id);
+    else this.foreignVariantUsers.refused.delete(node.id);
     const authored = targets?.map((target) => target.setId);
     // Installed instances also rely on their own raw set when it returns.
     const nested = this.foreignVariantUsers.userOwners.has(node.id);
@@ -1478,6 +1490,13 @@ export class DeltaSerializerV2 {
     for (const setId of change.componentSetIds) {
       invalidated = this.invalidateAuthoredUsers(setId, active) || invalidated;
     }
+    // Any change can mend what such an instance could not be read for.
+    for (const id of this.foreignVariantUsers.refused) {
+      const owner = this.foreignVariantUsers.userOwners.get(id);
+      if (owner === undefined) continue;
+      this.invalidatedDependencies.add(owner);
+      invalidated = true;
+    }
     if (!invalidated) return null;
     // Walk only the reverse edges reached by this source change. An authored
     // edge is still present when the receiver currently holds variant zero.
@@ -1693,16 +1712,15 @@ export class DeltaSerializerV2 {
       this.revealing = revealed.length === 0 ? EMPTY_REVEAL : new Set(revealed);
     }
     const owed = this.pendingInstanceTextIds();
-    const owedCount = owed.length + this.pendingDefinitionTextIds().length;
     let changed = changedIds;
     let tailOnly = false;
-    if (owedCount > 0) {
+    if (owed.length > 0 || this.pendingDefinitionTextIds().length > 0) {
       const owedSet = new Set(owed);
       const incoming = changedIds ?? this.drainGraphChanges();
       tailOnly = [...incoming].every((id) => owedSet.has(id));
       changed = new Set([...incoming, ...owed]);
     }
-    const collected = new Set<string>();
+    const collected = { ids: new Set<string>(), measured: new Set<string>() };
     this.collectingDeferred = collected;
     try {
       this.positionWitness = positionWitness;
@@ -1717,11 +1735,22 @@ export class DeltaSerializerV2 {
       // occurrence already measured is recognised without being charged
       // (materialized text is identity-stable per source and override). The
       // stall rule is the backstop for whatever could still charge ahead of
-      // the owed instances every batch: a batch that re-encoded only what was
-      // owed and still owes as many drops the debt rather than spinning.
-      // Those occurrences keep their source boxes.
-      const stalled = tailOnly && collected.size >= owedCount;
-      this.deferredInstanceText = stalled ? new Set() : collected;
+      // the owed instances every batch: a batch for what was owed that spends
+      // its budget on nothing but texts measured before drops that debt rather
+      // than spinning. Those occurrences keep their source boxes.
+      const stalled =
+        tailOnly &&
+        [...collected.measured].every((key) =>
+          this.measuredInstanceText.has(key),
+        );
+      const before = this.deferredInstanceText;
+      this.deferredInstanceText = stalled
+        ? new Set([...collected.ids].filter((id) => !before.has(id)))
+        : collected.ids;
+      this.measuredInstanceText =
+        this.deferredInstanceText.size === 0
+          ? new Set()
+          : new Set([...this.measuredInstanceText, ...collected.measured]);
       return buffer;
     } catch (error) {
       this.needsBulkReseed = true;
