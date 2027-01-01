@@ -641,3 +641,65 @@ fn an_expired_copy_budget_preserves_pixels_and_valid_hits() {
     assert_eq!(state.snapshot_pool.variant_count(), 0);
     assert_eq!(state.sample_pixels(0, 0, 128, 128), before);
 }
+
+/// A component an instance shows only through a swap may stand on no part of the
+/// page: its texts are laid out for the instance that shows them.
+#[test]
+fn the_text_of_a_component_shown_only_by_a_swap_is_drawn() {
+    let swapped = |nested: bool| {
+        let mut state = fixture_state(1, false);
+        // The instance 12 inside the component shows 50, which has no text, and
+        // the swap puts 30 there.
+        for (id, parent, kind, variant) in [
+            (30, ROOT_PARENT, Kind::Frame, None),
+            (50, ROOT_PARENT, Kind::Frame, None),
+            (12, 10, Kind::Instance, Some(50)),
+        ] {
+            state.pool.upsert(Shape {
+                id,
+                parent,
+                kind,
+                instance_variant: variant,
+                x: if variant.is_some() { 0. } else { 10000. },
+                w: 120.,
+                h: 40.,
+                ..Shape::default()
+            });
+        }
+        let mut text = state.pool.get(11).unwrap().clone();
+        text.id = 31;
+        text.parent = 30;
+        state.pool.upsert(text);
+        state.pool.remove(11);
+        let mut instance = state.pool.get(20).unwrap().clone();
+        if nested {
+            instance.instance_overrides = Some(InstanceOverrides {
+                hash: 1,
+                records: vec![InstanceNodeOverride {
+                    source_id: 12,
+                    core_mask: crate::delta::generated_layout_v2::INSTANCE_OVERRIDE_CORE_FLAG_INSTANCE_VARIANT,
+                    instance_variant: Some(30),
+                    ..InstanceNodeOverride::default()
+                }],
+            });
+        } else {
+            let mut slot = state.pool.get(12).unwrap().clone();
+            slot.component_prop_refs = Some([None, None, Some(8)]);
+            state.pool.upsert(slot);
+            instance.component_props = Some(vec![(8, PropValue::Ref(30))]);
+        }
+        state.pool.upsert(instance);
+        tiles::reindex_grid(&mut state);
+        settle(&mut state);
+        state
+    };
+    for nested in [false, true] {
+        let mut state = swapped(nested);
+        assert!(state.text_layout.contains_key(&31), "nested: {nested}");
+        let pixels = state.sample_pixels(0, 0, 128, 128);
+        assert!(
+            pixels.chunks_exact(4).any(|p| p[3] != 0 && p[0] < 64),
+            "no glyph is drawn, nested: {nested}"
+        );
+    }
+}
