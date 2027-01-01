@@ -14,7 +14,7 @@ use super::text_nodes::{layout_text_nodes, prelayout_staged_text};
 use super::tile_space::{
     bake_space_viewport, bake_tiles_for_canonical_dirty, blank_visible, mark_bake_tile_dirty,
     retile_due_in_motion, retile_needed, screen_world_rect, tile_at_world, tile_on_screen,
-    viewport_center_tile, visible_interest_rects,
+    viewport_center_tile, visible_interest_rects, zoom_interest_rect,
 };
 use super::tiles::{drop_tile, projected_paint_bounds, restore_edges, start_retile};
 use super::{
@@ -120,6 +120,8 @@ const MAX_BLIT_SHRINK: f32 = 1.5;
 /// How far ahead of a zoom-out its new tiles are painted, in the time a view of
 /// them takes on a large design.
 const ZOOM_OUT_LEAD_MS: f64 = 150.0;
+/// How far ahead a zoom paints what is beyond the edges of the view.
+const ZOOM_INTEREST_MS: f64 = 100.0;
 /// The end of the editor's zoom range, `MIN_ZOOM` in `engine/geometry/zoom.ts`.
 const MIN_ZOOM: f32 = 0.0149;
 
@@ -1180,7 +1182,15 @@ impl RenderState {
                 // (`InterestUncached`), so on-screen tiles are ALWAYS baked first;
                 // the margin fills only with spare budget (typically at rest / slow
                 // pan), never stealing a frame from the visible region.
-                for tile in interest.tiles() {
+                // A zoom paints all of them anew for its next scale, so until it
+                // rests only those that come into view before that are worth it.
+                let ahead = if state.scale_rests {
+                    interest
+                } else {
+                    let reached = state.zoom_speed.factor_in(ZOOM_INTEREST_MS);
+                    zoom_interest_rect(&bake_vp, reached)
+                };
+                for tile in ahead.tiles() {
                     if needs_bake(tile) {
                         dirty.insert(tile);
                     }

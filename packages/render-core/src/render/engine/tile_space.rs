@@ -355,6 +355,25 @@ pub(super) fn visible_interest_rects(vp: &Viewport) -> (TileRange, TileRange) {
     (visible, interest)
 }
 
+/// What of the interest rect a zoom needs that multiplies the scale by `reached`
+/// before its next tiles: the view as it will be then. A zoom-in leaves everything
+/// beyond the screen behind, so there it is the visible rect alone.
+pub(super) fn zoom_interest_rect(vp: &Viewport, reached: f32) -> TileRange {
+    let grown = (1.0 / reached.clamp(0.1, 1.0) - 1.0) / 2.0;
+    let (dx, dy) = (vp.surface_w * grown, vp.surface_h * grown);
+    let reached_view = Viewport {
+        tx: vp.tx + dx / vp.factor(),
+        ty: vp.ty + dy / vp.factor(),
+        surface_w: vp.surface_w + 2.0 * dx,
+        surface_h: vp.surface_h + 2.0 * dy,
+        ..*vp
+    };
+    let (_, interest) = visible_interest_rects(vp);
+    visible_interest_rects(&reached_view)
+        .0
+        .intersection(&interest)
+}
+
 /// The VISIBLE bake tiles the user currently sees as blank; a visible tile
 /// whose screen region is not (fully) covered by ANY source the compose blit
 /// draws: a texture at any bake factor (a stale-factor tile still blits
@@ -507,7 +526,7 @@ mod culling_tests {
 
     use super::{
         bake_space_viewport, clamped_bake_scale, retile_due_in_motion, retile_needed,
-        viewport_center_tile, visible_interest_rects, Viewport,
+        viewport_center_tile, visible_interest_rects, zoom_interest_rect, Viewport,
     };
 
     /// A dirty scene at 8000% schedules only the window it is seen through.
@@ -603,6 +622,27 @@ mod culling_tests {
             surface_w: 1024.0,
             surface_h: 1024.0,
         }
+    }
+
+    #[test]
+    fn a_zoom_needs_only_what_it_brings_into_view() {
+        let view = vp(2.0, -700.0, -900.0);
+        let (visible, interest) = visible_interest_rects(&view);
+        for zoom_in in [1.0, 1.4, f32::INFINITY] {
+            assert_eq!(zoom_interest_rect(&view, zoom_in), visible);
+        }
+        // Half the scale shows half a view more on every side.
+        let grown = zoom_interest_rect(&view, 0.5);
+        assert_eq!(
+            (grown.min_col, grown.max_col, grown.min_row, grown.max_row),
+            (
+                visible.min_col - 1,
+                visible.max_col + 1,
+                visible.min_row - 1,
+                visible.max_row + 1
+            )
+        );
+        assert_eq!(zoom_interest_rect(&view, 0.0), interest);
     }
 
     /// The visible range must cover every device pixel of the screen: each of the

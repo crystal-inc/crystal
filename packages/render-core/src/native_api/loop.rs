@@ -2430,9 +2430,11 @@ mod owed_work_tests {
         };
         let mut tracker = PresentationTracker::new();
         tracker.advance();
-        let mut pending = PendingPresentations::default();
-        pending.covered_generation = Some(1);
-        pending.covered_until = Some(Instant::now() + Duration::from_secs(5));
+        let mut pending = PendingPresentations {
+            covered_generation: Some(1),
+            covered_until: Some(Instant::now() + Duration::from_secs(5)),
+            ..Default::default()
+        };
         let mut recorder = PresentRecorder::new();
         let mut gpu = GpuRecorder::new();
         let clock = InstantClock::new();
