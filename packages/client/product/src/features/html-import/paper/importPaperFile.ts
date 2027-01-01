@@ -62,14 +62,13 @@ export async function importPaperFile(
     pages: new Map(outline?.pages),
     code: new Map(),
   };
-  let left = { limited: false, frames: 0 };
+  let left = { limited: false, frames: 0, of: 0 };
+  const signal =
+    options.hosted?.runtime.scope.signal ?? new AbortController().signal;
   const workspaceName =
     name ??
-    (reading.file = await askPaper(
-      () => api.open({ file }),
-      options.hosted?.runtime.scope.signal ?? new AbortController().signal,
-      [],
-    )).name;
+    (reading.file = await askPaper(() => api.open({ file }), signal, [])).name;
+  if (outline) await readFirstFrame(outline, api, reading, signal);
   const spec = convertedFileImport({
     source: 'paper',
     workspaceName,
@@ -80,7 +79,14 @@ export async function importPaperFile(
         reading,
         signal,
       );
-      left = { limited, frames: imported };
+      left = {
+        limited,
+        frames: imported,
+        of: [...reading.pages.values()].reduce(
+          (sum, { frames }) => sum + frames.length,
+          0,
+        ),
+      };
       return ir;
     },
     label: 'Import Paper',
@@ -99,14 +105,43 @@ export async function importPaperFile(
         const warnings = await spec.write(...args);
         if (left.limited)
           notify(
-            `Paper's usage limit ran out, so only part of this file was imported (${left.frames} ${left.frames === 1 ? 'frame' : 'frames'}).`,
-            { severity: 'warning', durationMs: 20_000, dismissible: true },
+            `Paper's limit ran out: ${left.frames} of ${left.of} frames of “${workspaceName}” were imported.`,
+            // Reading takes minutes, so the user may be elsewhere when it ends.
+            { severity: 'warning', durationMs: 0, dismissible: true },
           );
         return warnings;
       },
     },
     options,
   );
+}
+
+/**
+ * Reads one frame before the new file is made, where an account's calls may be used up: then the
+ * import is refused with its reason, rather than leaving an empty file.
+ */
+async function readFirstFrame(
+  { file, pages }: PaperOutline,
+  api: PaperApi,
+  reading: Reading,
+  signal: AbortSignal,
+) {
+  const first = [...pages.values()].flatMap(({ frames }) => frames)[0];
+  if (!first) return;
+  try {
+    const { jsx } = await askPaper(
+      () => api.frame({ id: file.id, nodeId: first.id }, { signal }),
+      signal,
+    );
+    reading.code.set(first.id, jsx);
+  } catch (error) {
+    if (
+      error instanceof HtmlImportError &&
+      (error.code === 'paper-limit' || ENDS_FILE.has(error.code))
+    )
+      throw error;
+    // This frame alone cannot be read: the import leaves it out.
+  }
 }
 
 export async function readPaperFile(

@@ -2,7 +2,10 @@ import { ORPCError } from '@orpc/client';
 import { createNode } from '@repo/engine/nodes';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { askPaper } from '@/features/html-import/paper/askPaper';
-import { readPaperFile } from '@/features/html-import/paper/importPaperFile';
+import {
+  importPaperFile,
+  readPaperFile,
+} from '@/features/html-import/paper/importPaperFile';
 import { readPaperOutline } from '@/features/html-import/paper/readPaperOutline';
 
 const converted = vi.hoisted(() => ({ names: [] as string[] }));
@@ -23,6 +26,27 @@ vi.mock('@/features/html-import/core/importHtmlDesign', () => ({
       assets: new Map(),
       warnings: [],
     };
+  },
+}));
+
+// What becomes of the file is tested with the jobs (`import-jobs`); here it only has to be made.
+const file = vi.hoisted(() => ({ made: 0, notify: vi.fn() }));
+vi.mock('@repo/ui-kit/feedback/notify', () => ({ notify: file.notify }));
+vi.mock('@/features/import-jobs/core/convertedFileImport', () => ({
+  convertedFileImport: ({
+    convert,
+  }: {
+    convert(signal: AbortSignal): Promise<unknown>;
+  }) => ({ prepare: convert, write: async () => [] }),
+}));
+vi.mock('@/features/import-jobs/core/importIntoNewFile', () => ({
+  importIntoNewFile: async (spec: {
+    prepare(signal: AbortSignal): Promise<unknown>;
+    write(): Promise<unknown>;
+  }) => {
+    file.made += 1;
+    await spec.prepare(new AbortController().signal);
+    await spec.write();
   },
 }));
 
@@ -61,6 +85,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   api.frame.mockImplementation(async () => ({ jsx }));
   converted.names = [];
+  file.made = 0;
 });
 
 it('reads every page and puts each frame where it stood', async () => {
@@ -125,6 +150,38 @@ it('reads only the frames of a file looked into before', async () => {
   expect(imported).toBe(3);
   expect(api.open).toHaveBeenCalledTimes(1);
   expect(api.page).toHaveBeenCalledTimes(1);
+});
+
+const importFile = async () =>
+  importPaperFile(
+    {
+      file: 'F',
+      name: 'Trips',
+      outline: await readPaperOutline('F', api as unknown as Api, signal),
+    },
+    api as unknown as Api,
+    {} as Parameters<typeof importPaperFile>[2],
+  );
+
+it('makes no file when the limit is used up before the first frame', async () => {
+  api.frame.mockRejectedValue(failure('DESIGN_TOOL_LIMIT_REACHED'));
+  await expect(importFile()).rejects.toMatchObject({ code: 'paper-limit' });
+  expect(file.made).toBe(0);
+  expect(api.frame).toHaveBeenCalledTimes(1);
+});
+
+it('says how much came in when the limit ends on the way', async () => {
+  api.frame.mockImplementation(async ({ nodeId }) => {
+    if (nodeId === 'c') throw failure('DESIGN_TOOL_LIMIT_REACHED');
+    return { jsx };
+  });
+  await importFile();
+  expect(file.notify).toHaveBeenCalledWith(
+    "Paper's limit ran out: 2 of 3 frames of “Trips” were imported.",
+    { severity: 'warning', durationMs: 0, dismissible: true },
+  );
+  // The first frame, read before the file was made, is not read again.
+  expect(api.frame).toHaveBeenCalledTimes(3);
 });
 
 it('leaves out a frame deleted meanwhile, not the file', async () => {

@@ -1,6 +1,12 @@
 import { ORPCError } from '@orpc/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from '@repo/ui-kit/feedback/Toaster';
@@ -275,14 +281,14 @@ const onPlan = (plan: 'free' | 'paid', count = 2) =>
   });
 const frames = (count: number) =>
   Array.from({ length: count }, (_, at) => ({ id: `a${at}`, name: 'Frame' }));
-const opens = () => {
+const opens = (count = 3) => {
   mocks.api.paper.open.mockImplementation(
     async ({ file: id }: { file: string }) => ({
       id,
       name: id,
       tokens: [],
       pages: [
-        { id: 'P1', name: 'One', frames: frames(3) },
+        { id: 'P1', name: 'One', frames: frames(count) },
         { id: 'P2', name: 'Two', frames: null },
       ],
     }),
@@ -290,60 +296,85 @@ const opens = () => {
   mocks.api.paper.page.mockResolvedValue({ frames: frames(4), unlisted: 0 });
 };
 
-it('says on the free plan how many calls the import takes, and asks Paper once', async () => {
-  onPlan('free');
+const choose = async (name: RegExp, count = 2) => {
+  onPlan('free', count);
+  const { user } = renderButton();
+  await user.click(await importRow());
+  await user.click(await file(name));
+  await user.click(
+    screen.getByRole('button', { name: /^Import( \d+ files)?$/ }),
+  );
+  return user;
+};
+const question = (name: string) => screen.findByRole('dialog', { name });
+
+it('asks on the free plan before it spends calls, and opens the file once', async () => {
   opens();
+  mocks.startFile.mockImplementation(made);
+  const user = await choose(/File 1/);
+  const asked = await question('Import “File 1”?');
+  within(asked).getByText(
+    "This uses about 7 Paper calls. Paper's free plan has 100 a week. If they run out, only part is imported.",
+  );
+  await user.click(within(asked).getByRole('button', { name: 'Cancel' }));
+  expect(mocks.startFile).not.toHaveBeenCalled();
+  expect(await file(/File 1/)).toHaveProperty('checked', true);
+  await user.click(screen.getByRole('button', { name: 'Import' }));
+  await user.click(
+    within(await question('Import “File 1”?')).getByRole('button', {
+      name: 'Import',
+    }),
+  );
+  await waitFor(() => expect(mocks.startFile).toHaveBeenCalledOnce());
+  const [{ outline }] = mocks.startFile.mock.calls[0]!;
+  expect([outline.file.id, outline.pages.size]).toEqual(['f1', 2]);
+  expect(mocks.api.paper.open).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+});
+
+it('says when the free plan is too small for the import', async () => {
+  opens(101);
+  await choose(/File 1/);
+  await screen.findByText(/needs about 105 Paper calls.*only part will be/);
+});
+
+it('opens no file of many only to count it', async () => {
+  await choose(/Select all/, 11);
+  await question('Import 11 files?');
+  screen.getByText(/uses at least 22 Paper calls/);
+  expect(mocks.api.paper.open).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['DESIGN_TOOL_LIMIT_REACHED', /usage limit is used up/],
+  ['DESIGN_FILE_EDIT_ACCESS_REQUIRED', /only files you can edit/],
+])('says why in the window when nothing can be read: %s', async (code, why) => {
+  mocks.api.paper.open.mockRejectedValue(new ORPCError(code));
+  const user = await choose(/File 1/);
+  await screen.findByText(why);
+  expect(mocks.startFile).not.toHaveBeenCalled();
+  await user.click(await file(/File 2/));
+  expect(screen.queryByText(why)).toBeNull();
+});
+
+it('names the file of several that cannot be read', async () => {
+  opens();
+  const open = mocks.api.paper.open.getMockImplementation()!;
+  mocks.api.paper.open.mockImplementation(async (input: { file: string }) => {
+    if (input.file === 'f2') throw new ORPCError('DESIGN_FILE_NO_ACCESS');
+    return open(input) as unknown;
+  });
+  await choose(/Select all/);
+  await screen.findByText(/^“File 2”: Your Paper account cannot open/);
+});
+
+it('asks nothing on a paid plan', async () => {
+  onPlan('paid');
   mocks.startFile.mockImplementation(made);
   const { user } = renderButton();
   await user.click(await importRow());
   await user.click(await file(/File 1/));
-  await screen.findByText(
-    'Uses about 7 Paper calls. Free plan has 100 a week.',
-  );
-  await user.click(await file(/File 2/));
-  await screen.findByText(/about 14 Paper calls/);
-  await user.click(await file(/File 2/));
-  await screen.findByText(/about 7 Paper calls/);
   await user.click(screen.getByRole('button', { name: 'Import' }));
   await waitFor(() => expect(mocks.startFile).toHaveBeenCalledOnce());
-  const [{ outline }] = mocks.startFile.mock.calls[0]!;
-  expect([outline.file.id, outline.pages.size]).toEqual(['f1', 2]);
-  expect(mocks.api.paper.open).toHaveBeenCalledTimes(2);
-});
-
-it('opens no file of many only to count it', async () => {
-  onPlan('free', 11);
-  const { user } = renderButton();
-  await user.click(await importRow());
-  await user.click(await file(/Select all/));
-  await screen.findByText(/Uses at least 22 Paper calls/);
-  expect(mocks.api.paper.open).not.toHaveBeenCalled();
-});
-
-it('lets a file it could not count be imported, which says why', async () => {
-  onPlan('free');
-  mocks.api.paper.open.mockRejectedValue(
-    new ORPCError('DESIGN_FILE_EDIT_ACCESS_REQUIRED'),
-  );
-  const { user } = renderButton();
-  await user.click(await importRow());
-  await user.click(await file(/File 1/));
-  await screen.findByText(/at least 2 Paper calls/);
-  expect(screen.getByRole('button', { name: 'Import' })).toHaveProperty(
-    'disabled',
-    false,
-  );
-});
-
-it('says and asks nothing about calls on a paid plan', async () => {
-  onPlan('paid');
-  const { user } = renderButton();
-  await user.click(await importRow());
-  await user.click(await file(/File 1/));
-  expect(screen.getByRole('button', { name: 'Import' })).toHaveProperty(
-    'disabled',
-    false,
-  );
-  expect(screen.queryByText(/Paper calls/)).toBeNull();
   expect(mocks.api.paper.open).not.toHaveBeenCalled();
 });
