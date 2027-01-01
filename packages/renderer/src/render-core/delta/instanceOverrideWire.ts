@@ -1,8 +1,12 @@
 import {
+  createInstanceLayerLookup,
   resolveInstanceTreeResult,
   materializePropertyOverrideOnNode,
   normalizedInstanceOverridesHash,
   type ComponentLayerPath,
+  type ComponentSourceScene,
+  type SceneGraphLike,
+  type InstancePropertyOverride,
   type SceneGraph,
   type ResolveInstanceTreeResult,
 } from '@repo/engine/scene';
@@ -17,6 +21,7 @@ import {
   KINDS_V2,
   SECTION_BITS,
 } from '../generated/deltaLayoutV2';
+import { projectedSceneGraph } from '../../rendering/helpers/projectedSceneGraph';
 import { flattenTextNode } from '../readback/flattenTextDoc';
 import type { DeltaWireRegistry } from './deltaWireRegistry';
 import { setWireF32 } from './wireF32';
@@ -89,6 +94,14 @@ function materializeDirectOverrides(
   return effective;
 }
 
+function selectsVariant(
+  property: InstancePropertyOverride['property'],
+): boolean {
+  return (
+    property.kind === 'component-field' && property.component === 'instance'
+  );
+}
+
 function coreMaskFor(
   properties: NonNullable<
     BaseNode['components']['instanceOverrides']
@@ -106,7 +119,7 @@ function coreMaskFor(
       mask |= INSTANCE_OVERRIDE_CORE_FLAGS.CLIP_CONTENT;
     if (property.component === 'appearance' && field === 'blendMode')
       mask |= INSTANCE_OVERRIDE_CORE_FLAGS.BLEND_MODE;
-    if (property.component === 'instance' && field === 'variantId')
+    if (selectsVariant(property))
       mask |= INSTANCE_OVERRIDE_CORE_FLAGS.INSTANCE_VARIANT;
     if (property.component === 'cornerRadius' && field === 'cornerRadius')
       mask |= INSTANCE_OVERRIDE_CORE_FLAGS.CORNER_RADIUS;
@@ -213,6 +226,48 @@ function overrideSections(
   return sections;
 }
 
+// Layout already solved active instances. For an installed instance, only
+// project its source scene if an override can introduce a nested reference.
+// A string property can be plain text: check its layer before walking a tree.
+function foreignOverrideGraph(
+  instance: BaseNode,
+  graph: SceneGraph,
+  { pageId, components }: ComponentWireResolution,
+  scene: ComponentSourceScene,
+) {
+  let source: SceneGraphLike | undefined;
+  let lookup: ReturnType<typeof createInstanceLayerLookup> | undefined;
+  for (const { layerPath, property } of instance.components.instanceOverrides
+    ?.properties ?? []) {
+    if (!layerPath.length || property.kind !== 'component-field') continue;
+    const variant = selectsVariant(property);
+    if (!variant && sectionDomain(property) !== 'componentProps') continue;
+    source ??= projectedSceneGraph(graph, (id) => scene.getNode(id));
+    const defId = property.path[1];
+    if (variant || defId === undefined) return source;
+    lookup ??= createInstanceLayerLookup({
+      graph: source,
+      instanceId: instance.id,
+      pageId,
+      components,
+    });
+    const layer = lookup(layerPath);
+    const set =
+      layer &&
+      resolveInstanceWireDependency(pageId, components, layer.sourceNode)
+        ?.source;
+    // Leave missing or ambiguous sources to the writer's full occurrence scope.
+    if (
+      !set ||
+      (set.address.pageId === pageId && !scene.getNode(layer.sourceNode.id))
+    )
+      return source;
+    const defs = set.node.components.componentPropertyDefs?.definitions;
+    if (defs?.some((def) => def.id === defId && def.type === 'instanceSwap'))
+      return source;
+  }
+}
+
 export function collectInstanceOverrideWire(
   instance: BaseNode,
   graph: SceneGraph,
@@ -231,11 +286,15 @@ export function collectInstanceOverrideWire(
     );
   }
 
+  const occurrenceGraph = resolution.sourceScene
+    ? foreignOverrideGraph(instance, graph, resolution, resolution.sourceScene)
+    : graph;
+  if (!occurrenceGraph) return undefined;
   const occurrenceResult =
     resolvedOccurrence ??
     resolveInstanceTreeResult({
       pageId: resolution.pageId,
-      graph,
+      graph: occurrenceGraph,
       components: resolution.components,
       instanceId: instance.id,
       memo: resolution.memo,
@@ -283,6 +342,8 @@ export function collectInstanceOverrideWire(
     readonly source: BaseNode;
     readonly effective: BaseNode;
     readonly projected: BaseNode;
+    readonly pageId: string;
+    readonly childrenPageId: string;
     readonly direct: readonly (typeof properties)[number][];
     readonly scope: PersistentScope | null;
   }
@@ -299,6 +360,8 @@ export function collectInstanceOverrideWire(
         source: rootSource,
         effective: materializeDirectOverrides(rootSource, rootDirect),
         projected: occurrence.root.node,
+        pageId: componentSet.address.pageId,
+        childrenPageId: componentSet.address.pageId,
         direct: rootDirect,
         scope: null,
       },
@@ -325,6 +388,8 @@ export function collectInstanceOverrideWire(
       source: layer.sourceNode,
       effective,
       projected: layer.node,
+      pageId: parent.childrenPageId,
+      childrenPageId: layer.componentSourcePageId ?? parent.childrenPageId,
       direct,
       scope,
     });
@@ -407,6 +472,21 @@ export function collectInstanceOverrideWire(
     const projectsHeight =
       projected.components.transform.height !==
       effective.components.transform.height;
+    const dependency = resolveInstanceWireDependency(
+      entry.pageId,
+      resolution.components,
+      effective,
+    );
+    const instance = effective.components.instance;
+    if (
+      instance &&
+      authoredMask & INSTANCE_OVERRIDE_CORE_FLAGS.INSTANCE_VARIANT
+    ) {
+      resolution.onSwapTarget?.({
+        setId: instance.componentSetId,
+        source: dependency?.source,
+      });
+    }
     records.push({
       sourceId: registry.intern(source.id),
       scope,
@@ -416,13 +496,10 @@ export function collectInstanceOverrideWire(
         (projectsY ? INSTANCE_OVERRIDE_CORE_FLAGS.Y : 0) |
         (projectsWidth ? INSTANCE_OVERRIDE_CORE_FLAGS.WIDTH : 0) |
         (projectsHeight ? INSTANCE_OVERRIDE_CORE_FLAGS.HEIGHT : 0),
-      sections: overrideSections(
-        effective,
-        direct,
-        graph,
-        registry,
-        resolution,
-      ),
+      sections: overrideSections(effective, direct, graph, registry, {
+        ...resolution,
+        pageId: entry.pageId,
+      }),
       opacity: effective.components.appearance.opacity,
       visible: effective.components.appearance.visible,
       clipContent: effective.components.children?.clipContent ?? false,
@@ -433,22 +510,9 @@ export function collectInstanceOverrideWire(
         effective.components.appearance.blendMode,
       ),
       instanceVariant:
-        effective.components.instance === undefined
-          ? 0
-          : (() => {
-              const dependency = resolveInstanceWireDependency(
-                componentSet.address.pageId,
-                resolution.components,
-                effective,
-              );
-              return dependency === undefined
-                ? 0
-                : variantRef(
-                    dependency.source.scene,
-                    registry,
-                    effective.components.instance.variantId,
-                  );
-            })(),
+        instance && dependency
+          ? variantRef(dependency.source.scene, registry, instance.variantId)
+          : 0,
       cornerRadius: cornerRadiusToWireTuple(effective.components.cornerRadius),
       cornerSmoothing:
         effective.components.cornerSmoothing?.cornerSmoothing ?? 0,

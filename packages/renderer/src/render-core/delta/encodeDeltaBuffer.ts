@@ -1,5 +1,10 @@
-import type { LocalScene, SceneGraph } from '@repo/engine/scene';
+import type {
+  ComponentSourceScene,
+  LocalScene,
+  SceneGraph,
+} from '@repo/engine/scene';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
+import type { InstanceSwapTarget } from './componentWireResolution';
 import type { BlendMode } from '@repo/paint';
 import {
   HEADER_OFFSETS,
@@ -55,6 +60,7 @@ export type RecordV2 =
       parentId: string | null;
       /** Page that owns this node and therefore scopes raw component refs. */
       sourcePageId?: string;
+      sourceScene?: ComponentSourceScene;
     }
   | { op: typeof OPS.REMOVE; removeId: number }
   | { op: typeof OPS.REORDER; parent: number; childIds: readonly number[] };
@@ -99,6 +105,12 @@ export interface EncodeContext {
    * mirror may hold now. Absent: every emitted node may.
    */
   admitsReflow?: (nodeId: string) => boolean;
+  /** Append any definitions selected by this instance's wire sections. */
+  foreignSwaps?: (
+    node: BaseNode,
+    targets: readonly InstanceSwapTarget[] | undefined,
+    records: RecordV2[],
+  ) => void;
   /** Observe the exact references the encoded UPSERT leaves in the mirror. */
   recordVariantUsers?: (
     id: string,
@@ -332,14 +344,16 @@ function encodeMeasuredRecords(
     for (const node of activeNodes) positions.set(node.id, node);
     projectedNodes = positions;
   }
-  const effectiveRecords = records.map((record): RecordV2 => {
-    if (!isActiveUpsert(record)) return record;
-    const node = projectedNodes.get(record.node.id);
-    return node === undefined ? record : { ...record, node };
-  });
-
+  let targets: InstanceSwapTarget[] | undefined;
+  const onSwapTarget = (target: InstanceSwapTarget) => {
+    (targets ??= []).push(target);
+  };
   const overrideDigests: InstanceOverrideDigests = new Map();
-  const plans: RecordPlan[] = effectiveRecords.map((record) => {
+  const measure = (record: RecordV2): RecordPlan => {
+    if (isActiveUpsert(record)) {
+      const node = projectedNodes.get(record.node.id);
+      if (node !== undefined) record = { ...record, node };
+    }
     if (record.op === OPS.UPSERT) {
       const active = isActiveUpsert(record);
       const baseResolution = active
@@ -351,6 +365,8 @@ function encodeMeasuredRecords(
           : {
               ...baseResolution,
               pageId: record.sourcePageId ?? baseResolution.pageId,
+              onSwapTarget,
+              sourceScene: record.sourceScene,
             };
       const sections = sectionsOf(
         record.node,
@@ -361,6 +377,10 @@ function encodeMeasuredRecords(
         active ? projection?.occurrences.get(record.node.id) : undefined,
         overrideDigests,
       );
+      if (record.node.components.instance && instanceResolution) {
+        ctx.foreignSwaps?.(record.node, targets, records);
+        targets = undefined;
+      }
       return {
         record,
         sections,
@@ -376,7 +396,11 @@ function encodeMeasuredRecords(
         REORDER_BODY_HEADER_SIZE +
         REORDER_CHILD_ID_SIZE * record.childIds.length,
     };
-  });
+  };
+  // Measuring an instance can append hidden definitions with swaps of their
+  // own. Visit them in this same batch, without another occurrence walk.
+  const plans: RecordPlan[] = [];
+  for (const record of records) plans.push(measure(record));
 
   const total = plans.reduce(
     (n, p) => n + RECORD_TAG_V2_SIZE + p.bodyLen,

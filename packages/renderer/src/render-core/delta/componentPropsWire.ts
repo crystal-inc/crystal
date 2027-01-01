@@ -65,25 +65,8 @@ function rootInstancePropertyValues(instance: BaseNode) {
   );
 }
 
-/** Targets stored in typed root properties, including defaults and inspector overrides. */
-export function instanceSwapTargetIds(
-  instance: BaseNode,
-  set: BaseNode,
-): string[] | undefined {
-  const defs = set.components.componentPropertyDefs?.definitions;
-  if (!defs?.some((def) => def.type === 'instanceSwap')) return;
-  const values = rootInstancePropertyValues(instance);
-  const targets: string[] = [];
-  for (const def of defs) {
-    if (def.type !== 'instanceSwap') continue;
-    const target = values[def.id] ?? def.defaultValue;
-    if (typeof target === 'string') targets.push(target);
-  }
-  return targets;
-}
-
 /** Use the same qualification and default variant for installation and encoding. */
-export function resolveInstanceSwapSource(
+function resolveInstanceSwapSource(
   targetSetId: string,
   resolution: ComponentWireResolution,
 ): ResolvedComponentSet | undefined {
@@ -159,6 +142,7 @@ function swapTargetVariantRef(
 ): number {
   const resolved =
     resolution && resolveInstanceSwapSource(targetSetId, resolution);
+  resolution?.onSwapTarget?.({ setId: targetSetId, source: resolved });
   const set =
     resolution === undefined ? graph.getNode(targetSetId) : resolved?.node;
   return set !== undefined && hasComponent(set, 'componentSet')

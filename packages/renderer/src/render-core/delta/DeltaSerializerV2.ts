@@ -53,10 +53,7 @@ import {
   type RecordV2,
 } from './encodeDeltaBuffer';
 import { ForeignVariantUsers } from './foreignVariantUsers';
-import {
-  instanceSwapTargetIds,
-  resolveInstanceSwapSource,
-} from './componentPropsWire';
+import type { InstanceSwapTarget } from './componentWireResolution';
 import {
   overlayActive,
   serializeOverlayIncremental,
@@ -715,6 +712,8 @@ export class DeltaSerializerV2 {
         for (const id of ids) this.collectingDeferred?.add(id);
       },
       recordVariantUsers: this.recordVariantUsers,
+      foreignSwaps: (node, targets, records) =>
+        this.foreignSwaps(node, targets, records),
       instanceResolution:
         this.instanceResolution === undefined
           ? undefined
@@ -1055,14 +1054,6 @@ export class DeltaSerializerV2 {
     const definition = this.wireInstance(node)?.source;
     const source = this.foreignSource(definition);
     if (source) this.emitDependency(source, records);
-    const swaps = this.foreignSwaps(
-      node,
-      definition,
-      this.instanceResolution?.pageId,
-    );
-    if (swaps) {
-      for (const swap of swaps) this.emitDependency(swap, records);
-    }
     if (source || this.consumerSources.size > 0) {
       this.recordForeignConsumer(node, source);
     }
@@ -1070,29 +1061,23 @@ export class DeltaSerializerV2 {
 
   private foreignSwaps(
     node: BaseNode,
-    definition: ResolvedComponentSet | undefined,
-    pageId: string | undefined,
-    nestedSetId?: string,
-  ): ResolvedComponentSet[] | undefined {
-    if (pageId === undefined || !this.instanceResolution) return;
-    const targets = definition && instanceSwapTargetIds(node, definition.node);
+    targets: readonly InstanceSwapTarget[] | undefined,
+    records: RecordV2[],
+  ): void {
+    const authored = targets?.map((target) => target.setId);
+    // Installed instances also rely on their own raw set when it returns.
+    const nested = this.foreignVariantUsers.userOwners.has(node.id);
     this.foreignVariantUsers.recordAuthoredTargets(
       node.id,
-      nestedSetId === undefined ? targets : [nestedSetId, ...(targets ?? [])],
+      nested
+        ? [node.components.instance!.componentSetId, ...(authored ?? [])]
+        : authored,
     );
-    if (!targets?.length) return;
-    const resolution = {
-      pageId,
-      components: this.instanceResolution.components,
-    };
-    const sources: ResolvedComponentSet[] = [];
+    if (!targets) return;
     for (const target of targets) {
-      const source = this.foreignSource(
-        resolveInstanceSwapSource(target, resolution),
-      );
-      if (source) sources.push(source);
+      const source = this.foreignSource(target.source);
+      if (source) this.emitDependency(source, records);
     }
-    return sources;
   }
 
   private recordForeignConsumer(
@@ -1292,15 +1277,6 @@ export class DeltaSerializerV2 {
         const nested = this.foreignSource(definition);
         if (nested) yield nested;
         this.foreignVariantUsers.userOwners.set(sourceNode.id, key);
-        const swaps = this.foreignSwaps(
-          sourceNode,
-          definition,
-          source.address.pageId,
-          instance.componentSetId,
-        );
-        if (swaps) {
-          for (const swap of swaps) yield swap;
-        }
       } else if (
         installed &&
         this.foreignVariantUsers.userOwners.delete(sourceNode.id)
@@ -1328,6 +1304,7 @@ export class DeltaSerializerV2 {
         node: wireNode,
         parentId,
         sourcePageId: source.address.pageId,
+        sourceScene: source.scene,
       });
       const wireId = this.registry.intern(sourceNode.id);
       if (sourceNode.components.componentVariant) {
