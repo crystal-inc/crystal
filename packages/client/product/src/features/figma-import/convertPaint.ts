@@ -321,10 +321,10 @@ export function convertStrokes(
       position: positionMap[strokeAlign ?? 'CENTER'] ?? 'center',
       visible: p.visible !== false,
       blendMode: convertBlendMode(p.blendMode, push),
-      // Only attach dash fields when the node is actually dashed, so a plain
-      // stroke stays solid (absent = solid). A non-butt cap only matters when
-      // dashed, so it too rides only on dashed strokes.
-      ...(dash ? { dashPattern: dash, dashCap: cap } : {}),
+      // Absent is solid, and cut off flat. The cap is that of each dash, and of
+      // both ends of a solid line.
+      ...(dash ? { dashPattern: dash } : {}),
+      ...(dash || cap !== 'butt' ? { dashCap: cap } : {}),
     });
   }
   return strokes;

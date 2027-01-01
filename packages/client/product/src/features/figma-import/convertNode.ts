@@ -1,38 +1,48 @@
+/**
+ * Figma layers to engine nodes: one node per layer, then the passes that need
+ * every node of the import (instances, component identity and properties).
+ */
 import {
-  bytesToHex,
   encodeImageDataUrl,
   generateId,
   mapCornerValue,
   mapSideValue,
-  perCornerValue,
   uniformValue,
 } from '@repo/shared';
 import type {
   FigmaBlob,
   FigImages,
-  FigmaGUID,
   FigmaNodeChange as NodeChange,
 } from './parseFigFile';
 import type { FigmaTreeNode } from './buildTree';
 import { convertTransform } from './convertTransform';
-import {
-  convertFills,
-  convertStrokes,
-  hasImageFill,
-  convertImageFit,
-  convertImageCropTile,
-  resolveFigmaStrokeWeight,
-} from './convertPaint';
 import { convertEffects } from './convertEffects';
+import {
+  convertAppearance,
+  convertCornerRadius,
+  convertLayerFills,
+  convertLayerStrokes,
+  layerPaints,
+} from './convertLayerStyle';
+import {
+  figImageSources,
+  resolveLayerImage,
+  resolvePaintImage,
+  type ImageSources,
+} from './convertImage';
 import { convertText } from './convertText';
-import { convertBlendMode } from './convertBlendMode';
 import { normalizeFigmaAutoLayout } from './normalizeAutoLayout';
 import { convertConstraints } from './convertConstraints';
 import { convertLayoutGrids } from './convertLayoutGrids';
 import { convertVectorPath } from './convertPath';
-import { decodeVectorCommands } from './decodeVectorCommands';
 import { convertEndpoints } from './convertEndpoints';
 import { convertExportSettings } from './convertExportSettings';
+import { convertInstanceOverrides } from './convertInstanceOverrides';
+import { FigmaComponents, isInstance } from './figmaComponents';
+import { instanceChangesOf, type InstanceChanges } from './instanceChanges';
+import { KeptInstances, slotContent } from './keptInstances';
+import { mapNodeType, resolveRadial } from './layerType';
+import { writeOutInstance } from './writeOutInstance';
 import { wrapVariantInComponentSet } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 import {
   resolveInstances,
@@ -49,20 +59,9 @@ import type { PushWarning } from './importWarnings';
 import {
   createNode,
   getParentingConfig,
-  isPersistableInnerRatio,
-  isValidRadialPointCount,
   parseTransformGeometry,
   type BaseNode,
-  type CornerRadius,
-  type ImageComponent,
-  type NodeType,
-  type RadialShapeComponent,
-  type SubPath,
 } from '@repo/engine/nodes';
-import {
-  RADIAL_MAX_POINT_COUNT,
-  RADIAL_MIN_POINT_COUNT,
-} from '@repo/engine/geometry';
 
 // figma variables not yet imported
 
@@ -73,11 +72,9 @@ export interface ConvertResult {
 
 /**
  * Map every COMPONENT/SYMBOL guid in the document to its Figma tree node,
- * across ALL canvases. Lets a childless INSTANCE on one page resolve a
- * component defined on another (e.g. Figma's hidden components page) so its
- * content can be inlined: the renderer can't texture-snapshot a variant that
- * lives on a different page. The frames that hold an instance's slot content
- * are listed too, for the same reason.
+ * across ALL canvases: an INSTANCE can show a component of any page (e.g. of
+ * Figma's hidden components page). The frames that hold an instance's slot
+ * content are listed too, for the same reason.
  */
 export function buildComponentLibrary(
   canvases: readonly FigmaTreeNode[],
@@ -168,401 +165,72 @@ function scaleFlattenedSubtree(
   }
 }
 
-/** Deepest guid of an override / derived entry path (the targeted node). */
-function deepGuidKey(guids: readonly FigmaGUID[] | undefined): string {
-  const g = guids?.[guids.length - 1];
-  return g ? `${g.sessionID}:${g.localID}` : '';
+/** One import on its way: every canvas adds to the same maps, because an
+ *  instance can show a component of any page. */
+interface Conversion {
+  readonly blobs: FigmaBlob[];
+  readonly images: ImageSources;
+  readonly push: PushWarning;
+  readonly components: FigmaComponents;
+  readonly instances: KeptInstances;
+  /** Children before their parents, canvas after canvas. */
+  readonly nodes: BaseNode[];
+  readonly guidMap: Map<string, string>;
+  readonly ncMap: Map<string, NodeChange>;
+  readonly nodeOf: Map<FigmaTreeNode, BaseNode>;
+  readonly copiesIn: Map<string, Map<FigmaTreeNode, BaseNode>>;
+  readonly strokeOnly: Map<string, 'line' | 'outline'>;
+  readonly kept: [FigmaTreeNode, BaseNode][];
 }
 
-/**
- * Shape signature for matching the SAME geometry across two representations:
- * a derived entry's decoded commandsBlob and a flattened engine node's
- * `path.subPaths`.
- *
- * SCALE-INVARIANT by design: a derived entry is resolved at the INSTANCE's
- * scale (e.g. a 14×14 clock instance of a 24×24 component decodes its ring at
- * ~0.58×), while the flattened node uses the COMPONENT's own (unscaled)
- * geometry. Absolute bbox therefore differs; the vertex count, subpath count,
- * and bbox aspect ratio do not (uniform scaling preserves all three). Also
- * position-independent: nested instances' derived entries carry geometry but
- * no transform/size.
- */
-function geomSignature(subPaths: readonly SubPath[]): string {
-  let minX = Infinity,
-    minY = Infinity,
-    maxX = -Infinity,
-    maxY = -Infinity,
-    n = 0;
-  for (const sp of subPaths) {
-    for (const v of sp.vertices) {
-      if (v.x < minX) minX = v.x;
-      if (v.y < minY) minY = v.y;
-      if (v.x > maxX) maxX = v.x;
-      if (v.y > maxY) maxY = v.y;
-      n++;
-    }
-  }
-  if (n === 0) return '';
-  const w = maxX - minX;
-  const h = maxY - minY;
-  const aspect = h > 1e-3 ? Math.round((w / h) * 100) / 100 : 0;
-  return `${n}:${subPaths.length}:${aspect}`;
-}
-
-/**
- * Apply an instance's per-descendant fill overrides onto its freshly-flattened
- * subtree (e.g. an icon tinted white on a coloured button, a clock whose ring
- * is recoloured while its hands keep the base colour).
- *
- * The matching is INDIRECT by necessity: an override targets a node by a
- * `guidPath` in the INSTANCE's derived guid space (`0:3966`, `16162:…`), which
- * is NOT the component definition's own guid space (`1:119`). The bridge is
- * `derivedSymbolData`: each derived entry shares the override guid space AND
- * carries the matching node's resolved GEOMETRY (a `commandsBlob`). We decode
- * that geometry to a position-independent shape signature and match it against
- * the flattened path node with the same signature, then recolor.
- *
- * Why geometry, not transform: nested-instance derived entries carry the
- * geometry blob but NO transform/size, so a transform key can't be built for
- * them. The decoded shape is the one field present in every case.
- *
- * Operand overrides (a boolean op's input vectors) resolve to a signature no
- * flattened node has (the boolean renders as its result only) → no target,
- * correct: the operands aren't drawn.
- *
- * Beyond fill recolor, a `visible: false` override hides the matched node. Text
- * (`characters`) and component-swap overrides target nodes the geometry bridge
- * can't match to flattened content (a text node has no path signature; a swap
- * repoints a nested subtree), so, never-silent, they warn: faithful
- * per-instance text/swap resolution is the Layer B renderer rework.
- */
-function applyInstanceOverrides(
-  instanceNc: NodeChange,
-  flattenedDescendants: BaseNode[],
-  blobs: FigmaBlob[],
-  push: PushWarning,
-  instanceId: string,
-): void {
-  const overrides = instanceNc.symbolData?.symbolOverrides;
-  if (!overrides || overrides.length === 0) return;
-
-  // Attach the instance id to any loss recorded while recoloring its overrides.
-  const pushForInstance: PushWarning = (feature, reason) =>
-    push(feature, reason, instanceId);
-
-  // override guid → shape signature (via the derived entry that shares the guid space)
-  const sigByGuid = new Map<string, string>();
-  for (const e of instanceNc.derivedSymbolData ?? []) {
-    const guid = deepGuidKey(e.guidPath?.guids);
-    const geom = e.fillGeometry?.[0] ?? e.strokeGeometry?.[0];
-    if (!guid || geom?.commandsBlob == null) continue;
-    const bytes = blobs[geom.commandsBlob]?.bytes;
-    if (!bytes) continue;
-    const sig = geomSignature(decodeVectorCommands(bytes));
-    if (sig) sigByGuid.set(guid, sig);
-  }
-
-  // flattened path node → shape signature
-  const nodeBySig = new Map<string, BaseNode>();
-  for (const node of flattenedDescendants) {
-    const subPaths = node.components.path?.subPaths;
-    if (!subPaths?.length) continue;
-    const sig = geomSignature(subPaths);
-    if (sig) nodeBySig.set(sig, node);
-  }
-
-  for (const ov of overrides) {
-    const sig = sigByGuid.get(deepGuidKey(ov.guidPath?.guids));
-    const target = sig ? nodeBySig.get(sig) : undefined;
-
-    // Fill recolor: apply when the bridge matched a target. An unmatched fill
-    // override is legitimately common (a boolean-op operand isn't drawn), so it
-    // stays silent, matching the pre-existing behavior.
-    if (ov.fillPaints && target?.components.fills) {
-      target.components.fills = {
-        fills: convertFills(ov.fillPaints, pushForInstance),
-      };
-    }
-
-    // Visibility: hide the matched node.
-    if (ov.visible === false && target) {
-      target.components.appearance = {
-        ...target.components.appearance,
-        visible: false,
-      };
-    }
-
-    // Text / swap overrides can't be matched to flattened content: never-silent.
-    if (ov.textData?.characters != null) {
-      push(
-        'Component property',
-        'a per-instance text override was dropped (per-instance text needs the instance renderer)',
-        instanceId,
-      );
-    }
-    if (ov.symbolData?.symbolID) {
-      push(
-        'Component property',
-        'a per-instance component-swap override was dropped (per-instance swap needs the instance renderer)',
-        instanceId,
-      );
-    }
-  }
-}
-
-/** Component/symbol guids defined within a single canvas (its own page). */
-function collectComponentGuids(
-  children: readonly FigmaTreeNode[],
-): Set<string> {
-  const set = new Set<string>();
-  const walk = (t: FigmaTreeNode): void => {
-    if (t.type === 'COMPONENT' || t.type === 'SYMBOL') {
-      const key = guidKey(t.node.guid);
-      if (key) set.add(key);
-    }
-    for (const c of t.children) walk(c);
-  };
-  for (const c of children) walk(c);
-  return set;
-}
-
-const FRAME_TYPES = new Set([
-  'FRAME',
-  'COMPONENT',
-  'INSTANCE',
-  'SYMBOL',
-  'COMPONENT_SET',
-  'SECTION_OVERLAY',
-]);
-
-const SKIP_TYPES = new Set(['CONNECTOR', 'NONE']);
-
-/**
- * How a Figma STAR / REGULAR_POLYGON imports. Figma stores BOTH the parametric
- * params (`count`, `starInnerScale`) AND a pre-flattened `fillGeometry` outline.
- * We preserve the PARAMETRIC identity (an editable `radialShape`, whose contour
- * the engine derives via the ONE radial kernel, never a stored path) when the
- * point count is within the engine's editable range; otherwise we fall back to
- * the flattened path: surfacing the loss (never silent) only when the params
- * were actually present but unrepresentable. Returns `null` for non-radial types.
- */
-type RadialDecision =
-  | {
-      kind: 'parametric';
-      nodeType: 'polygon' | 'star';
-      params: RadialShapeComponent;
-    }
-  | { kind: 'static-path'; feature: string | null; reason: string | null };
-
-function resolveRadial(
-  figmaType: string,
-  nc: NodeChange,
-): RadialDecision | null {
-  if (figmaType !== 'STAR' && figmaType !== 'REGULAR_POLYGON') return null;
-  const isStar = figmaType === 'STAR';
-  const feature = isStar ? 'Star' : 'Polygon';
-  const count = nc.count;
-
-  // No parametric count ⇒ Figma omitted the params for this shape; the flattened
-  // fillGeometry path is the faithful representation, so there is no loss to report.
-  if (count === undefined)
-    return { kind: 'static-path', feature: null, reason: null };
-
-  if (!isValidRadialPointCount(count)) {
-    return {
-      kind: 'static-path',
-      feature,
-      reason: `${feature} has ${count} points, outside the editable range ${RADIAL_MIN_POINT_COUNT}–${RADIAL_MAX_POINT_COUNT}; imported as a static path`,
-    };
-  }
-
-  if (isStar) {
-    const innerRatio = nc.starInnerScale;
-    if (innerRatio === undefined || !isPersistableInnerRatio(innerRatio)) {
-      return {
-        kind: 'static-path',
-        feature,
-        reason:
-          'Star inner ratio was missing or out of range; imported as a static path',
-      };
-    }
-    return {
-      kind: 'parametric',
-      nodeType: 'star',
-      params: { pointCount: count, innerRatio },
-    };
-  }
-
-  return {
-    kind: 'parametric',
-    nodeType: 'polygon',
-    params: { pointCount: count },
-  };
-}
-
-function mapNodeType(
-  figmaType: string,
-  nc: NodeChange,
-  hasChildren: boolean,
-): NodeType | null {
-  // CONNECTOR / NONE: engine has no equivalent
-  if (SKIP_TYPES.has(figmaType)) return null;
-
-  // INSTANCE: instance metadata filled in by Pass 2 (resolveInstances).
-  // COMPONENT / COMPONENT_SET / SYMBOL: flags applied below in processNode.
-  if (figmaType === 'SECTION') return 'section';
-  // GROUP is a pure grouping container: a transform + children with no box of
-  // its own. It maps to the engine's box-less 'group' node (NOT a frame), so
-  // it carries neither fill/stroke nor clip/auto-layout (see processNode).
-  if (figmaType === 'GROUP') return 'group';
-  if (FRAME_TYPES.has(figmaType)) return 'frame';
-
-  // BOOLEAN_OPERATION: Figma pre-flattens the boolean result into the node's
-  // own fill/stroke geometry, so it imports as a `path`. This MUST run before
-  // the `hasChildren` promotion below: a boolean op carries its operand
-  // shapes as children, but rendering those instead of the flattened result
-  // would show every operand (wrong for subtract / intersect / exclude).
-  if (figmaType === 'BOOLEAN_OPERATION') return 'path';
-
-  // Any non-frame node carrying children is promoted to a frame; otherwise
-  // the children would be silently dropped (we have no rect-with-children
-  // or image-with-children model). Must run before the image-fill check so
-  // an image-filled rectangle with a text child keeps its text.
-  if (hasChildren) return 'frame';
-
-  if (figmaType === 'TEXT') return 'text';
-
-  if (hasImageFill(nc.fillPaints) || hasImageFill(nc.backgroundPaints))
-    return 'image';
-
-  if (figmaType === 'SLICE') return 'slice';
-
-  if (figmaType === 'RECTANGLE' || figmaType === 'ROUNDED_RECTANGLE')
-    return 'rect';
-  // A plain ellipse renders via the ellipse primitive; an arc/donut ellipse
-  // (progress ring, pie) has its real shape only in `fillGeometry`, so route
-  // it to a path. The primitive can't express the inner radius / partial sweep.
-  if (figmaType === 'ELLIPSE') return isArcEllipse(nc) ? 'path' : 'ellipse';
-  // Arrowheads render only on `arrow` nodes.
-  // convertEndpoints is the single source of truth: non-null = there is
-  // something visible to render.
-  if (figmaType === 'LINE') return convertEndpoints(nc) ? 'arrow' : 'line';
-
-  if (figmaType === 'VECTOR') return 'path';
-
-  // STAR / REGULAR_POLYGON: parametric radial shapes. Preserve the parametric
-  // identity (an editable `polygon` / `star` node) when the point count is
-  // editable; else route to `path`: Figma's pre-flattened `fillGeometry`, the
-  // same command-blob decode a VECTOR / BOOLEAN_OPERATION / arc-ellipse uses.
-  // processNode attaches the `radialShape` params / warns on the static fallback.
-  const radial = resolveRadial(figmaType, nc);
-  if (radial) return radial.kind === 'parametric' ? radial.nodeType : 'path';
-
-  return null;
-}
-
-/**
- * An ellipse is an arc/donut (not a plain disc) when its `arcData` carries a
- * non-zero inner radius or a sweep narrower than a full turn. Such shapes only
- * exist faithfully in `fillGeometry`, so they import as paths. A small epsilon
- * absorbs float noise on the full-circle angles Figma stores by default.
- */
-function isArcEllipse(nc: NodeChange): boolean {
-  const arc = nc.arcData;
-  if (!arc) return false;
-  const FULL_TURN = Math.PI * 2;
-  const sweep = arc.endingAngle - arc.startingAngle;
-  return arc.innerRadius > 1e-4 || Math.abs(sweep - FULL_TURN) > 1e-3;
-}
-
-function resolveCornerRadius(nc: NodeChange): CornerRadius {
-  if (nc.rectangleCornerRadiiIndependent) {
-    return perCornerValue({
-      topLeft: nc.rectangleTopLeftCornerRadius ?? 0,
-      topRight: nc.rectangleTopRightCornerRadius ?? 0,
-      bottomRight: nc.rectangleBottomRightCornerRadius ?? 0,
-      bottomLeft: nc.rectangleBottomLeftCornerRadius ?? 0,
-    });
-  }
-  return uniformValue(nc.cornerRadius ?? 0);
-}
-
-type ImageSources = (key: string | number) => string | undefined;
-
-/** Resolve each ZIP hash or legacy blob index once across all imported pages.
- * Only the registered keys survive a lookup, never a second set of image bytes. */
-export function figImageSources(
-  zip: FigImages,
-  blobs: FigmaBlob[],
-  register: (bytes: Uint8Array) => string,
-): ImageSources {
-  const sources = new Map<string | number, string>();
-  return (key) => {
-    const known = sources.get(key);
-    if (known !== undefined) return known;
-    const bytes = typeof key === 'string' ? zip.get(key) : blobs[key]?.bytes;
-    if (!bytes) return undefined;
-    const src = register(bytes);
-    sources.set(key, src);
-    return src;
-  };
-}
-
-function resolveImageSrc(
-  nc: NodeChange,
-  images: ImageSources,
-  push?: PushWarning,
-): ImageComponent | null {
-  const imgPaint =
-    hasImageFill(nc.fillPaints) ?? hasImageFill(nc.backgroundPaints);
-  if (!imgPaint) return null;
-  const fit = convertImageFit(imgPaint.imageScaleMode);
-  const extras = convertImageCropTile(imgPaint, fit, push);
-
-  // Prefer modern ZIP images, falling back to legacy kiwi blobs.
-  const hash = imgPaint.image?.hash;
-  const blobIndex = imgPaint.image?.dataBlob;
-  const src =
-    (hash && images(bytesToHex(hash))) ??
-    (blobIndex != null && blobIndex >= 0 ? images(blobIndex) : undefined);
-  if (src !== undefined) return { src, fit, ...extras };
-
-  // The paint references an image, but its bytes are absent from the payload
-  // (no matching hash in the zip images, no valid blob). The layer still imports
-  // as an image node, but with an empty box: surface why instead of leaving a
-  // silent blank.
-  push?.(
-    'Image',
-    'The image data was missing from the imported file, so this layer imported empty',
-  );
-  return null;
+/** Where a layer is imported. */
+interface Placement {
+  readonly parentId: string | null;
+  readonly parentFigmaType: string | null;
+  readonly worldOffset: { readonly x: number; readonly y: number };
+  /** The components and slot contents written out around the layer. */
+  readonly writtenOut: ReadonlySet<string>;
+  /** The slots filled by the instance whose component this layer is in. */
+  readonly slotFills: ReadonlyMap<string | null, SlotFill>;
+  /** The layers the written-out instance around this one shows. */
+  readonly copies?: Map<FigmaTreeNode, BaseNode>;
 }
 
 /** What an instance puts in one slot of its component. */
 interface SlotFill {
   /** Undefined when the file lacks the content, or the content holds itself. */
-  content: FigmaTreeNode | undefined;
-  flattenChain: Set<string>;
-  /** The layers the content became, once it is imported. */
-  imported?: BaseNode[];
+  readonly content: FigmaTreeNode | undefined;
+  readonly writtenOut: ReadonlySet<string>;
+  filled: boolean;
 }
 
 const NO_SLOT_FILLS: ReadonlyMap<string | null, SlotFill> = new Map();
 
+const CANVAS: Placement = {
+  parentId: null,
+  parentFigmaType: null,
+  worldOffset: { x: 0, y: 0 },
+  writtenOut: new Set(),
+  slotFills: NO_SLOT_FILLS,
+};
+
 /** The slots an instance fills, by the guid of the slot property. */
 function slotFillsOf(
   nc: NodeChange,
-  componentLibrary: Map<string, FigmaTreeNode>,
-  flattenChain: Set<string>,
+  components: FigmaComponents,
+  writtenOut: ReadonlySet<string>,
 ): ReadonlyMap<string | null, SlotFill> {
   const fills = new Map<string | null, SlotFill>();
-  for (const { defID, varValue } of nc.componentPropAssignments ?? []) {
-    const defKey = guidKey(defID);
-    if (!defKey || varValue?.dataType !== 'SLOT_CONTENT_ID') continue;
-    const key = guidKey(varValue.value?.slotContentIdValue?.guid) ?? '';
+  for (const assignment of nc.componentPropAssignments ?? []) {
+    const defKey = guidKey(assignment.defID);
+    if (!defKey || assignment.varValue?.dataType !== 'SLOT_CONTENT_ID')
+      continue;
+    const content = slotContent(assignment);
+    const key = guidKey(content) ?? '';
     fills.set(defKey, {
-      content: flattenChain.has(key) ? undefined : componentLibrary.get(key),
-      flattenChain: new Set(flattenChain).add(key),
+      content: writtenOut.has(key) ? undefined : components.get(content),
+      writtenOut: new Set(writtenOut).add(key),
+      filled: false,
     });
   }
   return fills;
@@ -577,24 +245,14 @@ function slotDefKey(nc: NodeChange): string | null {
 }
 
 function processNode(
+  conversion: Conversion,
   treeNode: FigmaTreeNode,
-  parentId: string | null,
-  parentWorldOffset: { x: number; y: number },
-  parentFigmaType: string | null,
-  blobs: FigmaBlob[],
-  images: ImageSources,
-  allNodes: BaseNode[],
-  guidMap: Map<string, string>,
-  ncMap: Map<string, NodeChange>,
-  componentLibrary: Map<string, FigmaTreeNode>,
-  currentCanvasGuids: Set<string>,
-  flattenChain: Set<string>,
-  push: PushWarning,
-  /** The slots filled by the instance whose component this layer is in. */
-  slotFills = NO_SLOT_FILLS,
-): string | null {
+  placement: Placement,
+): BaseNode | null {
+  const { blobs, images, push, components, nodes } = conversion;
+  const { parentId, parentFigmaType, worldOffset } = placement;
   const nc = treeNode.node;
-  const nodeType = mapNodeType(treeNode.type, nc, treeNode.children.length > 0);
+  const nodeType = mapNodeType(treeNode);
   if (!nodeType) {
     // CONNECTOR / NONE, or any type with no engine equivalent: the whole layer
     // (and its subtree) is skipped. Surface it instead of dropping silently.
@@ -658,8 +316,8 @@ function processNode(
     node.parentId = null;
     node.components.transform = {
       ...node.components.transform,
-      x: transform.x + parentWorldOffset.x,
-      y: transform.y + parentWorldOffset.y,
+      x: transform.x + worldOffset.x,
+      y: transform.y + worldOffset.y,
     };
   }
 
@@ -680,21 +338,13 @@ function processNode(
     node.parentId = parentId;
   }
 
-  ncMap.set(node.id, nc);
+  conversion.ncMap.set(node.id, nc);
+  conversion.nodeOf.set(treeNode, node);
+  if (treeNode.copyOf) placement.copies?.set(treeNode.copyOf, node);
   const ownKey = guidKey(nc.guid);
-  if (ownKey) guidMap.set(ownKey, node.id);
+  if (ownKey) conversion.guidMap.set(ownKey, node.id);
 
-  // Appearance. Deliberately import every node UNLOCKED: Figma files lock
-  // decorative/background layers (e.g. gradient washes), which then can't be
-  // selected on canvas or via the layers panel, blocking inspection/debugging.
-  // We'd rather surface everything as editable on import than faithfully carry
-  // a lock the user can't easily clear. (Figma's `nc.locked` is ignored.)
-  node.components.appearance = {
-    opacity: nc.opacity ?? 1,
-    visible: nc.visible !== false,
-    locked: false,
-    blendMode: convertBlendMode(nc.blendMode, pushForNode),
-  };
+  node.components.appearance = convertAppearance(nc, pushForNode);
 
   // Fills: frames use backgroundPaints, other shapes use fillPaints. A box-less
   // container (group) never carries a fill: Figma groups can't hold box paint,
@@ -708,39 +358,11 @@ function processNode(
       );
     }
   } else if (nodeType !== 'image' && nodeType !== 'line') {
-    const paintSource =
-      (nodeType === 'frame' || nodeType === 'section') &&
-      nc.backgroundPaints?.length
-        ? nc.backgroundPaints
-        : nc.fillPaints;
-    if (
-      (nodeType === 'frame' || nodeType === 'section') &&
-      hasImageFill(paintSource)
-    ) {
-      // Figma frames may use image fills as backgrounds. The engine's frame
-      // paint carrier cannot render one without replacing the container (and
-      // therefore losing its children), so retain the frame and surface the
-      // dropped background through the common warning channel.
-      pushForNode(
-        'Image background',
-        'A frame image background could not be represented and was dropped',
-      );
-    }
+    const paints = layerPaints(nc, nodeType);
     const fills =
-      nodeType === 'text' && paintSource === undefined
+      nodeType === 'text' && paints === undefined
         ? (node.components.fills?.fills ?? [])
-        : convertFills(
-            paintSource,
-            pushForNode,
-            nodeType === 'text'
-              ? (paint) =>
-                  resolveImageSrc(
-                    { ...nc, fillPaints: [paint] },
-                    images,
-                    pushForNode,
-                  )?.src ?? null
-              : undefined,
-          );
+        : convertLayerFills(paints, images, pushForNode);
     if (fills.length > 0 || node.components.fills) {
       node.components.fills = { fills };
     }
@@ -757,14 +379,7 @@ function processNode(
       );
     }
   } else {
-    const strokes = convertStrokes(
-      nc.strokePaints,
-      resolveFigmaStrokeWeight(nc),
-      nc.strokeAlign,
-      pushForNode,
-      nc.dashPattern,
-      nc.strokeCap,
-    );
+    const strokes = convertLayerStrokes(nc, pushForNode);
     if (node.components.strokes || strokes.length > 0) {
       node.components.strokes = { strokes };
     }
@@ -779,7 +394,7 @@ function processNode(
     node.components.cornerRadius = {
       cornerRadius: ellipseImage
         ? uniformValue(Math.min(transform.width, transform.height) / 2)
-        : resolveCornerRadius(nc),
+        : convertCornerRadius(nc),
     };
   }
 
@@ -801,18 +416,14 @@ function processNode(
 
   // Text
   if (nodeType === 'text') {
-    node.components.text = convertText(
-      nc,
-      pushForNode,
-      (paint) =>
-        resolveImageSrc({ ...nc, fillPaints: [paint] }, images, pushForNode)
-          ?.src ?? null,
+    node.components.text = convertText(nc, pushForNode, (paint) =>
+      resolvePaintImage(paint, images, pushForNode),
     );
   }
 
   // Image
   if (nodeType === 'image') {
-    const resolved = resolveImageSrc(nc, images, pushForNode);
+    const resolved = resolveLayerImage(nc, images, pushForNode);
     if (resolved) {
       node.components.image = resolved;
     }
@@ -830,13 +441,19 @@ function processNode(
         `The ${treeNode.type.toLowerCase()} shape had no decodable path geometry and imported empty`,
       );
     }
-    if (geometrySource === 'stroke') {
+    if (geometrySource === 'line') {
+      // Figma fills nothing of it, whatever its fills say.
+      node.components.fills = { fills: [] };
+      conversion.strokeOnly.set(node.id, 'line');
+    }
+    if (geometrySource === 'outline') {
       // strokeGeometry is an already-outlined region: paint it with the stroke
       // color as a fill, and drop the stroke so the outline isn't re-stroked.
       node.components.fills = {
-        fills: convertFills(nc.strokePaints, pushForNode),
+        fills: convertLayerFills(nc.strokePaints, images, pushForNode),
       };
       if (node.components.strokes) node.components.strokes = { strokes: [] };
+      conversion.strokeOnly.set(node.id, 'outline');
     }
   }
 
@@ -864,95 +481,68 @@ function processNode(
   if (figmaType === 'COMPONENT' || figmaType === 'SYMBOL') {
     node.components.componentVariant = { coordinates: {} };
   }
-  // Instance flatten → EDITABLE content. Imported component instances are
-  // inlined as their real vector children instead of being kept as instances
-  // (which render as a blurry texture-snapshot you can't select/edit: users
-  // expect imported icons to behave like any other SVG/vector). A childless
-  // instance inlines its component's content (from any canvas); an instance
-  // that already carries its resolved children renders them directly. The
-  // `instance` marker is kept ONLY as a fallback when a childless instance's
-  // component isn't in the file (so a missing icon still shows something).
-  // `flattenChain` breaks component-references-itself cycles.
+  // An instance stays one where the engine can show it (see `KeptInstances`).
+  // Otherwise its content becomes layers of its own; `writtenOut` ends a
+  // component that holds itself. An instance whose component is not in the file
+  // keeps an empty reference, so the missing content still shows as something.
   let childrenTree: readonly FigmaTreeNode[] = treeNode.children;
-  let childFlattenChain = flattenChain;
-  let flattenedInstance = false;
-  let componentSize: { x: number; y: number } | undefined;
-  if (figmaType === 'INSTANCE' && treeNode.children.length === 0) {
-    const compKey = guidKey(instanceComponentGuid(nc));
-    if (compKey && !flattenChain.has(compKey)) {
-      const compTree = componentLibrary.get(compKey);
-      if (compTree) {
-        childrenTree = compTree.children;
-        childFlattenChain = new Set(flattenChain).add(compKey);
-        flattenedInstance = true;
-        componentSize = compTree.node.size;
-      }
+  let inside: Pick<Placement, 'writtenOut' | 'slotFills' | 'copies'> =
+    placement;
+  const ownSlotFills = slotFillsOf(nc, components, placement.writtenOut);
+  let componentSize: NodeChange['size'];
+  const isWrittenOut =
+    isInstance(treeNode) && !conversion.instances.isKept(treeNode);
+  if (isInstance(treeNode)) {
+    const component = components.get(instanceComponentGuid(nc));
+    const key = guidKey(instanceComponentGuid(nc)) ?? '';
+    if (isWrittenOut && component && !placement.writtenOut.has(key)) {
+      childrenTree = writeOutInstance(components, treeNode);
+      componentSize = component.node.size;
+      const copies = new Map<FigmaTreeNode, BaseNode>();
+      conversion.copiesIn.set(node.id, copies);
+      inside = {
+        writtenOut: new Set(placement.writtenOut).add(key),
+        slotFills: ownSlotFills,
+        copies,
+      };
+    } else {
+      // `resolveInstances` fills in the ids.
+      node.components.instance = { componentSetId: '', variantId: '' };
+      if (!isWrittenOut) conversion.kept.push([treeNode, node]);
     }
   }
-
-  // Fallback only: a childless instance whose component we couldn't inline.
-  if (
-    figmaType === 'INSTANCE' &&
-    !flattenedInstance &&
-    treeNode.children.length === 0
-  ) {
-    // Pass 2 (resolveInstances) fills these with real ids.
-    node.components.instance = { componentSetId: '', variantId: '' };
-  }
-
-  const ownSlotFills = slotFillsOf(nc, componentLibrary, flattenChain);
 
   // Frame-like: recurse children. Each child's parentId is set inside
   // processNode; the scene graph resolves the child list from parent links,
   // so we only need to record clipContent + layout on the parent.
   if (node.components.children) {
-    const childWorldOffset = {
-      x: parentWorldOffset.x + transform.x,
-      y: parentWorldOffset.y + transform.y,
+    const childOffset = {
+      x: worldOffset.x + transform.x,
+      y: worldOffset.y + transform.y,
     };
-    const flattenStart = allNodes.length;
-    const childSlotFills = flattenedInstance ? ownSlotFills : slotFills;
+    const firstInside = nodes.length;
+    const directChildren: BaseNode[] = [];
     for (const child of childrenTree) {
-      const fill = childSlotFills.get(slotDefKey(child.node));
-      const childStart = allNodes.length;
-      processNode(
-        fill?.content ?? child,
-        node.id,
-        childWorldOffset,
-        treeNode.type,
-        blobs,
-        images,
-        allNodes,
-        guidMap,
-        ncMap,
-        componentLibrary,
-        currentCanvasGuids,
-        fill?.content ? fill.flattenChain : childFlattenChain,
-        push,
-        fill?.content ? NO_SLOT_FILLS : childSlotFills,
-      );
-      if (fill?.content) fill.imported = allNodes.slice(childStart);
+      const fill = inside.slotFills.get(slotDefKey(child.node));
+      const imported = processNode(conversion, fill?.content ?? child, {
+        ...(fill?.content
+          ? { writtenOut: fill.writtenOut, slotFills: NO_SLOT_FILLS }
+          : inside),
+        parentId: node.id,
+        parentFigmaType: figmaType,
+        worldOffset: childOffset,
+      });
+      if (imported?.parentId === node.id) directChildren.push(imported);
+      if (fill?.content) fill.filled = true;
     }
-    if (flattenedInstance) {
-      const flattened = allNodes.slice(flattenStart);
-      // The component's content is authored in the component's own size; if this
-      // instance resized it, the inlined content must scale to match or it
-      // overflows (the engine doesn't scale a frame's children). Uniform per-axis
-      // ratio applied to every descendant's local transform + path geometry.
-      // An instance with its own slot content has the size that content gives it.
-      const slotLayers = new Set(
-        [...ownSlotFills.values()].flatMap((fill) => fill.imported ?? []),
-      );
-      if (slotLayers.size === 0)
-        scaleFlattenedSubtree(flattened, nc.size, componentSize);
-      applyInstanceOverrides(
-        nc,
-        flattened.filter((layer) => !slotLayers.has(layer)),
-        blobs,
-        push,
-        node.id,
-      );
-    }
+    // Without the layout Figma resolved for a resized instance, its content is
+    // stretched with it. A filled slot gives the instance its own size.
+    if (
+      componentSize &&
+      ![...ownSlotFills.values()].some(({ filled }) => filled) &&
+      !statesBoxes(instanceChangesOf(treeNode))
+    )
+      scaleFlattenedSubtree(nodes.slice(firstInside), nc.size, componentSize);
 
     if (isBoxlessContainer) {
       // A group keeps its default box-less children bag (clipContent: false, no
@@ -965,15 +555,12 @@ function processNode(
         );
       }
     } else {
-      const directChildren = allNodes
-        .slice(flattenStart)
-        .filter((child) => child.parentId === node.id);
       const normalizedLayout = normalizeFigmaAutoLayout(
         {
           kind: 'figma-source',
           nodeChange: nc,
           children: directChildren,
-          sourceByNodeId: ncMap,
+          sourceByNodeId: conversion.ncMap,
         },
         pushForNode,
       );
@@ -999,8 +586,8 @@ function processNode(
     }
   }
 
-  for (const { imported } of ownSlotFills.values()) {
-    if (!imported)
+  for (const { filled } of ownSlotFills.values()) {
+    if (!filled)
       pushForNode(
         'Component property',
         `A slot override in "${node.name}" was dropped`,
@@ -1020,85 +607,100 @@ function processNode(
     (figmaType === 'COMPONENT' || figmaType === 'SYMBOL') &&
     parentFigmaType !== 'COMPONENT_SET';
 
-  if (isStandaloneComponent) {
-    const synthetic = wrapVariantInComponentSet(node);
-    allNodes.push(node);
-    allNodes.push(synthetic);
-    return synthetic.id;
-  }
+  nodes.push(node);
+  if (!isStandaloneComponent) return node;
+  const synthetic = wrapVariantInComponentSet(node);
+  synthetic.name = node.name;
+  nodes.push(synthetic);
+  return synthetic;
+}
 
-  allNodes.push(node);
-  return node.id;
+/** Whether Figma resolved the box of any layer an instance shows. */
+function statesBoxes(changes: InstanceChanges | undefined): boolean {
+  for (const layer of changes?.layers?.values() ?? [])
+    if (layer.fields?.size || layer.fields?.transform || statesBoxes(layer))
+      return true;
+  return false;
+}
+
+/** Convert the top-level layers of several canvases as one import. */
+export function convertCanvases(
+  canvases: readonly (readonly FigmaTreeNode[])[],
+  blobs: FigmaBlob[],
+  componentLibrary: ReadonlyMap<string, FigmaTreeNode>,
+  images: ImageSources,
+  push: PushWarning,
+): ConvertResult[] {
+  const components = new FigmaComponents(componentLibrary, canvases);
+  const conversion: Conversion = {
+    blobs,
+    images,
+    push,
+    components,
+    instances: new KeptInstances(components, canvases),
+    nodes: [],
+    guidMap: new Map(),
+    ncMap: new Map(),
+    nodeOf: new Map(),
+    copiesIn: new Map(),
+    strokeOnly: new Map(),
+    kept: [],
+  };
+  const { nodes, guidMap, ncMap } = conversion;
+
+  const results = canvases.map((children): ConvertResult => {
+    const start = nodes.length;
+    const roots = new Set<string>();
+    for (const child of children) {
+      const root = processNode(conversion, child, CANVAS);
+      if (root) roots.add(root.id);
+    }
+    const own = nodes.slice(start);
+    // Slices and sections nested in Figma were promoted to the page.
+    for (const { id, parentId } of own) if (parentId === null) roots.add(id);
+    return { nodes: own, rootIds: [...roots] };
+  });
+
+  resolveInstances(nodes, guidMap, ncMap);
+  establishImportedComponentIdentity(nodes);
+  // Definitions come after identity, so the sets are complete; assignments
+  // resolve swaps against the full guid map.
+  applyComponentPropertyRefs(nodes, ncMap, push, conversion.instances);
+  applyComponentPropertyDefs(nodes, ncMap, guidMap, push, conversion.instances);
+  applyComponentPropertyAssignments(
+    nodes,
+    ncMap,
+    guidMap,
+    push,
+    conversion.instances,
+  );
+  convertInstanceOverrides(
+    conversion,
+    components,
+    conversion.instances,
+    images,
+    push,
+  );
+  return results;
 }
 
 export function convertFigmaTree(
   canvasChildren: FigmaTreeNode[],
   blobs: FigmaBlob[],
   zipImages: FigImages,
-  componentLibrary: Map<string, FigmaTreeNode> = new Map(),
+  componentLibrary: ReadonlyMap<string, FigmaTreeNode> = buildComponentLibrary([
+    { node: {}, type: 'CANVAS', children: canvasChildren },
+  ]),
   /** Lossy-import collector. Defaults to a no-op so unit tests that don't care
    *  about warnings can call with the original argument list. */
   push: PushWarning = () => {},
   images: ImageSources = figImageSources(zipImages, blobs, encodeImageDataUrl),
 ): ConvertResult {
-  const nodes: BaseNode[] = [];
-  const rootIds: string[] = [];
-  const guidMap = new Map<string, string>();
-  const ncMap = new Map<string, NodeChange>();
-  const currentCanvasGuids = collectComponentGuids(canvasChildren);
-
-  // Pass 1: build engine nodes, register Figma guids against engine ids,
-  // synthetically wrap standalone COMPONENT/SYMBOL in a ComponentSet.
-  for (const child of canvasChildren) {
-    const id = processNode(
-      child,
-      null,
-      { x: 0, y: 0 },
-      null,
-      blobs,
-      images,
-      nodes,
-      guidMap,
-      ncMap,
-      componentLibrary,
-      currentCanvasGuids,
-      new Set(),
-      push,
-    );
-    if (id) {
-      rootIds.push(id);
-    }
-  }
-
-  // Pass 1 cleanup: slices and promoted sections that were nested in Figma
-  // got flattened to root inside processNode (parentId = null + absolute
-  // transform). Their ids weren't surfaced via processNode's return (the
-  // recursive call discards it), so collect them here.
-  // importFigFile.ts traverses starting from rootIds.
-  for (const node of nodes) {
-    if (
-      (node.type === 'slice' || node.type === 'section') &&
-      node.parentId === null &&
-      !rootIds.includes(node.id)
-    ) {
-      rootIds.push(node.id);
-    }
-  }
-
-  // Pass 2: resolve INSTANCE.componentSetId/variantId by walking
-  // from the variant up to its enclosing ComponentSet.
-  resolveInstances(nodes, guidMap, ncMap);
-
-  // Pass 3: fill defaultVariantId on real ComponentSets (synthetic Sets
-  // already had it set during Pass 1's wrap step).
-  establishImportedComponentIdentity(nodes);
-
-  // Pass 4-6: component properties (CP-F). Refs first (independent); defs after
-  // Pass 3 so variant axes see the default variant; assignments resolve swap
-  // guids against the completed guid map.
-  applyComponentPropertyRefs(nodes, ncMap, push);
-  applyComponentPropertyDefs(nodes, ncMap, guidMap, push);
-  applyComponentPropertyAssignments(nodes, ncMap, guidMap, push);
-
-  return { nodes, rootIds };
+  return convertCanvases(
+    [canvasChildren],
+    blobs,
+    componentLibrary,
+    images,
+    push,
+  )[0]!;
 }

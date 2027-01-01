@@ -181,6 +181,17 @@ export interface FigmaVectorData {
     tangentEnd?: { x: number; y: number };
   }>;
   regions?: Array<{ loops: number[][]; windingRule?: string }>;
+  /** The network as Figma saves it, an index into the parsed blobs. */
+  vectorNetworkBlob?: number;
+  /** The size the network's coordinates are in; the layer's `size` scales it. */
+  normalizedSize?: { x: number; y: number };
+  /** What single points and segments have for themselves. */
+  styleOverrideTable?: Array<
+    Partial<FigmaNodeChange> & {
+      styleID?: number;
+      styleIdForStrokeFill?: FigmaGUID;
+    }
+  >;
 }
 
 export interface FigmaNumberValue {
@@ -231,15 +242,18 @@ export interface FigmaLayoutGrid {
 // schema: NOT the plugin-API `componentPropertyDefinitions`). A def's identity
 // is a GUID; its display name may carry Figma's `#X:Y` collision suffix.
 
-/** BOOL / TEXT / COLOR / INSTANCE_SWAP. There is NO `VARIANT` type here (variant
- *  axes are represented separately by explicit set axes and variant coordinates).
- *  `COLOR` has no crystal equivalent. */
+/** `VARIANT` repeats an axis the variants' names already spell out; `COLOR` has
+ *  no crystal equivalent; a `SLOT`'s content is imported with its instance. */
 export type FigmaComponentPropType =
-  'BOOL' | 'TEXT' | 'COLOR' | 'INSTANCE_SWAP';
+  'BOOL' | 'TEXT' | 'COLOR' | 'INSTANCE_SWAP' | 'VARIANT' | 'SLOT';
 
 /** Which node field a child binds to its property. */
 export type FigmaComponentPropNodeField =
-  'VISIBLE' | 'TEXT_DATA' | 'OVERRIDDEN_SYMBOL_ID' | 'INHERIT_FILL_STYLE_ID';
+  | 'VISIBLE'
+  | 'TEXT_DATA'
+  | 'OVERRIDDEN_SYMBOL_ID'
+  | 'INHERIT_FILL_STYLE_ID'
+  | 'SLOT_CONTENT_ID';
 
 /** A property value: exactly one of the three fields is populated per the kiwi
  *  union (bool → BOOL, text → TEXT, guid → INSTANCE_SWAP / COLOR-style). */
@@ -249,11 +263,23 @@ export interface FigmaComponentPropValue {
   guidValue?: FigmaGUID;
 }
 
+/** The same value as current files spell it, and the only spelling slots have. */
+export interface FigmaVariableValue {
+  dataType?: string;
+  value?: {
+    boolValue?: boolean;
+    textDataValue?: FigmaTextData;
+    symbolIdValue?: { guid?: FigmaGUID };
+    slotContentIdValue?: { guid?: FigmaGUID };
+  };
+}
+
 /** A typed property definition, on a component set (or standalone component). */
 export interface FigmaComponentPropDef {
   id?: FigmaGUID;
   name?: string;
   initialValue?: FigmaComponentPropValue;
+  varValue?: FigmaVariableValue;
   type?: FigmaComponentPropType;
   isDeleted?: boolean;
   preferredValues?: { stringValues?: string[] };
@@ -270,15 +296,19 @@ export interface FigmaComponentPropRef {
 export interface FigmaComponentPropAssignment {
   defID?: FigmaGUID;
   value?: FigmaComponentPropValue;
-  /** Set instead of `value` when the property is a slot the instance fills. */
-  varValue?: {
-    dataType?: string;
-    value?: { slotContentIdValue?: { guid?: FigmaGUID } };
-  };
+  /** Beside `value`, or instead of it: an inherited value, or a filled slot. */
+  varValue?: FigmaVariableValue;
+}
+
+/** One step per instance entered, then the layer. */
+export interface FigmaInstanceOverride extends Partial<FigmaNodeChange> {
+  guidPath?: { guids?: FigmaGUID[] };
 }
 
 export interface FigmaNodeChange {
   guid?: FigmaGUID;
+  /** What an instance's override paths call this layer, instead of its guid. */
+  overrideKey?: FigmaGUID;
   componentID?: FigmaGUID;
   /** External asset key used by instance-swap preferred values. */
   componentKey?: string;
@@ -329,6 +359,8 @@ export interface FigmaNodeChange {
   dashPattern?: number[];
   /** Node-level stroke cap: 'NONE' | 'ROUND' | 'SQUARE' | arrow caps. */
   strokeCap?: string;
+  strokeJoin?: string;
+  miterLimit?: number;
   effects?: FigmaEffect[];
   cornerRadius?: number;
   rectangleTopLeftCornerRadius?: number;
@@ -430,31 +462,15 @@ export interface FigmaNodeChange {
   // (Sketch-era "symbol" naming), NOT a top-level `componentID`.
   symbolData?: {
     symbolID?: FigmaGUID;
-    // Per-descendant overrides applied on this instance. Each entry is a (sparse)
-    // NodeChange keyed by `guidPath.guids` (the path of source guids to the
-    // overridden node; we match the deepest). We type only the fields we read:
-    // fill recolor (`fillPaints`), child visibility (`visible`), text content
-    // (`textData.characters`), and a nested-instance swap (`symbolData.symbolID`).
-    symbolOverrides?: Array<{
-      guidPath?: { guids?: FigmaGUID[] };
-      fillPaints?: FigmaPaint[];
-      visible?: boolean;
-      textData?: FigmaTextData;
-      symbolData?: { symbolID?: FigmaGUID };
-    }>;
+    // What this instance changes in its component: each entry is a sparse
+    // NodeChange for the layer its path names (see `instanceChanges.ts`).
+    symbolOverrides?: FigmaInstanceOverride[];
   };
-  // Figma's RESOLVED per-descendant instance content (flattened through nesting):
-  // each entry shares the override `guidPath` space AND carries the same LOCAL
-  // `transform` + `size` as the matching component-definition node. That makes it
-  // the bridge that maps an override (derived guid space) to the flattened engine
-  // node (matched by local transform + size); see `applyInstanceOverrides`.
-  derivedSymbolData?: Array<{
-    guidPath?: { guids?: FigmaGUID[] };
-    size?: FigmaVector;
-    transform?: FigmaMatrix;
-    fillGeometry?: Array<{ commandsBlob?: number; windingRule?: string }>;
-    strokeGeometry?: Array<{ commandsBlob?: number; windingRule?: string }>;
-  }>;
+  // The layout Figma resolved for the layers this instance shows, by the same
+  // paths: the box and the drawn contour wherever they differ from the component.
+  derivedSymbolData?: FigmaInstanceOverride[];
+  /** In an override: the component a nested instance is swapped to. */
+  overriddenSymbolID?: FigmaGUID;
   // Flattened render geometry: Figma stores the resolved fill path (incl.
   // boolean-op results) as a command stream in a blob. `commandsBlob` indexes
   // into the parsed `blobs` array.

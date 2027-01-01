@@ -973,6 +973,12 @@ pages-panel row, a preview or an active page. Its components are listed in the
 components panel and insertable, but offer no Go to main component, and zooming
 to a node on it does not navigate.
 
+An instance in a `.fig` file stays an instance, and what the designer changed
+in it becomes its overrides (`figma-import/convertInstanceOverrides`). It is
+written out as plain layers only where the engine could not show the same
+thing: its component is not in the import or ends up inside itself, or the
+instance fills a slot (`figma-import/keptInstances`).
+
 `.fig` and `.penpot` write into the untouched pages only, adding their own
 pages beside any page the user already worked on. A `.penpot` archive is
 parsed in the background and converted on the editor's thread inside the job

@@ -43,8 +43,16 @@ import type {
   FigmaComponentPropDef,
   FigmaComponentPropRef,
   FigmaComponentPropAssignment,
-  FigmaComponentPropValue,
 } from './parseFigFile';
+import { convertTextContent } from './convertText';
+import {
+  assignedComponent,
+  assignedText,
+  assignedVisibility,
+  type AssignedValue,
+} from './figmaComponents';
+import type { KeptInstances } from './keptInstances';
+import { childrenByParent } from './establishImportedComponentIdentity';
 import { guidKey } from './resolveInstances';
 import type { PushWarning } from './importWarnings';
 
@@ -52,6 +60,8 @@ import type { PushWarning } from './importWarnings';
  *  componentSet id, or `null` when unresolvable. */
 type SwapResolver = (guid: FigmaGUID | undefined) => string | null;
 type PreferredSwapResolver = (externalId: string) => string | null;
+/** Which swap properties the import keeps. */
+type HeldSwaps = Pick<KeptInstances, 'holdsSwap'>;
 
 /**
  * Stable crystal def id from a Figma component-property def GUID.
@@ -78,6 +88,10 @@ const TYPE_MAP: Record<string, 'boolean' | 'text' | 'instanceSwap'> = {
   // COLOR has no crystal component-property equivalent → warned + dropped.
 };
 
+/** An axis comes from the names of the variants, a slot with the instance that
+ *  fills it. */
+const IMPORTED_ELSEWHERE: ReadonlySet<string> = new Set(['VARIANT', 'SLOT']);
+
 const FIELD_MAP: Record<string, 'visible' | 'characters' | 'mainComponent'> = {
   VISIBLE: 'visible',
   TEXT_DATA: 'characters',
@@ -86,18 +100,18 @@ const FIELD_MAP: Record<string, 'visible' | 'characters' | 'mainComponent'> = {
   // equivalent → warned + dropped.
 };
 
-/** Extract a crystal scalar from a `ComponentPropValue`, inferred from the value's
- *  populated field (the three are mutually exclusive in the kiwi union). Swap
- *  guids resolve to a componentSet id; an unresolved swap returns `null`. */
-function extractPropValue(
-  value: FigmaComponentPropValue | undefined,
+/** Extract a crystal scalar from an assigned value, inferred from the one field
+ *  it populates. Swap guids resolve to a componentSet id; an unresolved swap
+ *  returns `null`. */
+export function extractPropValue(
+  assigned: AssignedValue,
   resolveSwap: SwapResolver,
 ): string | boolean | null {
-  if (!value) return null;
-  if (typeof value.boolValue === 'boolean') return value.boolValue;
-  if (value.textValue?.characters != null) return value.textValue.characters;
-  if (value.guidValue) return resolveSwap(value.guidValue);
-  return null;
+  const visible = assignedVisibility(assigned);
+  if (visible !== undefined) return visible;
+  const text = assignedText(assigned);
+  if (text?.characters != null) return convertTextContent({ textData: text });
+  return resolveSwap(assignedComponent(assigned));
 }
 
 /**
@@ -116,7 +130,8 @@ export function convertComponentPropDefs(
   if (!defs?.length) return [];
   const out: ComponentPropertyDef[] = [];
   for (const def of defs) {
-    if (def.isDeleted) continue;
+    if (def.isDeleted || !def.type || IMPORTED_ELSEWHERE.has(def.type))
+      continue;
     const id = componentPropDefId(def.id);
     if (!id) continue;
     const crystalType = TYPE_MAP[def.type ?? ''];
@@ -130,17 +145,11 @@ export function convertComponentPropDefs(
     }
 
     const name = stripNameSuffix(def.name) ?? id;
-    let defaultValue: string | boolean;
-    if (crystalType === 'boolean') {
-      defaultValue =
-        typeof def.initialValue?.boolValue === 'boolean'
-          ? def.initialValue.boolValue
-          : false;
-    } else if (crystalType === 'text') {
-      defaultValue = def.initialValue?.textValue?.characters ?? '';
-    } else {
-      defaultValue = resolveSwap(def.initialValue?.guidValue) ?? '';
-    }
+    const defaultValue =
+      extractPropValue(
+        { value: def.initialValue, varValue: def.varValue },
+        resolveSwap,
+      ) ?? (crystalType === 'boolean' ? false : '');
 
     const crystalDef: ComponentPropertyDef = {
       id,
@@ -186,7 +195,9 @@ export function mapComponentPropRefs(
   if (!refs?.length) return null;
   const out: ComponentPropertyRefsComponent = {};
   for (const ref of refs) {
-    if (ref.isDeleted) continue;
+    // A slot's layers arrive with the instance that fills it.
+    if (ref.isDeleted || ref.componentPropNodeField === 'SLOT_CONTENT_ID')
+      continue;
     const field = FIELD_MAP[ref.componentPropNodeField ?? ''];
     if (!field) {
       push(
@@ -262,10 +273,17 @@ export function applyComponentPropertyRefs(
   nodes: BaseNode[],
   ncMap: Map<string, FigmaNodeChange>,
   push: PushWarning,
+  instances: HeldSwaps,
 ): void {
   for (const node of nodes) {
     const refs = mapComponentPropRefs(
-      ncMap.get(node.id)?.componentPropRefs,
+      ncMap
+        .get(node.id)
+        ?.componentPropRefs?.filter(
+          ({ defID, componentPropNodeField }) =>
+            componentPropNodeField !== 'OVERRIDDEN_SYMBOL_ID' ||
+            instances.holdsSwap(guidKey(defID) ?? ''),
+        ),
       push,
       node.id,
     );
@@ -285,12 +303,13 @@ export function applyComponentPropertyDefs(
   ncMap: Map<string, FigmaNodeChange>,
   guidMap: Map<string, string>,
   push: PushWarning,
+  instances: HeldSwaps,
 ): void {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const resolveSwap = makeSwapResolver(guidMap, byId);
   const resolvePreferredSwap = makePreferredSwapResolver(guidMap, byId, ncMap);
-  const getChildren = (parentId: string): BaseNode[] =>
-    nodes.filter((n) => n.parentId === parentId);
+  const childrenOf = childrenByParent(nodes);
+  const getChildren = (parentId: string) => childrenOf.get(parentId) ?? [];
 
   for (const set of nodes) {
     if (!hasComponent(set, 'componentSet')) continue;
@@ -306,7 +325,10 @@ export function applyComponentPropertyDefs(
         .find((nc): nc is FigmaNodeChange => !!nc?.componentPropDefs?.length);
     }
     const typed = convertComponentPropDefs(
-      typedSource?.componentPropDefs,
+      typedSource?.componentPropDefs?.filter(
+        ({ id, type }) =>
+          type !== 'INSTANCE_SWAP' || instances.holdsSwap(guidKey(id) ?? ''),
+      ),
       resolveSwap,
       resolvePreferredSwap,
       push,
@@ -325,16 +347,15 @@ export function applyComponentPropertyDefs(
  * values resolve their target guid to a componentSet id; an unresolved swap
  * warns + drops that value.
  *
- * Attached to any node carrying assignments, not only surviving `instance`
- * nodes: imported instances are usually FLATTENED to editable content (no
- * `instance` marker), and this keeps the authored values as data the renderer
- * rework (Layer B) will later consume.
+ * Attached to any node carrying assignments: an instance written out as layers
+ * keeps the authored values as data.
  */
 export function applyComponentPropertyAssignments(
   nodes: BaseNode[],
   ncMap: Map<string, FigmaNodeChange>,
   guidMap: Map<string, string>,
   push: PushWarning,
+  instances: HeldSwaps,
 ): void {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const resolveSwap = makeSwapResolver(guidMap, byId);
@@ -349,12 +370,15 @@ export function applyComponentPropertyAssignments(
     for (const assignment of assignments) {
       const id = componentPropDefId(assignment.defID);
       if (!id) continue;
-      // Slot content becomes layers while the instance is flattened.
+      // Slot content becomes layers of the instance.
       if (assignment.varValue?.dataType === 'SLOT_CONTENT_ID') continue;
       // An unresolved swap is the only case `extractPropValue` returns null for a
       // populated value (a swap guid that maps to no set): warn on exactly that.
-      const isSwap = assignment.value?.guidValue != null;
-      const value = extractPropValue(assignment.value, resolveSwap);
+      const isSwap = assignedComponent(assignment) !== undefined;
+      // `convertInstanceOverrides` writes the swaps a property cannot hold.
+      if (isSwap && !instances.holdsSwap(guidKey(assignment.defID) ?? ''))
+        continue;
+      const value = extractPropValue(assignment, resolveSwap);
       if (value === null) {
         if (isSwap) {
           push(
