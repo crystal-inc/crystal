@@ -1,10 +1,9 @@
 import { ORPCError } from '@orpc/client';
 import { createNode } from '@repo/engine/nodes';
 import { beforeEach, expect, it, vi } from 'vitest';
-import {
-  askPaper,
-  readPaperFile,
-} from '@/features/html-import/paper/importPaperFile';
+import { askPaper } from '@/features/html-import/paper/askPaper';
+import { readPaperFile } from '@/features/html-import/paper/importPaperFile';
+import { readPaperOutline } from '@/features/html-import/paper/readPaperOutline';
 
 const converted = vi.hoisted(() => ({ names: [] as string[] }));
 // Measuring needs a browser (`convertHtmlDesign.browser.test.ts`); this is about what is read.
@@ -106,6 +105,26 @@ it('says so when the limit left nothing, and reads only what is missing next', a
   expect(api.open).toHaveBeenCalledTimes(1);
   expect(api.page).toHaveBeenCalledTimes(1);
   expect(api.frame).not.toHaveBeenCalled();
+});
+
+it('reads only the frames of a file looked into before', async () => {
+  const { file, pages } = await readPaperOutline(
+    'F',
+    api as unknown as Api,
+    signal,
+  );
+  expect([...pages.values()].map(({ frames }) => frames.length)).toEqual([
+    2, 1,
+  ]);
+  const { imported } = await readPaperFile(
+    'F',
+    api as unknown as Api,
+    { file, pages: new Map(pages), code: new Map() },
+    signal,
+  );
+  expect(imported).toBe(3);
+  expect(api.open).toHaveBeenCalledTimes(1);
+  expect(api.page).toHaveBeenCalledTimes(1);
 });
 
 it('leaves out a frame deleted meanwhile, not the file', async () => {

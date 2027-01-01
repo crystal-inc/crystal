@@ -26,6 +26,8 @@ export function usePaperFiles(connection: DesignConnection) {
     files: (!unreachable && files.data?.files) || [],
     /** Paper has files it did not list. */
     more: files.data?.more ?? false,
+    /** The account has Paper's free plan, whose calls are few. */
+    free: files.data?.plan === 'free',
     loading: connection.state === 'checking' || files.isLoading,
     problem: !unreachable
       ? null

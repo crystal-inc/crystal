@@ -93,6 +93,8 @@ const paperFilesContract = {
         ),
         /** Whether there are files this list leaves out; a link still opens them. */
         more: z.boolean(),
+        /** The team's plan in Paper, `free` also where Paper names none. Free has a small limit. */
+        plan: z.enum(['free', 'paid']),
       })
       .strict(),
   ),

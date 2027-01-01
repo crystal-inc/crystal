@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
   connect: vi.fn(),
   api: {
     status: vi.fn(),
-    paper: { files: vi.fn() },
+    paper: { files: vi.fn(), open: vi.fn(), page: vi.fn() },
   },
 }));
 vi.mock('@/shared/api/client', () => ({
@@ -72,6 +72,8 @@ beforeEach(() => {
     ],
     more: false,
   });
+  mocks.api.paper.open.mockReset();
+  mocks.api.paper.page.mockReset();
   mocks.catalog = createFakeWorkspaceCatalog().catalog;
 });
 afterEach(() => {
@@ -258,4 +260,90 @@ it('says when the list cannot be read for the limit, asking once', async () => {
   await user.click(await importRow());
   await screen.findByText(/usage limit is used up/);
   expect(mocks.api.paper.files).toHaveBeenCalledTimes(1);
+});
+
+const onPlan = (plan: 'free' | 'paid', count = 2) =>
+  mocks.api.paper.files.mockResolvedValue({
+    files: Array.from({ length: count }, (_, at) => ({
+      id: `f${at + 1}`,
+      name: `File ${at + 1}`,
+      folder: null,
+      updatedAt: null,
+    })),
+    more: false,
+    plan,
+  });
+const frames = (count: number) =>
+  Array.from({ length: count }, (_, at) => ({ id: `a${at}`, name: 'Frame' }));
+const opens = () => {
+  mocks.api.paper.open.mockImplementation(
+    async ({ file: id }: { file: string }) => ({
+      id,
+      name: id,
+      tokens: [],
+      pages: [
+        { id: 'P1', name: 'One', frames: frames(3) },
+        { id: 'P2', name: 'Two', frames: null },
+      ],
+    }),
+  );
+  mocks.api.paper.page.mockResolvedValue({ frames: frames(4), unlisted: 0 });
+};
+
+it('says on the free plan how many calls the import takes, and asks Paper once', async () => {
+  onPlan('free');
+  opens();
+  mocks.startFile.mockImplementation(made);
+  const { user } = renderButton();
+  await user.click(await importRow());
+  await user.click(await file(/File 1/));
+  await screen.findByText(
+    'Uses about 7 Paper calls. Free plan has 100 a week.',
+  );
+  await user.click(await file(/File 2/));
+  await screen.findByText(/about 14 Paper calls/);
+  await user.click(await file(/File 2/));
+  await screen.findByText(/about 7 Paper calls/);
+  await user.click(screen.getByRole('button', { name: 'Import' }));
+  await waitFor(() => expect(mocks.startFile).toHaveBeenCalledOnce());
+  const [{ outline }] = mocks.startFile.mock.calls[0]!;
+  expect([outline.file.id, outline.pages.size]).toEqual(['f1', 2]);
+  expect(mocks.api.paper.open).toHaveBeenCalledTimes(2);
+});
+
+it('opens no file of many only to count it', async () => {
+  onPlan('free', 11);
+  const { user } = renderButton();
+  await user.click(await importRow());
+  await user.click(await file(/Select all/));
+  await screen.findByText(/Uses at least 22 Paper calls/);
+  expect(mocks.api.paper.open).not.toHaveBeenCalled();
+});
+
+it('lets a file it could not count be imported, which says why', async () => {
+  onPlan('free');
+  mocks.api.paper.open.mockRejectedValue(
+    new ORPCError('DESIGN_FILE_EDIT_ACCESS_REQUIRED'),
+  );
+  const { user } = renderButton();
+  await user.click(await importRow());
+  await user.click(await file(/File 1/));
+  await screen.findByText(/at least 2 Paper calls/);
+  expect(screen.getByRole('button', { name: 'Import' })).toHaveProperty(
+    'disabled',
+    false,
+  );
+});
+
+it('says and asks nothing about calls on a paid plan', async () => {
+  onPlan('paid');
+  const { user } = renderButton();
+  await user.click(await importRow());
+  await user.click(await file(/File 1/));
+  expect(screen.getByRole('button', { name: 'Import' })).toHaveProperty(
+    'disabled',
+    false,
+  );
+  expect(screen.queryByText(/Paper calls/)).toBeNull();
+  expect(mocks.api.paper.open).not.toHaveBeenCalled();
 });

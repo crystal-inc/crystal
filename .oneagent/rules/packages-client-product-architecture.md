@@ -1022,7 +1022,9 @@ connected (one file imported opens, several only join Recents); **Change account
 the connection when it ends. A sign-in outlives the menu it was started from. A
 server without connections, or one out of reach, has no row. Paper counts what an
 account reads, so a file is read frame by frame and what was read is kept for
-a retry. The account's limit ends the reading, and the part read by then is
+a retry. On Paper's free plan, whose limit is small, the window says how many calls the
+chosen files take (`usePaperCallCount`): it opens up to ten of them to count their frames,
+and the import goes on from what that read. The account's limit ends the reading, and the part read by then is
 imported with a notice; a file the account may not edit, or an ended
 connection, fails the import. Each frame is converted on its own
 (`paperFrameToHtml`) and stands where it stood (`joinDesigns`).

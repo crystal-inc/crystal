@@ -11,39 +11,32 @@ import {
   type NewFileImportResult,
 } from '@/features/import-jobs/core/importIntoNewFile';
 import { convertedFileImport } from '@/features/import-jobs/core/convertedFileImport';
-import type { ApiClient } from '@/shared/api/client';
-import { createDesignToolAsk } from '@/features/design-connections/askDesignTool';
 import { createTaskLimit } from '@/shared/createTaskLimit';
 import { HtmlImportError, type HtmlImportErrorCode } from '../HtmlImportError';
 import { convertDesign } from '../core/importHtmlDesign';
 import { joinDesigns, type PlacedDesign } from '../core/joinDesigns';
+import { askPaper } from './askPaper';
 import { drawPaperShaders } from './drawPaperShaders';
 import { paperFileTokens, paperFrameToHtml } from './paperFrameToHtml';
-
-type PaperApi = ApiClient['designConnections']['paper'];
-type PaperFile = Awaited<ReturnType<PaperApi['open']>>;
-type PaperFrame = NonNullable<PaperFile['pages'][number]['frames']>[number];
+import type {
+  PaperApi,
+  PaperFile,
+  PaperFrame,
+  PaperOutline,
+  PaperPageFrames,
+} from './readPaperOutline';
 
 export interface PaperFileChoice {
   /** The file's id, or a link copied in Paper. */
   readonly file: string;
   /** Unknown for a link: Paper is asked before the new file is made. */
   readonly name: string | null;
+  /** Where it is known already, so that Paper is not asked, and does not count, twice. */
+  readonly outline?: PaperOutline;
 }
 
 /** Measured on the page's own thread. */
 const convertLimit = createTaskLimit(1);
-
-const ERRORS: Readonly<Record<string, HtmlImportErrorCode>> = {
-  DESIGN_TOOL_LIMIT_REACHED: 'paper-limit',
-  DESIGN_FILE_NO_ACCESS: 'paper-no-access',
-  DESIGN_FILE_LINK_INVALID: 'paper-no-access',
-  DESIGN_FILE_EDIT_ACCESS_REQUIRED: 'paper-edit-access',
-  DESIGN_FILE_TOO_LARGE: 'limit-exceeded',
-  DESIGN_TOOL_NOT_CONNECTED: 'paper-disconnected',
-  DESIGN_TOOL_UNAVAILABLE: 'paper-unavailable',
-  DESIGN_IMPORT_BUSY: 'paper-unavailable',
-};
 
 /** What no other frame of the file would get past either. */
 const ENDS_FILE: ReadonlySet<HtmlImportErrorCode> = new Set([
@@ -52,29 +45,23 @@ const ENDS_FILE: ReadonlySet<HtmlImportErrorCode> = new Set([
   'paper-edit-access',
 ]);
 
-/** Paper takes seconds to answer; more at a time the server refuses. */
-export const askPaper = createDesignToolAsk({
-  atOnce: 6,
-  errors: ERRORS,
-  unavailable: 'paper-unavailable',
-  isImportError: (error) => error instanceof HtmlImportError,
-  importError: (code, cause) =>
-    new HtmlImportError(code, String(cause), { cause }),
-});
-
 /** What was read so far, kept for a retry. */
 interface Reading {
   file?: PaperFile;
-  readonly pages: Map<string, { frames: PaperFrame[]; unlisted: number }>;
+  readonly pages: Map<string, PaperPageFrames>;
   readonly code: Map<string, string>;
 }
 
 export async function importPaperFile(
-  { file, name }: PaperFileChoice,
+  { file, name, outline }: PaperFileChoice,
   api: PaperApi,
   options: ImportIntoNewFileDeps,
 ): Promise<NewFileImportResult> {
-  const reading: Reading = { pages: new Map(), code: new Map() };
+  const reading: Reading = {
+    file: outline?.file,
+    pages: new Map(outline?.pages),
+    code: new Map(),
+  };
   let left = { limited: false, frames: 0 };
   const workspaceName =
     name ??
