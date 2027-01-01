@@ -318,6 +318,27 @@ describe('setVariantPropertyValue', () => {
   });
 });
 
+describe('createVariantProperties', () => {
+  it('keeps every variant reachable when only some names spell properties', async () => {
+    const c = await componentWithVariants(['Default', 'Hover', 'Size=Large']);
+
+    expect(c.variantIds.map(c.valuesOf)).toEqual([
+      { Size: 'Default' },
+      { Size: 'Hover' },
+      { Size: 'Large' },
+    ]);
+    expect(c.axis('Size')).toMatchObject({
+      values: ['Default', 'Hover', 'Large'],
+      defaultValue: 'Default',
+    });
+    expect(c.variantIds.map(c.nameOf)).toEqual([
+      'Default',
+      'Hover',
+      'Size=Large',
+    ]);
+  });
+});
+
 describe('deleting a variant', () => {
   it('takes a value no other variant has out of the property', async () => {
     const c = await componentWithVariants([

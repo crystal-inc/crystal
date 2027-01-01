@@ -1,6 +1,7 @@
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import {
   componentIndexChangeInstances,
+  componentNodeAddressKey,
   type ComponentIndexChange,
   type ComponentNodeAddress,
   type ComponentIndexReader,
@@ -68,7 +69,8 @@ export function owningComponentSetIds(
 
 /** Active-page instances whose geometry reads a changed source: the instances of
  * the sets (or of an index `change`), then, an occurrence renders the instances
- * nested in its source, those of every set a consumer sits in, to a fixpoint. */
+ * nested in its source, those of every set a consumer sits in, to a fixpoint.
+ * The sets of other pages on that way are added to `elsewhere`. */
 export function componentSourceConsumers(
   scope: {
     readonly pageId: string;
@@ -76,10 +78,12 @@ export function componentSourceConsumers(
     readonly components: ComponentIndexReader;
   },
   changed: ComponentIndexChange | Iterable<string>,
+  elsewhere?: ComponentNodeAddress[],
 ): Set<string> {
   const { pageId, graph, components } = scope;
   const consumers = new Set<string>();
   const visitedSets = new Set<string>();
+  const visitedElsewhere = new Set<string>();
   let pending: readonly ComponentNodeAddress[] =
     Symbol.iterator in changed
       ? [...changed].flatMap((nodeId) => {
@@ -90,9 +94,13 @@ export function componentSourceConsumers(
   const hierarchy = committedHierarchy(graph);
   while (pending.length > 0) {
     const found: string[] = [];
+    const foundElsewhere: ComponentNodeAddress[] = [];
     for (const instance of pending) {
-      if (instance.pageId !== pageId || consumers.has(instance.nodeId))
+      if (instance.pageId !== pageId) {
+        foundElsewhere.push(instance);
         continue;
+      }
+      if (consumers.has(instance.nodeId)) continue;
       if (graph.getNode(instance.nodeId)?.components.instance === undefined)
         continue;
       consumers.add(instance.nodeId);
@@ -105,6 +113,17 @@ export function componentSourceConsumers(
       for (const instance of components.getInstances({ pageId, nodeId: setId }))
         next.push(instance);
     }
+    if (foundElsewhere.length > 0)
+      for (const set of components.getEnclosingComponentSets?.(
+        foundElsewhere,
+      ) ?? []) {
+        const key = componentNodeAddressKey(set);
+        if (visitedElsewhere.has(key)) continue;
+        visitedElsewhere.add(key);
+        elsewhere?.push(set);
+        for (const instance of components.getInstances(set))
+          next.push(instance);
+      }
     pending = next;
   }
   return consumers;

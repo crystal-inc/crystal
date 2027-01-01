@@ -507,6 +507,53 @@ it('uses explicit instance fills when the source changes or becomes unavailable'
   }
 });
 
+it('allows the instances of a page work in proportion to its size', async () => {
+  const doc = await WorkspaceDoc.createEphemeral({
+    workspaceId: 'preview-large-page',
+  });
+  try {
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const variant = createNode('frame', {
+      componentVariant: { coordinates: {} },
+    });
+    const set = createNode('frame', {
+      componentSet: { defaultVariantId: variant.id, variantAxes: [] },
+    });
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    const page = doc.getPage(doc.addPage('Instances'))!;
+    const instance = createInstanceNode({
+      componentSetId: set.id,
+      variantId: variant.id,
+      transform: variant.components.transform,
+    });
+    // Following a path is work for each of its steps, like layers are.
+    instance.components.instanceOverrides = {
+      properties: [
+        {
+          layerPath: Array.from({ length: 500_000 }, (_, step) =>
+            componentLayerId(`step-${step}`),
+          ),
+          property: { kind: 'node-field', field: 'name' },
+          value: { kind: 'value', value: 'Far down' },
+        },
+      ],
+    };
+    page.sceneGraph.addNode(instance);
+    const collect = () => collectPreviewResources(doc, page, fontSource());
+    await expect(collect()).rejects.toThrow('exceeded the resolution budget');
+
+    const rect = createNode('rect');
+    const nodes = new Map(page.sceneGraph.getAllNodes());
+    for (let index = 0; index < 20_000; index += 1)
+      nodes.set(`rect-${index}`, rect);
+    vi.spyOn(page.sceneGraph, 'getAllNodes').mockReturnValue(nodes);
+    await expect(collect()).resolves.toEqual({ images: [], fonts: [] });
+  } finally {
+    await doc.destroy();
+  }
+}, 30_000);
+
 it('requires component context when collecting a page with instances', async () => {
   const graph = createStandaloneSceneGraph();
   graph.addNode(

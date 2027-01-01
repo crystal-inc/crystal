@@ -1015,6 +1015,53 @@ it.each(['property', 'root override'])(
   },
 );
 
+it('copies a variant clip only on its own occurrence when pages share variant IDs', async () => {
+  const source = await documentState('clip-source', 'yjs');
+  const target = await documentState('clip-target');
+  const library = source.doc.getPage(source.doc.addPage('Library'))!.sceneGraph;
+  const graph = source.page.sceneGraph;
+  const outer = createNode('frame', { children: { clipContent: true } });
+  const inner = createNode('frame', { children: { clipContent: false } });
+  inner.id = outer.id;
+  const card = wrapVariantInComponentSet(outer);
+  const leaf = wrapVariantInComponentSet(inner);
+  const nested = createInstanceNode({
+    componentSetId: leaf.id,
+    variantId: inner.id,
+    transform: { ...inner.components.transform, x: 80 },
+  });
+  nested.components.componentLayer = { id: componentLayerId('nested') };
+  const instance = createInstanceNode({
+    componentSetId: card.id,
+    variantId: outer.id,
+    transform: outer.components.transform,
+  });
+  await source.doc.atomic('Clipped component', () => {
+    library.addNode(leaf);
+    library.addNode(inner, leaf.id);
+    library.addNode(
+      createNode('rect', {
+        componentLayer: { id: componentLayerId('art') },
+        transform: { x: 30, width: 10, height: 10 },
+      }),
+      inner.id,
+    );
+    graph.addNode(card);
+    graph.addNode(outer, card.id);
+    graph.addNode(nested, outer.id);
+    graph.addNode(instance);
+  });
+  const snapshot = copyRoots(source, [instance.id]);
+  const { items } = await target.clipboard.preparePaste(target.state, snapshot);
+  const item = items[0];
+  if (item?.kind !== 'subtree')
+    throw Error('Expected the materialized instance');
+  expect(item.nodes.filter((node) => node.type === 'rect')).toHaveLength(1);
+  expect(
+    item.nodes.filter((node) => node.components.children?.clipContent),
+  ).toHaveLength(1);
+});
+
 it('retains page-local Yjs masters when the process default has switched to compact', async () => {
   const source = await documentState('page-local-masters', 'yjs');
   const target = await documentState('page-local-masters-target');
@@ -1162,9 +1209,13 @@ it.each(['override', 'co-selected master'] as const)(
   },
 );
 
-it.each([false, true])(
-  'keeps the highlighted word after a source insertion (master copied: %s)',
-  async (withMaster) => {
+it.each([
+  { withMaster: false, edit: 'insert' },
+  { withMaster: true, edit: 'insert' },
+  { withMaster: false, edit: 'delete' },
+])(
+  'tracks the highlighted word after a source $edit (master copied: $withMaster)',
+  async ({ withMaster, edit }) => {
     const source = await documentState('range-source');
     const target = await documentState('range-target');
     const graph = source.page.sceneGraph;
@@ -1175,7 +1226,7 @@ it.each([false, true])(
       'text',
       { componentLayer: { id: path } },
       {
-        content: { textContent: 'old blue' },
+        content: { textContent: 'old blue sky' },
       },
     );
     const instance = createInstanceNode({
@@ -1203,7 +1254,8 @@ it.each([false, true])(
       const paragraph = doc.get(0);
       const run = paragraph instanceof Y.XmlElement && paragraph.get(0);
       if (!(run instanceof Y.XmlText)) throw Error('Expected source text');
-      run.insert(0, 'prefix ');
+      if (edit === 'delete') run.delete(4, 4);
+      else run.insert(0, 'prefix ');
     });
     const snapshot = copyRoots(
       source,
@@ -1220,16 +1272,19 @@ it.each([false, true])(
     const runs: { text: string; marks?: unknown[] }[] = textFragmentToPmJson(
       text.doc,
     ).content[0].content;
-    expect(runs.map((run) => run.text).join('')).toBe('prefix old blue');
+    expect(runs.map((run) => run.text).join('')).toBe(
+      edit === 'delete' ? 'old  sky' : 'prefix old blue sky',
+    );
     const blueMark = expect.objectContaining({
       type: 'fills',
       attrs: expect.objectContaining({
         value: [expect.objectContaining({ paint: blue.paint })],
       }),
     });
-    expect(runs.find((run) => run.text === 'blue')?.marks).toContainEqual(
-      blueMark,
-    );
+    if (edit === 'insert')
+      expect(runs.find((run) => run.text === 'blue')?.marks).toContainEqual(
+        blueMark,
+      );
     for (const run of runs.filter((run) => run.text !== 'blue'))
       expect(run.marks ?? []).not.toContainEqual(blueMark);
   },

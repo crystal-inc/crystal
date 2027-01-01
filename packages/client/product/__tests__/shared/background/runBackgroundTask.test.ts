@@ -43,7 +43,14 @@ const slow = defineBackgroundTask<null, string>({
     }),
 });
 
-const tasks = [sum, fail, slow] as never[];
+/** Reads a whole document, as an import does. */
+const readDocument = defineBackgroundTask<null, string>({
+  name: 'test/read-document',
+  readsWholeDocument: true,
+  run: () => ({ output: 'read' }),
+});
+
+const tasks = [sum, fail, slow, readDocument] as never[];
 
 function runner(idleMs = 1_000) {
   const workers: FakeBackgroundWorker[] = [];
@@ -190,6 +197,38 @@ describe('background task runner', () => {
     await vi.waitFor(() => expect(workers[0]!.terminated).toBe(true));
     await instance.run(sum, { bytes: new Uint8Array([1]) });
     expect(workers).toHaveLength(2);
+    instance.dispose();
+  });
+
+  it('stops the worker at once after a task that reads a whole document', async () => {
+    const { instance, workers } = runner(60_000);
+    const other = instance.run(slow, null);
+    await expect(instance.run(readDocument, null)).resolves.toBe('read');
+    // Another run still needs it.
+    expect(workers[0]!.terminated).toBe(false);
+    releaseAll();
+    await expect(other).resolves.toBe('late');
+    expect(workers[0]!.terminated).toBe(true);
+
+    await instance.run(sum, { bytes: new Uint8Array([1]) });
+    expect(workers).toHaveLength(2);
+    expect(workers[1]!.terminated).toBe(false);
+    instance.dispose();
+  });
+
+  it('stops the worker after the other runs when the one reading a whole document was cancelled', async () => {
+    const { instance, workers } = runner(60_000);
+    const other = instance.run(slow, null);
+    const controller = new AbortController();
+    const cancelled = instance.run(readDocument, null, {
+      signal: controller.signal,
+    });
+    controller.abort(new Error('gone'));
+    await expect(cancelled).rejects.toThrow('gone');
+    await vi.waitFor(() => expect(waiting).toHaveLength(1));
+    releaseAll();
+    await expect(other).resolves.toBe('late');
+    expect(workers[0]!.terminated).toBe(true);
     instance.dispose();
   });
 

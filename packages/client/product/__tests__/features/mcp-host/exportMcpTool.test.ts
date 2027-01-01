@@ -86,21 +86,48 @@ describe('export MCP tool', () => {
     ).rejects.toThrow(/^too-large:/);
   });
 
-  it('refuses files beyond what one call carries to the relay', async () => {
-    addRect(fixture.page, 'second', { x: 0, y: 100, width: 10, height: 10 });
-    addRect(fixture.page, 'third', { x: 0, y: 200, width: 10, height: 10 });
+  it.each([
+    ['png', EXPORT_TOOL_LIMITS.maxImageBytes + 1, 1],
+    ['pdf', Math.ceil(EXPORT_TOOL_LIMITS.maxTotalBytes / 2) + 1, 2],
+  ] as const)(
+    'stops rendering when the next %s cannot be delivered',
+    async (format, size, count) => {
+      addRect(fixture.page, 'second', { x: 0, y: 100, width: 10, height: 10 });
+      addRect(fixture.page, 'third', { x: 0, y: 200, width: 10, height: 10 });
+      const produce = vi.fn(producing(size));
+      const tool = createExportMcpTool({
+        document: fixture.doc,
+        session: fixture.session,
+        produce,
+      });
+
+      await expect(
+        tool.execute(
+          { nodeIds: ['card', 'second', 'third'], format },
+          callContext(),
+        ),
+      ).rejects.toThrow(/^too-large:/);
+      expect(produce).toHaveBeenCalledTimes(count);
+    },
+  );
+
+  it('passes on the export failure without suggesting a scale for text memory', async () => {
     const tool = createExportMcpTool({
       document: fixture.doc,
       session: fixture.session,
-      produce: producing(Math.ceil(EXPORT_TOOL_LIMITS.maxTotalBytes / 3) + 1),
+      produce: async () => ({
+        ok: false,
+        error: {
+          code: 'export-resource-limit',
+          message: 'PNG export exceeded its bytes limit',
+        },
+      }),
     });
-
     await expect(
-      tool.execute(
-        { nodeIds: ['card', 'second', 'third'], format: 'pdf' },
-        callContext(),
-      ),
-    ).rejects.toThrow(/^too-large:/);
+      tool.execute({ nodeIds: ['card'], format: 'png' }, callContext()),
+    ).rejects.toThrow(
+      /^export-resource-limit: PNG export exceeded its bytes limit for card\.$/,
+    );
   });
 
   it('names each element the file leaves out, with why', async () => {

@@ -386,6 +386,15 @@ describe('WasmExportTransport', () => {
           detail: 'render-core raster export exceeded its byte budget',
         },
       ],
+      [
+        10,
+        {
+          kind: 'resource-limit',
+          limit: 'bytes',
+          fileBytes: true,
+          detail: 'render-core raster export exceeded its byte budget',
+        },
+      ],
     ] as const;
     const host = wasmModule();
     const manual = manualScheduler();

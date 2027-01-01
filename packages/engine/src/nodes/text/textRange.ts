@@ -68,22 +68,29 @@ export function captureTextRange(
   };
 }
 
+/** A live anchor can collapse to a point when its characters are deleted. */
+export function resolveAnchoredTextRange(
+  fragment: Y.XmlFragment,
+  range: TextRange,
+): TextAbsoluteRange | null {
+  if (range.anchor === undefined) return null;
+  try {
+    const endpoints = JSON.parse(range.anchor);
+    return resolveTextRelativeRange(fragment, {
+      from: Y.createRelativePositionFromJSON(endpoints[0]),
+      to: Y.createRelativePositionFromJSON(endpoints[1]),
+    });
+  } catch {
+    return null;
+  }
+}
+
 export function resolveTextRange(
   fragment: Y.XmlFragment,
   range: TextRange,
 ): TextAbsoluteRange {
-  if (range.anchor !== undefined) {
-    try {
-      const endpoints = JSON.parse(range.anchor);
-      const resolved = resolveTextRelativeRange(fragment, {
-        from: Y.createRelativePositionFromJSON(endpoints[0]),
-        to: Y.createRelativePositionFromJSON(endpoints[1]),
-      });
-      if (resolved !== null) return resolved;
-    } catch {
-      // A portable snapshot recreates CRDT ids. Its numeric range remains valid.
-    }
-  }
+  const resolved = resolveAnchoredTextRange(fragment, range);
+  if (resolved) return resolved;
   const size = textSchema.nodeFromJSON(textFragmentToPmJson(fragment)).content
     .size;
   const from = Math.max(0, Math.min(range.from, size));
@@ -95,15 +102,6 @@ export function resolvePinnedTextRange(
   fragment: Y.XmlFragment,
   range: TextRange,
 ): TextAbsoluteRange | null {
-  if (range.anchor === undefined) return null;
-  try {
-    const endpoints = JSON.parse(range.anchor);
-    const resolved = resolveTextRelativeRange(fragment, {
-      from: Y.createRelativePositionFromJSON(endpoints[0]),
-      to: Y.createRelativePositionFromJSON(endpoints[1]),
-    });
-    return resolved !== null && resolved.to > resolved.from ? resolved : null;
-  } catch {
-    return null;
-  }
+  const resolved = resolveAnchoredTextRange(fragment, range);
+  return resolved !== null && resolved.to > resolved.from ? resolved : null;
 }

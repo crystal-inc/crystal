@@ -54,6 +54,7 @@ fn raster_status_is_one_rust_protocol_pinned_to_typescript() {
             ("SceneLimit".to_string(), 7),
             ("SceneCycle".to_string(), 8),
             ("ByteLimit".to_string(), 9),
+            ("FileLimit".to_string(), 10),
         ])
     );
     assert_eq!(
@@ -69,6 +70,7 @@ fn raster_status_is_one_rust_protocol_pinned_to_typescript() {
             ("sceneLimit".to_string(), rust["SceneLimit"]),
             ("sceneCycle".to_string(), rust["SceneCycle"]),
             ("byteLimit".to_string(), rust["ByteLimit"]),
+            ("fileLimit".to_string(), rust["FileLimit"]),
         ])
     );
 
@@ -95,6 +97,7 @@ fn every_raster_state_and_outcome_has_one_status() {
         (ExportStatus::ResourceLimit, RasterExportStatus::SceneLimit),
         (ExportStatus::SceneCycle, RasterExportStatus::SceneCycle),
         (ExportStatus::ResourceBytes, RasterExportStatus::ByteLimit),
+        (ExportStatus::FileTooLarge, RasterExportStatus::FileLimit),
     ] {
         assert_eq!(RasterExportStatus::from(status), terminal);
     }
@@ -115,6 +118,7 @@ fn every_raster_state_and_outcome_has_one_status() {
         (ExportOutcome::ResourceLimit, RasterExportStatus::SceneLimit),
         (ExportOutcome::SceneCycle, RasterExportStatus::SceneCycle),
         (ExportOutcome::ResourceBytes, RasterExportStatus::ByteLimit),
+        (ExportOutcome::FileTooLarge, RasterExportStatus::FileLimit),
     ] {
         assert_eq!(RasterExportStatus::for_outcome(&outcome), terminal);
     }

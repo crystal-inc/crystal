@@ -284,19 +284,12 @@ export interface BuildRunMarksOptions {
   seenFontSubs?: Set<string>;
 }
 
-/**
- * Assemble the typography marks for ONE run from its resolved style source.
- * The base run passes the node itself; a per-run run passes the node's base
- * style with the run's `styleOverrideTable` entry overlaid (base ⊕ override).
- * Reuses every per-field converter, so a run's marks are identical to what the
- * single-run path produced before mixed runs existed.
- */
-export function buildRunMarks(
+/** The typography every run states, whatever it is. */
+function convertRunStyle(
   source: TextStyleSource,
-  opts: BuildRunMarksOptions = {},
-): RunMark[] {
-  const { push, seenFontSubs } = opts;
-
+  push?: PushWarning,
+  seenFontSubs?: Set<string>,
+) {
   const fontSize =
     canonicalizeTextFontSize(source.fontSize) ?? DEFAULT_TEXT_FONT_SIZE;
   // Resolve to a family we can actually load + render; a custom or unavailable
@@ -324,11 +317,32 @@ export function buildRunMarks(
   const { weight: fontWeight, italic } = parseFontStyleName(
     source.fontName?.style ?? '',
   );
-  const fontStyle = italic ? 'italic' : 'normal';
-  const lineHeight = convertLineHeight(source.lineHeight);
-  const letterSpacing = convertLetterSpacing(source.letterSpacing);
-  const textDecoration = convertTextDecoration(source.textDecoration);
-  const textCase = convertTextCase(source.textCase);
+  return {
+    fontSize,
+    fontFamily,
+    fontWeight,
+    fontStyle: italic ? 'italic' : 'normal',
+    lineHeight: convertLineHeight(source.lineHeight),
+    letterSpacing: convertLetterSpacing(source.letterSpacing),
+    textDecoration: convertTextDecoration(source.textDecoration),
+    textCase: convertTextCase(source.textCase),
+  };
+}
+
+/**
+ * Assemble the typography marks for ONE run from its resolved style source.
+ * The base run passes the node itself; a per-run run passes the node's base
+ * style with the run's `styleOverrideTable` entry overlaid (base ⊕ override).
+ * Reuses every per-field converter, so a run's marks are identical to what the
+ * single-run path produced before mixed runs existed.
+ */
+export function buildRunMarks(
+  source: TextStyleSource,
+  opts: BuildRunMarksOptions = {},
+): RunMark[] {
+  const { push, seenFontSubs } = opts;
+
+  const style = convertRunStyle(source, push, seenFontSubs);
 
   // Decoration sub-marks default null (= no override).
   const textDecorationStyle = convertDecorationStyle(
@@ -349,17 +363,10 @@ export function buildRunMarks(
   const hyperlink = convertHyperlink(source.hyperlink);
 
   const marks: RunMark[] = [
-    { type: 'fontSize', attrs: { value: fontSize, tokenRef: null } },
-    { type: 'fontFamily', attrs: { value: fontFamily, tokenRef: null } },
-    { type: 'fontWeight', attrs: { value: fontWeight, tokenRef: null } },
-    { type: 'fontStyle', attrs: { value: fontStyle, tokenRef: null } },
-    { type: 'lineHeight', attrs: { value: lineHeight, tokenRef: null } },
-    { type: 'letterSpacing', attrs: { value: letterSpacing, tokenRef: null } },
-    {
-      type: 'textDecoration',
-      attrs: { value: textDecoration, tokenRef: null },
-    },
-    { type: 'textCase', attrs: { value: textCase, tokenRef: null } },
+    ...Object.entries(style).map(([type, value]) => ({
+      type,
+      attrs: { value, tokenRef: null },
+    })),
   ];
 
   if (opts.includeFills && source.fillPaints !== undefined) {
@@ -506,6 +513,36 @@ function buildLineMetas(
   return metas;
 }
 
+/** How a text layer fills its box. */
+export function convertTextBox(node: NodeChange) {
+  return {
+    autoResize: convertAutoResize(node.textAutoResize),
+    verticalAlign: convertVerticalAlign(node.textAlignVertical),
+    textTruncation: convertTextTruncation(
+      typeof node.textTruncation === 'string' ? node.textTruncation : undefined,
+      node.textAutoResize,
+    ),
+    maxLines: normalizeTextMaxLines(node.maxLines),
+    leadingTrim: convertLeadingTrim(
+      typeof node.leadingTrim === 'string' ? node.leadingTrim : undefined,
+    ),
+  };
+}
+
+/** The style a text layer states as a whole, by the engine's text fields. The
+ *  engine has no such field for italics. */
+export function convertTextStyle(node: NodeChange, push?: PushWarning) {
+  const { fontStyle: _unsupported, ...run } = convertRunStyle(node, push);
+  return { ...run, ...paragraphAttrsFor(node) };
+}
+
+/** The characters of a text layer, one line per paragraph. */
+export function convertTextContent(node: NodeChange): string {
+  return splitTextIntoLineSegments(node.textData?.characters ?? '')
+    .map(({ text }) => text)
+    .join('\n');
+}
+
 export function convertText(
   node: NodeChange,
   push?: PushWarning,
@@ -525,16 +562,7 @@ export function convertText(
     : buildTextDocFragment(paragraphs);
 
   return {
-    autoResize: convertAutoResize(node.textAutoResize),
-    verticalAlign: convertVerticalAlign(node.textAlignVertical),
-    textTruncation: convertTextTruncation(
-      typeof node.textTruncation === 'string' ? node.textTruncation : undefined,
-      node.textAutoResize,
-    ),
-    maxLines: normalizeTextMaxLines(node.maxLines),
-    leadingTrim: convertLeadingTrim(
-      typeof node.leadingTrim === 'string' ? node.leadingTrim : undefined,
-    ),
+    ...convertTextBox(node),
     hangingPunctuation:
       typeof node.hangingPunctuation === 'boolean'
         ? node.hangingPunctuation

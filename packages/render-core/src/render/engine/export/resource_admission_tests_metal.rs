@@ -30,15 +30,19 @@ fn state() -> Option<RenderState> {
     Some(state)
 }
 
-fn begin_slice_export(state: &mut RenderState) -> ExportRequestId {
-    state.begin_node_export(NodeExportRequest {
+fn slice_request() -> NodeExportRequest {
+    NodeExportRequest {
         node_id: SLICE_ID,
         scale: 1.0,
         format: EXPORT_FORMAT_PNG,
         quality: 100,
         contents_only: true,
         time_s: 0.0,
-    })
+    }
+}
+
+fn begin_slice_export(state: &mut RenderState) -> ExportRequestId {
+    state.begin_node_export(slice_request())
 }
 
 fn text_data(paragraphs: usize) -> TextData {
@@ -169,7 +173,7 @@ fn oversized_single_occurrence_text_job_is_rejected_before_clone_or_layout() {
         ..Shape::default()
     });
     reset_export_override_job_touches_for_test();
-    let request = begin_slice_export(&mut state);
+    let request = state.begin_node_export_with_text_budget(slice_request(), 32 * 1024 * 1024);
 
     let clock = InstantClock::default();
     let mut steps = 0;
@@ -681,7 +685,7 @@ fn encoded_dimensions_are_rejected_before_decode_exceeds_the_raster_budget() {
 }
 
 #[test]
-fn a_raised_text_budget_admits_a_page_the_default_refuses() {
+fn a_page_of_text_fits_unless_the_caller_asks_for_less() {
     const TEXT: u32 = 30;
     let run = |budget: Option<usize>| -> Option<ExportStatus> {
         let mut state = state()?;
@@ -691,7 +695,7 @@ fn a_raised_text_budget_admits_a_page_the_default_refuses() {
             kind: Kind::Text,
             w: 200.0,
             h: 200.0,
-            // ~600 paragraphs: past the default budget's ~500-paragraph admission.
+            // ~600 paragraphs: more than 32 MiB admit.
             text: Some(text_data(600)),
             ..Shape::default()
         });
@@ -723,13 +727,16 @@ fn a_raised_text_budget_admits_a_page_the_default_refuses() {
         eprintln!("[skip] no system-default Metal device");
         return;
     };
-    assert_eq!(default, ExportStatus::ResourceBytes);
+    assert_eq!(default, ExportStatus::Completed);
     assert_eq!(
         run(Some(0)),
-        Some(ExportStatus::ResourceBytes),
+        Some(ExportStatus::Completed),
         "0 asks for the default"
     );
-    assert_eq!(run(Some(96 * 1024 * 1024)), Some(ExportStatus::Completed));
+    assert_eq!(
+        run(Some(32 * 1024 * 1024)),
+        Some(ExportStatus::ResourceBytes)
+    );
 }
 
 #[test]
@@ -743,7 +750,7 @@ fn a_region_export_takes_the_text_budget_its_page_needs() {
             kind: Kind::Text,
             w: 200.0,
             h: 200.0,
-            // ~600 paragraphs: past the default budget's ~500-paragraph admission.
+            // ~600 paragraphs: more than 32 MiB admit.
             text: Some(text_data(600)),
             ..Shape::default()
         });
@@ -778,11 +785,14 @@ fn a_region_export_takes_the_text_budget_its_page_needs() {
         eprintln!("[skip] no system-default Metal device");
         return;
     };
-    assert_eq!(default, ExportStatus::ResourceBytes);
+    assert_eq!(default, ExportStatus::Completed);
     assert_eq!(
         run(Some(0)),
-        Some(ExportStatus::ResourceBytes),
+        Some(ExportStatus::Completed),
         "0 asks for the default"
     );
-    assert_eq!(run(Some(96 * 1024 * 1024)), Some(ExportStatus::Completed));
+    assert_eq!(
+        run(Some(32 * 1024 * 1024)),
+        Some(ExportStatus::ResourceBytes)
+    );
 }

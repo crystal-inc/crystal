@@ -1,7 +1,6 @@
 import type {
   ComponentIndexReader,
   ResolvedComponentSet,
-  ComponentSourceScene,
   InstanceTreeMemoPass,
   ResolveInstanceTreeResult,
 } from '@repo/engine/scene';
@@ -17,7 +16,6 @@ export interface ComponentWireResolution {
   readonly pageId: string;
   /** Report the exact target selected by the wire writer, at any depth. */
   readonly onSwapTarget?: (target: InstanceSwapTarget) => void;
-  readonly sourceScene?: ComponentSourceScene;
   readonly components: ComponentIndexReader;
   /** Instances whose exact page-qualified source disappeared this frame. */
   readonly blockedInstanceIds?: ReadonlySet<string>;

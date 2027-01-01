@@ -1737,7 +1737,7 @@ fn assert_passthrough_frame_slices_match_recursive_paint(filled: bool) {
     );
 }
 
-fn seeded_production_state() -> Option<(RenderState, Vec<Vec<u8>>)> {
+pub(super) fn seeded_production_state() -> Option<(RenderState, Vec<Vec<u8>>)> {
     seeded_production_state_with_effects(false)
 }
 
@@ -1786,6 +1786,35 @@ fn seeded_production_state_with_effects(effects: bool) -> Option<(RenderState, V
 }
 
 #[test]
+fn a_blank_column_does_not_wait_for_edits_elsewhere() {
+    let Some((mut state, _)) = seeded_production_state() else {
+        return;
+    };
+    // A pan exposes the right column beside two cached tiles due for a refresh.
+    state.grid.take_dirty();
+    for row in 0..2 {
+        super::tiles::drop_tile(&mut state, (1, row));
+        state.rebake_tiles.insert((0, row), 1.0);
+    }
+    let clock = crate::render::test_fixtures::FakeClock::new(0.);
+    // The first edit stops the block. Its blank tiles then take a frame each.
+    for frame in 0..3 {
+        state.apply_edit_for_test(
+            vec![Shape {
+                id: 500,
+                x: 100_000. + frame as f32,
+                w: 10.,
+                h: 10.,
+                ..Shape::default()
+            }],
+            &[],
+        );
+        state.render(0., &clock);
+    }
+    assert_eq!(state.visible_cached_tile_count(), 4);
+}
+
+#[test]
 fn private_metatile_is_not_scheduled_again_while_its_pixels_are_missing() {
     let Some((mut state, _)) = seeded_production_state() else {
         eprintln!("SKIP: no Metal device");
@@ -1816,6 +1845,41 @@ fn private_metatile_is_not_scheduled_again_while_its_pixels_are_missing() {
         .filter(|tile| batch.tiles().any(|member| member == *tile))
         .collect();
     assert_eq!(scheduled, vec![edited]);
+}
+
+/// A group that is half painted when the scale or the budget changes is painted anew.
+/// It holds what an edit changed, and goes on coming first for that.
+#[test]
+fn a_cancelled_metatile_keeps_the_place_of_its_edit() {
+    for scale in [1.0, 2.2] {
+        let Some((mut state, _)) = seeded_production_state() else {
+            eprintln!("SKIP: no Metal device");
+            return;
+        };
+        let clock = crate::render::InstantClock::default();
+        state.render(1_000.0, &clock);
+        let batch = state.inflight_metatile.as_ref().expect("first slice");
+        let batch = batch.batch();
+        assert_eq!(batch.len(), 4);
+        state.claim_resource_budget(11).unwrap();
+        let smaller_cap = state.budget.cap_bytes() / 2;
+        if scale == 1.0 {
+            state.apply_resource_budget(11, 1, smaller_cap).unwrap();
+        }
+        state.set_viewport(0.0, 0.0, scale, 1024.0, 1024.0, 1.0);
+        state.render(0.0, &clock);
+        let next = state.inflight_metatile.as_ref().map(|job| job.batch());
+        for tile in TILES {
+            let painted = scale != 1.0 && state.bake_factors.get(&tile) == Some(&scale);
+            let started =
+                next.is_some_and(|next| next.is_edited() && next.tiles().any(|t| t == tile));
+            let mut waiting = state.pending.iter().flat_map(|pending| pending.edited());
+            assert!(
+                painted || started || waiting.any(|t| t == tile),
+                "{tile:?} at {scale}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -2369,6 +2433,7 @@ fn geometric_leaf_blur_keeps_its_authored_radius_across_zoom_and_dpr() {
                 &[1],
                 &Matrix::scale((factor, factor)),
                 factor,
+                None,
             )
             .unwrap();
             for margin in [0, 64, 128] {
@@ -2573,6 +2638,7 @@ fn large_solid_leaf_blur_has_no_tile_seam() {
         &[1],
         &Matrix::scale((scale, scale)),
         scale,
+        None,
     )
     .unwrap();
     ctx.flush_and_submit().expect("Skia flush");
@@ -2660,6 +2726,7 @@ fn background_blur_tile_matches_uncapped_export_across_zoom() {
                 &[1, 2, 3],
                 &Matrix::scale((scale, scale)),
                 scale,
+                None,
             )
             .unwrap();
             let margin =
@@ -2790,6 +2857,7 @@ fn nested_background_blur_tile_matches_ordered_export() {
         &[1, 2, 3],
         &Matrix::new_identity(),
         1.0,
+        None,
     )
     .unwrap();
     let margin =
@@ -2876,6 +2944,7 @@ fn stacked_layer_blurs_match_uncapped_export_across_zoom() {
             &[1],
             &Matrix::scale((scale, scale)),
             scale,
+            None,
         )
         .unwrap();
         let margin = super::tile_bleed_bucket(&pool, &HashSet::from([1]), scale, &modifiers);

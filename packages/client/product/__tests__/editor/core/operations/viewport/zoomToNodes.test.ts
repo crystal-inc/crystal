@@ -4,6 +4,7 @@ import { createNode } from '@repo/engine/nodes';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { zoomToNodes } from '@/features/editor/core/operations/viewport/zoomToNodes';
+import { showPage } from '@/features/editor/core/operations/pages/showPage';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { focusBounds } from '@/features/editor/core/operations/interactive/focusBounds';
 
@@ -47,6 +48,35 @@ describe('zoomToNodes', () => {
       );
       expect(useActivePageStore.getState().activePageId).toBe(secondId);
     } finally {
+      await doc.destroy();
+    }
+  });
+  it('stays on the page it reveals when another was chosen just before', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `zoom-choice-${crypto.randomUUID()}`,
+    });
+    vi.stubGlobal(
+      'document',
+      Object.assign(new EventTarget(), { hidden: true }),
+    );
+    vi.useFakeTimers();
+    try {
+      const first = doc.getPages()[0]!;
+      const second = doc.addPage('Second');
+      first.sceneGraph.addNode(
+        { ...createNode('frame', {}), id: 'first-frame' },
+        null,
+      );
+      const active = () => useActivePageStore.getState().activePageId;
+      useActivePageStore.getState().setActivePageId(first.id);
+      showPage(mainCanvasViewState, second, { exists: () => true });
+      expect(zoomToNodes(doc, ['first-frame'], mainCanvasViewState)).toBe(true);
+      expect(active()).toBe(first.id);
+      vi.runAllTimers();
+      expect(active()).toBe(first.id);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
       await doc.destroy();
     }
   });

@@ -554,9 +554,9 @@ it.each([false, true])(
         ),
       );
       await user.click(
-        within(
+        await within(
           await screen.findByRole('tree', { name: 'Main layers' }),
-        ).getByRole('treeitem', {
+        ).findByRole('treeitem', {
           name: 'Destination selection',
         }),
       );

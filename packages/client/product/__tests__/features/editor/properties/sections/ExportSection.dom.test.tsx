@@ -1,25 +1,31 @@
 import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
-import { describe, expect, it, afterEach } from 'vitest';
+import { describe, expect, it, afterEach, vi } from 'vitest';
 import { screen, waitFor, cleanup } from '@testing-library/react';
 import { renderWithDoc } from '../../../../_test-utils';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { ExportSection } from '@/features/editor/ui/properties/sections/ExportSection';
 import { createNode } from '@repo/engine/nodes';
+import { runExport } from '@/features/editor/core/operations/runExport';
 
-/** Seed a single rect; render the Export section for it. */
-async function renderRect() {
+vi.mock('@/features/editor/core/operations/runExport', () => ({
+  runExport: vi.fn(() => Promise.resolve({ ok: true })),
+}));
+
+/** Seed rects; render the Export section for them. */
+async function renderRect(ids = ['rect']) {
   const utils = await renderWithDoc(
-    <PropertyPanelSelectionHarness ids={['rect']} component={ExportSection} />,
+    <PropertyPanelSelectionHarness ids={ids} component={ExportSection} />,
     {
       setup: (doc) => {
         const page = doc.getPages()[0];
         attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({
-          ...createNode('rect', {
-            transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
-          }),
-          id: 'rect',
-        });
+        for (const id of ids)
+          page.sceneGraph.addNode({
+            ...createNode('rect', {
+              transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
+            }),
+            id,
+          });
       },
     },
   );
@@ -93,6 +99,33 @@ describe('ExportSection', () => {
       expect(readSettings().map(({ format }) => format)).toEqual(['svg']),
     );
     expect(remove()).toHaveLength(0);
+  });
+
+  it('exports every selected layer in every setting it shows', async () => {
+    const { user, doc } = await renderRect(['rect', 'second', 'third']);
+    await openExport(user);
+    await doc.atomic('Seed settings', () => {
+      doc.getPages()[0]!.sceneGraph.updateComponent('rect', 'exportSettings', {
+        settings: [
+          { format: 'png', scale: 2, suffix: '@2x', contentsOnly: true },
+          { format: 'svg', scale: 1, suffix: '', contentsOnly: true },
+        ],
+      });
+    });
+    await screen.findAllByRole('button', { name: 'Remove export' });
+
+    await user.click(screen.getByRole('button', { name: 'Export selection' }));
+    await waitFor(() => expect(runExport).toHaveBeenCalledTimes(6));
+    expect(
+      vi
+        .mocked(runExport)
+        .mock.calls.map(([{ nodeId, setting }]) => [nodeId, setting.format]),
+    ).toEqual(
+      ['rect', 'second', 'third'].flatMap((id) => [
+        [id, 'png'],
+        [id, 'svg'],
+      ]),
+    );
   });
 
   it('normalizes scale to 1 and removes the scale editor when switching to SVG', async () => {

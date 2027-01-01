@@ -29,6 +29,7 @@ export const parsePenpotFileTask = defineBackgroundTask<
   ParsePenpotFileResult
 >({
   name: 'penpot-import/parse-penpot-file',
+  readsWholeDocument: true,
   async run(bytes) {
     try {
       return { output: { ok: true, parsed: await parsePenpotFile(bytes) } };

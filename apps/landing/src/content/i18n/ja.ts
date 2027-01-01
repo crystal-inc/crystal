@@ -346,6 +346,16 @@ export const ja: Copy = {
     previous: '前へ',
     next: '次へ',
     callouts: { note: '補足', tip: 'ヒント', warning: '注意' },
+    copyPage: {
+      copy: 'ページをコピー',
+      copied: 'コピーしました',
+      failed: 'コピーできませんでした',
+      menuLabel: 'このページのほかの使い方',
+      viewMarkdown: 'Markdownで表示',
+      openInClaude: 'Claudeで開く',
+      openInChatGpt: 'ChatGPTで開く',
+      prompt: '{url} を読んでください。内容について質問します。',
+    },
   },
   docPages: {
     editor: {

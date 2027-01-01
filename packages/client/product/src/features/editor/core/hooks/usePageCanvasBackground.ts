@@ -7,6 +7,31 @@ import { useCanvasPreferences } from './useCanvasPreferences';
 import { useCanvasPageStore } from './useCanvasState';
 import { useTheme } from './useTheme';
 
+/** The canvas background `pageId` paints for this reader, in the current theme. */
+export function useCanvasBackgroundOfPage(
+  pageId: string | null,
+): CanvasBackgroundPreferences {
+  const doc = useWorkspaceDoc();
+  const { theme } = useTheme();
+  const { background: readerDefault } = useCanvasPreferences();
+  const subscribe = useCallback(
+    (changed: () => void) => doc.subscribePages(changed),
+    [doc],
+  );
+  // A page is a live object that stays the same one while its colour changes,
+  // so the values themselves are the snapshot: a read of the page during render
+  // would be kept by the React Compiler for as long as the page is.
+  const read = () =>
+    effectivePageCanvasBackground(
+      pageId ? doc.getPage(pageId) : undefined,
+      readerDefault,
+      theme,
+    );
+  const color = useSyncExternalStore(subscribe, () => read().color);
+  const pattern = useSyncExternalStore(subscribe, () => read().pattern);
+  return { color, pattern };
+}
+
 /**
  * The active page's canvas background, and the edit that sets it.
  *
@@ -21,21 +46,7 @@ export function usePageCanvasBackground(): {
   const activePageId = useCanvasPageStore((state) => state.activePageId);
   const { theme } = useTheme();
   const { background: readerDefault } = useCanvasPreferences();
-  const subscribe = useCallback(
-    (changed: () => void) => doc.subscribePages(changed),
-    [doc],
-  );
-  // A page is a live object that stays the same one while its colour changes,
-  // so the values themselves are the snapshot: a read of the page during render
-  // would be kept by the React Compiler for as long as the page is.
-  const read = () =>
-    effectivePageCanvasBackground(
-      activePageId ? doc.getPage(activePageId) : undefined,
-      readerDefault,
-      theme,
-    );
-  const color = useSyncExternalStore(subscribe, () => read().color);
-  const pattern = useSyncExternalStore(subscribe, () => read().pattern);
+  const background = useCanvasBackgroundOfPage(activePageId);
   const setColor = useCallback(
     (color: string) => {
       if (!activePageId) return;
@@ -54,5 +65,5 @@ export function usePageCanvasBackground(): {
     },
     [activePageId, doc, readerDefault.pattern, theme],
   );
-  return { background: { color, pattern }, setColor };
+  return { background, setColor };
 }

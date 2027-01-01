@@ -511,26 +511,8 @@ fn uploaded_bytes(entry: &AssetEntry) -> f64 {
     )
 }
 
-/// FIX #22: S1 BUDGET for the post-paint upgrade loop. Whether the loop should
-/// STOP before processing deferred item `i`: the DECODE this loop performs
-/// (`Image::from_encoded`, 60–326 ms per the module doc) is the expensive part,
-/// and pre-fix it ran UNCONDITIONALLY for every entry in `deferred`; a
-/// first-open batch of N never-decoded images blocked the render thread for
-/// N × 60–326 ms, violating the crate's own "budget every unbounded pass" rule
-/// (the pre-pass right above already honors it).
-///
-/// The FIRST item (`i == 0`) always proceeds: a frame with deferred work
-/// always makes SOME progress, even if an earlier pass this frame (pre-pass
-/// decode, tile paint) already spent the whole shared budget; mirrors the
-/// progress guarantee `run_frame` / `run_reindex` give their own batches.
-/// Every item after that is gated on the SAME shared per-frame deadline
-/// (`frame_start_ms` + `budget_ms`) the rest of `render()` uses.
-///
-/// No separate continuation cursor is needed: `decode_referenced_assets`
-/// re-derives `deferred` fresh every call, and an asset still lacking BOTH
-/// `cpu_source` and `gpu_texture` is re-queued automatically, so a tail
-/// stopped early here is naturally retried next frame (mirrors the pre-pass's
-/// own resumability, documented on `decode_referenced_assets`).
+/// Give the first deferred asset a turn even if painting used the frame budget.
+/// The next frame picks up assets that still need decoding.
 fn upgrade_budget_exhausted(
     i: usize,
     clock: &impl Clock,

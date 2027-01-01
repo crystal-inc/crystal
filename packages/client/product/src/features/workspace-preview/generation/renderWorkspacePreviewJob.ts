@@ -267,7 +267,7 @@ export async function renderPreviewPage({
         dpr: 1,
         background: format === 'png' ? 0 : cssToRgb24(background),
         format,
-        // A region lays out every text of the page, past the default's ~500 paragraphs.
+        // A region lays out every text of the page.
         textWorkingBytes: sceneTextWorkingBytes(page.sceneGraph),
       },
       signal,

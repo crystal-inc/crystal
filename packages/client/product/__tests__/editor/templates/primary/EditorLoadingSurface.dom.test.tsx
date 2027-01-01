@@ -9,6 +9,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EditorLoadingSurface } from '@/features/editor/templates/primary/EditorLoadingSurface';
 import { SIDEBAR_DEFAULT_WIDTH } from '@/shared/app-shell/sidebar/useSidebarPanel';
+import { EditorCanvasPlaceholder } from '@/features/editor/ui/status/EditorCanvasPlaceholder';
 import { MainCanvasLoadingPlaceholder } from '@/features/editor/templates/primary/MainCanvasLoadingPlaceholder';
 import { useRendererStatusStore } from '@/features/editor/core/stores/rendererStatus';
 import { APP_SHELL_BAR_HEIGHT, WORK_SURFACE_GUTTER } from '@/shared/app-shell';
@@ -323,7 +324,7 @@ describe('MainCanvasLoadingPlaceholder', () => {
       placeholder,
     );
 
-    act(() => useRendererStatusStore.getState().markFirstFramePainted());
+    act(() => useRendererStatusStore.getState().markFirstFramePainted(null));
     expect(screen.queryByRole('status', { name: 'Loading canvas' })).toBeNull();
     // It fades rather than vanishing, then leaves the tree.
     expect(placeholder.classList.contains('opacity-0')).toBe(true);
@@ -335,6 +336,18 @@ describe('MainCanvasLoadingPlaceholder', () => {
 
     fireEvent.transitionEnd(placeholder);
     expect(placeholder.isConnected).toBe(false);
+  });
+
+  it('paints the colour a file states as a colour only', () => {
+    const { rerender } = render(
+      <EditorCanvasPlaceholder canvasColor='#123456' />,
+    );
+    const { style } = screen.getByRole('status', { name: 'Loading canvas' });
+    expect(style.backgroundColor).toBe('rgb(18, 52, 86)');
+    rerender(
+      <EditorCanvasPlaceholder canvasColor='url(https://files.test/seen.png)' />,
+    );
+    expect(style.cssText).not.toContain('url(');
   });
 
   it('gives way to the fatal overlay when the renderer cannot run', () => {

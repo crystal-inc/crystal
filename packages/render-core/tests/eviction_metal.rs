@@ -93,6 +93,24 @@ fn many_images_scene() -> Vec<u8> {
     buf
 }
 
+/// Pan to the box of image `asset` (at world y = (asset - 1) × 600, so by a NEGATIVE
+/// amount) and render until its texture is there: a busy computer may need several
+/// frames to prepare it.
+fn show_image(state: &mut RenderState, asset: u32, mut after_frame: impl FnMut(&RenderState)) {
+    let ty = -(asset as f32 - 1.0) * 600.0;
+    state.set_viewport(0.0, ty, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    let started = std::time::Instant::now();
+    loop {
+        state.render(16.0, &InstantClock::new());
+        after_frame(state);
+        if state.asset_texture_resident(asset) {
+            return;
+        }
+        assert!(started.elapsed().as_secs() < 30, "image {asset} never came");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
 #[test]
 fn forced_cross_pool_eviction_holds_the_line_in_pool_order() {
     let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
@@ -121,14 +139,6 @@ fn forced_cross_pool_eviction_holds_the_line_in_pool_order() {
     }
     state.apply_deltas(&many_images_scene());
 
-    let render_one = |state: &mut RenderState, ty: f32| -> f64 {
-        // Pan in world units: ty is NEGATIVE to bring a node at +y on-screen.
-        state.set_viewport(0.0, ty, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
-        let clock = InstantClock::new();
-        state.render(16.0, &clock);
-        state.vram_report().resource_bytes as f64
-    };
-
     // PAN DOWN the column so each of the N images scrolls on-screen in turn and
     // its texture uploads. Cold (already-scrolled-past) textures accumulate
     // resident until the soft target is crossed, then the cross-pool policy
@@ -138,27 +148,24 @@ fn forced_cross_pool_eviction_holds_the_line_in_pool_order() {
     let mut saw_image_eviction = false;
     let mut visible_tiles_held = true;
 
-    for i in 0..N_IMAGES {
-        // Bring image i (at world y = i × 600) to the top of the viewport.
-        let ty = -(i as f32) * 600.0;
-        let bytes = render_one(&mut state, ty) as usize;
-        peak_bytes = peak_bytes.max(bytes);
-        let report = state.last_eviction_report();
-        if report.images > 0 {
+    let mut watch = |state: &RenderState| {
+        peak_bytes = peak_bytes.max(state.vram_report().resource_bytes);
+        if state.last_eviction_report().images > 0 {
             saw_image_eviction = true;
             // POOL ORDER (structural): on the SAME frame a cold image is evicted,
             // the visible tiles must still be cached; the cross-pool policy sheds
             // cold off-screen pools (images, cold tiles) but NEVER a visible tile.
             // A cold-TILE eviction (`report.tiles > 0`) is legitimate priority-1
             // work; what must hold is that the VISIBLE working set survives.
-            if state.visible_cached_tile_count() == 0 {
-                visible_tiles_held = false;
-            }
+            visible_tiles_held &= state.visible_cached_tile_count() > 0;
         }
+    };
+    for asset in 1..=N_IMAGES {
+        show_image(&mut state, asset, &mut watch);
     }
 
     // Pan back to the origin so the first image is visible for the final probes.
-    render_one(&mut state, 0.0);
+    show_image(&mut state, 1, &mut watch);
 
     // Report the forced-eviction numbers (the task asks for these).
     let final_report = state.last_eviction_report();
@@ -218,16 +225,11 @@ fn forced_cross_pool_eviction_holds_the_line_in_pool_order() {
     // is at y = (cold_id-1) × 600; pan so it lands in the viewport. The re-paint
     // must re-upload from the CPU source, texture resident again, with ZERO
     // `image_decodes` this frame (no `from_encoded`).
-    let cold_world_y = (cold_id as f32 - 1.0) * 600.0;
-    state.set_viewport(0.0, -cold_world_y, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
-    let clock = InstantClock::new();
-    state.render(16.0, &clock);
-    let decodes_on_reupload = frame_metrics().image_decodes;
+    let mut decodes_on_reupload = 0;
+    show_image(&mut state, cold_id, |_| {
+        decodes_on_reupload += frame_metrics().image_decodes;
+    });
 
-    assert!(
-        state.asset_texture_resident(cold_id),
-        "(c) the re-referenced cold asset re-uploaded its GPU texture"
-    );
     assert_eq!(
         decodes_on_reupload, 0,
         "(c) re-upload used the retained CPU source: NO re-decode (image_decodes must be 0), got {decodes_on_reupload}"

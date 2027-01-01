@@ -6,6 +6,9 @@ import type { ComponentIndexReader } from './ComponentIndexReader';
 import type { SceneGraphLike } from './SceneGraphLike';
 import { builtTextBody, lazyTextBodySource } from './shadow';
 
+/** All a resolution reads from the page that holds the instance. */
+export type InstanceTreeGraph = Pick<SceneGraphLike, 'getNode'>;
+
 /**
  * One instance resolution, remembered with every read it made.
  *
@@ -60,7 +63,7 @@ type RecordedRead =
        * the nodes it was derived from (a parent's world affine). */
       readonly on: 'derived';
       readonly arg: string;
-      readonly derive: (graph: SceneGraphLike, arg: string) => unknown;
+      readonly derive: (graph: InstanceTreeGraph, arg: string) => unknown;
       readonly result: unknown;
     }
   | {
@@ -227,7 +230,7 @@ function recordingProxy<T extends object>(
 /** The inputs a resolution reads, each passing its answers through a record. */
 export function recordInstanceTreeReads<
   Input extends {
-    readonly graph: SceneGraphLike;
+    readonly graph: InstanceTreeGraph;
     readonly components: ComponentIndexReader;
     readonly projectLayoutNode?: LayoutProjector;
   },
@@ -237,7 +240,10 @@ export function recordInstanceTreeReads<
   readonly input: Input;
   readonly recording: Recording;
   /** Read `derive(graph, arg)` from the recorded graph, as one read. */
-  derive<T>(arg: string, derive: (graph: SceneGraphLike, arg: string) => T): T;
+  derive<T>(
+    arg: string,
+    derive: (graph: InstanceTreeGraph, arg: string) => T,
+  ): T;
 } {
   const recording: Recording = { reads: [], overflow: false };
   let scenes = 0;
@@ -311,7 +317,7 @@ export function recordInstanceTreeReads<
       push(recording, {
         on: 'derived',
         arg,
-        derive: derive as (graph: SceneGraphLike, arg: string) => unknown,
+        derive: derive as (graph: InstanceTreeGraph, arg: string) => unknown,
         result,
       });
       return result;
@@ -329,7 +335,7 @@ export function recordInstanceTreeReads<
 function readsStand(
   reads: readonly RecordedRead[],
   input: {
-    readonly graph: SceneGraphLike;
+    readonly graph: InstanceTreeGraph;
     readonly components: ComponentIndexReader;
     readonly projectLayoutNode?: LayoutProjector;
   },
@@ -448,7 +454,7 @@ export class InstanceTreeMemo<Result = unknown> {
     instanceId: string,
     input: {
       readonly pageId: string;
-      readonly graph: SceneGraphLike;
+      readonly graph: InstanceTreeGraph;
       readonly components: ComponentIndexReader;
       readonly projectLayoutNode?: LayoutProjector;
     },

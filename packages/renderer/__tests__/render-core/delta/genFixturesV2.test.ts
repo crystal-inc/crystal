@@ -46,6 +46,13 @@ import {
   writeGeometryPlan,
 } from '../../../src/systems/sceneGeometry/readPlan';
 import { dumpBuffersJsonV2 } from './_deltaDecodeV2';
+import {
+  field,
+  fill,
+  instanceOverride,
+  nestedInstanceScene,
+  shownRects,
+} from './_nestedInstanceScene';
 
 const FIXTURES_DIR = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -1479,6 +1486,50 @@ describe('cross-language v2 delta fixtures (generator + drift guard)', () => {
       reconcileFixture(name, build());
     });
   }
+});
+
+/**
+ * `v2-nested-instances`, a leaf three instances deep that each instance around
+ * it changes: the layers it keeps, a size, a place and the variant it shows.
+ * `shown.json` holds where the instance tree puts every rectangle; render-core's
+ * `nested_instances_paint_where_the_instance_tree_shows_them` paints the delta
+ * and looks for them there.
+ */
+it('v2-nested-instances: fixture with the boxes the instance tree shows', () => {
+  const scene = nestedInstanceScene({ leaf: 'leaves' });
+  const fills = field('fills', 'fills');
+  const width = field('transform', 'width');
+  scene.keep('leaf', [
+    instanceOverride('dot', fills, [fill(0.2)]),
+    instanceOverride('bar', fills, [fill(0.9)]),
+    instanceOverride('dot', field('transform', 'height'), 14),
+  ]);
+  scene.keep('card', [
+    instanceOverride('leaf', field('instance', 'variantId'), 'leafWide'),
+    instanceOverride('leaf/bar', fills, [fill(0.4)]),
+    instanceOverride('leaf/dot', width, 30),
+  ]);
+  scene.keep('root', [
+    instanceOverride('', width, 220),
+    instanceOverride('card', width, 200),
+    instanceOverride('card/leaf/dot', width, 20),
+    instanceOverride('card/leaf/badge', field('transform', 'x'), 140),
+    instanceOverride('card/leaf/badge', width, 24),
+    instanceOverride('card/leaf/badge', fills, [fill(0.6)]),
+  ]);
+  const bulk = scene.serializer.serializeBulk();
+  reconcileFixture('v2-nested-instances', {
+    bins: [{ file: 'v2-nested-instances.bin', buf: bulk }],
+    expectedJson: dumpBuffersJsonV2([bulk]),
+  });
+  reconcileJson(
+    'v2-nested-instances.shown.json',
+    JSON.stringify({
+      root: scene.serializer.internedId('root'),
+      rects: shownRects(scene),
+    }),
+  );
+  scene.serializer.dispose();
 });
 
 // Explicit precise changes here attest a baseline in this standalone wire fixture.

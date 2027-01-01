@@ -3,6 +3,7 @@ import {
   isComponentSourcePlacementChange,
   isComponentIndexChangeSource,
   type ComponentIndexChange,
+  type ComponentNodeAddress,
   type LocalScene,
   type ResolvedComponentSet,
   type SceneGraph,
@@ -397,8 +398,9 @@ export class DeltaSerializerV2 {
     this.unsubscribeComponents =
       components !== undefined && isComponentIndexChangeSource(components)
         ? components.subscribeComponentIndex((change) => {
-            const local = this.invalidateLocalConsumers(change);
-            const foreign = this.invalidateComponentSources(change);
+            const elsewhere: ComponentNodeAddress[] = [];
+            const local = this.invalidateLocalConsumers(change, elsewhere);
+            const foreign = this.invalidateComponentSources(change, elsewhere);
             if (foreign !== null)
               onForeignSourceChange?.([...new Set([...local, ...foreign])]);
             else if (local.length > 0) {
@@ -771,41 +773,6 @@ export class DeltaSerializerV2 {
     return [...this.deferredInstanceText].filter((id) =>
       this.localScene.getEffectiveNode(id),
     );
-  }
-
-  /**
-   * The same, for the instances inside a component of another page. No node of
-   * this page stands for them, so they are never marked dirty: the next batch
-   * sends them again by itself, and the owner only has to ask for its frame.
-   */
-  pendingDefinitionTextIds(): readonly string[] {
-    return [...this.deferredInstanceText].filter(
-      (id) =>
-        !this.localScene.getEffectiveNode(id) &&
-        this.definitionHolding(id)?.source.scene.getNode(id),
-    );
-  }
-
-  private definitionHolding(nodeId: string): InstalledDependency | undefined {
-    const key = this.foreignVariantUsers.userOwners.get(nodeId);
-    return key === undefined ? undefined : this.installedDependencies.get(key);
-  }
-
-  /** Those of an invalidated definition go out with it. */
-  private resendDefinitionInstances(records: RecordV2[]): void {
-    for (const id of this.pendingDefinitionTextIds()) {
-      const { source } = this.definitionHolding(id)!;
-      const { pageId, nodeId } = source.address;
-      if (this.invalidatedDependencies.has(dependencyKey(pageId, nodeId)))
-        continue;
-      records.push({
-        op: OPS.UPSERT,
-        node: source.scene.getNode(id)!,
-        parentId: this.registry.parentOf.get(id) ?? null,
-        sourcePageId: pageId,
-        sourceScene: source.scene,
-      });
-    }
   }
 
   private serializeBulkAttempt(): ArrayBuffer {
@@ -1458,10 +1425,11 @@ export class DeltaSerializerV2 {
     return { active, foreign: anyForeign };
   }
 
-  /** Invalidate the wire dependencies `change` reaches; their consumers, or
-   * `null` when it reaches none. */
+  /** Invalidate the wire dependencies `change` reaches, and the `dependents`
+   * among them; their consumers, or `null` when it reaches none. */
   private invalidateComponentSources(
     change: ComponentIndexChange,
+    dependents: readonly ComponentNodeAddress[],
   ): readonly string[] | null {
     if (
       change.nodeIds !== undefined &&
@@ -1492,6 +1460,14 @@ export class DeltaSerializerV2 {
           }
         }
       }
+      invalidated = true;
+    }
+    // An instance's records are written from the component it shows, so a set
+    // that holds one goes out again too.
+    for (const { pageId, nodeId } of dependents) {
+      const key = dependencyKey(pageId, nodeId);
+      if (!this.installedDependencies.has(key)) continue;
+      this.invalidatedDependencies.add(key);
       invalidated = true;
     }
     const active = new Set<string>();
@@ -1553,6 +1529,7 @@ export class DeltaSerializerV2 {
    * exact reverse relation (including source deletion notifications). */
   private invalidateLocalConsumers(
     change: ComponentIndexChange,
+    elsewhere: ComponentNodeAddress[],
   ): readonly string[] {
     const resolution = this.instanceResolution;
     if (resolution === undefined) return [];
@@ -1564,6 +1541,7 @@ export class DeltaSerializerV2 {
         components: resolution.components,
       },
       change,
+      elsewhere,
     )) {
       if (this.invalidatedLocalConsumers.has(id)) continue;
       this.invalidatedLocalConsumers.add(id);
@@ -1722,7 +1700,7 @@ export class DeltaSerializerV2 {
     const owed = this.pendingInstanceTextIds();
     let changed = changedIds;
     let tailOnly = false;
-    if (owed.length > 0 || this.pendingDefinitionTextIds().length > 0) {
+    if (owed.length > 0) {
       const owedSet = new Set(owed);
       const incoming = changedIds ?? this.drainGraphChanges();
       tailOnly = [...incoming].every((id) => owedSet.has(id));
@@ -1795,7 +1773,6 @@ export class DeltaSerializerV2 {
       changedIds ?? this.drainGraphChanges(),
     );
     this.refreshBlockedConsumers(graphChanged);
-    this.resendDefinitionInstances(dependencyRecords);
     const sourceConsumers =
       this.refreshInvalidatedDependencies(dependencyRecords);
     const allChanged =

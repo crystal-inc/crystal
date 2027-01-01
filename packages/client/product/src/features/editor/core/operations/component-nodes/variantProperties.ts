@@ -61,8 +61,8 @@ function readSet(
 
 /**
  * A set without properties as its variants' names spell it (`Size=Large,
- * State=Hover`), or as it is unless every name does: a variant read from a name
- * that says less would share its values with another.
+ * State=Hover`), or as it is unless every name does: a name that says less would
+ * be read as a value nobody gave the variant.
  */
 function withPropertiesFromNames(set: EditedSet): EditedSet {
   if (set.axes.length > 0) return set;

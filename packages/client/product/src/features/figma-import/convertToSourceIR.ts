@@ -8,13 +8,15 @@ import { computeImageHash } from '@repo/shared';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { FigmaTreeNode } from './buildTree';
 import type { FigImages, FigmaBlob } from './parseFigFile';
-import { convertFigmaTree, figImageSources } from './convertNode';
+import { figImageSources } from './convertImage';
+import { convertCanvases } from './convertNode';
+import { childrenByParent } from './establishImportedComponentIdentity';
 import { createWarningCollector } from './importWarnings';
 
 /**
  * Reorder a converted node list parents-before-children.
  *
- * `convertFigmaTree` appends each node AFTER its subtree (children-first), but
+ * `convertCanvases` appends each node AFTER its subtree (children-first), but
  * the IR's parents-first invariant (and `insertNodeForest`, which finalize runs)
  * needs every node's parent already present. Walk the tree breadth-first from
  * the roots: emit a node once its parent is in, then queue its children. Nodes
@@ -25,29 +27,11 @@ function orderParentsFirst(
   nodes: readonly BaseNode[],
   rootIds: readonly string[],
 ): BaseNode[] {
-  const byId = new Map<string, BaseNode>();
-  for (const node of nodes) byId.set(node.id, node);
-
-  const childrenByParent = new Map<string, string[]>();
-  for (const node of nodes) {
-    if (node.parentId == null) continue;
-    const siblings = childrenByParent.get(node.parentId) ?? [];
-    siblings.push(node.id);
-    childrenByParent.set(node.parentId, siblings);
-  }
-
-  const ordered: BaseNode[] = [];
-  const seen = new Set<string>();
-  const queue: string[] = [...rootIds];
-  while (queue.length > 0) {
-    const id = queue.shift()!;
-    if (seen.has(id)) continue;
-    const node = byId.get(id);
-    if (!node) continue;
-    seen.add(id);
-    ordered.push(node);
-    for (const childId of childrenByParent.get(id) ?? []) queue.push(childId);
-  }
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const children = childrenByParent(nodes);
+  const ordered = rootIds.flatMap((id) => byId.get(id) ?? []);
+  for (const node of ordered)
+    for (const child of children.get(node.id) ?? []) ordered.push(child);
   return ordered;
 }
 
@@ -64,7 +48,6 @@ export function convertFigmaTreeToSourceIR(
 ): SourceImportIR {
   const { warnings, push } = createWarningCollector();
   const assets = new Map<string, Uint8Array>();
-  const pages: SourceImportPage[] = [];
   const images = figImageSources(zipImages, blobs, (bytes) => {
     const hash = computeImageHash(bytes);
     // A stored ZIP entry can be a view into the entire input archive.
@@ -73,48 +56,47 @@ export function convertFigmaTreeToSourceIR(
     return hash;
   });
 
-  canvasNodes.forEach((canvasNode, i) => {
-    const internal = canvasNode.node.internalOnly === true;
+  const canvases = canvasNodes.flatMap((canvas, index) => {
+    const internal = canvas.node.internalOnly === true;
     // Figma's internal canvas: its components go to the library page; the rest is its own bookkeeping.
     const children = internal
-      ? canvasNode.children.filter((child) =>
-          LIBRARY_ROOT_TYPES.has(child.type),
-        )
-      : canvasNode.children;
+      ? canvas.children.filter((child) => LIBRARY_ROOT_TYPES.has(child.type))
+      : canvas.children;
     // Slot content is imported with the instance it belongs to.
     if (
       internal &&
-      canvasNode.children.some(
+      canvas.children.some(
         (child) =>
           !LIBRARY_ROOT_TYPES.has(child.type) && !child.node.isSlotContent,
       )
     )
       push('Import', INTERNAL_CANVAS_SKIPPED);
-    if (internal && children.length === 0) return;
-    const { nodes: converted, rootIds } = convertFigmaTree(
-      children,
-      blobs,
-      zipImages,
-      componentLibrary,
-      push,
-      images,
-    );
-    const nodes = orderParentsFirst(converted, rootIds);
+    if (internal && children.length === 0) return [];
+    const name = canvas.node.name || `Page ${index + 1}`;
+    return [{ name, internal, children }];
+  });
+
+  const converted = convertCanvases(
+    canvases.map(({ children }) => children),
+    blobs,
+    componentLibrary,
+    images,
+    push,
+  );
+  const pages = canvases.map(({ name, internal }, index): SourceImportPage => {
+    const { nodes: unordered, rootIds } = converted[index]!;
+    const nodes = orderParentsFirst(unordered, rootIds);
     const imageNodeAssets = new Map<string, string>();
     for (const node of nodes) {
       const key = node.components.image?.src;
       if (key && assets.has(key)) imageNodeAssets.set(node.id, key);
     }
-
-    pages.push({
-      meta: {
-        name: canvasNode.node.name || `Page ${i + 1}`,
-        ...(internal ? { role: 'library' as const } : {}),
-      },
+    return {
+      meta: { name, ...(internal ? { role: 'library' as const } : {}) },
       nodes,
       rootIds,
       imageNodeAssets,
-    });
+    };
   });
 
   return { pages, assets, warnings };

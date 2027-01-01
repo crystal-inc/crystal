@@ -379,6 +379,18 @@ export const landingCopy = {
     next: 'Next',
     /** The labels of a docs page's asides (docs/mdx.tsx Callout). */
     callouts: { note: 'Note', tip: 'Tip', warning: 'Heads up' },
+    /** The button that copies a docs page for an AI chat, its menu, and what
+     * the chat it opens is asked (docs/copy-page.tsx). */
+    copyPage: {
+      copy: 'Copy page',
+      copied: 'Copied',
+      failed: 'Couldn’t copy',
+      menuLabel: 'More ways to use this page',
+      viewMarkdown: 'View as Markdown',
+      openInClaude: 'Open in Claude',
+      openInChatGpt: 'Open in ChatGPT',
+      prompt: 'Read {url} so I can ask questions about it.',
+    },
   },
   /**
    * The docs' sections and pages (content/docs/pages.ts orders them): each

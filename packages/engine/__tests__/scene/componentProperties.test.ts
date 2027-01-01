@@ -103,6 +103,55 @@ describe('establishVariantIdentityFromNames', () => {
     });
   });
 
+  it('gives a variant whose name spells no property its name as a value', () => {
+    const identity = establishVariantIdentityFromNames(
+      [
+        { id: 'default', name: 'Default' },
+        { id: 'hover', name: ' Hover ' },
+        { id: 'large', name: 'Size=Large, State=Hover' },
+        { id: 'unnamed', name: ' ' },
+      ],
+      'default',
+      (name) => variantAxisId(`axis-${name.toLowerCase()}`),
+    );
+
+    expect(identity.axes).toMatchObject([
+      {
+        name: 'Size',
+        values: ['Default', 'Hover', 'Large'],
+        defaultValue: 'Default',
+      },
+      { name: 'State', values: ['Hover'], defaultValue: 'Hover' },
+    ]);
+    expect(identity.coordinatesByVariantId).toEqual({
+      default: { 'axis-size': 'Default', 'axis-state': 'Hover' },
+      hover: { 'axis-size': 'Hover', 'axis-state': 'Hover' },
+      large: { 'axis-size': 'Large', 'axis-state': 'Hover' },
+      unnamed: { 'axis-size': 'Default', 'axis-state': 'Hover' },
+    });
+  });
+
+  it('reads a property called like a member of every object', () => {
+    const identity = establishVariantIdentityFromNames(
+      [
+        { id: 'a', name: 'Size=Small' },
+        { id: 'b', name: 'Size=Large, constructor=Steel' },
+      ],
+      'a',
+      (name) => variantAxisId(`axis-${name}`),
+    );
+
+    expect(identity.axes[1]).toMatchObject({
+      name: 'constructor',
+      values: ['Steel'],
+      defaultValue: 'Steel',
+    });
+    expect(identity.coordinatesByVariantId.a).toEqual({
+      'axis-Size': 'Small',
+      'axis-constructor': 'Steel',
+    });
+  });
+
   it('creates an explicit axis-less identity for opaque names', () => {
     expect(
       establishVariantIdentityFromNames(

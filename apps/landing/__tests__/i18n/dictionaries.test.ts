@@ -81,6 +81,9 @@ describe('dictionaries', () => {
     expect(placeholders(copy.macDownload.downloadFor)).toEqual(
       placeholders(landingCopy.macDownload.downloadFor),
     );
+    expect(placeholders(copy.docs.copyPage.prompt)).toEqual(
+      placeholders(landingCopy.docs.copyPage.prompt),
+    );
     for (const key of ['title', 'joinedLead'] as const)
       expect(placeholders(copy.waitlist[key])).toEqual(
         placeholders(landingCopy.waitlist[key]),

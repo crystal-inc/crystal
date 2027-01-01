@@ -38,9 +38,9 @@ describe('ExportError', () => {
     >();
   });
 
-  it('resource-limit is tagged by the four ceilings', () => {
+  it('resource-limit is tagged by the ceiling it met', () => {
     expectTypeOf<ResourceLimitKind>().toEqualTypeOf<
-      'bytes' | 'pixels' | 'time' | 'scene'
+      'bytes' | 'pixels' | 'sides' | 'time' | 'scene'
     >();
   });
 });

@@ -60,10 +60,19 @@
 //! explicit stack the job holds across steps: the same iterator-frame shape
 //! the resource walk already persists below.
 //!
+//! A PICTURE LARGER THAN ONE SURFACE goes through `Paint` and `Encode` once for
+//! each of its parts (`parts`), which also bounds its atomic steps: a part's paint,
+//! its read-back, and the packing of sixteen rows (`rows`). Its images are
+//! materialized band by band and let go of behind it, so the raster budget holds
+//! what one band shows rather than the whole picture.
+//!
 //! Cancellation and rejection are queue outcomes, not continuation phases. The
 //! queue drops this job on terminalization, releasing its scene pin exactly once.
 
 use skia_safe::{Color, Matrix, Surface};
+
+use super::parts::ExportParts;
+use super::rows::RowEncoder;
 
 use super::super::resource_walk::EffectiveOccurrenceResourceWalk;
 use super::super::resources::pinned_assets::AssetStore;
@@ -99,8 +108,8 @@ pub(super) const EXPORT_PAINT_ROOTS_PER_SLICE: usize = 16;
 /// whose point is that a frame deferring everything never converges.
 pub(super) const EXPORT_TEXT_LAYOUTS_PER_STEP: u32 = 1;
 
-/// Which phase of the export runs next. Strictly forward: `Prepare` → `Paint` →
-/// `EncodeBoundary` → `Encode` → `Done`.
+/// Which phase of the export runs next: `Prepare` → `Paint` → `EncodeBoundary` →
+/// `Encode` → `Done`, with the middle three once for every part of the picture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ExportPhase {
     /// Walk the roots (collecting referenced asset ids + text candidates),
@@ -113,8 +122,10 @@ pub(crate) enum ExportPhase {
     Paint,
     /// Forces one host scheduling boundary before the atomic terminal work.
     EncodeBoundary,
-    /// `image_snapshot` + `encode_export`. ATOMIC: there is no dividing a
-    /// codec, which is precisely why the preview bake encodes JPEG.
+    /// A picture on one surface: `image_snapshot` + `encode_export`. ATOMIC: there
+    /// is no dividing Skia's codecs, which is precisely why the preview bake
+    /// encodes JPEG. A part of a larger one: its read-back, then, once a band is
+    /// complete, its rows. Yields between rows.
     Encode,
     /// The bytes are ready in `bytes` (or encoding failed and they are `None`).
     /// The queue converts this state into an explicit terminal outcome.
@@ -125,6 +136,7 @@ pub(crate) enum ExportPhase {
 pub(crate) enum ExportJobFailure {
     ResourceLimit,
     ResourceBytes,
+    FileTooLarge,
     SceneCycle,
 }
 
@@ -176,12 +188,16 @@ pub(crate) struct ExportJob {
     /// `override_text`, so viewport cache history cannot choose the surface.
     pub framing: ExportFramingPlan,
     pub node_geometry: Option<[i32; 4]>,
-    /// The offscreen target. Fixed crops allocate when the job starts; ordinary
-    /// node requests allocate at the end of `Prepare` from export-owned layouts.
+    /// The size of the picture once its framing is final, and its parts once the
+    /// walk knows how far its filters reach.
+    pub(super) parts: ExportParts,
+    /// The offscreen target of the current part. A picture on one surface gets its
+    /// own as soon as its framing is final: a fixed crop when the job starts, a node
+    /// at the end of `Prepare` from export-owned layouts.
     ///
-    /// `None` before deferred node framing and from `Encode` onwards. COST is why:
+    /// `None` before that and from `Encode` onwards. COST is why:
     /// this is a real GPU render target held across however many frames remain
-    /// (up to ~67 MB at the 4096² `MAX_EXPORT_PX` cap (RGBA8888)) allocated
+    /// (up to ~67 MB at the 4096² `EXPORT_SURFACE_PX` cap (RGBA8888)) allocated
     /// `Budgeted::Yes`, so it counts in the `resource_bytes` that
     /// `run_priority_eviction_if_over_target` sizes its eviction against WITHOUT
     /// ever being a candidate for it. Every byte is therefore charged to the tile
@@ -189,8 +205,10 @@ pub(crate) struct ExportJob {
     /// encoded bytes exist rather than when the caller takes them; a `Done` job
     /// nobody collects then pins nothing but its bytes.
     pub surface: Option<Surface>,
-    /// World → surface CTM. Identity only while node framing is still pending.
+    /// Root's parent → picture CTM. Identity only while node framing is still pending.
     pub base: Matrix,
+    /// World → picture, which places what the resource walk measured.
+    pub to_picture: Matrix,
     /// The export device factor, driving the pass's per-shape sub-pixel and
     /// gradient-perceptibility decisions.
     pub paint_scale: f32,
@@ -209,7 +227,7 @@ pub(crate) struct ExportJob {
     /// The program time (seconds) every program of the job draws at: the node
     /// request's `time_s`, `0` for every other request.
     pub program_time_s: f32,
-    /// Exact device crop within the ceil-sized surface (Slice raster only).
+    /// Exact device crop within the ceil-sized picture (Slice raster only).
     pub paint_clip: Option<(f32, f32)>,
     /// The program definitions pinned when the request was accepted.
     pub programs: crate::render::programs::ProgramStore,
@@ -229,10 +247,12 @@ pub(crate) struct ExportJob {
     pub prepare_work_units: usize,
     /// The ordered root list captured from the request's retained scene revision.
     pub roots: Vec<u32>,
-    /// How much of `roots` has been painted.
+    /// How much of `roots` has been painted into the current part.
     pub painted_roots: usize,
-    /// Whether the one clear has been applied.
+    /// Whether the part's one clear has been applied.
     pub cleared: bool,
+    /// Packs a picture painted in parts.
+    pub(super) encoder: Option<RowEncoder>,
     /// Text node candidates the walk found, in walk order.
     pub pending_text: Vec<u32>,
     /// Deduplicates physical base layouts when the same component text source is
@@ -266,6 +286,12 @@ pub(crate) struct ExportJob {
     /// Set after the effective walk's append-only resource ids are sorted once.
     pub resources_finalized: bool,
     pub snapshotted_assets: usize,
+    /// Whether images are materialized band by band: the smallest picture the
+    /// request can become is larger than one surface.
+    pub images_by_band: bool,
+    /// What each materialized image was charged; nothing for one that is painted
+    /// as the placeholder, and it stays so in every band.
+    pub held_images: std::collections::HashMap<u32, usize>,
     pub font_snapshot_cursor: FontExportSnapshotCursor,
     /// Matches the engine's retained CPU image ceiling. Selected asset/font
     /// payloads must be admitted before their export-local materialization.
@@ -286,6 +312,8 @@ pub(crate) struct ExportJob {
     pub font_family_id_set: std::collections::HashSet<u32>,
     /// Nodes painted without their program effects, reported with the bytes.
     pub effects_omitted: Vec<u32>,
+    /// First part that reported each occurrence, across all paint slices.
+    pub omission_parts: std::collections::HashMap<(u32, u64), (i32, i32)>,
     /// The encoded bytes, set exactly once by `Encode`. `None` until then, and
     /// `None` forever if the job failed closed.
     pub bytes: Option<Vec<u8>>,

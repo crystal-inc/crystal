@@ -1,7 +1,7 @@
 import {
   materializeInstancePropertyOverrides,
+  type InstanceTreeGraph,
   type ResolvedComponentSet,
-  type SceneGraph,
 } from '@repo/engine/scene';
 import {
   hasComponent,
@@ -15,18 +15,33 @@ import type { ComponentWireResolution } from './componentWireResolution';
 
 export function instanceComponentPropsSection(
   instance: BaseNode,
-  graph: SceneGraph,
+  graph: InstanceTreeGraph,
   registry: DeltaWireRegistry,
   resolution?: ComponentWireResolution,
 ): FlatComponentProps | undefined {
   if (resolution?.blockedInstanceIds?.has(instance.id)) return undefined;
-  const refs = instance.components.componentPropertyRefs;
   // The panel stores a value set on an instance as a ROOT instance override
   // (what Reset instance clears); the engine resolves over it, so the values
   // sent here are the instance's own with those overrides applied.
+  const effective = materializeInstancePropertyOverrides(
+    instance,
+    [],
+    instance.components.instanceOverrides?.properties ?? [],
+  );
+  return resolvedComponentPropsSection(effective, graph, registry, resolution);
+}
+
+/** The same section for an instance whose values are already the ones it shows. */
+export function resolvedComponentPropsSection(
+  instance: BaseNode,
+  graph: InstanceTreeGraph,
+  registry: DeltaWireRegistry,
+  resolution?: ComponentWireResolution,
+): FlatComponentProps | undefined {
+  const refs = instance.components.componentPropertyRefs;
   const values = flattenInstanceComponentProps(
     instance,
-    rootInstancePropertyValues(instance),
+    instance.components.componentProperties?.values ?? {},
     graph,
     registry,
     resolution,
@@ -55,16 +70,6 @@ export function instanceComponentPropsSection(
   };
 }
 
-function rootInstancePropertyValues(instance: BaseNode) {
-  return (
-    materializeInstancePropertyOverrides(
-      instance,
-      [],
-      instance.components.instanceOverrides?.properties ?? [],
-    ).components.componentProperties?.values ?? {}
-  );
-}
-
 /** Use the same qualification and default variant for installation and encoding. */
 function resolveInstanceSwapSource(
   targetSetId: string,
@@ -83,7 +88,7 @@ function resolveInstanceSwapSource(
 export function flattenInstanceComponentProps(
   instance: BaseNode,
   values: Record<string, string | boolean>,
-  graph: SceneGraph,
+  graph: InstanceTreeGraph,
   registry: DeltaWireRegistry,
   resolution?: ComponentWireResolution,
 ): { defId: number; value: FlatPropValue }[] {
@@ -112,7 +117,7 @@ export function flattenInstanceComponentProps(
 
 function instanceDefs(
   instance: BaseNode,
-  graph: SceneGraph,
+  graph: InstanceTreeGraph,
   resolution?: ComponentWireResolution,
 ): ComponentPropertyDef[] {
   const setId = instance.components.instance?.componentSetId;
@@ -136,7 +141,7 @@ function instanceDefs(
 
 function swapTargetVariantRef(
   targetSetId: string,
-  graph: SceneGraph,
+  graph: InstanceTreeGraph,
   registry: DeltaWireRegistry,
   resolution?: ComponentWireResolution,
 ): number {

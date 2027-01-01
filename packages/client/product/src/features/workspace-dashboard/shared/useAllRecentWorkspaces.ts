@@ -9,6 +9,7 @@ import {
   useWorkspaceCollections,
 } from '@/features/workspace-catalog';
 import { useTeams } from '@/features/teams/queries/useTeams';
+import { lastUsedFirst } from './lastUsedFirst';
 
 /**
  * Every file this person has opened, most recent first: their drafts, each of their teams'
@@ -54,7 +55,5 @@ export function openedMostRecentFirst(
   for (const workspace of collections.flatMap((items) => items ?? []))
     if (workspace.trashedAt === null && workspace.lastOpenedAt !== null)
       byId.set(workspace.id, workspace);
-  return [...byId.values()].sort(
-    (left, right) => (right.lastOpenedAt ?? 0) - (left.lastOpenedAt ?? 0),
-  );
+  return lastUsedFirst([...byId.values()]);
 }

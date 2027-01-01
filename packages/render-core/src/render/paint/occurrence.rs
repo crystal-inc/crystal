@@ -2,17 +2,18 @@ use std::collections::HashMap;
 
 use crate::delta::generated_layout_v2::{
     INSTANCE_OVERRIDE_CORE_FLAG_CLIP_CONTENT, INSTANCE_OVERRIDE_CORE_FLAG_HEIGHT,
-    INSTANCE_OVERRIDE_CORE_FLAG_INSTANCE_VARIANT, INSTANCE_OVERRIDE_CORE_FLAG_VISIBLE,
-    INSTANCE_OVERRIDE_CORE_FLAG_WIDTH, INSTANCE_OVERRIDE_CORE_FLAG_X,
-    INSTANCE_OVERRIDE_CORE_FLAG_Y, SECTION_BIT_COMPONENT_PROPS, SECTION_BIT_EFFECTS,
-    SECTION_BIT_FILLS, SECTION_BIT_IMAGE, SECTION_BIT_PATH, SECTION_BIT_POINTS,
-    SECTION_BIT_STROKES, SECTION_BIT_TEXT,
+    INSTANCE_OVERRIDE_CORE_FLAG_INSTANCE_VARIANT, INSTANCE_OVERRIDE_CORE_FLAG_WIDTH,
+    INSTANCE_OVERRIDE_CORE_FLAG_X, INSTANCE_OVERRIDE_CORE_FLAG_Y, SECTION_BIT_COMPONENT_PROPS,
+    SECTION_BIT_EFFECTS, SECTION_BIT_FILLS, SECTION_BIT_IMAGE, SECTION_BIT_PATH,
+    SECTION_BIT_POINTS, SECTION_BIT_STROKES, SECTION_BIT_TEXT,
 };
 use crate::scene::resource_accounting::{PayloadMeasureCursor, PayloadMeasureStep};
 use crate::scene::shape::{Kind, Shape};
 use crate::scene::shapes_pool::{SceneWalkError, ShapeSource, SCENE_WALK_VISIT_LIMIT};
 
-use super::{occurrence_text_source, ComponentValuesSource, OrderedOverridePhase};
+use super::{
+    apply_record_visibility, occurrence_text_source, ComponentValuesSource, OrderedOverridePhase,
+};
 
 type ScopeId = u32;
 const ROOT_SCOPE: ScopeId = 0;
@@ -575,7 +576,7 @@ impl OccurrenceResolver {
     ) -> OccurrenceResolveCursor {
         OccurrenceResolveCursor {
             id,
-            values: scope.as_ref().map(|scope| scope.values),
+            values: None,
             scope,
             stage: OccurrenceResolveStage::CollectCore,
             phase: 0,
@@ -643,8 +644,8 @@ impl OccurrenceResolver {
                     && !self.records.contains_key(&(scope.scope, cursor.id))
                 {
                     self.spend(1)?;
-                    let values = scope.values;
-                    return complete_occurrence(pool, cursor, source, values, source.visible);
+                    let bound = scope.values;
+                    return complete_occurrence(pool, cursor, source, bound, source.visible);
                 }
             }
         }
@@ -697,9 +698,11 @@ impl OccurrenceResolver {
                 }
                 OrderedOverridePhase::Appearance => unreachable!(),
             };
+            // Records are indexed from the outermost instance in. The nearest
+            // applies first, so the outermost has the last word.
             let binding = key
                 .and_then(|key| self.records.get(&key))
-                .and_then(|records| records.get(cursor.binding))
+                .and_then(|records| records.iter().rev().nth(cursor.binding))
                 .cloned();
             if let Some(binding) = binding {
                 cursor.binding += 1;
@@ -731,8 +734,9 @@ impl OccurrenceResolver {
         }
 
         if matches!(cursor.stage, OccurrenceResolveStage::ResolveReferences) {
-            let values = cursor.values.unwrap_or(scope.values);
-            let value_slice = indexed_values(pool, values);
+            // References name properties of the component holding this layer.
+            let bound = scope.values;
+            let value_slice = indexed_values(pool, bound);
             let visible_definition = cursor.component_prop_refs.and_then(|refs| refs[0]);
             let text_definition = cursor.component_prop_refs.and_then(|refs| refs[1]);
             let swap_definition = source.component_prop_refs.and_then(|refs| refs[2]);
@@ -765,7 +769,7 @@ impl OccurrenceResolver {
             self.spend(1)?;
             let visible = cursor.property_visible.unwrap_or(cursor.core_visible);
             if !visible {
-                return complete_occurrence(pool, cursor, source, values, false);
+                return complete_occurrence(pool, cursor, source, bound, false);
             }
             cursor.stage = OccurrenceResolveStage::Payload;
             return Ok(OccurrenceResolveStep::Inspected);
@@ -787,8 +791,8 @@ impl OccurrenceResolver {
                 cursor.pending_payload = Some(PendingPayload::shape(cursor.id));
                 cursor.source_payload_started = true;
             } else {
-                let values = cursor.values.unwrap_or(scope.values);
-                return complete_occurrence(pool, cursor, source, values, true);
+                let bound = scope.values;
+                return complete_occurrence(pool, cursor, source, bound, true);
             }
         }
         self.spend(1)?;
@@ -821,9 +825,11 @@ fn apply_resource_layer(
                 owner: binding.owner,
                 index: binding.index,
             };
-            if record.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_VISIBLE != 0 {
-                cursor.core_visible = record.visible;
-            }
+            apply_record_visibility(
+                record,
+                &mut cursor.core_visible,
+                &mut cursor.component_prop_refs,
+            );
             if record.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_INSTANCE_VARIANT != 0 {
                 cursor.core_variant = record.instance_variant;
             }
@@ -871,7 +877,6 @@ fn apply_resource_layer(
                 }
             }
             if record.section_mask & SECTION_BIT_COMPONENT_PROPS != 0 {
-                cursor.component_prop_refs = record.component_prop_refs;
                 cursor.values = Some(ComponentValuesSource::Record {
                     owner: binding.owner,
                     index: binding.index,
@@ -914,14 +919,15 @@ fn apply_resource_layer(
     Ok(())
 }
 
+/// `bound` holds the values this occurrence's own references resolve against.
 fn complete_occurrence<'a>(
     pool: &'a dyn ShapeSource,
     cursor: &mut OccurrenceResolveCursor,
     source: &'a Shape,
-    values: ComponentValuesSource,
+    bound: ComponentValuesSource,
     visible: bool,
 ) -> Result<OccurrenceResolveStep<'a>, SceneWalkError> {
-    let value_slice = indexed_values(pool, values);
+    let value_slice = indexed_values(pool, bound);
     let text_definition = cursor.component_prop_refs.and_then(|refs| refs[1]);
     let component_text = cursor
         .component_text
@@ -933,7 +939,7 @@ fn complete_occurrence<'a>(
         cursor.id,
         text_definition,
         cursor.normalized_text_source,
-        values,
+        bound,
         component_text.is_some(),
     );
     let variant = matches!(source.kind, Kind::Instance)
@@ -946,7 +952,12 @@ fn complete_occurrence<'a>(
             variant,
             text_source,
             component_text,
-            values,
+            // A nested instance passes its own values on to its variant, unless
+            // an instance around it set them.
+            values: cursor.values.unwrap_or(match source.kind {
+                Kind::Instance => ComponentValuesSource::Shape(cursor.id),
+                _ => bound,
+            }),
         },
     )))
 }

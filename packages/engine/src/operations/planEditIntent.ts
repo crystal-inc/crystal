@@ -47,6 +47,7 @@ import { resolveInstanceCollectionSource } from '../scene/instanceAppearance';
 import { collectionItemIndexByIdentity } from '../scene/collectionItemIdentity';
 import { isInstanceRootOverrideProperty } from '../scene/instanceOverrideGroups';
 import {
+  inheritedNodeOf,
   resolveSceneTarget,
   textRangeReferenceForTarget,
   type ResolvedSceneTarget,
@@ -498,7 +499,7 @@ function planBindingIntent(
   );
   const reference = textRangeReferenceForTarget(resolved);
   const inheritedBinding =
-    resolved.sourceNode.components.valueSources?.sources[bindingKey] ??
+    inheritedNodeOf(resolved).components.valueSources?.sources[bindingKey] ??
     (intent.binding.kind === 'fill' &&
     intent.binding.range !== undefined &&
     reference !== undefined &&

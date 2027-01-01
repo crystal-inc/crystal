@@ -129,18 +129,23 @@ function libraryPanel(
   return { serializer, pool: new DecodedPoolV2(), rowIds };
 }
 
-/** Those of the instances whose label was not sent at the size of its text. */
+/**
+ * Those of the instances whose label was not sent at the size of its text. What
+ * a component holds is sent with the instance of it that the page shows.
+ */
 function unsizedLabels(
   serializer: DeltaSerializerV2,
   pool: DecodedPoolV2,
   instanceIds: readonly string[],
+  shownBy?: string,
 ) {
   const label = serializer.internedId('label');
   return instanceIds.filter((id) => {
-    const wireId = serializer.internedId(id);
+    const wireId = serializer.internedId(shownBy ?? id);
     const instance = wireId === undefined ? undefined : pool.get(wireId);
+    const scope = shownBy === undefined ? [] : [serializer.internedId(id)];
     const record = instance?.instanceOverrides?.records.find(
-      ({ sourceId }) => sourceId === label,
+      (row) => row.sourceId === label && String(row.scope) === String(scope),
     );
     return record?.width !== 120;
   });
@@ -245,14 +250,14 @@ describe('instance occurrence text beyond one wire batch', () => {
     const { serializer, pool, rowIds } = libraryPanel(60);
     applyDeltaV2ToPool(pool, serializer.serializeBulk());
     let frames = 0;
-    while (serializer.pendingDefinitionTextIds().length > 0) {
+    while (serializer.pendingInstanceTextIds().length > 0) {
       applyDeltaV2ToPool(pool, serializer.serializeIncremental(new Set()));
       if (++frames > 4) throw new Error('never went back to sleep');
     }
-    expect(unsizedLabels(serializer, pool, rowIds)).toEqual([]);
+    expect(unsizedLabels(serializer, pool, rowIds, 'placed')).toEqual([]);
   });
 
-  it('keeps what both pages owe while the open page streams in', () => {
+  it('keeps what is owed while the page streams in', () => {
     const { graph: cards, instanceIds } = cardDesign(120);
     const { serializer, pool, rowIds } = libraryPanel(20, (page) => {
       for (const id of instanceIds) page.addNode(cards.getNode(id)!);
@@ -262,15 +267,13 @@ describe('instance occurrence text beyond one wire batch', () => {
     let frames = 0;
     for (
       let owed = serializer.pendingInstanceTextIds();
-      owed.length > 0 ||
-      serializer.pendingDefinitionTextIds().length > 0 ||
-      serializer.hasDeferredScene();
+      owed.length > 0 || serializer.hasDeferredScene();
       owed = serializer.pendingInstanceTextIds()
     ) {
       applyDeltaV2ToPool(pool, serializer.serializeIncremental(new Set(owed)));
       if (++frames > 20) throw new Error('never went back to sleep');
     }
-    expect(unsizedLabels(serializer, pool, rowIds)).toEqual([]);
+    expect(unsizedLabels(serializer, pool, rowIds, 'placed')).toEqual([]);
     expect(unsizedLabels(serializer, pool, instanceIds)).toEqual([]);
   });
 
@@ -395,5 +398,27 @@ describe('instance occurrence text beyond one wire batch', () => {
     expect(rest.filter((id) => box(id)?.w !== 130)).toEqual([]);
     // Too large for any single measurement: the source label's 20 × 10 hugged.
     expect(box(huge!)).toEqual({ w: 30, h: 20 });
+  });
+
+  it('lays out what a component of another page holds when its font arrives late', () => {
+    const { serializer, pool } = libraryPanel(3);
+    applyDeltaV2ToPool(pool, serializer.serializeBulk());
+    const boxes = (sourceId: string) =>
+      pool
+        .get(serializer.internedId('placed')!)!
+        .instanceOverrides!.records.filter(
+          (record) => record.sourceId === serializer.internedId(sourceId),
+        )
+        .map(({ x, width }) => ({ x, width }));
+    expect(boxes('label')).toEqual(Array(3).fill({ x: 5, width: 120 }));
+    expect(boxes('badge')).toEqual(Array(3).fill({ x: 125, width: 100 }));
+    // Another face gives the labels another width, and the badge moves over.
+    overrideProvider(240);
+    applyDeltaV2ToPool(
+      pool,
+      serializer.serializeIncremental(new Set(['placed'])),
+    );
+    expect(boxes('label')).toEqual(Array(3).fill({ x: 5, width: 240 }));
+    expect(boxes('badge')).toEqual(Array(3).fill({ x: 245, width: 100 }));
   });
 });

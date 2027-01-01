@@ -158,6 +158,7 @@ src/
 │   ├── distributeNodes.ts     # distributeNodes (equal spacing on either axis)
 │   ├── resolveAlignmentSet.ts # the layers align / distribute move: the selection
 │   │                            without layers whose ancestor is also selected
+│   ├── repairComponentSet.ts  # a set that lost variants: its default and its values
 │   ├── writeVariantProperties.ts # a set's axes and its variants' values, written together
 │   └── shiftAlongAxis.ts      # visual world bounds + world offset → local x/y,
 │                                shared by align and distribute
@@ -1435,6 +1436,25 @@ and the cluster with the largest summed area wins (its `bounds` and its
 `rootIds` in page order, or `null` for an empty page), so a page preview frames
 the main screens rather than a far-off sketch or a stray marker.
 
+### What an instance shows
+
+One rule decides every property of a layer inside an instance, however deep the
+instances nest: the source layer, then the component property values bound to
+it, then the overrides of each instance around it from the innermost to the
+outermost. The outermost instance that sets a property wins, and a property it
+leaves alone keeps what the ones inside it set. What a nested instance
+overrides on itself (the empty layer path) is part of its source layer. Vertices
+baked for the source's box (a path, a line) follow the box the occurrence stands
+at.
+
+`resolveInstanceTreeResult` is the owner of that rule. Read an occurrence from
+its tree, or one layer through `resolveSceneTarget` / `createInstanceLayerLookup`;
+do not read `instanceOverrides` and apply them again. A resolved layer tells the
+parts apart: `directOverrides` are the resolved instance's own, `keptOverrides`
+those of the instances between, `inheritedNode` the layer without the former
+(absent where that is the source layer itself). Detaching an instance writes the
+same result into the document.
+
 ### Shared instance resolutions
 
 `resolveInstanceTreeResult` takes an optional `memo: InstanceTreeMemoPass`, so
@@ -1658,7 +1678,7 @@ A body VALUE no graph owns (a clone being materialized, a LocalScene overlay pat
 **Body documents (`scene/textBodyStore.ts`).** Each text node's body is a `Y.XmlFragment` (`text-doc`) in a Y.Doc of its own; everything else about the node stays in the workspace document. The body's TRANSPORT stays there too: the node map holds, under `text:body`, the body's ordered log of Yjs updates (`Y.Array<Uint8Array>`, the carrier). Persistence, the realtime channel, snapshots, `captureSnapshot` / `createEphemeralFromSnapshot` and the server's op-log therefore carry bodies with no protocol change, and every peer rebuilds the same body document from the same log. (Yjs subdocuments were rejected: a subdocument's content is not part of its parent's updates, so neither y-indexeddb, the update channel nor a snapshot would carry it.) Under the compact store each log entry is one `text(nodeId, update)` op as it stands.
 
 - `TextBodyStore`: one per workspace Y.Doc (`textBodyStoreFor(ydoc)`; `WorkspaceDoc` disposes it). Bodies are LAZY: a body document is built from its carrier the first time anything reads `components.text.doc` (a getter) or uses a verb, then follows entries peers, undo or a page clone append. Every local change to a body document (a verb, the editor's `ySyncPlugin`, a history revert) is appended to its carrier inside the open workspace transaction, or one opened with the body transaction's own origin, so undo grouping, edit authority and change classification see the origin a nested body write always carried. A body document writes under the workspace document's client id.
-- Facts: what each body change did (content, formats, element attributes; `scene/textBodyEvents.ts`, the one reading shared with nested bodies) is kept per body until the graph publishes the carrier change, so a body edit reports the same `textBody` fact a nested body edit did.
+- Facts: what each body change did (content, formats, element attributes; `scene/textBodyEvents.ts`, the one reading shared with nested bodies) is kept per body until the graph publishes the carrier change, so a body edit reports the same `textBody` fact a nested body edit did. Two people may give the same words one format, and both formats stay in the body, or undoing one would take it off for both. So reading a change writes nothing (a text event's own `delta` / `changes` delete the second of two equal formats), and a body document skips the cleanup Yjs runs after a received change, which deletes the first (`keepRepeatedFormats` in `crdt/yjsTransactions.ts`). Released clients still do the former; a body that did the latter beside one of them would lose both.
 - Lifecycle follows the carrier, which lives in the node map: deleting a node deletes it, undoing restores a copy of the same log, a page clone copies the bytes (`pageClone.ts`), and `copyTextBodyCarrier` copies one; the rebuilt document has the same item ids, so presence, colour-range anchors and recorded text history keep resolving. New nodes, duplicates and pastes get a fresh body (`createTextBodyCarrier`) from the node value's content, as before.
 - History: `crdt/yjsHistory.ts` reports a carrier append as a `text` step whose `TextChange` is in the body document's own clock space; `YjsHistoryTarget.revertText` / `textChangeIsLive` act on the body through the store.
 - Legacy documents: a node whose body is still nested under `text:doc` is read in place. The first write converts it (`convertLegacyTextBody`): every `editTextBody`, a whole-body `updateComponent('text', { doc })`, and `ensureTextBodyDocument(nodeId)`, which the text editor calls before binding (an untracked migration origin, never an undo entry of its own). The conversion is deterministic: the first entry is written under a client id derived from the node id, so two peers converting at once write the same bytes; the losing peer's body follows the winning carrier (`followCarrier`) and re-appends what only it had. Colour-range anchors are re-anchored onto the body, keeping their range ids.
