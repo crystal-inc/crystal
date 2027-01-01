@@ -367,18 +367,12 @@ impl RenderState {
             // OLD page; keeping them would let the settle under-layer ghost the previous
             // scene until the coverage-drain caught up.
             self.retained_prev.clear();
-            // A BULK rebuilds the whole grid NOW at the live scale, so anchor the
-            // bake space to it (set BEFORE reindex_grid → update_subtree_tiles reads
-            // it) and sync the debounce state so the settle reindex doesn't redo it.
-            // B3: clamp so a tile never covers > MAX_TILE_WORLD_SPAN world units
-            // (bounds the per-tile candidate set at extreme zoom-out; inert at
-            // working zoom). The blit re-projects to the live scale.
+            // Limit the world area of each tile even when the new page opens far out.
             self.bake_scale = clamped_bake_scale(self.viewport.scale, self.viewport.dpr);
             // Placement can arrive on either side of BULK. A previous page's
             // last scale is not a motion sample for this new scene.
             self.last_render_scale = None;
             self.zoom_motion.end();
-            self.zoom_speed = Default::default();
             self.travel_speed = Default::default();
             self.zoom_settled = true;
             self.drawn_scale = None;
@@ -396,7 +390,6 @@ impl RenderState {
             }
             self.validate_translation_after_scene_delta();
             reindex_grid(self);
-            self.baked_step = self.zoom_step;
             // A new id space: no program state belongs to a node of it.
             self.programs.clear_states();
             return Ok(true);
@@ -540,10 +533,6 @@ impl RenderState {
         // bumps ONE node now re-tiles O(moved), not O(roots): the old branch
         // walked EVERY root for `parent == 0`, the 67ms blocker the gate surfaced.
         update_subtrees_tiles(self, &applied.reordered_moved);
-        // NOTE: incremental ranges are derived at the LIVE viewport scale. If a
-        // delta lands MID-ZOOM (grid baked at a stale band) the touched entries
-        // mix spaces until the settle re-tile bumps `bake_scale` to the live band:
-        // the same accepted mid-sweep caveat as the stale-scale blit (see `render`).
         // Whole-subtree outputs (variants, program effects) drop everything.
         // Otherwise keep the traversal when provably unaffected, else the next
         // frame rebuilds it from its key while reusing the recorded bodies.

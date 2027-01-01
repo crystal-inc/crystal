@@ -11,22 +11,18 @@ struct CameraUniforms {
     float4 background;
     float4 grid_color;
     float4 dots;
-    float4 opacity;
     float4 rim;
     float4 overview;
 };
 
-float2 lattice_distance(float2 position, float4 grid) {
-    float2 cell = (position - grid.yz) / grid.x;
-    return abs(cell - round(cell)) * grid.x;
-}
-
 half4 exposed_background(float2 position, constant CameraUniforms &camera) {
     float4 color = camera.background;
-    if (camera.opacity.x > 0) {
-        float distance = length(lattice_distance(position, camera.dots));
+    float opacity = camera.projection.w;
+    if (opacity > 0) {
+        float2 cell = (position - camera.dots.yz) / camera.dots.x;
+        float distance = length(abs(cell - round(cell)) * camera.dots.x);
         float coverage = clamp(camera.dots.w + 0.5 - distance, 0., 1.);
-        color = mix(color, camera.grid_color, coverage * camera.opacity.x);
+        color = mix(color, camera.grid_color, coverage * opacity);
     }
     return half4(color);
 }

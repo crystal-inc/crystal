@@ -45,8 +45,7 @@ pub use frame_commit::{
     FRAME_ERR_VERSION, FRAME_MAGIC,
 };
 pub use frame_target::{
-    offscreen_surface, CameraAdmission, CameraDisplayObserver, FramePresentOutcome, FrameTarget,
-    OffscreenTarget,
+    offscreen_surface, CameraAdmission, FramePresentOutcome, FrameTarget, OffscreenTarget,
 };
 pub use gpu_metrics::{
     GpuFrameSpan, GpuTimingDrain, NativeGpuMetrics, GPU_TIMING_MEASURED, GPU_TIMING_UNSUPPORTED,
@@ -151,49 +150,32 @@ mod protocol_tests {
     }
 
     #[test]
-    fn missing_drawable_keeps_dirty_work_on_a_bounded_retry() {
-        let retry = Some(Duration::from_millis(5));
-        assert_eq!(
-            receive_strategy(false, false, false, None, None),
-            ReceiveStrategy::Block
-        );
-        assert_eq!(
-            receive_strategy(true, false, false, None, None),
-            ReceiveStrategy::Block
-        );
-        assert_eq!(
-            receive_strategy(true, false, true, None, None),
-            ReceiveStrategy::Poll
-        );
-        assert_eq!(
-            receive_strategy(true, false, true, retry, None),
-            ReceiveStrategy::Wait(Duration::from_millis(5))
-        );
-        // The time is up: the frame is due like any other.
-        assert_eq!(
-            receive_strategy(true, false, true, Some(Duration::ZERO), None),
-            ReceiveStrategy::Poll
-        );
-    }
-
-    /// An idle loop whose settle window is still open sleeps until it closes
-    /// (or a message arrives) instead of presenting frames to count it.
-    #[test]
-    fn an_open_settle_window_wakes_the_idle_loop_without_frames() {
-        let window = Some(Duration::from_millis(80));
-        assert_eq!(
-            receive_strategy(false, false, true, None, window),
-            ReceiveStrategy::Wait(Duration::from_millis(80))
-        );
-        // A frame already due is served first; no background means no frame.
-        assert_eq!(
-            receive_strategy(true, false, true, None, window),
-            ReceiveStrategy::Poll
-        );
-        assert_eq!(
-            receive_strategy(false, false, false, None, window),
-            ReceiveStrategy::Block
-        );
+    fn the_idle_loop_sleeps_until_a_retry_or_the_settle_window_is_due() {
+        use ReceiveStrategy::{Block, Poll, Wait};
+        let retry = Duration::from_millis(5);
+        let window = Duration::from_millis(80);
+        for (frame_due, has_background, retry_in, wake_in, expected) in [
+            (false, false, None, None, Block),
+            (true, false, None, None, Block),
+            (true, true, None, None, Poll),
+            // A missing drawable keeps the dirty work on a bounded retry.
+            (true, true, Some(retry), None, Wait(retry)),
+            // The time is up: the frame is due like any other.
+            (true, true, Some(Duration::ZERO), None, Poll),
+            // An idle loop whose settle window is still open sleeps until it
+            // closes (or a message arrives) instead of presenting frames to
+            // count it.
+            (false, true, None, Some(window), Wait(window)),
+            // A frame already due is served first; no background means no frame.
+            (true, true, None, Some(window), Poll),
+            (false, false, None, Some(window), Block),
+        ] {
+            assert_eq!(
+                receive_strategy(frame_due, false, has_background, retry_in, wake_in),
+                expected,
+                "due {frame_due}, background {has_background}, retry {retry_in:?}, wake {wake_in:?}"
+            );
+        }
     }
 
     /// A caller parked on an export's reply is work the loop owes, exactly like a

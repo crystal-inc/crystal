@@ -23,11 +23,11 @@
 //   When the pool is full and a new tile must be cached, we keep visible tiles
 //   first, then those ahead of a zoom, then the rest of the interest ring.
 //   Within each group we evict the cached tile FARTHEST (by Chebyshev distance
-//   `max(|dcol|, |drow|)`: the same metric the tiling and the spiral scheduler
-//   use) from the CURRENT viewport center. The
-//   center is recomputed each frame, so a pan moves it and the "farthest" tile
-//   changes accordingly. This keeps the on-screen / near-screen region resident and
-//   sheds the tiles the user is least likely to look at next. An evicted tile
+//   `max(|dcol|, |drow|)`: the same metric the scheduler uses) from the
+//   CURRENT viewport center. The center is recomputed each frame, so a pan moves it
+//   and the "farthest" tile changes accordingly. This keeps the on-screen /
+//   near-screen region resident and sheds the tiles the user is least likely to
+//   look at next. An evicted tile
 //   becomes UNCACHED (`contains == false`), so D.2's scheduler reclassifies it from
 //   *Cached → *Uncached and re-rasterizes it when it re-enters the interest ring.
 //
@@ -101,13 +101,6 @@ impl<T> TexturePool<T> {
     /// the pool can hold resident at once.
     pub fn capacity(&self) -> usize {
         self.budget_bytes / TILE_BYTES
-    }
-
-    /// Set the viewport center used for farthest-from-view eviction distance. A pan
-    /// moves the center, so the next eviction targets the tile now-farthest from
-    /// the NEW center.
-    pub fn set_viewport_center(&mut self, center: Tile) {
-        self.window.center = center;
     }
 
     /// Use the same bake-space coordinates as the texture keys. The live
@@ -280,7 +273,6 @@ mod tests {
         assert_eq!(p.len(), 0);
         assert_eq!(p.byte_usage(), 0);
         assert!(!p.contains((0, 0)));
-        p.set_viewport_center((0, 0));
         // Not full → no surface handed back (caller allocates).
         assert_eq!(
             p.reclaim_slot(),
@@ -330,7 +322,6 @@ mod tests {
     #[test]
     fn acquire_beyond_capacity_evicts_farthest_from_center() {
         let mut p = pool8();
-        p.set_viewport_center((0, 0));
 
         // Eight tiles along a row at increasing Chebyshev distance from (0,0):
         // distances 1,2,3,4,5,6,7,8. (8,0) is unambiguously the farthest.
@@ -371,7 +362,6 @@ mod tests {
     #[test]
     fn evicted_tile_becomes_uncached() {
         let mut p = pool8();
-        p.set_viewport_center((0, 0));
 
         // Fill 8 tiles; (100, 0) is by far the farthest and will be evicted.
         let far = (100, 0);
@@ -409,7 +399,6 @@ mod tests {
     #[test]
     fn byte_usage_never_exceeds_budget() {
         let mut p = pool8();
-        p.set_viewport_center((0, 0));
 
         // Acquire far more tiles than the pool can hold; the invariant must hold
         // at every step: byte_usage <= budget AND len <= capacity.
@@ -431,7 +420,6 @@ mod tests {
     #[test]
     fn pan_changes_which_tile_is_farthest() {
         let mut p = pool8();
-        p.set_viewport_center((0, 0));
 
         // Fill with tiles spread on a line. From center (0,0) the farthest is
         // (10, 0); from a panned center (20, 0) the farthest becomes (0, 0).
@@ -451,7 +439,10 @@ mod tests {
         assert_eq!(p.len(), 8);
 
         // Pan the center far to the right; (0,0) is now the farthest tile.
-        p.set_viewport_center((20, 0));
+        p.set_window(TileWindow {
+            center: (20, 0),
+            ..p.window
+        });
 
         // Acquire a fresh tile NEAR the new center → it overflows and evicts the
         // tile now-farthest from the NEW center, which is (0,0), NOT (10,0).

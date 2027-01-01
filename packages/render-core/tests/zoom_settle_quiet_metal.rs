@@ -395,12 +395,19 @@ fn an_edit_during_a_zoom_out_shows_as_soon_as_it_is_painted() {
     assert!((baked - scale).abs() < 0.01, "{baked} for {scale}");
 }
 
+fn edit_square(state: &mut RenderState, x: f32, y: f32, side: f32, color: u32) {
+    use render_core::delta::generated_layout_v2::{KIND_RECT, SECTION_BIT_FILLS};
+    use render_core::testing::delta::{core_bytes, header, solid_fills, write_upsert};
+    let mut edit = header(1, 0);
+    let core = core_bytes(900, 0, KIND_RECT, x, y, side, side, SECTION_BIT_FILLS);
+    write_upsert(&mut edit, &core, &solid_fills(color));
+    assert_eq!(state.apply_deltas(&edit), 0);
+}
+
 /// While the design changes, a coarser tile covers the sharper one as soon as it is
 /// painted. So a zoom-out over it is painted for the scale it has.
 #[test]
 fn a_zoom_out_over_a_changing_design_is_not_painted_ahead() {
-    use render_core::delta::generated_layout_v2::{KIND_RECT, SECTION_BIT_FILLS};
-    use render_core::testing::delta::{core_bytes, header, solid_fills, write_upsert};
     let Some(mut state) = make_state() else {
         eprintln!("zoom_settle_quiet: no system-default Metal device, skipping");
         return;
@@ -415,11 +422,7 @@ fn a_zoom_out_over_a_changing_design_is_not_painted_ahead() {
         let (mut scale, mut coarsest) = (1.0f32, 1.0f32);
         for step in 0..40 {
             if changing {
-                let mut edit = header(1, 0);
-                let x = (step % 2) as f32;
-                let core = core_bytes(900, 0, KIND_RECT, x, 0.0, 9.0, 9.0, SECTION_BIT_FILLS);
-                write_upsert(&mut edit, &core, &solid_fills(0x0000_FFFF));
-                assert_eq!(state.apply_deltas(&edit), 0);
+                edit_square(&mut state, (step % 2) as f32, 0.0, 9.0, 0x0000_FFFF);
             }
             clock.0.set(clock.0.get() + 16.0);
             scale *= 0.95;
@@ -440,8 +443,6 @@ fn a_zoom_out_over_a_changing_design_is_not_painted_ahead() {
 /// a zoom-out still fills the rim is painted before it.
 #[test]
 fn an_edit_is_painted_before_the_empty_rim() {
-    use render_core::delta::generated_layout_v2::{KIND_RECT, SECTION_BIT_FILLS};
-    use render_core::testing::delta::{core_bytes, header, solid_fills, write_upsert};
     // Wide enough for a block of tiles that the last scale covers.
     const SIDE: usize = 2560;
     let Some(mut state) = make_state_of(SIDE as i32) else {
@@ -458,10 +459,7 @@ fn an_edit_is_painted_before_the_empty_rim() {
         render(&mut state, 1.0, 1000.0);
     }
 
-    let mut edit = header(1, 0);
-    let core = core_bytes(900, 0, KIND_RECT, 80.0, 80.0, 80.0, 80.0, SECTION_BIT_FILLS);
-    write_upsert(&mut edit, &core, &solid_fills(0xFF00FFFF));
-    assert_eq!(state.apply_deltas(&edit), 0);
+    edit_square(&mut state, 80.0, 80.0, 80.0, 0xFF00FFFF);
     for _ in 0..200 {
         render(&mut state, 0.6, 0.0);
         let pixels = state.read_screen_rgba_for_test();
@@ -500,13 +498,8 @@ impl Quarters {
     }
 
     fn paint(&mut self, color: u32) {
-        use render_core::delta::generated_layout_v2::{KIND_RECT, SECTION_BIT_FILLS};
-        use render_core::testing::delta::{core_bytes, header, solid_fills, write_upsert};
-        let (at, side) = (-self.side / 2.0, self.side);
-        let mut edit = header(1, 0);
-        let core = core_bytes(900, 0, KIND_RECT, at, at, side, side, SECTION_BIT_FILLS);
-        write_upsert(&mut edit, &core, &solid_fills(color));
-        assert_eq!(self.state.apply_deltas(&edit), 0);
+        let at = -self.side / 2.0;
+        edit_square(&mut self.state, at, at, self.side, color);
     }
 
     fn render(&mut self, scale: f32, dpr: f32, budget_ms: f64) {
@@ -544,34 +537,22 @@ fn an_edit_that_waits_keeps_its_place_at_the_next_scale() {
     }
 }
 
-/// A new scale and a new display density can come to the same tiles as before. The ones
-/// an edit still waits for are painted all the same.
 #[test]
-fn an_edit_that_waits_is_painted_when_the_tiles_stay_the_same() {
-    let Some(mut view) = Quarters::new(4000.0, 0.0298) else {
-        eprintln!("zoom_settle_quiet: no system-default Metal device, skipping");
-        return;
-    };
-    view.paint(0x0000_FFFF);
-    view.render(0.026, 1.0, 0.0);
-    assert_eq!(view.red(), 3);
-    for _ in 0..40 {
-        view.render(0.0149, 2.0, 1000.0);
+fn a_zoom_out_shows_pending_edits_with_or_without_a_new_tile_scale() {
+    for (scale, dpr, frames) in [
+        (0.0149, 2.0, 40), // Double the density to keep the original tile scale.
+        (0.018, 1.0, 1),   // Coarser tiles must show the edit on the first frame.
+    ] {
+        let Some(mut view) = Quarters::new(4000.0, 0.0298) else {
+            eprintln!("zoom_settle_quiet: no system-default Metal device, skipping");
+            return;
+        };
+        view.paint(0x0000_FFFF);
+        view.render(0.026, 1.0, 0.0);
+        assert_eq!(view.red(), 3, "before zooming to {scale} at DPR {dpr}");
+        for _ in 0..frames {
+            view.render(scale, dpr, 1000.0);
+        }
+        assert_eq!(view.red(), 0, "after {frames} frames at {scale}, DPR {dpr}");
     }
-    assert_eq!(view.red(), 0);
-}
-
-/// The sharper pictures of the last scale stay on top of the tiles painted ahead in a
-/// zoom-out, but not when an edit has changed what they show.
-#[test]
-fn an_edit_that_waits_shows_in_a_zoom_out_as_soon_as_it_is_painted() {
-    let Some(mut view) = Quarters::new(4000.0, 0.0298) else {
-        eprintln!("zoom_settle_quiet: no system-default Metal device, skipping");
-        return;
-    };
-    view.paint(0x0000_FFFF);
-    view.render(0.026, 1.0, 0.0);
-    assert_eq!(view.red(), 3);
-    view.render(0.018, 1.0, 1000.0);
-    assert_eq!(view.red(), 0);
 }

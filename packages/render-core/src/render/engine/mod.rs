@@ -18,20 +18,9 @@
 // timesliced frame loop, texture pool) into real Skia GPU painting:
 //
 //   * `apply_deltas`: apply a TS delta buffer onto the scene pool + re-index tiles.
-//   * `set_viewport`: pan/zoom/dpr/surface-size. Does NOT reindex on a zoom-band
-//                       crossing; it only advances a scale-stability counter. The
-//                       grid stays at its baked band and the blit stretches the
-//                       cached tiles to the continuous scale (DEBOUNCE model).
-//   * `render` (DEBOUNCED reindex): when the zoom has SETTLED (scale stable
-//                       for SETTLE_FRAMES) and the live band differs from the baked
-//                       band, rebuild the grid at the new band ONCE. Then schedule
-//                       dirty/visible tiles, paint them into per-tile GPU surfaces
-//                       under a time budget, and stale-scale blit every cached tile
-//                       onto the screen (world-rect → current device rect, so a tile
-//                       baked at one scale shows stretched at any current scale until
-//                       its crisp re-bake lands). A continuous zoom sweep never
-//                       settles mid-window → ZERO reindexes during the sweep → every
-//                       frame is a ~9 ms blit.
+//   * `set_viewport` records the live camera and surface size.
+//   * `render` samples motion, schedules and paints tiles within the frame
+//     budget, then projects them into the live viewport.
 //   * `set_modifier` / `set_modifier_group`: presence drag overlays. A common
 //                       translation of all authored roots reuses committed tile
 //                       textures in compose; other translations use live raster.
@@ -57,7 +46,6 @@ use skia_safe::{
     gpu::{self, Budgeted, SurfaceOrigin},
     AlphaType, ColorType, Image, ImageInfo, Surface,
 };
-use tile_space::zoom_step;
 
 mod assets;
 mod compose;
@@ -273,21 +261,8 @@ pub struct RenderState {
     viewport_intent: (u64, u64),
     #[cfg(all(feature = "native-driver", not(target_os = "emscripten")))]
     viewport_event_ms: Option<f64>,
-    /// The current quantized zoom band of the LIVE viewport scale. Bumped every
-    /// `set_viewport`; it no longer triggers a synchronous reindex (see the
-    /// debounce model on `set_viewport` / `render`).
-    zoom_step: usize,
-    /// DEBOUNCE STATE: the zoom-settle re-tiling machine. The grid + textures are
-    /// rebuilt at the new zoom band ONLY when the scale has stopped changing for a
-    /// few frames, never on a mid-gesture band crossing. During an active sweep the
-    /// blit just stretches the cached `baked_step` tiles to the continuous scale.
-    ///
-    /// `last_render_scale`: the live scale at the previous `render()` frame. The
-    /// settle is RENDER-driven: a zoom gesture ends when its viewport EVENTS stop, so
-    /// an event-driven counter would freeze the moment the gesture released; the
-    /// re-tile AND the snapshot/effect re-bakes would then never fire until a later
-    /// pan. Counting stable RENDER frames instead lets the view settle after a zoom
-    /// with no further viewport events (the loop is held awake by `retile_owed`).
+    /// Scale at the last significant change. Sampling on render lets a zoom
+    /// settle after the last viewport event.
     last_render_scale: Option<f32>,
     /// What a zoom-out's new tiles are painted for in advance.
     zoom_speed: settle::ZoomSpeed,
@@ -313,27 +288,8 @@ pub struct RenderState {
     /// `render` from the frame count and the quiet time, and read by everything
     /// that gates on it (the settle re-tile, the snapshot / effect pre-passes).
     zoom_settled: bool,
-    /// The zoom-ladder step the grid is CURRENTLY indexed + baked at. On a settled
-    /// zoom where `zoom_step != baked_step`, `render` advances this to the live
-    /// `zoom_step`: the settle re-tile bumps `bake_scale`, it does NOT rebuild the
-    /// grid (the index is scale-invariant).
-    baked_step: usize,
-    /// The EXACT scale the grid is currently INDEXED at + every cached tile is
-    /// BAKED at: the single tile-space anchor (the "bake scale"). It is held
-    /// STABLE across a continuous zoom sweep: `set_viewport` moves the live
-    /// `viewport.scale` every frame, but the grid stays indexed at `bake_scale`
-    /// until the zoom SETTLES into a new band (or a BULK delta lands), at which
-    /// point the settle reindex advances `bake_scale` to the new live scale.
-    ///
-    /// LOAD-BEARING (high-zoom culling fix): the schedule's visible-tile range,
-    /// the per-tile paint transform, the grid's tile assignment, and the eviction
-    /// center MUST all be computed at THIS scale, never the live continuous
-    /// `viewport.scale`. If the schedule/paint used the live scale while the grid
-    /// sat at `bake_scale`, a freshly-scheduled live-factor tile would look up an
-    /// EMPTY bucket in the bake-factor grid and paint nothing: in-view content
-    /// disappears at any zoom that hasn't settled. Only the COMPOSE blit consumes
-    /// the live scale: it projects each baked tile's world rect to the current
-    /// device rect, stretching the stable bake-scale tiles to the continuous zoom.
+    /// Scale used for tile scheduling, painting and eviction. The scene index
+    /// stays in world coordinates as the bake scale changes.
     bake_scale: f32,
     /// The pan as it was last pushed; at rest `viewport` holds it on device pixels.
     pushed_pan: (f32, f32),
@@ -568,12 +524,6 @@ pub struct RenderState {
     /// What tiles and uploads have recently cost, and whether the last frame
     /// owed tiles it did not paint (`frame_admission`).
     admission: FrameAdmission,
-    /// TEST-ONLY mirror of the LAST frame's `interacting` (fast-mode) decision (B1).
-    /// Lets a native test assert the engage-gating logic directly: robust against
-    /// tile-cache raster timing (the `save_layers` tally is only nonzero on frames
-    /// that actually re-rasterize, which a cached-at-rest tile does not). Updated
-    /// once per `render()` right after `interacting` is computed.
-    last_interacting_for_test: bool,
     /// DEV-TOOLS tile debug overlay (off by default). When on, `render` draws each
     /// cached tile's projected boundary on top of the composited scene, tinted by
     /// state (current-factor vs stale-factor blit), so a misplaced / ghost / stale
@@ -773,7 +723,6 @@ impl RenderState {
             zoom_overview_leases: Default::default(),
             #[cfg(all(desktop_zoom_preview, target_os = "macos"))]
             zoom_rim: Default::default(),
-            zoom_step: zoom_step(viewport.scale),
             // An incremental scene can paint at the supplied viewport before
             // the first render. A replacement BULK discards this baseline.
             last_render_scale: Some(viewport.scale),
@@ -786,10 +735,6 @@ impl RenderState {
             scale_rests: true,
             settle_clock: settle::SettleClock::Ticks,
             zoom_settled: true,
-            baked_step: zoom_step(viewport.scale),
-            // The grid is indexed at the initial viewport scale on the first
-            // `apply_deltas` (BULK), so seed the bake anchor to match. It only
-            // moves on a settle reindex / BULK thereafter.
             bake_scale: viewport.scale,
             pushed_pan: (viewport.tx, viewport.ty),
             tracked_ids: std::collections::HashSet::new(),
@@ -871,7 +816,6 @@ impl RenderState {
             was_interacting: false,
             compose_reserve: ComposeReserve::default(),
             admission: FrameAdmission::default(),
-            last_interacting_for_test: false,
             debug_tiles: false,
             bleed_scratches: BleedScratches::default(),
             inflight_metatile: None,

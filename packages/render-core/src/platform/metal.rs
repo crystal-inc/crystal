@@ -779,16 +779,6 @@ impl crate::native_api::FrameTarget for LayerTarget {
     }
 
     #[cfg(target_os = "macos")]
-    fn set_camera_presentation_observer(
-        &mut self,
-        observer: crate::native_api::CameraDisplayObserver,
-    ) {
-        if let Some(camera) = &self.camera {
-            camera.set_observer(observer);
-        }
-    }
-
-    #[cfg(target_os = "macos")]
     fn set_camera_admission(&mut self, admission: crate::native_api::CameraAdmission) {
         if let Some(camera) = &self.camera {
             camera.set_admission(admission);

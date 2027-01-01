@@ -48,15 +48,6 @@ impl OverlayView<'_> {
             self.show_labels,
             draw_strokes,
         );
-        self.animate(canvas, viewport, images)
-    }
-
-    pub(crate) fn animate(
-        &self,
-        canvas: &Canvas,
-        viewport: &Viewport,
-        images: Atlases<'_, impl ImageProvider>,
-    ) -> bool {
         self.player.is_some_and(|player| {
             player.draw(
                 canvas,

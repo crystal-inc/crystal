@@ -58,6 +58,7 @@ pub(crate) struct AnimationPacing {
     present: Mutex<PresentClock>,
     origin: Instant,
     latest_submission: AtomicU64,
+    /// Stored before the scene's credit, so that a discard at that moment sees it.
     latest_scene_submission: AtomicU64,
     camera: OnceLock<Arc<CameraPresentation>>,
     credits: Mutex<Credits>,
@@ -103,38 +104,15 @@ struct Credits {
     newest_scene: Option<u64>,
     /// A refused demand waiting for a wake.
     waiting: Option<FrameDemand>,
-    /// The presenter measures its moved pictures itself: they are not painted on
-    /// the way.
-    scenes: DisplayAnswer,
-}
-
-/// How long scenes take from their submission to the display, painting included.
-#[derive(Default)]
-struct DisplayAnswer {
-    /// Smoothed, in ms.
-    latency_ms: Option<f64>,
+    /// Smoothed time from a scene's submission to the display, painting included,
+    /// in ms. The presenter measures its moved pictures itself.
+    display_latency_ms: Option<f64>,
     /// Scenes on their way at once that show one on every refresh.
-    depth: usize,
+    display_depth: usize,
 }
 
 /// Drawables a `CAMetalLayer` hands out: the deepest queue there can be.
 pub(crate) const MAX_DISPLAY_DEPTH: usize = 3;
-
-impl DisplayAnswer {
-    /// A scene shown `latency_ms` after submission: a queue shallower than that many refreshes skips refreshes.
-    fn shown_after(&mut self, latency_ms: f64, interval_ms: f64) {
-        if !(latency_ms.is_finite() && interval_ms > 0.) {
-            return;
-        }
-        let smoothed = self
-            .latency_ms
-            .map_or(latency_ms, |previous| previous * 0.75 + latency_ms * 0.25);
-        self.latency_ms = Some(smoothed);
-        // Submissions land a few ms after a refresh, displays exactly on one.
-        let refreshes = (smoothed / interval_ms - 0.25).ceil().max(0.) as usize;
-        self.depth = refreshes.min(MAX_DISPLAY_DEPTH);
-    }
-}
 
 impl Credits {
     fn submit(&mut self, ordinal: u64, at: Instant, queue: OutputQueue) {
@@ -164,11 +142,25 @@ impl Credits {
         }
     }
 
+    /// A scene shown `latency_ms` after submission: a queue shallower than that many refreshes skips refreshes.
+    fn displayed_after(&mut self, latency_ms: f64, interval_ms: f64) {
+        if !(latency_ms.is_finite() && interval_ms > 0.) {
+            return;
+        }
+        let smoothed = self
+            .display_latency_ms
+            .map_or(latency_ms, |previous| previous * 0.75 + latency_ms * 0.25);
+        self.display_latency_ms = Some(smoothed);
+        // Submissions land a few ms after a refresh, displays exactly on one.
+        let refreshes = (smoothed / interval_ms - 0.25).ceil().max(0.) as usize;
+        self.display_depth = refreshes.min(MAX_DISPLAY_DEPTH);
+    }
+
     /// Submissions a frame of this kind may start behind.
     fn window(&self, demand: FrameDemand) -> usize {
         match demand {
             FrameDemand::Continuation => demand.window(),
-            _ => demand.window().max(self.scenes.depth),
+            _ => demand.window().max(self.display_depth),
         }
     }
 
@@ -457,7 +449,7 @@ impl Drop for Submission {
             interval,
         ) {
             let latency = shown.saturating_duration_since(submitted).as_secs_f64() * 1000.;
-            credits.scenes.shown_after(latency, interval);
+            credits.displayed_after(latency, interval);
         }
         credits.resolve(self.ordinal, self.queue, self.displayed);
         let wake = credits.wakes_waiting();
@@ -603,7 +595,7 @@ mod tests {
         ));
         // Shown three refreshes after submission (composited): queue three.
         for _ in 0..8 {
-            credits.scenes.shown_after(47.5, 16.67);
+            credits.displayed_after(47.5, 16.67);
         }
         for demand in [FrameDemand::Clock, FrameDemand::Fresh] {
             assert_eq!(
@@ -622,7 +614,7 @@ mod tests {
         ));
         // Shown two refreshes after submission again: back to two.
         for _ in 0..12 {
-            credits.scenes.shown_after(30.5, 16.67);
+            credits.displayed_after(30.5, 16.67);
         }
         credits.resolve(3, OutputQueue::Scene, false);
         assert!(matches!(
@@ -630,7 +622,7 @@ mod tests {
             FrameAdmission::WaitUntil(_)
         ));
         // Never deeper than the layer's drawables.
-        credits.scenes.shown_after(400., 16.67);
+        credits.displayed_after(400., 16.67);
         assert!(credits.window(FrameDemand::Clock) <= MAX_DISPLAY_DEPTH);
     }
 

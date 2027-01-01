@@ -552,6 +552,7 @@ fn cover_fit_footprint_follows_the_dst_rect_not_the_raw_box() {
 /// A FRESH instance is used for every `render()` call in the test (the clock
 /// carries no state `RenderState` itself depends on across frames), so each
 /// frame gets the same cheap-then-expensive shape from scratch.
+#[derive(Default)]
 struct StepClock {
     t: std::cell::Cell<f64>,
     calls: std::cell::Cell<u32>,
@@ -720,13 +721,7 @@ fn a_settled_zoom_bakes_the_image_tiles_once_with_the_new_texture() {
     }
     state.set_viewport(0.0, 0.0, 0.5, SURFACE as f32, SURFACE as f32, 1.0);
     // Stands still, so a busy computer does not spread the tiles over many frames.
-    let clock = StepClock {
-        t: std::cell::Cell::new(0.0),
-        calls: std::cell::Cell::new(0),
-        switch_after: 0,
-        pre_step: 0.0,
-        post_step: 0.0,
-    };
+    let clock = StepClock::default();
     // (tiles painted, image uploads, image tiles held) per frame.
     let mut frames = Vec::new();
     for _ in 0..12 {

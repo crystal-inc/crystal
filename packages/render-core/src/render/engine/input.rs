@@ -1,4 +1,3 @@
-use super::tile_space::zoom_step;
 use super::tiles::update_subtrees_tiles;
 use super::RenderState;
 use crate::scene::chrome_state::{decode_chrome, ChromeState};
@@ -315,21 +314,9 @@ impl RenderState {
         self.screen = screen;
     }
 
-    /// Update the viewport (pan/zoom/dpr/surface-size).
-    ///
-    /// DEBOUNCE MODEL. This NO LONGER reindexes on a zoom-band crossing. During an
-    /// active zoom (scale moving frame-to-frame) a band crossing would mean O(N)
-    /// grid rebuilds every band, for a 50k-shape scene that is a ~34 ms spike per
-    /// crossing, and a continuous sweep crosses ~9–10 bands. Instead the grid is
-    /// LEFT at `baked_step` and the stale-scale blit (in `render`) stretches the
-    /// cached tiles to the continuous scale (blurry-but-fast). The actual re-tiling
-    /// at the new resolution is DEFERRED to gesture-settle, where `render` performs
-    /// it exactly ONCE (see the debounced reindex at the top of `render`).
-    ///
-    /// This call therefore only: updates the viewport, moves the pool eviction
-    /// center, and advances the scale-stability counter. When the scale stops
-    /// moving for `SETTLE_FRAMES` consecutive calls the gesture is considered
-    /// settled and the next `render` sharpens the view.
+    /// Record the camera and surface size, and whether the step from the last one
+    /// is large enough to count as motion for the fast mode. False if the camera is
+    /// unchanged or not valid, and then the last one stays.
     pub fn set_viewport(&mut self, x: f32, y: f32, scale: f32, w: f32, h: f32, dpr: f32) -> bool {
         // FAIL-SAFE on non-finite / absurd input (P0 #15), symmetric to
         // `world_to_tiles`'s existing NaN/inf guard (`tiles/grid.rs`). This
@@ -420,20 +407,6 @@ impl RenderState {
         self.viewport.surface_h = h;
         self.viewport.dpr = dpr;
         self.pushed_pan = (x, y);
-        // Live band of the current scale: read (debounced) by `render`.
-        self.zoom_step = zoom_step(scale);
-
-        // The zoom-settle counter is RENDER-driven (`zoom_motion`, sampled in
-        // `render`), NOT tracked here: a `set_viewport`-driven counter froze the moment
-        // a zoom gesture's events stopped. So `set_viewport` no longer touches settle
-        // state. It just records the live scale + bake anchor above.
-
-        // NOTE: neither a within-band pan NOR a mid-sweep zoom clears
-        // `self.pending`. Tiles are pan-invariant, and a zoom is now handled by
-        // the stretch-blit while the grid stays at `baked_step`, so a Partial
-        // continuation (which is indexed against `baked_step`) stays valid. The
-        // ONLY thing that invalidates `pending` is the settle reindex itself,
-        // which clears it where it rebuilds the grid (in `render`).
         true
     }
 

@@ -2,12 +2,8 @@
 //! agent's animations) over a picture on its way to the display, for the camera
 //! that picture is shown at.
 //!
-//! Nothing of a fixed size on the screen may be scaled with a finished scene
-//! that is moved to a newer camera. So the renderer leaves the overlay out of
-//! every scene and the presenter adds it last, with the code a frame of any
-//! other target paints it with, and so with the same pixels. It has a Skia
-//! context of its own, because the renderer's belongs to a thread that may be
-//! busy for long.
+//! It has a Skia context of its own, because the renderer's belongs to a thread
+//! that may be busy for long.
 
 use objc2::{rc::Retained, runtime::ProtocolObject};
 use objc2_metal::{MTLCommandQueue, MTLTexture};
@@ -141,7 +137,6 @@ impl OverlayPainter {
         }
     }
 
-    /// The GPU memory it holds.
     pub(super) fn bytes(&self) -> usize {
         self.skia.resource_cache_usage().resource_bytes
     }

@@ -1,25 +1,5 @@
-// Tile scheduling: spiral ordering + priority classes.
-//
-// The renderer paints dirty tiles in an order that puts the most important
-// region in front of the user first: tiles nearest the viewport center, the
-// visible region before the surrounding interest ring, and (within each region)
-// already-cached tiles before uncached ones. This module is the pure scheduler
-// that decides WHICH tile to rasterize next: no GPU, no Skia.
-//
-// SPIRAL ORDER (load-bearing, documented + tested):
-//   `spiral_from(center)` emits tiles in NON-DECREASING Chebyshev distance
-//   `max(|dcol|, |drow|)` from `center`. Ring 0 is the center; ring `r` is the
-//   square shell of tiles at Chebyshev distance exactly `r` (8·r tiles for
-//   r ≥ 1). The within-ring traversal is fixed: ROW-MAJOR over the ring's
-//   bounding box, filtered to the shell, for ring `r`, iterate rows
-//   `center.row - r ..= center.row + r`, and within each row cols
-//   `center.col - r ..= center.col + r`, emitting only tiles whose Chebyshev
-//   distance equals `r`. This is stable and deterministic; callers depend on it.
-//
-// PRIORITY CLASSES (highest precedence first):
-//   VisibleEdited → VisibleBlank → VisibleCached → VisibleUncached →
-//   InterestCached → InterestUncached.
-//   A dirty tile outside `visible ∪ interest` is NOT scheduled.
+//! Schedule dirty tiles by priority, then by Chebyshev distance from the
+//! viewport center. Tiles at the same distance follow row-major order.
 
 use crate::tiles::grid::{Tile, TileRange};
 
@@ -101,71 +81,6 @@ impl TileBatch {
 /// across the tile subsystem.
 pub(crate) fn chebyshev(a: Tile, b: Tile) -> i32 {
     (a.0 - b.0).abs().max((a.1 - b.1).abs())
-}
-
-/// An infinite iterator over tiles in non-decreasing Chebyshev distance from a
-/// center. See the module-level SPIRAL ORDER note for the exact, stable
-/// within-ring traversal. Callers bound it with `.take(...)` / a rect filter.
-pub struct TileSpiral {
-    center: Tile,
-    /// Current ring radius (Chebyshev distance) being emitted.
-    ring: i32,
-    /// Next row offset within the current ring's bounding box, in `[-ring, ring]`.
-    row: i32,
-    /// Next col offset within the current ring's bounding box, in `[-ring, ring]`.
-    col: i32,
-}
-
-impl Iterator for TileSpiral {
-    type Item = Tile;
-
-    fn next(&mut self) -> Option<Tile> {
-        loop {
-            // Ring 0 is the single center tile; emit it then advance to ring 1.
-            if self.ring == 0 {
-                let tile = self.center;
-                self.ring = 1;
-                self.row = -1;
-                self.col = -1;
-                return Some(tile);
-            }
-
-            // Walk the ring's bounding box row-major, emitting only shell tiles
-            // (those whose Chebyshev distance equals `ring`).
-            if self.row > self.ring {
-                // Bounding box exhausted: advance to the next ring.
-                self.ring += 1;
-                self.row = -self.ring;
-                self.col = -self.ring;
-                continue;
-            }
-
-            let candidate = (self.center.0 + self.col, self.center.1 + self.row);
-            let on_shell = self.col.abs().max(self.row.abs()) == self.ring;
-
-            // Advance the (row, col) cursor for the next call.
-            if self.col >= self.ring {
-                self.col = -self.ring;
-                self.row += 1;
-            } else {
-                self.col += 1;
-            }
-
-            if on_shell {
-                return Some(candidate);
-            }
-        }
-    }
-}
-
-/// Emit tiles in non-decreasing Chebyshev distance from `center` (infinite).
-pub fn spiral_from(center: Tile) -> TileSpiral {
-    TileSpiral {
-        center,
-        ring: 0,
-        row: 0,
-        col: 0,
-    }
 }
 
 /// Scheduling and eviction must agree on which tiles fit. A visible corner
@@ -272,7 +187,7 @@ impl PendingTiles {
     /// * `is_edited` (predicate): did an edit change what this tile shows?
     /// * `is_blank` (predicate): does nothing painted cover this visible tile?
     /// * `is_cached` (predicate): is this tile already cached?
-    /// * `center`: the viewport center tile (drives the spiral ordering).
+    /// * `center`: the viewport center tile used to order each priority class.
     ///
     /// Rect sizes are NOT hardcoded: the caller supplies both rects.
     pub fn new(
@@ -284,11 +199,6 @@ impl PendingTiles {
         is_cached: impl Fn(Tile) -> bool,
         center: Tile,
     ) -> Self {
-        // The within-ring stable tiebreak: a tile's index in the spiral
-        // emission order. Building a position map up front would require
-        // knowing the max distance; instead we sort by (class, distance) and
-        // break ties with the ring's row-major key, which matches the spiral's
-        // documented within-ring traversal (row-major over the shell).
         let mut scheduled: Vec<(i32, (i32, i32), ScheduledTile)> = Vec::new();
 
         // Dedup defensively so a tile listed twice in `dirty` is scheduled once.
@@ -304,8 +214,6 @@ impl PendingTiles {
                 continue; // outside visible ∪ interest: skip entirely.
             };
             let dist = chebyshev(tile, center);
-            // Within-ring tiebreak = row-major offset key (drow, dcol), matching
-            // the spiral's documented traversal order.
             let tiebreak = (tile.1 - center.1, tile.0 - center.0);
             let entry = ScheduledTile {
                 tile,
@@ -464,7 +372,7 @@ mod tests {
     use crate::tiles::grid::{Tile, TileRange};
 
     /// Build a tile rect from inclusive bounds.
-    fn rect(min_col: i32, min_row: i32, max_col: i32, max_row: i32) -> TileRange {
+    const fn rect(min_col: i32, min_row: i32, max_col: i32, max_row: i32) -> TileRange {
         TileRange {
             min_col,
             min_row,
@@ -473,60 +381,30 @@ mod tests {
         }
     }
 
-    #[test]
-    fn spiral_emits_in_nondecreasing_chebyshev_distance() {
-        // First 9 tiles: ring 0 (center) + all 8 of ring 1.
-        let got: Vec<Tile> = spiral_from((0, 0)).take(9).collect();
-        assert_eq!(got.len(), 9);
+    const BLOCK: TileRange = rect(0, 0, 1, 1);
+    const BLOCK_TILES: [Tile; 4] = [(0, 0), (1, 0), (0, 1), (1, 1)];
 
-        // First tile is the center.
-        assert_eq!(got[0], (0, 0), "first emitted tile must be the center");
-
-        // Distances are non-decreasing.
-        let dists: Vec<i32> = got.iter().map(|&t| chebyshev(t, (0, 0))).collect();
-        for w in dists.windows(2) {
-            assert!(
-                w[0] <= w[1],
-                "Chebyshev distances must be non-decreasing: {dists:?}"
-            );
-        }
-
-        // The center (dist 0) then exactly the 8 ring-1 tiles (dist 1) come
-        // before any ring-2 tile.
-        assert_eq!(dists[0], 0);
-        assert!(
-            dists[1..9].iter().all(|&d| d == 1),
-            "tiles 1..9 must be ring 1"
-        );
-
-        // The 8 ring-1 tiles are exactly the 8 neighbors of the origin.
-        let mut ring1: Vec<Tile> = got[1..9].to_vec();
-        ring1.sort_unstable();
-        let mut expected = vec![
-            (-1, -1),
-            (0, -1),
-            (1, -1),
-            (-1, 0),
-            (1, 0),
-            (-1, 1),
-            (0, 1),
-            (1, 1),
-        ];
-        expected.sort_unstable();
-        assert_eq!(ring1, expected, "ring 1 must be the 8 surrounding tiles");
+    fn queue(
+        dirty: impl IntoIterator<Item = Tile>,
+        visible: TileRange,
+        interest: TileRange,
+        cached: impl Fn(Tile) -> bool,
+        center: Tile,
+    ) -> PendingTiles {
+        PendingTiles::new(
+            dirty,
+            visible,
+            interest,
+            |_| false,
+            |_| false,
+            cached,
+            center,
+        )
     }
 
     #[test]
     fn complete_same_priority_two_by_two_block_is_one_batch() {
-        let mut pending = PendingTiles::new(
-            [(0, 0), (1, 0), (0, 1), (1, 1)],
-            rect(0, 0, 1, 1),
-            rect(0, 0, 1, 1),
-            |_| false,
-            |_| false,
-            |_| true,
-            (0, 0),
-        );
+        let mut pending = queue(BLOCK_TILES, BLOCK, BLOCK, |_| true, (0, 0));
 
         let batch = pending.next_batch().expect("complete block");
         assert_eq!(batch.origin(), (0, 0));
@@ -540,29 +418,13 @@ mod tests {
 
     #[test]
     fn batching_never_pulls_a_different_priority_or_missing_tile_forward() {
-        let mut mixed_priority = PendingTiles::new(
-            [(0, 0), (1, 0), (0, 1), (1, 1)],
-            rect(0, 0, 1, 1),
-            rect(0, 0, 1, 1),
-            |_| false,
-            |_| false,
-            |tile| tile != (1, 1),
-            (0, 0),
-        );
+        let mut mixed_priority = queue(BLOCK_TILES, BLOCK, BLOCK, |tile| tile != (1, 1), (0, 0));
         let first = mixed_priority.next_batch().expect("head tile");
         assert_eq!(first.dimensions(), (1, 1));
         assert_eq!(first.origin(), (0, 0));
         assert_eq!(mixed_priority.len(), 3);
 
-        let mut incomplete = PendingTiles::new(
-            [(0, 0), (1, 0), (0, 1)],
-            rect(0, 0, 1, 1),
-            rect(0, 0, 1, 1),
-            |_| false,
-            |_| false,
-            |_| true,
-            (0, 0),
-        );
+        let mut incomplete = queue([(0, 0), (1, 0), (0, 1)], BLOCK, BLOCK, |_| true, (0, 0));
         let batches: Vec<_> = std::iter::from_fn(|| incomplete.next_batch()).collect();
         assert!(batches.iter().all(|batch| batch.dimensions() == (1, 1)));
         assert_eq!(
@@ -575,34 +437,11 @@ mod tests {
     }
 
     #[test]
-    fn spiral_ring_two_follows_ring_one() {
-        // Tiles 9..25 are ring 2 (16 tiles, all Chebyshev distance 2).
-        let got: Vec<Tile> = spiral_from((0, 0)).take(25).collect();
-        let ring2 = &got[9..25];
-        assert_eq!(ring2.len(), 16, "ring 2 has 16 tiles");
-        assert!(
-            ring2.iter().all(|&t| chebyshev(t, (0, 0)) == 2),
-            "tiles 9..25 must all be Chebyshev distance 2"
-        );
-    }
-
-    #[test]
-    fn spiral_is_deterministic() {
-        let a: Vec<Tile> = spiral_from((3, 3)).take(25).collect();
-        let b: Vec<Tile> = spiral_from((3, 3)).take(25).collect();
-        assert_eq!(a, b, "the spiral must be reproducible run-to-run");
-    }
-
-    #[test]
-    fn pending_yields_by_priority_class_then_spiral() {
-        // Visible rect: cols/rows 0..=2 (center at (1,1)). Interest rect: a wider
-        // box 0..=4 that contains visible; interest-only tiles are in interest
-        // but not visible.
+    fn pending_yields_by_priority_class() {
         let visible = rect(0, 0, 2, 2);
         let interest = rect(0, 0, 4, 4);
         let center = (1, 1);
 
-        // One dirty tile in EACH of the 4 classes, plus one outside both rects.
         let vis_cached = (1, 1); // inside visible, cached → VisibleCached
         let vis_uncached = (2, 2); // inside visible, uncached → VisibleUncached
         let int_cached = (4, 4); // interest-only, cached → InterestCached
@@ -611,24 +450,8 @@ mod tests {
 
         let cached = move |t: Tile| t == vis_cached || t == int_cached;
 
-        let dirty = vec![
-            // Deliberately scrambled input order.
-            int_uncached,
-            outside,
-            vis_uncached,
-            int_cached,
-            vis_cached,
-        ];
-
-        let mut pending = PendingTiles::new(
-            dirty,
-            visible,
-            interest,
-            |_| false,
-            |_| false,
-            cached,
-            center,
-        );
+        let dirty = [int_uncached, outside, vis_uncached, int_cached, vis_cached];
+        let mut pending = queue(dirty, visible, interest, cached, center);
 
         assert_eq!(pending.next(), Some(vis_cached), "VisibleCached first");
         assert_eq!(pending.next(), Some(vis_uncached), "VisibleUncached second");
@@ -640,29 +463,10 @@ mod tests {
         );
         assert_eq!(pending.next(), None, "outside tile never scheduled");
         assert!(pending.is_empty());
-    }
 
-    #[test]
-    fn tile_outside_visible_and_interest_is_not_scheduled() {
-        let visible = rect(0, 0, 2, 2);
-        let interest = rect(0, 0, 4, 4);
-        let center = (1, 1);
-
-        let far = (100, 100); // far outside both rects
-        let inside = (1, 1); // a control tile that DOES get scheduled
-
-        let dirty = vec![far, inside];
-        let mut pending = PendingTiles::new(
-            dirty,
-            visible,
-            interest,
-            |_| false,
-            |_| false,
-            |_| false,
-            center,
-        );
-
-        // Only the inside tile is yielded; `far` never appears.
+        let far = (100, 100);
+        let inside = (1, 1);
+        let mut pending = queue([far, inside], visible, interest, |_| false, center);
         assert_eq!(pending.next(), Some(inside));
         assert_eq!(
             pending.next(),
@@ -712,11 +516,10 @@ mod tests {
     #[test]
     fn an_edited_tile_does_not_wait_for_neighbours_that_were_never_painted() {
         // Their first paint can take several frames, and the next edit starts it again.
-        let block = rect(0, 0, 1, 1);
         let one = |tile: Tile| tile == (0, 0);
         let sizes = |cached: fn(Tile) -> bool| {
             let mut pending =
-                PendingTiles::new(block.tiles(), block, block, one, |_| false, cached, (0, 0));
+                PendingTiles::new(BLOCK.tiles(), BLOCK, BLOCK, one, |_| false, cached, (0, 0));
             pending.batches().map(|b| b.len()).collect::<Vec<_>>()
         };
         assert_eq!(sizes(|tile| tile == (0, 0)), [1, 1, 1, 1]);
@@ -735,7 +538,7 @@ mod tests {
         assert_eq!(blocks, [((2, 0), 4), ((0, 0), 4)]);
 
         // What is outside the view waits for its turn.
-        let (column, ring) = (rect(0, 0, 0, 1), rect(0, 0, 1, 1));
+        let (column, ring) = (rect(0, 0, 0, 1), BLOCK);
         let mut pending = PendingTiles::new(
             ring.tiles(),
             column,
@@ -750,26 +553,12 @@ mod tests {
 
     #[test]
     fn within_a_class_nearer_to_center_comes_first() {
-        // Two VisibleUncached tiles at different Chebyshev distances from center.
-        let visible = rect(0, 0, 6, 6);
-        let interest = rect(0, 0, 6, 6);
-        let center = (3, 3);
+        let view = rect(0, 0, 6, 6);
 
         let near = (4, 4); // Chebyshev distance 1
         let far = (6, 6); // Chebyshev distance 3
 
-        // Both uncached → both VisibleUncached; order must be near-before-far.
-        // Feed far-first to prove ordering isn't input-order.
-        let dirty = vec![far, near];
-        let mut pending = PendingTiles::new(
-            dirty,
-            visible,
-            interest,
-            |_| false,
-            |_| false,
-            |_| false,
-            center,
-        );
+        let mut pending = queue([far, near], view, view, |_| false, (3, 3));
 
         assert_eq!(pending.next(), Some(near), "nearer-to-center comes first");
         assert_eq!(pending.next(), Some(far));
@@ -778,20 +567,8 @@ mod tests {
 
     #[test]
     fn duplicate_dirty_tiles_are_scheduled_once() {
-        let visible = rect(0, 0, 2, 2);
-        let interest = rect(0, 0, 2, 2);
-        let center = (1, 1);
-
-        let dirty = vec![(1, 1), (1, 1), (1, 1)];
-        let mut pending = PendingTiles::new(
-            dirty,
-            visible,
-            interest,
-            |_| false,
-            |_| false,
-            |_| true,
-            center,
-        );
+        let view = rect(0, 0, 2, 2);
+        let mut pending = queue([(1, 1); 3], view, view, |_| true, (1, 1));
 
         assert_eq!(pending.next(), Some((1, 1)));
         assert_eq!(
@@ -818,23 +595,22 @@ mod tests {
             (4, 0),
         ];
 
-        let run = || {
-            let p = PendingTiles::new(
-                dirty,
-                visible,
-                interest,
-                |_| false,
-                |_| false,
-                |t| (t.0 + t.1) % 2 == 0,
-                center,
-            );
-            let mut out = Vec::new();
-            for t in p {
-                out.push(t);
-            }
-            out
-        };
-
-        assert_eq!(run(), run(), "scheduling output must be deterministic");
+        let cached = |tile: Tile| (tile.0 + tile.1) % 2 == 0;
+        let run = || queue(dirty, visible, interest, cached, center).collect::<Vec<_>>();
+        let first = run();
+        assert_eq!(first, run(), "scheduling output must be deterministic");
+        assert_eq!(
+            first,
+            [
+                (2, 2),
+                (3, 3),
+                (0, 0),
+                (4, 0),
+                (5, 5),
+                (1, 4),
+                (7, 7),
+                (6, 1)
+            ]
+        );
     }
 }

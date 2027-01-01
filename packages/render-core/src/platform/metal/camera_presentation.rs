@@ -21,8 +21,8 @@ use objc2_metal::{
 use objc2_quartz_core::CAMetalDrawable;
 
 use crate::native_api::{
-    CameraActivation, CameraAdmission, CameraDisplayObserver, CameraOrder, CameraPose,
-    CameraPresentation, PresentedFrameCallback, CAMERA_EVENT_CLOCK_MARGIN_MS, STALE_DRAWABLE,
+    CameraActivation, CameraAdmission, CameraOrder, CameraPose, CameraPresentation,
+    PresentedFrameCallback, CAMERA_EVENT_CLOCK_MARGIN_MS, STALE_DRAWABLE,
 };
 use crate::render::background::camera_grid;
 use crate::render::overlay::Overlay;
@@ -332,14 +332,7 @@ impl OutputHistory {
                     (Projection { revision: before, .. }, Projection { revision: after, .. })
                         if after > before
                 );
-            let rewinds_projection = matches!(
-                (previous.kind, output.kind),
-                (Projection { revision: before, .. }, Projection { revision: after, .. })
-                    if after < before
-            );
-            if rewinds_projection
-                || (previous.order > output.order && !(cancels_tail || advances_projection))
-            {
+            if previous.order > output.order && !(cancels_tail || advances_projection) {
                 return false;
             }
         }
@@ -524,7 +517,6 @@ struct Shared {
     stopped: AtomicBool,
     frames: Mutex<PublishedFrames>,
     snapshots: Mutex<SnapshotPool>,
-    observer: Mutex<Option<CameraDisplayObserver>>,
     admission: OnceLock<CameraAdmission>,
     pipeline: OnceLock<Option<ProjectionPipeline>>,
     /// Only the presenter paints with it, and only the drop of the canvas's
@@ -917,14 +909,6 @@ impl CameraPresenter {
         true
     }
 
-    pub(super) fn set_observer(&self, observer: CameraDisplayObserver) {
-        *self
-            .shared
-            .observer
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(observer);
-    }
-
     pub(super) fn set_admission(&self, admission: CameraAdmission) {
         let _ = self.shared.admission.set(admission);
     }
@@ -1187,16 +1171,15 @@ fn encode_projection(
     let (rim, rim_at) = around(&frame.around.rim).unwrap_or_else(none);
     let (overview, overview_at) = around(&frame.around.overview).unwrap_or_else(none);
     let uniform = [
-        [scale, x, y, 0.],
+        [scale, x, y, grid.opacity],
         rgba(background.bg_color),
         rgba(background.dot_color),
         dots,
-        [grid.opacity, 0., 0., 0.],
         rim_at,
         overview_at,
     ];
     encoder.setRenderPipelineState(pipeline);
-    // SAFETY: the shader reads seven float4s; Metal copies the bytes now.
+    // SAFETY: the shader reads six float4s; Metal copies the bytes now.
     unsafe {
         encoder.setFragmentBytes_length_atIndex(
             NonNull::from(&uniform).cast(),
@@ -1222,7 +1205,6 @@ impl Presentation {
     fn present(
         &self,
         shared: &Arc<Shared>,
-        preview_admitted: bool,
         pipeline: Option<&ProtocolObject<dyn MTLRenderPipelineState>>,
         camera_observer: Option<PresentedFrameCallback>,
     ) -> PresentResult {
@@ -1237,7 +1219,7 @@ impl Presentation {
             return PresentResult::Superseded;
         };
         if shared.stopped.load(Ordering::Acquire)
-            || (candidate.projection.is_some() && !preview_admitted)
+            || (candidate.projection.is_some() && camera_observer.is_none())
         {
             return PresentResult::Superseded;
         }
@@ -1424,23 +1406,12 @@ fn run(shared: Arc<Shared>, presentation: &Presentation) {
         let camera_observer = match candidate.output.kind {
             OutputKind::Exact => None,
             OutputKind::Projection { .. } => {
-                let observer: Option<PresentedFrameCallback> = shared
-                    .observer
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .clone()
-                    .map(|observe| Box::new(move |time| observe(time)) as PresentedFrameCallback);
-                match shared.admission.get() {
-                    Some(admit) => Some(admit(candidate.moved, observer)),
-                    None => observer,
-                }
+                let admission = shared.admission.get();
+                admission.map(|admit| admit(candidate.moved))
             }
         };
-        let preview_admitted = candidate.projection.is_some();
         drop(candidate);
-        match autoreleasepool(|_| {
-            presentation.present(&shared, preview_admitted, pipeline, camera_observer)
-        }) {
+        match autoreleasepool(|_| presentation.present(&shared, pipeline, camera_observer)) {
             PresentResult::Submitted => {
                 waiting.restart();
                 put_away = Some(MASK_KEPT);
@@ -1459,6 +1430,11 @@ mod tests {
     use ProjectionMode::{PanAndZoom, PanOnly, Unavailable};
 
     const SCOPE: OutputScope = (Some((1, 21)), 0);
+    const SMALL: TextureShape = TextureShape {
+        width: 16,
+        height: 16,
+        format: MTLPixelFormat::BGRA8Unorm,
+    };
 
     #[test]
     fn idle_overview_joins_only_its_completed_scene_without_resubmitting_it() {
@@ -1711,14 +1687,10 @@ mod tests {
 
         /// What the display shows at rest.
         fn paint(&mut self, tx: f32, scale: f32) -> Vec<u8> {
-            self.render(tx, scale, 50)
-        }
-
-        fn render(&mut self, tx: f32, scale: f32, frames: usize) -> Vec<u8> {
             let clock = FakeClock::new(40.);
             let (w, h) = (Self::W as f32, Self::H as f32);
             self.state.set_viewport(tx, 0., scale, w, h, 1.);
-            for _ in 0..frames {
+            for _ in 0..50 {
                 self.state.render(16., &clock);
             }
             self.state.read_screen_rgba_for_test()
@@ -1789,8 +1761,7 @@ mod tests {
             return;
         };
         stage.paint(0., SCALE);
-        let device = stage.device.clone();
-        while stage.state.prepare_idle_zoom_overview(&device) {}
+        while stage.state.prepare_idle_zoom_overview(&stage.device) {}
         let tx = -(STRIP as f32) / SCALE;
         let mut frame = stage.frame(0., SCALE);
         assert!(frame.around.overview.is_some());
@@ -1836,9 +1807,11 @@ mod tests {
         };
         stage.state.leave_overlay_out(true, 0);
         stage.paint(0., SCALE);
-        let device = stage.device.clone();
-        while stage.state.prepare_idle_zoom_overview(&device) {}
-        stage.state.idle_zoom_rim(&device).expect("a rim at rest");
+        while stage.state.prepare_idle_zoom_overview(&stage.device) {}
+        stage
+            .state
+            .idle_zoom_rim(&stage.device)
+            .expect("a rim at rest");
         let mut frame = stage.frame(0., SCALE);
         let views = [(-150., SCALE), (0., SCALE * 0.85)];
         let sharp = views.map(|(tx, scale)| stage.moved(&frame, tx, scale));
@@ -1939,21 +1912,15 @@ mod tests {
     /// Names over a grid of squares, one of them selected and one hovered.
     fn chrome() -> crate::scene::chrome_state::ChromeState {
         use crate::scene::chrome_state::*;
+        use crate::testing::{hover_box_contour, top_edge_label};
         let at = |cell: usize| ((cell % 6) as f32 * 290., (cell / 6) as f32 * 290.);
-        let name = |cell: usize| ChromeLabel {
-            anchor_x: at(cell).0,
-            anchor_y: at(cell).1,
-            tangent_x: 1.,
-            tangent_y: 0.,
-            normal_x: 0.,
-            normal_y: -1.,
-            gap_px: 6.,
-            font_size: 13.,
-            color: 0xFFFFFFFF,
-            align: ChromeLabelAlign::Start,
-            text: format!("Pricing page {cell}"),
-            fit_based_visibility: true,
-            pill: None,
+        let name = |cell: usize| {
+            let ((x, y), text) = (at(cell), format!("Pricing page {cell}"));
+            ChromeLabel {
+                font_size: 13.,
+                fit_based_visibility: true,
+                ..top_edge_label(x, y, 0xFFFFFFFF, &text)
+            }
         };
         let bbox = ChromeBox {
             x: at(8).0,
@@ -1961,12 +1928,6 @@ mod tests {
             w: 250.,
             h: 250.,
             ..ChromeBox::default()
-        };
-        let corner = |(x, y): (f32, f32), first| ChromeContourVertex {
-            ax: at(10).0 + x * 250.,
-            ay: at(10).1 + y * 250.,
-            starts_sub_path: first,
-            ..ChromeContourVertex::default()
         };
         ChromeState {
             labels: (0..18).map(name).collect(),
@@ -1983,12 +1944,7 @@ mod tests {
                 bbox,
                 radii: [0.; 4],
             }],
-            hover: vec![
-                corner((0., 0.), true),
-                corner((1., 0.), false),
-                corner((1., 1.), false),
-                corner((0., 1.), false),
-            ],
+            hover: hover_box_contour(at(10).0, at(10).1, 250., 250., 0.),
             selection_color: 0x0D99FFFF,
             component_selection_color: 0x9747FFFF,
             ..ChromeState::default()
@@ -2701,15 +2657,13 @@ mod tests {
             drag(&camera, f64::from(ms), 1.);
             assert!(permits(&camera, &history, output), "motion at {ms} ms");
         }
-        // The next picture shows where the hand is now, and none goes back from it.
+        // The next picture shows where the hand is now.
         let latest = ProjectionRequest::latest(&camera).unwrap();
         history.submit(output);
         assert_eq!(
             history.projection(output.snapshot, latest, PanAndZoom),
             Some([1., -48., 0.])
         );
-        history.submit(FrameOutput::projection(output.snapshot, latest));
-        assert!(!permits(&camera, &history, output));
 
         type Event = fn(&CameraPresentation);
         let spoiling: [(&str, Event); 5] = [
@@ -2846,13 +2800,7 @@ mod tests {
     #[test]
     fn exact_fallback_advances_when_resize_or_shader_prevents_projection() {
         let device = objc2_metal::MTLCreateSystemDefaultDevice().expect("offscreen Metal");
-        let texture = TextureShape {
-            width: 16,
-            height: 16,
-            format: MTLPixelFormat::BGRA8Unorm,
-        }
-        .allocate(&device)
-        .unwrap();
+        let texture = SMALL.allocate(&device).unwrap();
         for (resizing, pipeline) in [(true, true), (false, false), (false, true)] {
             let shared = Shared::default();
             shared.camera.activate(SCOPE.0);
@@ -2905,19 +2853,26 @@ mod tests {
         }
     }
 
+    /// A picture with nothing but its scene.
+    fn bare_frame(ordinal: u64, texture: Arc<Texture>) -> ReadyFrame {
+        ReadyFrame {
+            around: Default::default(),
+            overlay: None,
+            snapshot: snapshot(ordinal, 1, 0.),
+            texture,
+            background: None,
+            observer: None,
+        }
+    }
+
     /// A finished scene that waits for the display, painted before the camera moves.
     fn finished_scene() -> Option<(Shared, Arc<SceneObserver>)> {
         let device = objc2_metal::MTLCreateSystemDefaultDevice()?;
-        let shape = TextureShape {
-            width: 16,
-            height: 16,
-            format: MTLPixelFormat::BGRA8Unorm,
-        };
         let shared = Shared::default();
         shared.camera.activate(SCOPE.0);
         let scene = Arc::new(SceneObserver::new(Box::new(|_| {})));
         shared.frames.lock().unwrap().ready = Some(Arc::new(ReadyFrame {
-            texture: shape.allocate(&device).unwrap(),
+            texture: SMALL.allocate(&device).unwrap(),
             around: Default::default(),
             overlay: None,
             snapshot: snapshot(1, 1, 0.),
@@ -3244,13 +3199,8 @@ mod tests {
                 return;
             };
             let queue = device.newCommandQueue().unwrap();
-            let shape = TextureShape {
-                width: 16,
-                height: 16,
-                format: MTLPixelFormat::BGRA8Unorm,
-            };
-            let input = shape.allocate(&device).unwrap();
-            let texture = shape.allocate(&device).unwrap();
+            let input = SMALL.allocate(&device).unwrap();
+            let texture = SMALL.allocate(&device).unwrap();
             let command = queue.commandBuffer().unwrap();
             assert!(encode_copy(&command, &input.0, &texture.0));
 
@@ -3266,14 +3216,7 @@ mod tests {
             presenter.submit_scene(
                 PreparedScene {
                     command: command.clone(),
-                    frame: ReadyFrame {
-                        around: Default::default(),
-                        overlay: None,
-                        snapshot: snapshot(1, 1, 0.),
-                        texture,
-                        background: None,
-                        observer: None,
-                    },
+                    frame: bare_frame(1, texture),
                 },
                 Some(observer),
             );
@@ -3314,14 +3257,9 @@ mod tests {
                 return;
             };
             let queue = device.newCommandQueue().unwrap();
-            let shape = TextureShape {
-                width: 16,
-                height: 16,
-                format: MTLPixelFormat::BGRA8Unorm,
-            };
-            let input = shape.allocate(&device).unwrap();
-            let ready_texture = shape.allocate(&device).unwrap();
-            let late_texture = shape.allocate(&device).unwrap();
+            let input = SMALL.allocate(&device).unwrap();
+            let ready_texture = SMALL.allocate(&device).unwrap();
+            let late_texture = SMALL.allocate(&device).unwrap();
             let ready_ref = Arc::downgrade(&ready_texture);
             let shared = Arc::new(Shared::default());
             shared.camera.activate(SCOPE.0);
@@ -3331,10 +3269,10 @@ mod tests {
                 active_frame: Some((SCOPE, 2)),
             };
             *shared.snapshots.lock().unwrap() = SnapshotPool {
-                wanted: Some(shape),
+                wanted: Some(SMALL),
                 slots: vec![
-                    (shape, Arc::clone(&ready_texture)),
-                    (shape, Arc::clone(&late_texture)),
+                    (SMALL, Arc::clone(&ready_texture)),
+                    (SMALL, Arc::clone(&late_texture)),
                 ],
                 ..SnapshotPool::default()
             };
@@ -3343,24 +3281,10 @@ mod tests {
                 assert!(encode_copy(&command, &input.0, &texture.0));
                 PreparedScene {
                     command,
-                    frame: ReadyFrame {
-                        around: Default::default(),
-                        overlay: None,
-                        snapshot: snapshot(ordinal, 1, 0.),
-                        texture,
-                        background: None,
-                        observer: None,
-                    },
+                    frame: bare_frame(ordinal, texture),
                 }
             };
-            shared.frames.lock().unwrap().ready = Some(Arc::new(ReadyFrame {
-                around: Default::default(),
-                overlay: None,
-                snapshot: snapshot(1, 1, 0.),
-                texture: ready_texture,
-                background: None,
-                observer: None,
-            }));
+            shared.frames.lock().unwrap().ready = Some(Arc::new(bare_frame(1, ready_texture)));
             let gpu_lease = shared.candidate(false).unwrap().source;
             let late = scene(2, late_texture);
 
@@ -3380,7 +3304,7 @@ mod tests {
             assert!(shared.candidate(false).is_none());
 
             assert!(presenter.begin_frame());
-            let fresh = scene(presenter.ordinal, shape.allocate(&device).unwrap());
+            let fresh = scene(presenter.ordinal, SMALL.allocate(&device).unwrap());
             let command = fresh.command.clone();
             presenter.submit_scene(fresh, None);
             command.waitUntilCompleted();
@@ -3396,13 +3320,8 @@ mod tests {
                 return;
             };
             let queue = device.newCommandQueue().unwrap();
-            let shape = TextureShape {
-                width: 16,
-                height: 16,
-                format: MTLPixelFormat::BGRA8Unorm,
-            };
-            let input = shape.allocate(&device).unwrap();
-            let texture = shape.allocate(&device).unwrap();
+            let input = SMALL.allocate(&device).unwrap();
+            let texture = SMALL.allocate(&device).unwrap();
             let snapshot_texture = Arc::downgrade(&texture);
             let shared = Arc::new(Shared::default());
             shared.camera.activate(SCOPE.0);
@@ -3412,24 +3331,17 @@ mod tests {
                 active_frame: None,
             };
             *shared.snapshots.lock().unwrap() = SnapshotPool {
-                wanted: Some(shape),
-                slots: vec![(shape, Arc::clone(&texture))],
+                wanted: Some(SMALL),
+                slots: vec![(SMALL, Arc::clone(&texture))],
                 ..SnapshotPool::default()
             };
-            shared.frames.lock().unwrap().ready = Some(Arc::new(ReadyFrame {
-                around: Default::default(),
-                overlay: None,
-                snapshot: snapshot(1, 1, 0.),
-                texture,
-                background: None,
-                observer: None,
-            }));
+            shared.frames.lock().unwrap().ready = Some(Arc::new(bare_frame(1, texture)));
 
             // The producer normally preserves the completed frame until the
             // worker allocates another texture.
             assert!(presenter.prepare_snapshot(&input.0).is_none());
             let lease = shared.candidate(false).unwrap().source;
-            let fail_allocation = || shared.snapshots.lock().unwrap().unavailable = Some(shape);
+            let fail_allocation = || shared.snapshots.lock().unwrap().unavailable = Some(SMALL);
             fail_allocation();
             assert!(presenter.prepare_snapshot(&input.0).is_none());
             assert!(shared.snapshots.lock().unwrap().unavailable.is_none());
@@ -3457,14 +3369,7 @@ mod tests {
             presenter.submit_scene(
                 PreparedScene {
                     command: command.clone(),
-                    frame: ReadyFrame {
-                        around: Default::default(),
-                        overlay: None,
-                        snapshot: snapshot(2, 1, 0.),
-                        texture: reused,
-                        background: None,
-                        observer: None,
-                    },
+                    frame: bare_frame(2, reused),
                 },
                 None,
             );

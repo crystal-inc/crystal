@@ -884,23 +884,9 @@ fn bulk_reset_does_not_ghost_the_previous_scene() {
     );
 }
 
-/// RETINA SETTLE FLASH (#7): the ACCEPTANCE test for the coverage-aware retain fix.
-///
-/// On a surface with MORE visible tiles than the per-frame bake cap
-/// (`MAX_TILE_BAKES_PER_FRAME = 48`), a zoom-settle advances `bake_scale` and the
-/// visible tiles re-bake over several frames. The pool keys tiles by `(col,row)` ONLY
-/// (the bake factor lives in a separate map), so re-baking a tile at the new factor
-/// OVERWRITES it in place: the old-factor tile that was bridging a world region is
-/// gone before the new-factor tile covering that region is baked; with >48 visible
-/// tiles the farthest ones lag, so the corners USED TO flash blank for ~1 frame.
-///
-/// So a settle keeps the outgoing tiles on screen in `retained_prev` (Skia COW, zero
-/// FBO allocs) before `bake_scale` changes. `blit_visible` draws them UNDER the fresh
-/// tiles (stretched by the same projection), and each goes once newer tiles cover its
-/// region. The corners show the retained (stretched) tile through the settle, never
-/// blank, then sharpen as the new-factor tiles land. A few generations at most, empty
-/// at rest (goldens unaffected). This is Chromium `cc`'s coverage model without a
-/// `(col,row,factor)` re-key.
+/// A large view takes several frames to repaint at the settled scale. A tile at
+/// the same grid position covers a different area after a zoom, so the corners
+/// must keep showing the previous picture until fresh tiles reach them.
 #[test]
 fn retina_zoom_settle_never_flashes_edge_tiles() {
     // 4096² @ scale 1 dpr 1 → 8×8 = 64 visible tiles > the 48 bake cap, so a settle

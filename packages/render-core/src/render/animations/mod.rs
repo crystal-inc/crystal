@@ -84,20 +84,6 @@ pub struct ImageVariant {
     pub frames: Vec<ImageFrame>,
 }
 
-impl AnimationClip {
-    /// Admission seam: callers select visible instances/densities; images remain
-    /// in the existing engine asset pool. Atlas uploads need full resolution and
-    /// no mipmaps unless the exporter supplies a mip-safe gutter contract.
-    pub fn image_variants(&self, reduced_motion: bool) -> impl Iterator<Item = &ImageVariant> {
-        let primitives = if reduced_motion {
-            &self.reduced_primitives
-        } else {
-            &self.primitives
-        };
-        primitives.iter().flat_map(|p| p.variants.iter())
-    }
-}
-
 impl crate::render::RenderState {
     /// Decode before replacing a definition: malformed updates retain the last
     /// valid resource, matching the registration channel's nonfatal policy.
@@ -116,9 +102,6 @@ impl crate::render::RenderState {
         let clip = decode::decode_animation_clip(bytes)?;
         std::sync::Arc::make_mut(&mut self.animation_clips).insert(id, clip);
         Ok(())
-    }
-    pub fn animation_clip(&self, id: u32) -> Option<&AnimationClip> {
-        self.animation_clips.get(&id)
     }
 }
 

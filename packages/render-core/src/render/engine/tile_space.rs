@@ -1,5 +1,3 @@
-// ZOOM_LADDER semantics: see `zoom_step` below (the function that consumes it).
-use crate::delta::generated_layout_v2::ZOOM_LADDER;
 use crate::render::Viewport;
 use crate::tiles::grid::{Tile, TileRange, TILE_SIZE};
 
@@ -85,43 +83,6 @@ pub(super) fn retile_due_in_motion(scale: f32, dpr: f32, bake_scale: f32) -> boo
         && (clamped_bake_scale(scale, dpr) / bake_scale).ln().abs() > MOVING_RETILE_SCALE_EPS
 }
 
-/// Snap a continuous scale to its ladder band index. Used to detect a STEP
-/// crossing between `set_viewport` calls.
-///
-/// The quantized zoom ladder (`ZOOM_LADDER`) is GENERATED from
-/// schema/delta-v2.json (shared with the TS shell's LOD_LADDER; the
-/// deltaLayoutV2 test drift-guards the two). A scale that crosses from one band
-/// to another is a new coordinate space (tile assignment depends on
-/// `scale × dpr`), so the grid is rebuilt at the new step and the new-step
-/// tiles re-bake incrementally. The old-step textures are KEPT for the
-/// stale-scale blit (Chrome-cc model). Within a band, pan only changes which
-/// tiles are of interest.
-pub(super) fn zoom_step(scale: f32) -> usize {
-    // Find the last ladder value <= scale; clamp to the ends.
-    let mut step = 0usize;
-    for (i, &band) in ZOOM_LADDER.iter().enumerate() {
-        if scale >= band {
-            step = i;
-        }
-    }
-    step
-}
-
-/// STALE-TEXTURE CONTENT INVALIDATION (C.8 step 3). A cached tile texture baked at
-/// some factor shows the scene as it was WHEN it baked; the stale-scale blit keeps
-/// stretching it across the screen even at a different live scale. Without this,
-/// such a texture is only ever dropped by the LRU, so after a delta edits a node,
-/// a stale-factor texture overlapping that node keeps showing the OUTDATED content
-/// until it happens to age out. Here, for each touched id we compute its world AABB
-/// (D10 hierarchical, gesture overlays folded in) and drop EVERY cached tile, at
-/// ANY baked factor, whose baked WORLD footprint overlaps it, from both
-/// `bake_factors` and the texture pool. The tile then re-bakes fresh on the next
-/// schedule (the grid already dirtied it via `update_subtree_tiles`).
-///
-/// `removed` ids no longer have a pool shape, so their world region can't be
-/// recomputed here, but `grid.remove` already dirtied their OLD tiles, and the
-/// post-frame `bake_factors` prune + the dirty re-bake clear them. Only `upserted`
-/// (still-live) ids drive this content invalidation.
 /// Whether a tile baked at `bake_factor` projects to ANY part of the current
 /// screen under the LIVE viewport (B2: the no-flicker visible-tile guard). This
 /// is the SAME world→device projection + screen cull `blit_visible` applies (the
@@ -219,25 +180,7 @@ pub(super) fn tile_device_rect(tile: Tile, bake_factor: f32, vp: &Viewport) -> s
     skia_safe::Rect::new(dx0, dy0, dx1, dy1)
 }
 
-/// Dirty every CANONICAL tile a BAKE-space tile's world footprint overlaps.
-///
-/// CONTRACT: `grid.dirty` (drained by `take_dirty`) is CANONICAL-space; the
-/// schedule-rebuild in `frame.rs` re-reads each drained tile at
-/// `CANONICAL_INDEX_FACTOR`, projects it to world, then maps that world rect
-/// FORWARD to bake tiles at the live bake factor. A caller holding a BAKE-space
-/// tile (`invalidate_stale_textures`, `update_lod_flags`, `restore_edges`: all
-/// keyed off `bake_factors`/the bake viewport) must go through
-/// the SAME projection in reverse before calling `TileGrid::mark_tile_dirty`
-/// directly, or the two spaces mix: at `bake_factor != CANONICAL_INDEX_FACTOR`
-/// the schedule reinterprets the mark and dirties an unrelated region (ref
-/// 00-podsumowanie-i-plan.md P0 #1). This is that reverse conversion, so all
-/// three call sites share one math path instead of three copies.
-///
-/// Covers the WHOLE bake tile's world rect, not just its center: the
-/// projection can straddle more than one canonical tile depending on the ratio
-/// between `bake_factor` and `CANONICAL_INDEX_FACTOR`; under-covering would
-/// reproduce the same bug in a subtler form. Over-covering by a tile is
-/// harmless (an extra re-bake, never a missed one).
+/// Keep the bake factor (scale × DPR) with the tile to identify its world footprint.
 pub(super) fn mark_bake_tile_dirty(
     rebake: &mut std::collections::HashMap<Tile, f32>,
     tile: Tile,
@@ -246,7 +189,7 @@ pub(super) fn mark_bake_tile_dirty(
     rebake.insert(tile, bake_factor);
 }
 
-/// The viewport center tile (drives spiral scheduling + farthest eviction).
+/// The viewport center tile (drives nearest-first scheduling + farthest eviction).
 pub(super) fn viewport_center_tile(vp: &Viewport) -> Tile {
     let factor = vp.factor();
     // Center of the visible region in WORLD space, then mapped to a tile. Pan
@@ -768,7 +711,7 @@ mod culling_tests {
             };
             let node_range = world_to_tiles(&node, v.scale, v.dpr);
             let (visible, _) = visible_interest_rects(&v);
-            // The center tile reported for eviction/spiral must also be the node's
+            // The center tile reported for scheduling/eviction must also be the node's
             // tile (both derived from the same center-world point + factor).
             let center_tile = viewport_center_tile(&v);
             assert!(

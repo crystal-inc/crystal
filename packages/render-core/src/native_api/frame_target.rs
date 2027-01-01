@@ -28,18 +28,11 @@ pub enum FramePresentOutcome {
     Failed,
 }
 
-pub type CameraDisplayObserver = std::sync::Arc<dyn Fn(f64) + Send + Sync>;
-
 /// Tells the loop that a finished scene goes to the display moved to a newer
-/// camera, and wraps the observer of that picture. The instant is when the
+/// camera, and gives the observer of that picture. The instant is when the
 /// scene was submitted, unless its own pixels are still on their way.
 pub type CameraAdmission = std::sync::Arc<
-    dyn Fn(
-            Option<std::time::Instant>,
-            Option<super::PresentedFrameCallback>,
-        ) -> super::PresentedFrameCallback
-        + Send
-        + Sync,
+    dyn Fn(Option<std::time::Instant>) -> super::PresentedFrameCallback + Send + Sync,
 >;
 
 /// Per-frame surface lifecycle on the render thread.
@@ -61,8 +54,6 @@ pub trait FrameTarget {
     fn camera_presentation(&self) -> Option<std::sync::Arc<super::CameraPresentation>> {
         None
     }
-
-    fn set_camera_presentation_observer(&mut self, _observer: CameraDisplayObserver) {}
 
     /// Preview frames and exact scene frames use the same presentation pool.
     fn set_camera_admission(&mut self, _admission: CameraAdmission) {}

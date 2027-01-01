@@ -1344,12 +1344,12 @@ pub fn draw_text_fallback(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 
 /// A plain-text chrome label placed on an edge: `anchor` is the world point ON
 /// the edge, `tangent` is the direction the text reads along, and `normal`
-/// points away from whatever the label hangs off. Gap and font size are the
-/// ones every plain label in these fixtures carries.
+/// points away from whatever the label hangs off. Gap and font size are
+/// defaults a caller can override.
 ///
 /// One builder serves them all because they are one placement: a container's
 /// NAME hangs off its frame's edge and a measurement NUMBER hangs off its own
-/// segment by exactly this rule, differing only in accent and text.
+/// segment by exactly this rule.
 fn edge_label(
     anchor: (f32, f32),
     tangent: (f32, f32),
@@ -1378,7 +1378,7 @@ fn edge_label(
 /// `edge_label` on a HORIZONTAL top edge: the text reads left→right and what it
 /// hangs off is below, so the outward normal points up. The upright case: a
 /// container name above its frame, a measurement number above its own line.
-fn top_edge_label(
+pub(crate) fn top_edge_label(
     x: f32,
     y: f32,
     color: u32,

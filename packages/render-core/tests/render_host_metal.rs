@@ -4,8 +4,8 @@
 //! green. Grown further in Task 7 (the on-screen present loop).
 
 use render_core::native_api::{
-    BuiltTarget, FramePresentOutcome, HostConfig, HostDead, OffscreenTarget, RenderDrivePolicy,
-    RenderHost,
+    BuiltTarget, FramePresentOutcome, FrameTarget, HostConfig, HostDead, OffscreenTarget,
+    RenderDrivePolicy, RenderHost, SpawnError,
 };
 use render_core::platform::metal;
 use render_core::render::{FrameType, InstantClock, RenderState, Viewport};
@@ -99,20 +99,22 @@ fn swap_screen_keeps_composition() {
 // export-mirroring channel. Each test skips gracefully when no Metal device is
 // available (offscreen probe first), so headless CI stays green.
 
-/// Build a live host over a 256² offscreen Metal surface, or `None` on a headless
-/// box. The builder closure runs ON the render thread (DirectContext/Surface are
-/// !Send) and hands back everything the loop needs.
 fn spawn_offscreen_host() -> Option<RenderHost> {
-    // Metal availability probe: if we can't even mint an offscreen pair here, the
-    // builder would return `None` on the thread and spawn would fail; skip.
     metal::offscreen_pair(64, 64)?;
+    spawn_with_target(|| OffscreenTarget).ok()
+}
+
+/// Build the target and its Metal surface together on the render thread.
+fn spawn_with_target<T: FrameTarget + 'static>(
+    target: impl FnOnce() -> T + Send + 'static,
+) -> Result<RenderHost, SpawnError> {
     RenderHost::spawn(
-        || {
+        move || {
             let (ctx, screen) = metal::offscreen_pair(SIZE, SIZE)?;
             Some(BuiltTarget {
                 ctx,
                 screen,
-                target: Box::new(OffscreenTarget),
+                target: Box::new(target()),
                 resize: Box::new(metal::offscreen_surface),
             })
         },
@@ -123,7 +125,6 @@ fn spawn_offscreen_host() -> Option<RenderHost> {
             render_drive: RenderDrivePolicy::Autonomous,
         },
     )
-    .ok()
 }
 
 #[test]
@@ -196,7 +197,7 @@ struct FlakyOffscreenTarget {
     attempts: Arc<AtomicUsize>,
 }
 
-impl render_core::native_api::FrameTarget for FlakyOffscreenTarget {
+impl FrameTarget for FlakyOffscreenTarget {
     fn begin_frame(
         &mut self,
         _ctx: &mut skia_safe::gpu::DirectContext,
@@ -215,25 +216,9 @@ impl render_core::native_api::FrameTarget for FlakyOffscreenTarget {
 fn host_retries_first_frame_after_a_missing_drawable() {
     let attempts = Arc::new(AtomicUsize::new(0));
     let target_attempts = Arc::clone(&attempts);
-    let Ok(host) = RenderHost::spawn(
-        move || {
-            let (ctx, screen) = metal::offscreen_pair(SIZE, SIZE)?;
-            Some(BuiltTarget {
-                ctx,
-                screen,
-                target: Box::new(FlakyOffscreenTarget {
-                    attempts: target_attempts,
-                }),
-                resize: Box::new(metal::offscreen_surface),
-            })
-        },
-        HostConfig {
-            viewport: viewport(SIZE as f32, SIZE as f32),
-            budget: None,
-            frame_budget_ms: 16.0,
-            render_drive: RenderDrivePolicy::Autonomous,
-        },
-    ) else {
+    let Ok(host) = spawn_with_target(move || FlakyOffscreenTarget {
+        attempts: target_attempts,
+    }) else {
         eprintln!("host_retries_first_frame_after_a_missing_drawable: no Metal device; skipping");
         return;
     };
@@ -392,7 +377,7 @@ fn host_export_parity_smoke() {
 struct DeferredPresentedTarget {
     callbacks: std::sync::mpsc::Sender<render_core::native_api::PresentedFrameCallback>,
 }
-impl render_core::native_api::FrameTarget for DeferredPresentedTarget {
+impl FrameTarget for DeferredPresentedTarget {
     fn begin_frame(
         &mut self,
         _ctx: &mut skia_safe::gpu::DirectContext,
@@ -482,7 +467,7 @@ struct OnceWithoutADrawable {
     refused: Arc<std::sync::Mutex<Option<Instant>>>,
 }
 
-impl render_core::native_api::FrameTarget for OnceWithoutADrawable {
+impl FrameTarget for OnceWithoutADrawable {
     fn begin_frame(
         &mut self,
         _ctx: &mut skia_safe::gpu::DirectContext,
@@ -516,27 +501,11 @@ fn a_moving_hand_does_not_hold_back_the_frame_after_a_missing_drawable() {
     let shown = Arc::new(std::sync::Mutex::new(Vec::new()));
     let refused = Arc::new(std::sync::Mutex::new(None));
     let (target_shown, target_refused) = (Arc::clone(&shown), Arc::clone(&refused));
-    let Ok(host) = RenderHost::spawn(
-        move || {
-            let (ctx, screen) = metal::offscreen_pair(SIZE, SIZE)?;
-            Some(BuiltTarget {
-                ctx,
-                screen,
-                target: Box::new(OnceWithoutADrawable {
-                    asked: 0,
-                    shown: target_shown,
-                    refused: target_refused,
-                }),
-                resize: Box::new(metal::offscreen_surface),
-            })
-        },
-        HostConfig {
-            viewport: viewport(SIZE as f32, SIZE as f32),
-            budget: None,
-            frame_budget_ms: 16.0,
-            render_drive: RenderDrivePolicy::Autonomous,
-        },
-    ) else {
+    let Ok(host) = spawn_with_target(move || OnceWithoutADrawable {
+        asked: 0,
+        shown: target_shown,
+        refused: target_refused,
+    }) else {
         eprintln!("SKIP: no Metal device");
         return;
     };

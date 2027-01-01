@@ -1492,7 +1492,7 @@ pub(super) fn current_tiles_cover_view(state: &RenderState) -> bool {
 /// baked at one scale is drawn STRETCHED to the current continuous scale
 /// (blurry-but-instant) and a freshly re-baked current-scale tile is drawn crisp.
 /// The screen is filled from whatever is cached EVERY frame → never blank during a
-/// zoom, and the re-bake of the new band's tiles spreads incrementally over the
+/// zoom, and the re-bake of the new scale's tiles spreads incrementally over the
 /// timeslice instead of a single synchronous spike.
 ///
 /// PROJECTION MATH. A tile `(col, row)` baked at device factor `bf = bake_scale ×
@@ -1569,7 +1569,7 @@ pub(super) fn blit_tiles(
     // checked in screen space because each factor projects different tile keys.
     let current_factor = vp.factor();
     // GHOST DETECTION: count tiles composed + those drawn with a stale bake factor
-    // (≠ current band); the latter are the ghosts visible on screen this frame.
+    // (≠ the current one); the latter are the ghosts visible on screen this frame.
     let mut blitted_count = 0u32;
     let mut stale_blitted_count = 0u32;
     // Pan offset in DEVICE pixels: world pan × current factor.

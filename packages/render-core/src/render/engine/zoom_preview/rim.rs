@@ -122,18 +122,12 @@ impl RenderState {
         if !self.zoom_rim_owed() {
             return None;
         }
-        let painted = self.paint_zoom_rim(device);
+        self.paint_zoom_rim(device);
         self.zoom_rim.outdated = false;
-        // Only a view in motion needs more than one.
-        let current = self.zoom_rim.current.clone();
-        self.zoom_rim.pictures.retain(|picture| {
-            !picture.is_free()
-                || current
-                    .as_ref()
-                    .is_some_and(|current| Arc::ptr_eq(current, &picture.shown))
-        });
+        // The current rim and any picture still on display have another owner.
+        self.zoom_rim.pictures.retain(|picture| !picture.is_free());
         self.sync_tile_pool_target();
-        current.filter(|_| painted)
+        self.zoom_rim.current.clone()
     }
 
     fn paint_zoom_rim(&mut self, device: &ProtocolObject<dyn MTLDevice>) -> bool {

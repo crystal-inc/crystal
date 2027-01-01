@@ -79,7 +79,7 @@ pub use engine::{
     MAX_TILE_BAKES_PER_FRAME,
 };
 pub use eviction::{EvictPool, EvictionReport, WarmSet};
-pub use frame::{run_frame, run_frame_admitted, run_reindex, Clock, FrameType, InstantClock};
+pub use frame::{run_frame, run_frame_admitted, Clock, FrameType, InstantClock};
 pub use images::{draw_image, EmptyImageProvider, ImageProvider};
 pub use instances::{draw_instance, snapshot_factor, EmptyInstanceProvider, InstanceProvider};
 pub use lod::{lod_flags_for, next_lod_flags, path_simplify_threshold, LodFlags};

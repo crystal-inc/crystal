@@ -160,9 +160,7 @@ fn update_lod_flags(state: &mut RenderState) {
     let cached: Vec<(Tile, f32)> = state.bake_factors.iter().map(|(&t, &bf)| (t, bf)).collect();
     for (tile, bf) in cached {
         if tile_on_screen(tile, bf, &vp) {
-            // `tile` is BAKE-space (keyed off `bake_factors`): convert to canonical
-            // space before dirtying (see `mark_bake_tile_dirty`).
-            mark_bake_tile_dirty(&mut state.rebake_tiles, tile, bf); // re-bake in place; keep the texture
+            mark_bake_tile_dirty(&mut state.rebake_tiles, tile, bf);
         } else {
             drop_tile(state, tile);
         }
@@ -509,17 +507,8 @@ impl RenderState {
         viewport
     }
 
-    /// The TILE-SPACE viewport: the live viewport with its `scale` REPLACED by the
-    /// stable `bake_scale` (the scale the grid is indexed at + tiles are baked at).
-    /// Every tile-space query (the visible/interest schedule, the eviction center,
-    /// the subtree indexer, and the per-tile paint transform) runs against THIS
-    /// viewport so they all agree on tile coordinates regardless of the live
-    /// continuous zoom. Pan / dpr are the LIVE values (pan only changes WHICH baked
-    /// tiles are visible; it never re-assigns a tile). The SURFACE span is rescaled
-    /// to bake-device px (`bake_space_viewport`) so a screen→tile range covers the
-    /// whole screen even when the bake scale is clamped above the live scale. Only
-    /// the COMPOSE blit uses the live `self.viewport` (it stretches baked tiles to
-    /// the continuous scale). Keeping these two apart is the high-zoom culling fix.
+    /// Cover the live view in bake pixels. Scheduling, eviction and painting
+    /// use this same tile space even when the live and bake scales differ.
     pub(super) fn bake_viewport(&self) -> Viewport {
         // Scheduling looks through the inverse screen projection and requests the
         // committed source tiles that will land in view:
@@ -727,8 +716,6 @@ impl RenderState {
                     .viewport_motion
                     .active(settle_clock, FAST_MODE_IDLE_FRAMES, now_ms),
         );
-        // TEST-ONLY mirror of the fast-mode decision (see the field doc).
-        state.last_interacting_for_test = interacting;
 
         // Step 1b telemetry: zero the per-frame save_layer tally BEFORE any tile
         // paints, so `saved_layer_count()` reflects exactly this frame's
@@ -754,15 +741,8 @@ impl RenderState {
         // are consumed screen-space in the overlay every frame (no re-bake).
         update_lod_flags(state);
 
-        // RENDER-DRIVEN SETTLE DETECTOR. `stable_frames` advances only in
-        // `set_viewport` (viewport EVENTS), which STOP the instant a zoom gesture
-        // ends, so after a zoom it freezes at 0 and the reindex below never fires
-        // (a pan, which keeps pushing `set_viewport`, was the only thing that
-        // unfroze it: the "re-tile happens on pan, not zoom" bug). Advance a
-        // RENDER-frame counter instead, so a settled-but-stale view re-tiles with no
-        // further viewport events. A tick-clock host is kept awake to RUN these
-        // frames by the `retile_owed` Partial below; a quiet-time host wakes at
-        // `settle_due_ms` instead.
+        // A zoom can settle after the last viewport event. Tick-based hosts
+        // keep rendering until then, and quiet-time hosts wake at `settle_due_ms`.
         // Only two samples of the same scene can show motion. Treat the
         // first one as the baseline even on a renderer reused for a new page.
         let previous = state.last_render_scale.get_or_insert(state.viewport.scale);
@@ -797,31 +777,9 @@ impl RenderState {
             .scale_motion
             .active(settle_clock, SETTLE_FRAMES, now_ms);
 
-        // EAGER ZOOM RE-TILING. The MOMENT the zoom settles
-        // AND the baked tiles are at another scale than the live one
-        // (`retile_needed`, however small the zoom), the grid is re-tiled at the EXACT
-        // current scale. Old (stale-factor) textures keep filling the screen via the
-        // stretch-blit until the fresh tiles bake in and the ghost-prune drops the
-        // superseded ones.
-        //
-        // The settle is a `bake_scale` bump (`start_retile`), NOT a grid
-        // rebuild: the scale-invariant index is already correct at the new scale,
-        // so only the visible tiles and nearby tiles re-bake (O(visible)). Combined with the eager
-        // trigger this is the "immediate + progressive" sharpening, not a
-        // debounced snap.
-        // STRETCH BOUND. Force a re-tile mid-sweep once the live scale runs past
-        // MAX_BLIT_STRETCH× the baked scale, or below it by MAX_BLIT_SHRINK:
-        //   • UPSCALE (zoom-in) past 2× → blur/blob territory (the original bound).
-        //   • DOWNSCALE (zoom-out) past 1.5× → each baked tile covers far less than the
-        //     viewport, so the visible BAKE-tile range EXPLODES (measured
-        //     `tiles_pending_remaining` ~3470 vs ~30 at a matched scale) and the
-        //     schedule starves at `MAX_TILE_BAKES_PER_FRAME` → content pops in
-        //     progressively. A minified tile is still sharp, but the tile-COUNT blows
-        //     up, so re-tile during the sweep to keep `bake_scale` tracking live and
-        //     the visible count bounded.
-        // The first one is due where the tiles painted around the view end, and
-        // new ones are for the scale the zoom is about to reach: made for the
-        // present one, they would shrink away from the rim while they are painted.
+        // At rest, even a small stretch softens the picture. During motion,
+        // limit blur on zoom-in and the number of visible tiles on zoom-out.
+        // Paint ahead so new tiles still reach the edges when they arrive.
         let stretch_over = state.bake_scale > 0.0
             && state.viewport.scale > 0.0
             && (state.viewport.scale / state.bake_scale > MAX_BLIT_STRETCH
@@ -953,13 +911,6 @@ impl RenderState {
         let incomplete_effect_bakes =
             super::program_effects::bake_program_effects(state, &instance_images, &instance_hashes);
 
-        // The schedule + paint operate in BAKE tile space (the stable scale the
-        // grid is indexed at), NOT the live continuous scale, so a scheduled tile's
-        // coordinate always matches the grid bucket the indexer filled. Using the
-        // live scale here was the high-zoom culling bug: a zoomed-in visible-tile
-        // range pointed at empty bake-space buckets → freshly-scheduled tiles
-        // painted nothing → in-view content vanished. The blit (live `self.viewport`)
-        // stretches these baked tiles to the continuous zoom.
         let bake_vp = state.bake_viewport();
         let (visible, interest) = visible_interest_rects(&bake_vp);
         let center = viewport_center_tile(&bake_vp);
@@ -1037,7 +988,7 @@ impl RenderState {
 
         // Build the schedule FRESH every frame (Chromium-cc-style per-frame
         // re-prioritization). A `Partial` continuation contributes its REMAINING
-        // tiles, but classification, range-drops, and the spiral center are
+        // tiles, but classification, range-drops, and the center tile are
         // re-derived against the LIVE viewport: a pan mid-drain must not spend
         // the budget on scrolled-away tiles, and a freshly-scrolled-in blank
         // must not wait behind the old queue's remainder for a Full drain.
@@ -1047,12 +998,6 @@ impl RenderState {
         let _schedule_scope = crate::diagnostics::functions::Scope::enter(
             crate::diagnostics::functions::Function::TileSchedule,
         );
-        let window = crate::tiles::grid::TileRange {
-            min_col: visible.min_col.min(interest.min_col),
-            min_row: visible.min_row.min(interest.min_row),
-            max_col: visible.max_col.max(interest.max_col),
-            max_row: visible.max_row.max(interest.max_row),
-        };
         // Tiles that keep showing the previous generation while the images they
         // draw get their texture for this factor (`image_hold`).
         let image_held = {
@@ -1075,7 +1020,7 @@ impl RenderState {
             let retained = &state.retained_prev;
             state
                 .image_hold
-                .held_tiles(bake_vp.factor(), window, &user_ranges, |x, y| {
+                .held_tiles(bake_vp.factor(), interest, &user_ranges, |x, y| {
                     retained.covers_point(x, y)
                 })
         };
@@ -1096,7 +1041,7 @@ impl RenderState {
                     let region = crate::tiles::grid::tile_baked_world_rect(tile, pending_factor);
                     let tiles =
                         crate::tiles::grid::world_to_tiles(&region, bake_vp.scale, bake_vp.dpr);
-                    edited.extend(tiles.intersection(&window).tiles());
+                    edited.extend(tiles.intersection(&interest).tiles());
                 }
                 if !edited.is_empty() {
                     state.retained_prev.scene_changed();
@@ -1123,7 +1068,7 @@ impl RenderState {
                     &canonical,
                     bake_vp.scale,
                     bake_vp.dpr,
-                    &window,
+                    &interest,
                     state
                         .bake_factors
                         .iter()
@@ -1284,9 +1229,7 @@ impl RenderState {
             let pool = &state.pool;
             let grid = &state.grid;
             let modifiers = base_modifiers.as_ref().unwrap_or(&state.modifiers);
-            // Paint each tile in BAKE space: same scale the grid indexed it at, so
-            // the tile-local transform lands the content exactly where the bucket
-            // says it lives. The compose blit re-projects to the live viewport.
+            // Paint at the scheduled scale. Composition projects the tile into the live view.
             let viewport = &bake_vp;
             let bake_factors = &mut state.bake_factors;
             let fast_baked_tiles = &mut state.fast_baked_tiles;
@@ -1608,7 +1551,6 @@ impl RenderState {
             pending_remaining == 0
                 && effects_complete
                 && !interacting
-                && !presenting
                 && deferred_decodes.is_empty()
                 && state.deferred_text_ids.is_empty(),
             visible,
@@ -1694,19 +1636,9 @@ impl RenderState {
             tile_content_versions.retain(|tile, _| textures.contains(*tile));
         }
 
-        // GHOST-TILE PRUNE (the "leftovers from the previous view" bug the tile
-        // debug overlay exposed). Tiles are stamped with the BAKE factor
-        // (`bake_scale × dpr`) they were rendered at. During a zoom the grid stays
-        // at the OLD `bake_scale` and the stale-scale blit STRETCHES those tiles:
-        // correct, keep them. But once the settle reindex advances `bake_scale` to
-        // the new band, the OLD-band tiles live at OLD-factor coordinates and the
-        // blit re-projects them to stale WORLD positions → ghosts of the prior view
-        // composited under/over the fresh tiles. The design relied on LRU eviction
-        // churn to clear them; the pinned-VRAM eviction fix removed that pressure,
-        // so they linger forever. Drop every tile whose bake factor isn't the
-        // CURRENT band's. The fresh-band tiles are a SEPARATE coordinate set that
-        // already covers the view, so this is flash-free. It only removes the
-        // redundant ghost copies.
+        // A tile key covers a different world region at each bake factor.
+        // Retire old surfaces after composition so the live pool only holds
+        // tiles at the current factor.
         let current_bake_factor = state.bake_scale * state.viewport.dpr;
         let ghosts: Vec<Tile> = state
             .bake_factors
@@ -1799,16 +1731,7 @@ impl RenderState {
         // inline is already complete even if its optional bake did not fit.
         let deferred_bakes = !state.deferred_bake_ids.is_empty();
         state.deferred_bake_ids.clear();
-        // A deferred asset upgrade dirtied tiles this frame (post-submit upload):
-        // keep the loop awake so the next frame paints the real image instead of
-        // sleeping on the placeholder until an interaction (see upgrade_deferred_assets).
-        //
-        // RE-TILE OWED: a zoom drifted the baked scale from the live scale and the
-        // re-tile hasn't caught up. Force the loop awake so the render-driven settle
-        // counter climbs + the settle re-tile fires + the bake completes WITHOUT
-        // needing a further viewport event: the fix for "zoom stays blurry until
-        // you pan". Converges: once re-tiled, `bake_scale == live scale` →
-        // `retile_needed` false → sleep.
+        // The last zoom event can leave tiles stretched until the camera settles.
         let retile_owed = retile_needed(state.viewport.scale, state.viewport.dpr, state.bake_scale);
         // The automatic motion detector settles on render ticks. A Full reply
         // lets both hosts sleep, so keep them awake until the falling edge above
@@ -1852,12 +1775,6 @@ impl RenderState {
         state.program_frame_open =
             scene_work_owed || (frame_type == FrameType::Partial && !camera_pixels_complete);
 
-        // METRICS (8a.1): the frame outcome + the unpainted-tile remainder.
-        // `reindex_active` / `reindex_us` are always 0: the timesliced settle
-        // reindex they measured was superseded by the scale-invariant tile index
-        // (a settle is a `bake_scale` bump + visible re-tile, never a grid rebuild).
-        // The fields stay in the FrameMetrics blob to keep its cross-language byte
-        // layout stable.
         // BLIT STRETCH (dev-tools blur proxy): how far the composited tiles are
         // upscaled from their bake scale to the live scale. 1000 = baked at the live
         // scale (sharp); > 1000 = upscaled (blurry); stuck > 1000 on a settled view
@@ -1899,32 +1816,10 @@ impl RenderState {
             m.unattributed_frame_us = m.compute_unattributed_frame_us();
         });
 
-        if defer_direct_tile_raster {
-            state.pending = Some(pending);
-            effective_type
-        } else {
-            match frame_type {
-                FrameType::Full => {
-                    state.pending = None;
-                    effective_type
-                }
-                FrameType::Partial => {
-                    state.pending = Some(pending);
-                    FrameType::Partial
-                }
-            }
-        }
+        state.pending =
+            (defer_direct_tile_raster || frame_type == FrameType::Partial).then_some(pending);
+        effective_type
     }
-
-    // ── PRODUCTION TEXT GEOMETRY READ-BACK (C.1) ─────────────────────────────
-    //
-    // The `pos↔rect` primitive over the PRODUCTION per-node text-layout cache
-    // (`text_layout`, filled by the `layout_text_nodes` pre-pass). ADDITIVE: reads
-    // off the cache; they do NOT relayout and do NOT touch the live editor. A node
-    // whose layout isn't cached this frame returns an empty/zero result.
-    //
-    // All returned geometry is in NODE-LOCAL PAINT coords, the space `paint_text`
-    // draws in, WITH the vertical-align shift (`v_offset`) folded in.
 }
 
 #[cfg(test)]

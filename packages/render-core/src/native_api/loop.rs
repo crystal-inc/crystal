@@ -1222,7 +1222,6 @@ pub(crate) fn run_thread(
         state.set_effect_retirement_wake(control.effect_retirement_wake());
     }
     let mut present = PresentRecorder::new();
-    target.set_camera_presentation_observer(present.camera_display_observer());
     let mut gpu = GpuRecorder::new();
     // Capability belongs to the target, even before its first render cycle.
     gpu.set_supported(target.supports_gpu_timing());
@@ -1240,11 +1239,17 @@ pub(crate) fn run_thread(
     let pacing = display_wake
         .filter(|_| target.observes_display() && render_drive == RenderDrivePolicy::Autonomous)
         .map(AnimationPacing::new);
-    if let (Some(pacing), Some(camera)) = (&pacing, target.camera_presentation()) {
-        pacing.attach_camera(camera);
-        let pacing = Arc::clone(pacing);
-        target.set_camera_admission(Arc::new(move |moved, observer| {
-            pacing.observe_camera(moved, observer)
+    if let Some(camera) = target.camera_presentation() {
+        if let Some(pacing) = &pacing {
+            pacing.attach_camera(camera);
+        }
+        let (pacing, shown) = (pacing.clone(), present.camera_display_observer());
+        target.set_camera_admission(Arc::new(move |moved| {
+            let shown: super::PresentedFrameCallback = Box::new(shown.clone());
+            match &pacing {
+                Some(pacing) => pacing.observe_camera(moved, Some(shown)),
+                None => shown,
+            }
         }));
     }
     #[cfg(debug_assertions)]

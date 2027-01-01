@@ -10,7 +10,7 @@
 use std::cell::Cell;
 
 use render_core::metrics::frame_metrics;
-use render_core::render::{Clock, FrameType, RenderState, Viewport};
+use render_core::render::{Clock, FrameType, RenderState};
 
 const VIEW: (i32, i32) = (1536, 1024);
 /// The tiles such a view shows at once, wherever they begin.
@@ -45,10 +45,8 @@ struct Hand {
 impl Hand {
     /// A large design, standing still at `scale` with everything painted.
     fn new(scale: f32) -> Self {
-        let (ctx, surface) = render_core::platform::metal::offscreen_pair(VIEW.0, VIEW.1)
+        let mut state = render_core::testing::offscreen_state(VIEW.0, VIEW.1)
             .expect("a Metal device is required to count the work of drawing");
-        let mut state = RenderState::new(ctx, surface, Viewport::default());
-        render_core::testing::configure_test_background(&mut state);
         state.set_settle_quiet_ms(120.0);
         state.apply_deltas(&render_core::testing::grid_scene_delta_v2(200, 200));
         let mut hand = Self {
@@ -120,21 +118,21 @@ impl Hand {
     }
 }
 
-/// What lies beyond the screen moves away in a zoom-in: none of it is ever seen.
 #[test]
-fn a_zoom_in_paints_only_what_the_view_shows() {
-    let painted = Hand::new(0.25).zooms(1.1, 500.0);
-    // New tiles are due at every doubling of the scale.
-    assert!((1..=2 * VISIBLE).contains(&painted), "{painted}");
-}
-
-/// A zoom-out needs the surroundings of the view, but only as far as it gets
-/// before its next tiles are due.
-#[test]
-fn a_zoom_out_paints_little_beyond_what_comes_into_view() {
-    for ms in [250.0, 500.0, 1500.0] {
-        let painted = Hand::new(1.0).zooms(0.25, ms);
-        assert!((1..=5 * VISIBLE).contains(&painted), "{painted} in {ms} ms");
+fn a_zoom_paints_little_beyond_what_comes_into_view() {
+    for (from, to, ms, limit) in [
+        // Zooming in needs only the visible tiles at each doubling.
+        (0.25, 1.1, 500.0, 2 * VISIBLE),
+        // Zooming out also needs the surroundings the view reaches before the next bake.
+        (1.0, 0.25, 250.0, 5 * VISIBLE),
+        (1.0, 0.25, 500.0, 5 * VISIBLE),
+        (1.0, 0.25, 1500.0, 5 * VISIBLE),
+    ] {
+        let tiles = Hand::new(from).zooms(to, ms);
+        assert!(
+            (1..=limit).contains(&tiles),
+            "{from} to {to} in {ms} ms painted {tiles} tiles, expected 1 to {limit}"
+        );
     }
 }
 

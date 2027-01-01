@@ -73,7 +73,6 @@ fn preview_quota(state: &mut RenderState, interest: TileRange) -> usize {
 pub(super) struct OverviewLeases(Vec<(Weak<ZoomOverview>, usize)>);
 
 impl OverviewLeases {
-    #[cfg(target_os = "macos")]
     fn push(&mut self, picture: &Arc<ZoomOverview>, bytes: usize) {
         self.0.push((Arc::downgrade(picture), bytes));
     }
@@ -432,6 +431,7 @@ pub(super) fn draw(
 #[cfg(all(test, target_os = "macos", feature = "metal"))]
 mod tests {
     use super::*;
+    use crate::tiles::pending::TileWindow;
     use skia_safe::{Color, FilterMode};
 
     fn draw_in_view(state: &mut RenderState, vp: &Viewport) {
@@ -870,7 +870,12 @@ mod tests {
                 let tile = (i * 13, -(i * 11));
                 state.viewport.tx = -(tile.0 as f32 * crate::tiles::grid::TILE_SIZE);
                 state.viewport.ty = -(tile.1 as f32 * crate::tiles::grid::TILE_SIZE);
-                state.textures.set_viewport_center(tile);
+                state.textures.set_window(TileWindow {
+                    center: tile,
+                    visible: TileRange::empty(),
+                    ahead: TileRange::empty(),
+                    interest: TileRange::empty(),
+                });
                 state.frame_counter += 1;
                 install_tile(&mut state, tile, 1., (i % 3 == 0).then_some(Color::BLUE));
                 state
