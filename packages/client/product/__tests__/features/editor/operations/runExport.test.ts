@@ -370,7 +370,7 @@ describe('runExport', () => {
     expect(result.error?.code).toBe('export-resource-limit');
     expect(saveFile).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledWith(
-      expect.stringMatching(/choose a smaller scale/i),
+      'Export is too large. Try a smaller scale.',
       { severity: 'error' },
     );
   });
@@ -567,7 +567,7 @@ describe('runExport', () => {
     expect(result.error?.code).toBe('export-resource-limit');
     expect(saveFile).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledWith(
-      expect.stringMatching(/too large.*smaller scale/i),
+      'Export is too large. Try a smaller scale.',
       { severity: 'error' },
     );
   });
@@ -601,7 +601,7 @@ describe('runExport', () => {
     );
 
     const refused = await run('jpg');
-    expect(refused.error?.message).toMatch(/JPG.*65,535.*PNG/);
+    expect(refused.error?.message).toBe('JPG max size is 65,535 px.');
     expect(notify).toHaveBeenCalledWith(refused.error?.message, {
       severity: 'error',
     });

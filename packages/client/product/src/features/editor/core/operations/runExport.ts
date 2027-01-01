@@ -57,10 +57,10 @@ function sizeAdvice(error: ExportError): string | null {
   if (error.kind !== 'resource-limit') return null;
   switch (error.limit) {
     case 'sides':
-      return 'A JPG can be at most 65,535 pixels wide or high. Choose PNG or a smaller scale.';
+      return 'JPG max size is 65,535 px.';
     case 'pixels':
     case 'bytes':
-      return 'This export is too large for one file. Choose a smaller scale.';
+      return 'Export is too large. Try a smaller scale.';
     default:
       return null;
   }
