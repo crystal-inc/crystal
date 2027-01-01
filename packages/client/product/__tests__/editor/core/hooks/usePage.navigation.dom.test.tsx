@@ -48,11 +48,13 @@ describe('page creation navigation intent', () => {
           },
         },
       );
+      const later = doc.addPage('Later');
       const original = workspaceActions.runWorkspaceAction;
       for (const choice of [
         'tab',
         'page',
         'page-return',
+        'page-pending',
         'route',
         'uninterrupted',
         'unmounted',
@@ -95,12 +97,17 @@ describe('page creation navigation intent', () => {
             useActivePageStore.getState().setActivePageId('later-page');
             useActivePageStore.getState().setActivePageId(source);
           });
+        if (choice === 'page-pending')
+          act(() => harness.current!.actions.showPage(later));
         if (choice === 'unmounted') unmount();
         if (choice === 'route')
           act(() => {
             harness.current!.navigation.navigate({ screen: 'dashboard' });
           });
-        const before = useActivePageStore.getState().activePageId;
+        const before =
+          choice === 'page-pending'
+            ? later
+            : useActivePageStore.getState().activePageId;
         let created = '';
         await act(async () => {
           finish();

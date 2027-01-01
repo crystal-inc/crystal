@@ -586,6 +586,7 @@ export function useCanvasEngine(
             // Initialization is synchronous; it pushes fonts/background/text-layout
             // source internally (see RenderCoreCanvasEngine.init).
             const releaseFirstFrame = watchFirstFrame(renderEngine);
+            ancillaryTeardown = releaseFirstFrame;
             renderEngine.init(container!, provider, presence);
             markMainOpening('engine-ready');
             const releaseAncillary = wireAncillary(renderEngine);
@@ -733,6 +734,7 @@ export function useCanvasEngine(
         // Initialization is synchronous; it pushes fonts/background/text-layout
         // source internally (see RenderCoreCanvasEngine.init).
         const releaseFirstFrame = watchFirstFrame(renderEngine, host);
+        ancillaryTeardown = releaseFirstFrame;
         renderEngine.init(container!, provider, presence);
         markMainOpening('engine-ready');
         const releaseAncillary = wireAncillary(renderEngine);

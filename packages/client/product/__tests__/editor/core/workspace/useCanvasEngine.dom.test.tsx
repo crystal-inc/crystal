@@ -824,6 +824,11 @@ describe('useCanvasEngine: one render-core backend', () => {
     forkInit.mockImplementationOnce(() => {
       throw new Error('init_gl wrap failed');
     });
+    const requestFirstFrame = vi.fn();
+    createRenderCoreEngine.mockReturnValueOnce({
+      ...forkEngine,
+      requestFirstFrame,
+    });
     const mounted = mountWithContainer();
     try {
       await waitFor(() => {
@@ -837,6 +842,9 @@ describe('useCanvasEngine: one render-core backend', () => {
       expect(forkEngine.destroy).toHaveBeenCalledOnce();
       expect(loadedCore.teardown).toHaveBeenCalledOnce();
       expect(mounted.div.querySelector('canvas')).toBeNull();
+      expect(firstFrameListeners.size).toBe(0);
+      act(() => useActivePageStore.getState().setActivePageId('later-page'));
+      expect(requestFirstFrame).not.toHaveBeenCalled();
     } finally {
       mounted.result.unmount();
     }

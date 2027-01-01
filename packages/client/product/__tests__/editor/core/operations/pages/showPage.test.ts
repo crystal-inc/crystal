@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { showPage } from '@/features/editor/core/operations/pages/showPage';
+import {
+  settlePageChoice,
+  showPage,
+} from '@/features/editor/core/operations/pages/showPage';
 import { createActivePageStore } from '@/features/editor/core/stores/activePage';
 import { createRendererStatusStore } from '@/features/editor/core/stores/rendererStatus';
 
@@ -28,7 +31,10 @@ describe('showPage', () => {
   beforeEach(() => {
     frames = [];
     vi.useFakeTimers();
-    vi.stubGlobal('document', { hidden: false });
+    vi.stubGlobal(
+      'document',
+      Object.assign(new EventTarget(), { hidden: false }),
+    );
     vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) =>
       frames.push(frame),
     );
@@ -76,6 +82,49 @@ describe('showPage', () => {
     expect(opening()).toBeNull();
     paint();
     expect(active()).toBe('first');
+  });
+
+  it.each([
+    'keydown',
+    'pointerdown',
+    'pointerup',
+    'click',
+    'copy',
+    'cut',
+    'paste',
+    'drop',
+  ])('binds the page chosen before a %s reaches it', (type) => {
+    const { state, active, opening } = canvas();
+    const onShown = vi.fn();
+    showPage(state, 'second', { exists, onShown });
+    document.dispatchEvent(new Event(type));
+    expect(active()).toBe('second');
+    expect(onShown).toHaveBeenCalledOnce();
+    expect(opening()).toBe('second');
+
+    // Nothing of that choice is left for its paint, nor for a later command.
+    state.page.getState().setActivePageId('other');
+    paint();
+    document.dispatchEvent(new Event(type));
+    expect(active()).toBe('other');
+    expect(onShown).toHaveBeenCalledOnce();
+  });
+
+  it('goes on waiting for its paint while the reader scrolls', () => {
+    const { state, active } = canvas();
+    showPage(state, 'second', { exists });
+    document.dispatchEvent(new Event('wheel'));
+    expect(active()).toBe('first');
+    paint();
+    expect(active()).toBe('second');
+  });
+
+  it('binds the newest choice for code that acts on the page shown', () => {
+    const { state, active } = canvas();
+    showPage(state, 'second', { exists });
+    showPage(state, 'third', { exists });
+    settlePageChoice();
+    expect(active()).toBe('third');
   });
 
   it('goes on loading a page that is chosen again, as a double-click does', () => {
