@@ -308,6 +308,77 @@ function reconcileGradientStopOverrides(
   });
 }
 
+/** The collection an override sets as a whole, where others address its items. */
+function replacedCollection(property: PropertyTarget): string | null {
+  return property.kind === 'component-field' &&
+    property.path.length === 1 &&
+    property.path[0] === property.component
+    ? property.component
+    : null;
+}
+
+/** The characters an override is limited to, if any. */
+function overrideRange(property: PropertyTarget) {
+  return 'range' in property ? property.range : undefined;
+}
+
+/**
+ * One list that shows what `inner` followed by `outer` shows: the overrides an
+ * instance keeps, joined by those the instance around it sets on the same
+ * layers. The outer one wins per address, and where it replaces a collection or
+ * the text as a whole, what `inner` set on a part of the old one goes with it.
+ */
+export function joinInstancePropertyOverrides(
+  inner: readonly InstancePropertyOverride[],
+  outer: readonly InstancePropertyOverride[],
+): readonly InstancePropertyOverride[] {
+  const collections = new Set<string>();
+  const texts = new Map<string, string>();
+  const partKey = (path: ComponentLayerPath, part: string) =>
+    JSON.stringify([path, part]);
+  for (const { layerPath, property, value } of outer) {
+    const collection = replacedCollection(property);
+    if (collection !== null) collections.add(partKey(layerPath, collection));
+    else if (
+      property.kind === 'text-field' &&
+      property.field === 'content' &&
+      value.kind === 'value'
+    )
+      texts.set(partKey(layerPath, 'content'), value.value as string);
+  }
+  let joined: readonly InstancePropertyOverride[] =
+    collections.size === 0 && texts.size === 0
+      ? inner
+      : inner.flatMap((override): InstancePropertyOverride[] => {
+          const { layerPath, property } = override;
+          const range = overrideRange(property);
+          if (range !== undefined) {
+            const text = texts.get(partKey(layerPath, 'content'));
+            if (text === undefined) return [override];
+            // The new text is one run with the marks the first one had.
+            return range.from <= 1
+              ? [
+                  {
+                    ...override,
+                    property: {
+                      ...property,
+                      range: { from: 1, to: 1 + text.length },
+                    },
+                  } as InstancePropertyOverride,
+                ]
+              : [];
+          }
+          return property.kind === 'collection-item-field' &&
+            !('stopId' in property) &&
+            collections.has(partKey(layerPath, property.component))
+            ? []
+            : [override];
+        });
+  for (const override of outer)
+    joined = setInstancePropertyOverride(joined, override);
+  return joined;
+}
+
 export function removeInstancePropertyOverride(
   overrides: readonly InstancePropertyOverride[],
   layerPath: ComponentLayerPath,
@@ -349,6 +420,7 @@ export function materializeInstancePropertyOverrideList(
   node: BaseNode,
   overrides: readonly InstancePropertyOverride[],
 ): BaseNode {
+  if (overrides.length === 0) return node;
   let effective = node;
   const content = overrides.find(
     ({ property }) =>

@@ -98,6 +98,7 @@ export {
   type ResolveInstanceTreeInput,
   type InstanceTreeWorkBudget,
   type ResolveInstanceTreeResult,
+  type KeptLayerOverrides,
   type KeyedResolvedInstanceTree,
   type ResolvedClipLink,
   type ResolvedClipRegion,
@@ -106,6 +107,7 @@ export {
 } from './resolvedInstanceTree';
 export {
   InstanceTreeMemo,
+  type InstanceTreeGraph,
   type InstanceTreeMemoPass,
 } from './instanceTreeMemo';
 export {

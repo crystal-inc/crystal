@@ -23,7 +23,6 @@ import {
   resolveInstanceTreeResult,
   resolveEffectiveInstanceBody,
   resolveInstanceAppearanceWrapper,
-  materializeInstancePropertyOverrides,
   type SceneTarget,
   type ResolvedSceneTarget,
   type SceneGraphLike,
@@ -152,15 +151,9 @@ export function materializeClipboardComponents(
       );
       if (!transform)
         throw new Error('Copied component has invalid variant geometry');
-      const effectiveVariant = materializeInstancePropertyOverrides(
-        variant,
-        layerPath,
-        rootInstance.components.instanceOverrides?.properties ?? [],
-      );
       // The variant scope is the immediate clip of its direct children.
-      const immediateClip = effectiveVariant.components.children?.clipContent
-        ? tree.hierarchy.childrenOf(owner)[0]?.clipAncestor?.clip
-        : undefined;
+      const immediateClip =
+        tree.hierarchy.childrenOf(owner)[0]?.clipAncestor?.clip;
       const clip =
         immediateClip?.node.id === variant.id ? immediateClip : undefined;
       const clipped = clip

@@ -144,5 +144,6 @@ export {
 
 export {
   resizeNodeGeometry,
+  withGeometryAtItsSize,
   type NodeGeometryResize,
 } from './resizeNodeGeometry';
