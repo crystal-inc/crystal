@@ -32,6 +32,8 @@ const byPerson = (id: string, value: string | boolean) => ({
   },
   value: { kind: 'value', value },
 });
+/** An override that takes the icon's value away, so its default shows. */
+const NO_ICON = { ...byPerson('icon', false), value: { kind: 'absent' } };
 const note = (value: string) => ({
   layerPath: ['note'],
   property: { kind: 'text-field', field: 'content' },
@@ -145,16 +147,35 @@ describe('a property value a person set in the panel, for an agent', () => {
     expect({ props, overrides }).toEqual({ props: { label: 'By a person' } });
   });
 
+  it('takes the place of an override that only takes a value away', () => {
+    const before = open([NO_ICON, note('Hi')], { icon: false });
+    expect(tagOf(before)).not.toContain('Icon=');
+
+    expect(
+      read(tagOf(before).replace(' />', ' Icon={true} />'), before),
+    ).toMatchObject({
+      overrides: [byPerson('icon', true), note('Hi')],
+      props: { icon: false },
+    });
+  });
+
   prop.prop([
-    fc.shuffledSubarray([
-      byPerson('label', 'By a person'),
-      byPerson('icon', false),
-      byPerson('9d4f', 'Free delivery'),
-      byPerson('gone', 'Property removed since'),
-      note('Hi'),
-      FADED,
-    ]),
-    fc.dictionary(fc.constantFrom('label', '9d4f'), fc.string()),
+    fc
+      .constantFrom(byPerson('icon', false), NO_ICON)
+      .chain((icon) =>
+        fc.shuffledSubarray([
+          icon,
+          byPerson('label', 'By a person'),
+          byPerson('9d4f', 'Free delivery'),
+          byPerson('gone', 'Property removed since'),
+          note('Hi'),
+          FADED,
+        ]),
+      ),
+    fc.record(
+      { label: fc.string(), icon: fc.boolean(), '9d4f': fc.string() },
+      { requiredKeys: [] },
+    ),
   ])('reads back unchanged', (overrides, props) => {
     const doc = open(
       overrides,

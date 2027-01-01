@@ -13,12 +13,10 @@ const isRecord = (
 ): value is Readonly<Record<string, CrystalAttrValue>> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
-/** The property an `overrides` entry on the instance itself sets, with its value. */
-function propertyOverride(
-  entry: CrystalAttrValue,
-): { readonly id: string; readonly value: string | boolean } | undefined {
+/** The property an `overrides` entry on the instance itself addresses. */
+function propertyOf(entry: CrystalAttrValue): string | undefined {
   if (!isRecord(entry)) return undefined;
-  const { layerPath, property, value } = entry;
+  const { layerPath, property } = entry;
   if (!Array.isArray(layerPath) || layerPath.length > 0) return undefined;
   if (
     !isRecord(property) ||
@@ -30,10 +28,15 @@ function propertyOverride(
   if (!Array.isArray(path) || path.length !== 2 || path[0] !== 'values')
     return undefined;
   const id = path[1];
-  const set = isRecord(value) && value.kind === 'value' && value.value;
-  return typeof id === 'string' &&
-    (typeof set === 'string' || typeof set === 'boolean')
-    ? { id, value: set }
+  return typeof id === 'string' ? id : undefined;
+}
+
+/** The value `entry` gives its property; `undefined` where it only takes one away. */
+function givenValue(entry: CrystalAttrValue): string | boolean | undefined {
+  const value = isRecord(entry) ? entry.value : undefined;
+  if (!isRecord(value) || value.kind !== 'value') return undefined;
+  return typeof value.value === 'string' || typeof value.value === 'boolean'
+    ? value.value
     : undefined;
 }
 
@@ -71,14 +74,17 @@ function withValues(
 export function showPropertyOverrides(attrs: CrystalAttrs): CrystalAttrs {
   const props = { ...propsOf(attrs) };
   const others: CrystalAttrValue[] = [];
+  let changed = false;
   for (const entry of overridesOf(attrs)) {
-    const own = propertyOverride(entry);
-    if (own) props[own.id] = own.value;
-    else others.push(entry);
+    const id = propertyOf(entry);
+    const value = givenValue(entry);
+    if (id === undefined || value === undefined) others.push(entry);
+    if (id === undefined) continue;
+    changed ||= value !== undefined || Object.hasOwn(props, id);
+    if (value === undefined) delete props[id];
+    else props[id] = value;
   }
-  return others.length === overridesOf(attrs).length
-    ? attrs
-    : withValues(attrs, props, others);
+  return changed ? withValues(attrs, props, others) : attrs;
 }
 
 /**
@@ -94,17 +100,23 @@ export function storePropertyOverrides(
   const hidden = propsOf(source);
   const props = { ...values };
   const overrides = [...overridesOf(attrs)];
-  const stated = new Set(overrides.map((entry) => propertyOverride(entry)?.id));
+  const stated = new Set(overrides.map(propertyOf));
   let changed = false;
   overridesOf(source).forEach((entry, index) => {
-    const id = propertyOverride(entry)?.id;
-    if (id === undefined || stated.has(id) || !Object.hasOwn(values, id))
+    const id = propertyOf(entry);
+    // Written once, as an override or as a value: neither, and it is gone.
+    if (id === undefined || stated.has(id) === Object.hasOwn(values, id))
       return;
-    overrides.splice(index, 0, withOverrideValue(entry, values[id]!));
+    if (!stated.has(id)) {
+      overrides.splice(index, 0, withOverrideValue(entry, values[id]!));
+      delete props[id];
+      changed = true;
+    }
     // The agent never saw the value this override hides, so that one stays.
-    if (Object.hasOwn(hidden, id)) props[id] = hidden[id]!;
-    else delete props[id];
-    changed = true;
+    if (Object.hasOwn(hidden, id)) {
+      props[id] = hidden[id]!;
+      changed = true;
+    }
   });
   return changed ? withValues(attrs, props, overrides) : attrs;
 }
@@ -115,7 +127,7 @@ export function setStatedPropertyOverride(
   id: string,
   value: CrystalAttrValue,
 ): CrystalAttrValue[] | undefined {
-  const sets = (entry: CrystalAttrValue) => propertyOverride(entry)?.id === id;
+  const sets = (entry: CrystalAttrValue) => propertyOf(entry) === id;
   return overrides.some(sets)
     ? overrides.map((entry) =>
         sets(entry) ? withOverrideValue(entry, value) : entry,
