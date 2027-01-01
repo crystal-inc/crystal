@@ -225,8 +225,19 @@ struct PendingNode {
     text_identity_checked: bool,
 }
 
-/// Structural text membership derived lazily from one resource plan. Paragraph
-/// validity and payload retention remain with the text prepass.
+/// Only an unsettled set or one with dynamic fills needs its ranked ids on
+/// the next frame. The layouts themselves stay with the text prepass.
+#[derive(Default)]
+pub(super) enum BaseTextPlan {
+    #[default]
+    New,
+    Candidates(TextCandidates),
+    Ready {
+        paragraphs: usize,
+        modifiers: u64,
+    },
+}
+
 pub(super) struct TextCandidates {
     pub visible: HashSet<u32>,
     pub ordered: Vec<u32>,
@@ -243,7 +254,7 @@ pub(super) struct ResourceNeeds {
     /// neighbors needed by effects. Geometry-only nodes still paint normally.
     pub candidates: HashSet<u32>,
     pub(super) text: EffectiveTextNeeds,
-    pub text_candidates: Option<std::sync::Arc<TextCandidates>>,
+    pub base_text: BaseTextPlan,
     roots: Vec<u32>,
     visible_roots: HashSet<u32>,
     /// The roots the current walk visits: `roots` not already discovered.
@@ -568,7 +579,7 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
     };
     let mut needs = std::mem::take(&mut state.resource_needs);
     if needs.key.as_ref() != Some(&key) {
-        needs.text_candidates = None;
+        let previous_text = std::mem::take(&mut needs.base_text);
         #[cfg(debug_assertions)]
         let _rebuild_scope = crate::diagnostics::functions::Scope::enter(
             crate::diagnostics::functions::Function::ResourceRebuild,
@@ -635,7 +646,7 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
                     }
                 }
             } else {
-                needs.candidates = if interest.is_empty() {
+                let mut candidates = if interest.is_empty() {
                     HashSet::new()
                 } else {
                     let world = range_world(interest, vp.factor());
@@ -684,12 +695,21 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
                     )
                 };
                 // Grid filtering uses committed positions; moving sources remain eligible.
-                needs.candidates.extend(moving.iter().copied());
+                candidates.extend(moving.iter().copied());
                 #[cfg(debug_assertions)]
                 let _visibility_scope = crate::diagnostics::functions::Scope::enter(
                     crate::diagnostics::functions::Function::ResourceVisibility,
                 );
-                needs.candidates.retain(|&id| admitted(&state.pool, id));
+                candidates.retain(|&id| admitted(&state.pool, id));
+                // Camera priority can change the order of outstanding work,
+                // but not the validity of already prepared paragraphs.
+                if matches!(previous_text, BaseTextPlan::Ready { .. })
+                    && needs.key.as_ref().is_some_and(|old| old.scene == key.scene)
+                    && needs.candidates == candidates
+                {
+                    needs.base_text = previous_text;
+                }
+                needs.candidates = candidates;
             }
         }
         let mut roots: Vec<_> = needs

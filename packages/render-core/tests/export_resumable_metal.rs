@@ -34,7 +34,7 @@ fn load_scene(name: &str) -> Vec<u8> {
     })
 }
 
-fn state_with(scene: &str) -> Option<RenderState> {
+fn unpainted_state(scene: &str) -> Option<RenderState> {
     let (ctx, screen) = render_core::platform::metal::offscreen_pair(1600, 1000)?;
     let mut state = RenderState::new(
         ctx,
@@ -50,6 +50,11 @@ fn state_with(scene: &str) -> Option<RenderState> {
     state.register_font(FONT_ID, FONT_ID, FONT_BYTES, 400, 0, 0);
     let bytes = load_scene(scene);
     assert_eq!(state.apply_deltas(&bytes), 0);
+    Some(state)
+}
+
+fn state_with(scene: &str) -> Option<RenderState> {
+    let mut state = unpainted_state(scene)?;
     let clock = InstantClock::default();
     for _ in 0..8 {
         state.render(16.0, &clock);
@@ -106,20 +111,19 @@ fn stepped_export_preserves_bytes_and_leaves_the_last_frame_metrics_unchanged() 
         );
         assert!(!single.is_empty(), "{scene}: produced no bytes");
 
-        let mut stepped = state_with(scene).expect("second state");
-        // On Blue, snapshot the last actual frame's text counters before the
-        // stepped export. Export measures the same text without writing onto
-        // the metrics from that frame.
-        let framed = if scene == "blue" {
-            stepped.render(16.0, &InstantClock::default());
+        // The first Blue frame visits text. A settled frame can skip the
+        // scan entirely, leaving no counters for the export to corrupt.
+        let (mut stepped, framed) = if scene == "blue" {
+            let mut state = unpainted_state(scene).expect("second state");
+            state.render(16.0, &InstantClock::default());
             let framed = frame_metrics();
             assert!(
                 framed.text_nodes_scanned > 0,
                 "the frame must have scanned text, or the counters carry nothing to corrupt"
             );
-            Some(framed)
+            (state, Some(framed))
         } else {
-            None
+            (state_with(scene).expect("second state"), None)
         };
         let stepped_id = stepped.begin_region_export(REQUEST);
         let (chunked, steps) = drive(&mut stepped, stepped_id, 2.0);
@@ -132,6 +136,10 @@ fn stepped_export_preserves_bytes_and_leaves_the_last_frame_metrics_unchanged() 
 
         if let Some(framed) = framed {
             let after = frame_metrics();
+            assert_eq!(
+                after.text_nodes_scanned, framed.text_nodes_scanned,
+                "the export changed the last frame's text scan count"
+            );
             assert_eq!(
                 after.text_nodes_laid_out, framed.text_nodes_laid_out,
                 "the export laid text out onto the last frame's tally",

@@ -125,7 +125,8 @@ pub trait ShapeSource {
 
 pub struct ShapesPool {
     shapes: Vec<Shape>,
-    id_to_idx: HashMap<u32, usize>,
+    // Only IDs outside their natural slot need an explicit index.
+    displaced_slots: HashMap<u32, usize>,
     // Pool-owned equality witness aligned with dense shape storage. Full upsert
     // certifies unchanged payload once; position writes update only its x/y
     // contribution. Bounded to live shapes, swap-removed with them, released on
@@ -277,7 +278,7 @@ impl ShapesPool {
     pub fn with_pin_registry(pin_registry: PinRegistry) -> Self {
         Self {
             shapes: Vec::new(),
-            id_to_idx: HashMap::new(),
+            displaced_slots: HashMap::new(),
             position_reflexive: Vec::new(),
             by_parent: HashMap::new(),
             child_membership_revision: 0,
@@ -329,7 +330,7 @@ impl ShapesPool {
         }
         self.position_reflexive = Vec::new();
         self.shapes.clear();
-        self.id_to_idx.clear();
+        self.displaced_slots.clear();
         self.by_parent.clear();
         self.child_orders.clear();
         self.text_versions.clear();
@@ -358,9 +359,26 @@ impl ShapesPool {
         self.shapes.is_empty()
     }
 
+    fn index_slot(&mut self, id: u32, slot: usize) {
+        if id as usize == slot + 1 {
+            self.displaced_slots.remove(&id);
+        } else {
+            self.displaced_slots.insert(id, slot);
+        }
+    }
+
     /// Dense storage position, valid until the next mutation of the pool.
     pub(crate) fn slot_of(&self, id: u32) -> Option<usize> {
-        self.id_to_idx.get(&id).copied()
+        // The wire registry issues node IDs from one. Bulk insertion usually
+        // places them in the same order. Check the actual ID after removals,
+        // reinsertions or any out-of-order input.
+        let slot = (id as usize).wrapping_sub(1);
+        if slot < self.shapes.len()
+            && (self.displaced_slots.is_empty() || self.shapes[slot].id == id)
+        {
+            return Some(slot);
+        }
+        self.displaced_slots.get(&id).copied()
     }
 
     pub fn get(&self, id: u32) -> Option<&Shape> {
@@ -370,7 +388,7 @@ impl ShapesPool {
     /// Iterator over every live shape id in the pool (unordered: callers that
     /// need determinism sort the result, e.g. the canonical `dump_json_v2`).
     pub fn ids(&self) -> impl Iterator<Item = u32> + '_ {
-        self.id_to_idx.keys().copied()
+        self.shapes.iter().map(|shape| shape.id)
     }
 
     /// Last change to this node's text inputs. Zero when no inputs are known.
@@ -485,7 +503,7 @@ impl ShapesPool {
     /// still go through the same owners as a complete upsert.
     /// Returns `None` for a missing identity, otherwise whether state changed.
     pub(crate) fn update_position(&mut self, id: u32, x: f32, y: f32) -> Option<bool> {
-        let idx = *self.id_to_idx.get(&id)?;
+        let idx = self.slot_of(id)?;
         let old = &self.shapes[idx];
         // Non-reflexive data (for example a NaN in text style) participates in
         // complete-upsert equality and text-input stamps. Preserve that behavior
@@ -564,7 +582,7 @@ impl ShapesPool {
             });
         let stamp = self.pin_registry.revision();
 
-        if let Some(&idx) = self.id_to_idx.get(&id) {
+        if let Some(idx) = self.slot_of(id) {
             self.position_reflexive[idx] = position_reflexive;
             if change.contains(NodeChange::BODY) {
                 self.paint_stamps[idx] = stamp;
@@ -584,7 +602,7 @@ impl ShapesPool {
             self.position_reflexive.push(position_reflexive);
             self.paint_stamps.push(stamp);
             self.shapes.push(shape);
-            self.id_to_idx.insert(id, idx);
+            self.index_slot(id, idx);
             self.append_child(new_parent, id);
         }
         change
@@ -607,7 +625,7 @@ impl ShapesPool {
     /// A legitimate subtree never revisits an id, so the set costs one hash
     /// lookup per node on the happy path.
     pub fn remove(&mut self, id: u32) -> Vec<u32> {
-        if !self.id_to_idx.contains_key(&id) {
+        if self.slot_of(id).is_none() {
             return Vec::new();
         }
 
@@ -638,7 +656,7 @@ impl ShapesPool {
         }
 
         // Unlink the subtree root from its parent's child list.
-        if let Some(&idx) = self.id_to_idx.get(&id) {
+        if let Some(idx) = self.slot_of(id) {
             let parent = self.shapes[idx].parent;
             self.unlink_from_parent(parent, id);
         }
@@ -651,16 +669,17 @@ impl ShapesPool {
         to_remove
     }
 
-    /// Remove a single id from the dense Vec, keeping `id_to_idx` consistent via
+    /// Remove a single id from the dense Vec, keeping `displaced_slots` consistent via
     /// swap-remove (the moved tail element gets its index rewritten).
     fn remove_one_from_storage(&mut self, id: u32) {
         // The next insertion receives a new clock stamp, never this old identity.
         self.text_versions.remove(&id);
         self.text_readback_revisions.remove(&id);
         self.child_orders.remove(&id);
-        let Some(idx) = self.id_to_idx.remove(&id) else {
+        let Some(idx) = self.slot_of(id) else {
             return;
         };
+        self.displaced_slots.remove(&id);
         // Drop this shape's contribution to the per-kind / per-feature counts +
         // buckets (both in lockstep: the bucket must never retain a removed id).
         let last = self.shapes.len() - 1;
@@ -671,7 +690,7 @@ impl ShapesPool {
         if idx != last {
             // The element that was at `last` now lives at `idx`.
             let moved_id = self.shapes[idx].id;
-            self.id_to_idx.insert(moved_id, idx);
+            self.index_slot(moved_id, idx);
         }
     }
 

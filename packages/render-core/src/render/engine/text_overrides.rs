@@ -206,7 +206,7 @@ pub(super) fn refresh_effective_text_paints(
     let mut changed = std::collections::HashSet::new();
     let mut deferred = std::collections::HashSet::new();
     for (&(node, key), cached) in destination.iter_mut() {
-        if !key.inputs_current(pool, node) {
+        if cached.has_simple_paints() || !key.inputs_current(pool, node) {
             continue;
         }
         let width = f32::from_bits(key.paint_box_w);

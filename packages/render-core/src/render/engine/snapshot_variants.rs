@@ -426,8 +426,9 @@ pub(super) fn is_mid_zoom_sweep(state: &RenderState) -> bool {
 #[derive(Default)]
 pub(super) struct InstanceGroups {
     revision: u64,
-    counts: HashMap<(u32, u64), u32>,
-    members: HashMap<(u32, u64), Vec<u32>>,
+    /// Only groups large enough to share a snapshot. All instances, including
+    /// those painted inline, still have a hash for the tile walk.
+    shared: HashMap<(u32, u64), Vec<u32>>,
     inline_only: HashSet<(u32, u64)>,
     hashes: InstancePropsHashes,
 }
@@ -479,11 +480,8 @@ fn prepare_instance_groups(state: &mut RenderState) -> std::sync::Arc<InstanceGr
     let variant_facts = &state.variant_facts;
     let mut instance_hashes = HashMap::new();
     let instance_ids: Vec<u32> = state.pool.instance_ids().collect();
-    // group → total instance count (camera-independent: the P7 promotion gate,
-    // generalized per-GROUP; a zero-override variant is exactly one group, so this
-    // is identical to the old per-variant count when nothing overrides).
-    let mut group_counts: HashMap<(u32, u64), u32> = HashMap::new();
-    // Group members supply the representative whose overrides are baked.
+    // The promotion threshold counts every instance, not only the ones
+    // currently in view. Keep the representative first in pool order.
     let mut group_instances: HashMap<(u32, u64), Vec<u32>> = HashMap::new();
     let mut inline_only_groups: HashSet<(u32, u64)> = HashSet::new();
     for &iid in &instance_ids {
@@ -528,14 +526,14 @@ fn prepare_instance_groups(state: &mut RenderState) -> std::sync::Arc<InstanceGr
             inline_only_groups.insert((vid, h));
         }
         instance_hashes.insert(iid, h);
-        *group_counts.entry((vid, h)).or_insert(0) += 1;
         group_instances.entry((vid, h)).or_default().push(iid);
     }
 
+    group_instances.retain(|_, ids| ids.len() >= VARIANT_SNAPSHOT_MIN_INSTANCES as usize);
+    group_instances.shrink_to_fit();
     let groups = std::sync::Arc::new(InstanceGroups {
         revision,
-        counts: group_counts,
-        members: group_instances,
+        shared: group_instances,
         inline_only: inline_only_groups,
         hashes: std::sync::Arc::new(instance_hashes),
     });
@@ -567,7 +565,7 @@ pub(super) fn snapshot_referenced_variants(
     }
 
     let groups = prepare_instance_groups(state);
-    let group_instances = &groups.members;
+    let group_instances = &groups.shared;
     let instance_hashes = groups.hashes.clone();
     let variant_facts = &state.variant_facts;
 
@@ -866,7 +864,7 @@ fn selected_group_fits(
 ) -> bool {
     let (variant, hash) = key;
     group_is_promotable(
-        groups.counts.get(&key).copied().unwrap_or(0),
+        groups.shared.get(&key).map_or(0, |ids| ids.len() as u32),
         groups.inline_only.contains(&key),
         state
             .variant_facts
@@ -876,7 +874,7 @@ fn selected_group_fits(
             snapshot_fits_budget(
                 &state.pool,
                 variant,
-                selected_group_representative(&groups.members, variant, hash),
+                selected_group_representative(&groups.shared, variant, hash),
                 step,
                 state.budget.cap_bytes(),
                 &state.modifiers,
@@ -891,21 +889,31 @@ fn selected_visible_groups(
     step: f32,
     candidates: &HashSet<u32>,
 ) -> HashMap<(u32, u64), Vec<u32>> {
-    let instance_hashes = &groups.hashes;
     let mut visible_groups: HashMap<(u32, u64), Vec<u32>> = HashMap::new();
-    for &id in candidates {
-        let Some(vid) = state.pool.get(id).and_then(|shape| shape.instance_variant) else {
-            continue;
-        };
-        let Some(&hash) = instance_hashes.get(&id) else {
-            continue;
-        };
-        if groups
-            .counts
-            .get(&(vid, hash))
-            .is_some_and(|&n| n >= VARIANT_SNAPSHOT_MIN_INSTANCES)
-        {
-            visible_groups.entry((vid, hash)).or_default().push(id);
+    // An overview contains many non-instances. A close-up can cover only a
+    // few nodes of a large scene. Intersect from the smaller side.
+    if groups.hashes.len() <= candidates.len() {
+        for (&key, members) in &groups.shared {
+            let visible: Vec<_> = members
+                .iter()
+                .copied()
+                .filter(|id| candidates.contains(id))
+                .collect();
+            if !visible.is_empty() {
+                visible_groups.insert(key, visible);
+            }
+        }
+    } else {
+        for &id in candidates {
+            let Some(&hash) = groups.hashes.get(&id) else {
+                continue;
+            };
+            let Some(vid) = state.pool.get(id).and_then(|shape| shape.instance_variant) else {
+                continue;
+            };
+            if groups.shared.contains_key(&(vid, hash)) {
+                visible_groups.entry((vid, hash)).or_default().push(id);
+            }
         }
     }
     // When all groups compete for more than one frame of cache work,
@@ -948,8 +956,7 @@ pub(super) fn variant_below_snapshot_threshold(state: &RenderState, id: u32) -> 
     let instance = state.pool.get(id)?;
     let variant = instance.instance_variant?;
     let hash = *groups.hashes.get(&id)?;
-    let count = *groups.counts.get(&(variant, hash))?;
-    (count < VARIANT_SNAPSHOT_MIN_INSTANCES).then_some(variant)
+    (!groups.shared.contains_key(&(variant, hash))).then_some(variant)
 }
 
 pub(super) fn selected_resource_representatives(
@@ -959,7 +966,7 @@ pub(super) fn selected_resource_representatives(
     let groups = prepare_instance_groups(state);
     selected_visible_groups(state, &groups, band_snapshot_step(state), candidates)
         .keys()
-        .filter_map(|&(vid, h)| selected_group_representative(&groups.members, vid, h))
+        .filter_map(|&(vid, h)| selected_group_representative(&groups.shared, vid, h))
         .collect()
 }
 
@@ -1286,15 +1293,65 @@ mod tests {
                 state.pool.upsert(Shape {
                     kind: Kind::Instance,
                     instance_variant: Some(variant),
+                    component_props: Some(vec![(7, PropValue::Bool(true))]),
                     ..node(variant * 10 + n, 0)
                 });
             }
         }
+        state.pool.upsert(child_visible(11, 10, 7));
+        state.pool.upsert(node(30, 0));
+        for id in [301, 302] {
+            state.pool.upsert(Shape {
+                kind: Kind::Instance,
+                instance_variant: Some(30),
+                ..node(id, 0)
+            });
+        }
+        // The first instance in pool order supplies the shared override,
+        // even when a different member is the only one in view.
+        let (representative, visible) = {
+            let mut members = state
+                .pool
+                .instance_ids()
+                .filter(|id| (101..=103).contains(id));
+            (members.next().unwrap(), members.next().unwrap())
+        };
         let groups = prepare_instance_groups(&mut state);
-        let visible = selected_visible_groups(&state, &groups, 1., &HashSet::from([101]));
-        assert!(visible.contains_key(&(10, 0)));
+        let hash = groups.hashes[&visible];
+        assert_ne!(hash, 0);
+        // Adding non-instances chooses the other side of the intersection.
+        for candidates in [
+            HashSet::from([visible, 301]),
+            HashSet::from([visible, 301, 10, 11, 20, 30, 900, 901, 902]),
+        ] {
+            let selected = selected_visible_groups(&state, &groups, 1., &candidates);
+            assert_eq!(selected.len(), 1);
+            assert_eq!(selected.get(&(10, hash)), Some(&vec![visible]));
+            assert_eq!(
+                selected_resource_representatives(&mut state, &candidates),
+                vec![representative]
+            );
+        }
+        assert!(groups.hashes.contains_key(&301));
+        assert_eq!(variant_below_snapshot_threshold(&state, 301), Some(30));
+        assert_eq!(variant_below_snapshot_threshold(&state, 101), None);
         assert!(state.variant_bounds.borrow().contains(10));
         assert!(!state.variant_bounds.borrow().contains(20));
+
+        // An offscreen occurrence can promote or retire the visible one.
+        state.pool.upsert(Shape {
+            kind: Kind::Instance,
+            instance_variant: Some(30),
+            ..node(303, 0)
+        });
+        assert_eq!(variant_below_snapshot_threshold(&state, 301), None);
+        let groups = prepare_instance_groups(&mut state);
+        let view = HashSet::from([301]);
+        assert!(selected_visible_groups(&state, &groups, 1., &view).contains_key(&(30, 0)));
+        state.pool.remove(303);
+        let groups = prepare_instance_groups(&mut state);
+        assert!(selected_visible_groups(&state, &groups, 1., &view).is_empty());
+        assert_eq!(variant_below_snapshot_threshold(&state, 301), Some(30));
     }
 
     #[cfg(all(target_os = "macos", feature = "metal"))]

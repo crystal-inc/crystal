@@ -70,13 +70,13 @@ fn budgeted_text_batches_group_visible_tiles_including_their_instance_text() {
         ..Default::default()
     });
     tiles::reindex_grid(&mut state);
-    state.render(16., &InstantClock::new());
-    let ordered = &state
-        .resource_needs
-        .text_candidates
-        .as_ref()
-        .unwrap()
-        .ordered;
+    resource_needs::prepare_resource_needs(&mut state, &InstantClock::new(), f64::MAX);
+    // Stop at the progress floor so the ranked batch is still pending.
+    text_nodes::layout_text_nodes(&mut state, 0., || 0.);
+    let resource_needs::BaseTextPlan::Candidates(pending) = &state.resource_needs.base_text else {
+        panic!("a partial batch must keep its order");
+    };
+    let ordered = &pending.ordered;
     let first_ring: std::collections::HashSet<_> = ordered[..13].iter().copied().collect();
     assert_eq!(first_ring, (2..=24).step_by(2).chain([31]).collect());
     assert_eq!(ordered.len(), 25);
