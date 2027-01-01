@@ -12,7 +12,7 @@ export interface IsolateVisualRegionArgs {
 
 /**
  * Isolate one source region for unsupported paint/content. Layout stays intact: siblings are
- * hidden, ancestor paints, clipping and opacity are neutralized, and a background-only capture
+ * hidden, ancestor paints, clipping, masks and opacity are neutralized, and a background-only capture
  * hides the foreground. The editable tree already carries the element's opacity, blend mode,
  * ancestor clipping and affine transform, so none of them may also be baked into the pixels.
  *
@@ -89,6 +89,7 @@ export function isolateVisualRegion({
       'border-color': 'transparent',
       'box-shadow': 'none',
       'clip-path': 'none',
+      'mask-image': 'none',
       opacity: '1',
       'mix-blend-mode': 'normal',
     });

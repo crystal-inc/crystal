@@ -60,6 +60,8 @@ export interface DomLayer {
   imageFit?: 'fill' | 'contain' | 'cover';
   svg?: string;
   rasterReason?: string;
+  /** Its mask only fades the ends of what it scrolls; the layers are captured without the fade. */
+  scrollEdgeFade?: true;
 }
 
 export interface DomSnapshot {
@@ -1399,6 +1401,28 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
   };
   const simpleBlur = (value: string): boolean =>
     value === 'none' || /^blur\([\d.]+px\)$/.test(value);
+  /**
+   * Whether a mask only fades the ends of what the box scrolls: one gradient over the whole box,
+   * running the way it scrolls, opaque somewhere. Such a fade says there is more to scroll to, so
+   * it is worth less than the layers under it. Any other mask shapes the picture.
+   */
+  const scrollEdgeFade = (cs: CSSStyleDeclaration): boolean => {
+    const gradient = cs.maskImage.match(
+      /^linear-gradient\(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)$/,
+    )?.[1];
+    if (!gradient || !/\brgb\(/.test(gradient)) return false;
+    if (!/^(?:auto|100%)(?: (?:auto|100%))?$/.test(cs.maskSize)) return false;
+    // The first argument is the direction, or already a colour when it runs down.
+    const direction = gradient.match(/^(?:to [a-z ]+|-?[\d.]+deg)(?=,)/)?.[0];
+    const overflow = /^(?:to (?:left|right)|-?(?:90|270)deg)$/.test(
+      direction ?? '',
+    )
+      ? cs.overflowX
+      : /^(?:to (?:top|bottom)|-?(?:0|180)deg)$/.test(direction ?? 'to bottom')
+        ? cs.overflowY
+        : 'visible';
+    return overflow === 'auto' || overflow === 'scroll';
+  };
   const unsupportedTransform = (cs: CSSStyleDeclaration): boolean => {
     if ([cs.rotate, cs.scale].some((v) => v && v !== 'none')) return true;
     if (cs.transform === 'none') return false;
@@ -2190,6 +2214,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
         nextParent = add(layer, node);
         hollow.add(nextParent);
       } else if (rendered) {
+        if (scrollEdgeFade(cs)) layer.scrollEdgeFade = true;
         if (depth >= options.maxDepth) {
           layer.kind = 'image';
           layer.rasterReason = 'DOM nesting exceeds the editable depth budget';
@@ -2198,7 +2223,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
           !simpleBlur(cs.filter) ||
           !simpleBlur(cs.backdropFilter) ||
           cs.clipPath !== 'none' ||
-          cs.maskImage !== 'none' ||
+          (cs.maskImage !== 'none' && !layer.scrollEdgeFade) ||
           cs.backgroundClip.includes('text') ||
           (transformableElement(node, cs) && unsupportedTransform(cs))
         ) {

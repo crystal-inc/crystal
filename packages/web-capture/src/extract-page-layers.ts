@@ -728,6 +728,12 @@ export async function extractPageLayers(
             layer.name,
           );
       }
+      if (layer.scrollEdgeFade && !rasterReason)
+        warn(
+          'STYLE_UNSUPPORTED',
+          'Scroll edge fade left out; the content it fades stays editable',
+          layer.name,
+        );
       let graphicChildCount = 0;
       const background = paints.imageLayers[0];
       const placement = layer.backgroundPlacement;
