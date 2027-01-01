@@ -850,7 +850,8 @@ class Writer {
     node: BaseNode,
     values: ComponentPropertiesComponent['values'],
   ): void {
-    graph.updateComponent(node.id, 'componentProperties', { values });
+    if (Object.keys(values).length > 0)
+      graph.updateComponent(node.id, 'componentProperties', { values });
     for (const id of Object.keys(
       node.components.componentProperties?.values ?? {},
     ))

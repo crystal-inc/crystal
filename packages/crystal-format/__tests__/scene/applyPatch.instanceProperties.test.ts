@@ -96,36 +96,38 @@ describe.each(['yjs', 'compact'] as const)(
   },
 );
 
-/** What a peer that has not seen the patch yet sends: Size set on the copy. */
-function peerSetsSize(doc: WorkspaceDoc): () => void {
+/** What a peer that has not seen the patch yet sends: Size set on a copy. */
+function peerSetsSize(doc: WorkspaceDoc, id = 'buy'): () => void {
   const compact = doc.compactDocument;
   if (compact) {
-    const seen = [...compact.pendingBatches];
-    seen.forEach(({ opId }, index) => compact.acknowledge(opId, index + 1));
+    const first =
+      doc.getPages()[0]!.sceneGraph.getNode(id)!.components
+        .componentProperties === undefined;
+    const writes = [
+      ...(first ? [{ key: 'componentProperties:present', value: true }] : []),
+      { key: 'componentProperties:entry:size', value: 'Large' },
+    ];
     return () =>
       compact.applyRemote({
-        seq: seen.length + 1,
+        // The log orders it after everything this client sent.
+        seq: 1_000,
         opId: 'peer',
         actorId: 'peer',
-        ops: [
-          {
-            op: 'set',
-            kind: 'node',
-            id: 'buy',
-            key: 'componentProperties:entry:size',
-            value: 'Large',
-          },
-        ],
+        ops: writes.map((write) => ({ op: 'set', kind: 'node', id, ...write })),
       });
   }
   const peer = new Y.Doc();
+  // Of two records started at once, the one of the higher client stays.
+  peer.clientID = 1;
   Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc.ydoc));
   const seen = Y.encodeStateVector(peer);
   const page = peer
     .getMap<Y.Map<Y.Map<Y.Map<unknown>>>>('pages')
     .get(doc.getPages()[0]!.id)!;
-  const values = page.get('nodes')!.get('buy')!.get('componentProperties');
-  (values as Y.Map<unknown>).set('size', 'Large');
+  const node = page.get('nodes')!.get(id)!;
+  const values = node.get('componentProperties') as Y.Map<unknown> | undefined;
+  if (values) values.set('size', 'Large');
+  else node.set('componentProperties', new Y.Map([['size', 'Large']]));
   const update = Y.encodeStateAsUpdate(peer, seen);
   peer.destroy();
   return () => Y.applyUpdate(doc.ydoc, update);
@@ -145,6 +147,11 @@ describe.each(['yjs', 'compact'] as const)(
         { attrs: {}, unset: ['props'] },
         { size: 'Large' },
       ],
+      [
+        'states that there are none',
+        { attrs: { props: {} }, unset: [] },
+        { size: 'Large' },
+      ],
     ])('stays when the patch %s', async (_, change, expected) => {
       const { doc, setValues, values } = await open(backend);
       await setValues({ icon: false });
@@ -157,6 +164,52 @@ describe.each(['yjs', 'compact'] as const)(
       receive();
 
       expect(values()).toEqual(expected);
+    });
+
+    it('stays when it is the first and the patch states none', async () => {
+      const { doc } = await open(backend);
+      const graph = doc.getPages()[0]!.sceneGraph;
+      await doc.atomic('Seed', () =>
+        graph.addNode({
+          ...createTestNode('frame', {
+            instance: { componentSetId: 'button', variantId: 'only' },
+          }),
+          id: 'plain',
+        }),
+      );
+      const receive = peerSetsSize(doc, 'plain');
+
+      await applyPatch(
+        doc,
+        [{ op: 'set', id: 'plain', attrs: { props: {} }, unset: [] }],
+        { label: 'Write', authority: { kind: 'agent' } },
+      );
+      receive();
+
+      expect(
+        graph.getNode('plain')?.components.componentProperties?.values,
+      ).toEqual({ size: 'Large' });
+    });
+
+    it('goes when the patch makes the copy a plain frame', async () => {
+      const { doc, values } = await open(backend);
+      const receive = peerSetsSize(doc);
+
+      await applyPatch(
+        doc,
+        [
+          {
+            op: 'set',
+            id: 'buy',
+            attrs: {},
+            unset: ['of', 'ofSet', 'props'],
+          },
+        ],
+        { label: 'Detach', authority: { kind: 'user' } },
+      );
+      receive();
+
+      expect(values()).toBeUndefined();
     });
   },
 );
