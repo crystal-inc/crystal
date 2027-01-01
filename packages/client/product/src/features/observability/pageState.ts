@@ -24,7 +24,10 @@ export const PAGE_STATE_INTERVAL_MS = 30_000;
 
 let open: { file: OpenFile | null } | null = null;
 let opened = 0;
-/** Files closed since the page loaded, until their memory is reclaimed. */
+/**
+ * Files closed since the page loaded, until their memory is reclaimed. The last
+ * one often stays until the user's next click: React keeps its last event target.
+ */
 let closed: WeakRef<object>[] = [];
 const listeners = new Set<() => void>();
 const changed = () => {
@@ -44,12 +47,12 @@ export function observeOpenFile(file: OpenFile): () => void {
   opened += 1;
   changed();
   return () => {
-    const ydoc = shown.file?.ydoc;
-    if (!shown.file) return;
+    const closing = shown.file;
+    if (!closing) return;
     // The caller may keep this function longer than the file.
     shown.file = null;
     if (open === shown) open = null;
-    if (ydoc) closed.push(new WeakRef(ydoc));
+    if (closing.ydoc) closed.push(new WeakRef(closing.ydoc));
     changed();
   };
 }
