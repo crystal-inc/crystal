@@ -23,6 +23,7 @@ import { OverlayProvider } from '@repo/ui-kit/overlays';
 import type { AgentSessionService } from '@/features/agent/application/agentSessionService';
 import { useDeviceAgentPreferences } from '@/features/ai-agent/core/stores/deviceAgentPreferences';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
+import { AGENT_LIST_MAX_HEIGHT } from '@/features/agent-apps/agentListScroll';
 import { createAgentMetadataQueries } from '@/features/agent/queries/agentMetadataQueries';
 import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
 import { OnboardingBoundary } from '@/features/onboarding/OnboardingBoundary';
@@ -520,6 +521,82 @@ describe('in-editor onboarding', () => {
     } finally {
       unmount();
       useDeviceAgentPreferences.setState({ disabledAgents: [] });
+      queries.dispose();
+      client.clear();
+    }
+  });
+
+  it('lists every installed agent in the scrolling list and the others behind Add agents', async () => {
+    const installed = [
+      'Gemini CLI',
+      'Mistral Vibe',
+      'Muse Code',
+      'Grok Build',
+      'OpenCode',
+      'Cline',
+      'Goose',
+    ];
+    const entry = (displayName: string) => ({
+      id: `acp:${displayName.toLowerCase().replaceAll(' ', '-')}` as const,
+      displayName,
+      tier: 'popular' as const,
+    });
+    host.localAi = {
+      agentCatalog: async (): Promise<AgentCatalog> => ({
+        registry: 'current',
+        agents: [
+          ...installed.map((name) => ({
+            ...entry(name),
+            installed: 'user' as const,
+          })),
+          entry('Kilo'),
+        ],
+      }),
+      prepareAgent: vi.fn(),
+      connectAgent: vi.fn(),
+      prepareProvider: vi.fn(),
+      connectProvider: vi.fn(),
+    };
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const queries = createAgentMetadataQueries(client, {
+      models: async () => ({ models: [], diagnostics: [] }),
+      sessions: async () => [],
+    });
+    const { agent } = createTestProductServices();
+    transport.get.mockResolvedValue(
+      pending('discovery_source', { role: 'founder' }),
+    );
+    const { user, unmount } = setup('first', client, true, {
+      ...agent,
+      queries,
+    });
+    try {
+      await user.click(await screen.findByRole('radio', { name: /Reddit/ }));
+      await user.click(screen.getByRole('button', { name: 'Continue' }));
+      const first = await screen.findByRole('heading', { name: 'Gemini CLI' });
+      const list = first.closest('[data-canvas-list]') as HTMLElement;
+      expect(
+        within(list)
+          .getAllByRole('heading')
+          .map((heading) => heading.textContent),
+      ).toEqual(installed);
+      expect(list.classList).toContain(AGENT_LIST_MAX_HEIGHT);
+      expect(first.closest('[data-canvas-list-scroll]')).toBeTruthy();
+      expect(
+        screen.getByRole('button', { name: 'Connect Gemini CLI' }).textContent,
+      ).toBe('Connect');
+      expect(screen.queryByRole('heading', { name: 'Kilo' })).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Add agents' }));
+      expect(
+        within(screen.getByRole('dialog', { name: 'Add agents' })).getByRole(
+          'heading',
+          { name: 'Kilo' },
+        ),
+      ).toBeTruthy();
+    } finally {
+      unmount();
       queries.dispose();
       client.clear();
     }

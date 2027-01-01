@@ -345,7 +345,7 @@ function AgentRow<
         checkingCatalog={
           acp &&
           (status.readiness === 'checking' ||
-            (needsInstall && !!catalogFetching))
+            (!status.signInKnown && !!catalogFetching))
         }
         terminalCommand={terminalLogin ? entry?.loginCommand : undefined}
         unavailableMessage={unavailableMessage}
