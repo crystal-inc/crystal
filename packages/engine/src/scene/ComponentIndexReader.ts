@@ -80,6 +80,10 @@ export interface ComponentIndexReader {
   getInstances(
     componentSet: ComponentNodeAddress,
   ): readonly ComponentNodeAddress[];
+  /** The component sets these instances sit in, each on its instance's page. */
+  getEnclosingComponentSets?(
+    instances: readonly ComponentNodeAddress[],
+  ): readonly ComponentNodeAddress[];
 }
 
 /** Page-qualified source changes observed by renderer-side dependency mirrors. */

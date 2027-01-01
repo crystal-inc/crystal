@@ -3,6 +3,7 @@ import {
   isComponentSourcePlacementChange,
   isComponentIndexChangeSource,
   type ComponentIndexChange,
+  type ComponentNodeAddress,
   type LocalScene,
   type ResolvedComponentSet,
   type SceneGraph,
@@ -374,8 +375,9 @@ export class DeltaSerializerV2 {
     this.unsubscribeComponents =
       components !== undefined && isComponentIndexChangeSource(components)
         ? components.subscribeComponentIndex((change) => {
-            const local = this.invalidateLocalConsumers(change);
-            const foreign = this.invalidateComponentSources(change);
+            const elsewhere: ComponentNodeAddress[] = [];
+            const local = this.invalidateLocalConsumers(change, elsewhere);
+            const foreign = this.invalidateComponentSources(change, elsewhere);
             if (foreign !== null)
               onForeignSourceChange?.([...new Set([...local, ...foreign])]);
             else if (local.length > 0) {
@@ -1203,10 +1205,11 @@ export class DeltaSerializerV2 {
     return { active, foreign: anyForeign };
   }
 
-  /** Invalidate the wire dependencies `change` reaches; their consumers, or
-   * `null` when it reaches none. */
+  /** Invalidate the wire dependencies `change` reaches, and the `dependents`
+   * among them; their consumers, or `null` when it reaches none. */
   private invalidateComponentSources(
     change: ComponentIndexChange,
+    dependents: readonly ComponentNodeAddress[],
   ): readonly string[] | null {
     if (
       change.nodeIds !== undefined &&
@@ -1234,6 +1237,14 @@ export class DeltaSerializerV2 {
           this.blockedConsumerIds.add(consumer.nodeId);
         }
       }
+      invalidated = true;
+    }
+    // An instance's records are written from the component it shows, so a set
+    // that holds one goes out again too.
+    for (const { pageId, nodeId } of dependents) {
+      const key = dependencyKey(pageId, nodeId);
+      if (!this.installedDependencies.has(key)) continue;
+      this.invalidatedDependencies.add(key);
       invalidated = true;
     }
     if (!invalidated) return null;
@@ -1276,6 +1287,7 @@ export class DeltaSerializerV2 {
    * exact reverse relation (including source deletion notifications). */
   private invalidateLocalConsumers(
     change: ComponentIndexChange,
+    elsewhere: ComponentNodeAddress[],
   ): readonly string[] {
     const resolution = this.instanceResolution;
     if (resolution === undefined) return [];
@@ -1287,6 +1299,7 @@ export class DeltaSerializerV2 {
         components: resolution.components,
       },
       change,
+      elsewhere,
     )) {
       if (this.invalidatedLocalConsumers.has(id)) continue;
       this.invalidatedLocalConsumers.add(id);
