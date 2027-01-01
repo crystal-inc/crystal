@@ -14,10 +14,14 @@ import type {
   FigmaNodeChange,
 } from './parseFigFile';
 import { guidKey } from './resolveInstances';
+import { scaleBox } from './scaleLayer';
 
 export interface InstanceChanges {
-  /** The fields this step's layer gets; absent when only deeper layers change. */
+  /** What the designer changed on this step's layer, in the scale of its
+   *  component; absent when only deeper layers change. */
   fields?: Partial<FigmaNodeChange>;
+  /** Where Figma put the layer then, in the scale it is shown in. */
+  resolved?: ResolvedFields;
   layers?: Map<string, InstanceChanges>;
 }
 
@@ -28,6 +32,10 @@ export const RESOLVED_FIELDS = [
   'fillGeometry',
   'strokeGeometry',
 ] as const;
+
+export type ResolvedFields = Partial<
+  Pick<FigmaNodeChange, (typeof RESOLVED_FIELDS)[number]>
+>;
 
 /** The name a path step uses for this layer. */
 export function layerKey(layer: FigmaTreeNode): string | null {
@@ -72,15 +80,25 @@ export function authoredChangesOf(instance: FigmaTreeNode): InstanceChanges {
 export function instanceChangesOf(instance: FigmaTreeNode): InstanceChanges {
   const resolved: InstanceChanges = {};
   for (const entry of instance.node.derivedSymbolData ?? []) {
-    let fields: Partial<FigmaNodeChange> | undefined;
+    let fields: ResolvedFields | undefined;
     for (const field of RESOLVED_FIELDS)
-      if (entry[field] !== undefined)
+      if (entry[field] !== undefined && isFiniteValue(entry[field]))
         (fields ??= {})[field] = entry[field] as never;
     if (!fields) continue;
     const step = stepInto(resolved, entry.guidPath?.guids ?? []);
-    step.fields = { ...step.fields, ...fields };
+    step.resolved = { ...step.resolved, ...fields };
   }
   return mergeInstanceChanges(authoredChangesOf(instance), resolved)!;
+}
+
+/** Whether every number in a value is one the engine can store. Files hold
+ *  boxes that are not, and such a box counts as not stated. */
+export function isFiniteValue(value: unknown): boolean {
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (typeof value !== 'object' || value === null) return true;
+  for (const key in value)
+    if (!isFiniteValue(value[key as keyof typeof value])) return false;
+  return true;
 }
 
 /** Both sets of changes as one; where both set a field, `outer` wins. */
@@ -92,6 +110,13 @@ export function mergeInstanceChanges(
   const merged: InstanceChanges = {};
   if (inner.fields || outer.fields)
     merged.fields = mergeFields(inner.fields, outer.fields);
+  if (inner.resolved || outer.resolved) {
+    merged.resolved = { ...inner.resolved, ...outer.resolved };
+    // A box the designer changed since is not the one Figma resolved before.
+    for (const field of RESOLVED_FIELDS)
+      if (outer.fields?.[field] && !outer.resolved?.[field])
+        delete merged.resolved[field];
+  }
   if (inner.layers || outer.layers) {
     merged.layers = new Map(inner.layers);
     for (const [key, changes] of outer.layers ?? [])
@@ -101,6 +126,27 @@ export function mergeInstanceChanges(
       );
   }
   return merged;
+}
+
+/** The changes of an instance that is itself shown scaled. */
+export function scaleResolved(
+  changes: InstanceChanges,
+  factor: number,
+): InstanceChanges {
+  if (factor === 1) return changes;
+  const { fields, resolved, layers } = changes;
+  return {
+    fields,
+    resolved: resolved && { ...resolved, ...scaleBox(resolved, factor) },
+    layers:
+      layers &&
+      new Map(
+        [...layers].map(([key, inside]) => [
+          key,
+          scaleResolved(inside, factor),
+        ]),
+      ),
+  };
 }
 
 /** `outer` over `inner`; component property values merge one by one. */

@@ -61,19 +61,20 @@ The new file takes the `.fig` file's name and opens at once.
 
 ### What a Figma import changes or leaves out
 
-| In Figma                                                       | What happens                                                                    |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| Grid auto layout                                               | Becomes a regular frame. Resizing it no longer reflows the layers.              |
-| Component instances with a filled slot                         | Become editable layers that no longer follow their component.                   |
-| Exports with a fixed width or height                           | Crystal sets the scale to 1×. Check pixel dimensions before exporting.          |
-| Boolean groups (union, subtract, intersect, exclude)           | Become one path with the combined shape. The operands are not kept.             |
-| Arcs and rings drawn with an ellipse                           | Become paths.                                                                   |
-| Stars and polygons with an unusual point count                 | Become paths.                                                                   |
-| Connectors                                                     | Are skipped.                                                                    |
-| Effects other than shadows and blurs, such as noise or texture | Are dropped.                                                                    |
-| Fonts Crystal does not have                                    | Are replaced with Inter.                                                        |
-| Variable-font axis settings on parts of a text layer           | Are not kept.                                                                   |
-| Figma variables                                                | Are not imported. Recreate them as [design tokens](/docs/editor/design-tokens). |
+| In Figma                                                                                                              | What happens                                                                    |
+| --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Grid auto layout                                                                                                      | Becomes a regular frame. Resizing it no longer reflows the layers.              |
+| Component instances Crystal can't draw as they are, such as those that fill a slot, rotate a layer or mix text styles | Become editable layers that no longer follow their component.                   |
+| A plain color set in place of an image in an instance                                                                 | Is not kept. The instance shows the image.                                      |
+| Exports with a fixed width or height                                                                                  | Crystal sets the scale to 1×. Check pixel dimensions before exporting.          |
+| Boolean groups (union, subtract, intersect, exclude)                                                                  | Become one path with the combined shape. The operands are not kept.             |
+| Arcs and rings drawn with an ellipse                                                                                  | Become paths.                                                                   |
+| Stars and polygons with an unusual point count                                                                        | Become paths.                                                                   |
+| Connectors                                                                                                            | Are skipped.                                                                    |
+| Effects other than shadows and blurs, such as noise or texture                                                        | Are dropped.                                                                    |
+| Fonts Crystal does not have                                                                                           | Are replaced with Inter.                                                        |
+| Variable-font axis settings on parts of a text layer                                                                  | Are not kept.                                                                   |
+| Figma variables                                                                                                       | Are not imported. Recreate them as [design tokens](/docs/editor/design-tokens). |
 
 <Callout kind='note' title='Check the result against the original'>
   Crystal does not list what it changed during an import. After importing a

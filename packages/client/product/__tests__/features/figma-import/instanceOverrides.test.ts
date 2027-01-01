@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import { readPlainText, type BaseNode } from '@repo/engine/nodes';
 import { resolveInstanceTree } from '@repo/engine/scene';
 import { validateInstanceOverride } from '@repo/engine/serialization';
@@ -28,6 +29,17 @@ const solid = (r: number, green = 0, b = 0) => [
 ];
 const RED = solid(1);
 const BLUE = solid(0, 0, 1);
+
+/** A square contour, as the file stores one. */
+const SQUARE = (() => {
+  const view = new DataView(new ArrayBuffer(4 * 9 + 1));
+  [0, 0, 10, 0, 10, 10, 0, 10].forEach((value, index) => {
+    const at = Math.floor(index / 2) * 9;
+    if (index % 2 === 0) view.setUint8(at, index === 0 ? 1 : 2);
+    view.setFloat32(at + 1 + (index % 2) * 4, value, true);
+  });
+  return { bytes: new Uint8Array(view.buffer) };
+})();
 
 const component = (
   id: number,
@@ -79,7 +91,7 @@ async function importPages(...pages: FigmaTreeNode[][]) {
   );
   const ir = convertFigmaTreeToSourceIR(
     canvases,
-    [],
+    [SQUARE],
     new Map(),
     buildComponentLibrary(canvases),
   );
@@ -108,6 +120,24 @@ async function importPages(...pages: FigmaTreeNode[][]) {
       }
     throw new Error(`no instance "${name}"`);
   };
+  /** An instance written out as layers, and a layer of it. */
+  const writtenOut = (name: string) => {
+    const root = nodes.find(
+      (node) => node.name === name && !node.components.componentSet,
+    )!;
+    expect(root.components.instance, `"${name}" is written out`).toBe(
+      undefined,
+    );
+    const inside = (parent: BaseNode): BaseNode[] =>
+      nodes
+        .filter(({ parentId }) => parentId === parent.id)
+        .flatMap((node) => [node, ...inside(node)]);
+    const layers = inside(root);
+    return {
+      root,
+      layer: (key: string) => layers.find((node) => node.name === key)!,
+    };
+  };
   const overridesOf = (name: string) =>
     nodes
       .find((node) => node.name === name && node.components.instance)!
@@ -117,7 +147,7 @@ async function importPages(...pages: FigmaTreeNode[][]) {
             'path' in property ? property.path.join('.') : property.field
           }`,
       );
-  return { nodes, show, overridesOf, warnings: ir.warnings };
+  return { nodes, show, writtenOut, overridesOf, warnings: ir.warnings };
 }
 
 const fillOf = (node: BaseNode) =>
@@ -414,5 +444,416 @@ describe('an imported instance', () => {
     expect(warnings.map(({ feature }) => feature)).toEqual([
       'Component instance',
     ]);
+  });
+});
+
+describe('an instance scaled with the Scale tool', () => {
+  const card = component(
+    1,
+    'Card',
+    [
+      box(2, 'Shape', {
+        strokePaints: RED,
+        strokeWeight: 4,
+        dashPattern: [8, 4],
+        cornerRadius: 16,
+        effects: [
+          { type: 'DROP_SHADOW', radius: 8, offset: { x: 0, y: 4 }, spread: 2 },
+        ],
+      }),
+      treeNode(
+        'FRAME',
+        'Row',
+        {
+          guid: g(3),
+          ...row,
+          stackSpacing: 12,
+          stackHorizontalPadding: 8,
+          size: { x: 80, y: 40 },
+          transform: at(20, 20),
+        },
+        [
+          label(4, 'Title', {
+            name: 'Title',
+            fontSize: 20,
+            lineHeight: { value: 24, units: 'PIXELS' },
+            letterSpacing: { value: 2, units: 'PIXELS' },
+          }),
+        ],
+      ),
+    ],
+    { size: { x: 100, y: 100 } },
+  );
+  const scaled = (
+    id: number,
+    name: string,
+    symbolID: number,
+    uniformScaleFactor: number,
+    symbolOverrides: FigmaInstanceOverride[] = [],
+    fields: Partial<FigmaNodeChange> = {},
+  ) =>
+    treeNode('INSTANCE', name, {
+      guid: g(id),
+      size: { x: 50, y: 50 },
+      ...fields,
+      symbolData: {
+        symbolID: g(symbolID),
+        symbolOverrides,
+        uniformScaleFactor,
+      },
+    });
+  const runStyle = (node: BaseNode) => {
+    const [paragraph] = yXmlFragmentToProsemirrorJSON(node.components.text!.doc)
+      .content as { content: { marks: { type: string; attrs: object }[] }[] }[];
+    return Object.fromEntries(
+      paragraph!.content[0]!.marks.map(({ type, attrs }) => [
+        type,
+        (attrs as { value: unknown }).value,
+      ]),
+    );
+  };
+  const lookOf = (layer: (key: string) => BaseNode) => ({
+    shape: {
+      box: layer('Shape').components.transform,
+      stroke: layer('Shape').components.strokes?.strokes[0],
+      radius: layer('Shape').components.cornerRadius?.cornerRadius,
+      shadow: layer('Shape').components.effects?.effects[0],
+    },
+    row: {
+      box: layer('Row').components.transform,
+      layout: layer('Row').components.children?.flexLayout,
+    },
+    title: runStyle(layer('Title')),
+  });
+
+  it('scales lines, corners, effects, text and spacing, and stays an instance', async () => {
+    const { show } = await importPages([card, scaled(50, 'Half', 1, 0.5)]);
+    expect(lookOf(show('Half').layer)).toMatchObject({
+      shape: {
+        box: { width: 5, height: 5 },
+        stroke: {
+          weight: { kind: 'uniform', value: 2 },
+          dashPattern: [4, 2],
+        },
+        radius: { kind: 'uniform', value: 8 },
+        shadow: { radius: 4, offset: { x: 0, y: 2 }, spread: 1 },
+      },
+      row: {
+        box: { x: 10, y: 10, width: 40, height: 20 },
+        layout: {
+          distribution: { gap: 6 },
+          padding: { left: 4, right: 4 },
+        },
+      },
+      title: {
+        fontSize: 10,
+        lineHeight: { unit: 'px', value: 12 },
+        letterSpacing: { unit: 'px', value: 1 },
+      },
+    });
+  });
+
+  it('scales the same when it is written out', async () => {
+    const turned = change([5], {
+      transform: { m00: 0, m01: -1, m02: 10, m10: 1, m11: 0, m12: 0 },
+    });
+    const turnable = {
+      ...card,
+      children: [...card.children, box(5, 'Turned')],
+    };
+    const { show, writtenOut } = await importPages([
+      turnable,
+      scaled(50, 'Kept', 1, 0.5),
+      scaled(51, 'Loose', 1, 0.5, [], { derivedSymbolData: [turned] }),
+    ]);
+    expect(lookOf(writtenOut('Loose').layer)).toEqual(
+      lookOf(show('Kept').layer),
+    );
+  });
+
+  it('scales what it changes, but not the boxes Figma resolved', async () => {
+    const { show } = await importPages([
+      card,
+      scaled(
+        50,
+        'Half',
+        1,
+        0.5,
+        [
+          change([2], { strokeWeight: 6, size: { x: 30, y: 10 } }),
+          change([3], { size: { x: 60, y: 40 } }),
+          change([4], { fontSize: 32 }),
+        ],
+        { derivedSymbolData: [change([3], { size: { x: 31, y: 20 } })] },
+      ),
+    ]);
+    const { layer } = show('Half');
+    expect(layer('Shape').components.strokes?.strokes[0]).toMatchObject({
+      weight: { value: 3 },
+    });
+    expect(layer('Shape').components.transform).toMatchObject({
+      width: 15,
+      height: 5,
+    });
+    expect(layer('Row').components.transform).toMatchObject({ width: 31 });
+    expect(runStyle(layer('Title'))).toMatchObject({ fontSize: 16 });
+  });
+
+  it('multiplies the factors of the instances around a layer', async () => {
+    const { show } = await importPages([
+      card,
+      component(6, 'Outer', [scaled(7, 'Inner', 1, 0.5)], {
+        size: { x: 50, y: 50 },
+      }),
+      use(50, 'Same', 6, { size: { x: 50, y: 50 } }, [
+        change([7, 2], { strokeWeight: 8 }),
+      ]),
+      scaled(51, 'Quarter', 6, 0.5),
+    ]);
+    const strokeOf = (name: string) =>
+      show(name).layer('Shape').components.strokes?.strokes[0];
+    expect(strokeOf('Same')).toMatchObject({ weight: { value: 4 } });
+    expect(strokeOf('Quarter')).toMatchObject({ weight: { value: 1 } });
+  });
+
+  it('leaves the lines of an instance that is only resized', async () => {
+    const { show } = await importPages([
+      card,
+      use(50, 'Resized', 1, { size: { x: 50, y: 50 } }),
+    ]);
+    const { layer } = show('Resized');
+    expect(layer('Shape').components.strokes?.strokes[0]).toMatchObject({
+      weight: { value: 4 },
+    });
+  });
+});
+
+describe('a box that is not finite', () => {
+  it('counts as not stated, and the instance can be read', async () => {
+    const { show, overridesOf } = await importPages([
+      component(1, 'Icon', [box(2, 'Shape'), box(3, 'Other')]),
+      use(
+        50,
+        'Use',
+        1,
+        {
+          derivedSymbolData: [
+            change([2], { size: { x: NaN, y: NaN }, transform: at(NaN, 0) }),
+            change([3], { size: { x: 20, y: 10 } }),
+          ],
+        },
+        [change([2], { strokeWeight: NaN, strokePaints: RED, opacity: 0.5 })],
+      ),
+    ]);
+    expect(overridesOf('Use')).toEqual(['0 name', '1 opacity', '1 width']);
+    expect(show('Use').layer('Shape').components.transform).toMatchObject({
+      x: 0,
+      width: 10,
+    });
+  });
+});
+
+describe('an instance the engine could not draw', () => {
+  const styled = (characters: string, styles: number[]) => ({
+    characters,
+    characterStyleIDs: styles,
+    styleOverrideTable: [
+      {
+        styleID: 1,
+        fontName: { family: 'Inter', style: 'Bold', postscript: '' },
+      },
+    ],
+  });
+  const MIXED = styled('Hi you', [1, 1, 0, 0, 0, 0]);
+  const PLAIN = {
+    fontName: { family: 'Inter', style: 'Regular', postscript: '' },
+  };
+  const weightsOf = (node: BaseNode) =>
+    (
+      yXmlFragmentToProsemirrorJSON(node.components.text!.doc).content as {
+        content: {
+          text: string;
+          marks: { type: string; attrs: { value: unknown } }[];
+        }[];
+      }[]
+    ).flatMap(({ content }) =>
+      content.map(({ text, marks }) => [
+        text,
+        marks.find(({ type }) => type === 'fontWeight')?.attrs.value,
+      ]),
+    );
+
+  it('is written out when it is more opaque than its component', async () => {
+    const { show, writtenOut } = await importPages([
+      component(1, 'Dim', [box(2, 'Shape')], { opacity: 0.5 }),
+      use(50, 'Dimmer', 1, { opacity: 0.25 }),
+      use(51, 'Full', 1, { opacity: 1 }),
+      component(3, 'Around', [use(4, 'Inside', 1, { opacity: 0.5 })]),
+      use(52, 'Fuller inside', 3, {}, [change([4], { opacity: 1 })]),
+    ]);
+    expect(show('Dimmer').node.components.appearance.opacity).toBe(0.5);
+    expect(writtenOut('Full').root.components.appearance.opacity).toBe(1);
+    expect(
+      writtenOut('Fuller inside').layer('Inside').components.appearance.opacity,
+    ).toBe(1);
+  });
+
+  it('is written out when its component is hidden', async () => {
+    const { writtenOut } = await importPages([
+      component(1, 'Hidden', [box(2, 'Shape')], { visible: false }),
+      use(50, 'Shown', 1),
+    ]);
+    const { root, layer } = writtenOut('Shown');
+    expect(root.components.appearance.visible).toBe(true);
+    expect(layer('Shape').components.appearance.visible).toBe(true);
+  });
+
+  it('is written out when a text it shows has more than one style', async () => {
+    const text = (id: number, textDataValue: object) => ({
+      defID: g(id),
+      varValue: { value: { textDataValue } },
+    });
+    const { show, writtenOut } = await importPages([
+      component(1, 'Changed', [label(2, 'Title', PLAIN)]),
+      use(50, 'Mixed', 1, {}, [change([2], { textData: MIXED })]),
+      use(51, 'Plain', 1, {}, [change([2], { textData: { characters: 'A' } })]),
+      component(
+        3,
+        'Bound',
+        [
+          label(4, 'Title', {
+            ...PLAIN,
+            componentPropRefs: [
+              { defID: g(100), componentPropNodeField: 'TEXT_DATA' },
+            ],
+          }),
+        ],
+        {
+          componentPropDefs: [
+            {
+              id: g(100),
+              name: 'Title',
+              type: 'TEXT',
+              varValue: { value: { textDataValue: MIXED } },
+            },
+          ] as never,
+        },
+      ),
+      use(52, 'Mixed by default', 3),
+      use(53, 'Plain by property', 3, {
+        componentPropAssignments: [text(100, { characters: 'B' })],
+      }),
+    ]);
+    const both = [
+      ['Hi', 700],
+      [' you', 400],
+    ];
+    expect(weightsOf(writtenOut('Mixed').layer('Label'))).toEqual(both);
+    expect(weightsOf(writtenOut('Mixed by default').layer('Label'))).toEqual(
+      both,
+    );
+    expect(weightsOf(show('Plain').layer('Label'))).toEqual([['A', 400]]);
+    expect(weightsOf(show('Plain by property').layer('Label'))).toEqual([
+      ['B', 400],
+    ]);
+  });
+
+  it('is written out when it changes parts of a text together with the whole', async () => {
+    const sized = {
+      characters: 'Hi you',
+      characterStyleIDs: [1, 1, 0, 0, 0, 0],
+      styleOverrideTable: [{ styleID: 1, fontSize: 30 }],
+    };
+    const { show, writtenOut } = await importPages([
+      component(1, 'Sized', [label(2, '', { textData: sized, fontSize: 10 })]),
+      // Only the letters without a size of their own take the new one.
+      use(50, 'Resized text', 1, {}, [change([2], { fontSize: 12 })]),
+      use(51, 'Spaced text', 1, {}, [
+        change([2], { letterSpacing: { value: 1, units: 'PIXELS' } }),
+      ]),
+    ]);
+    writtenOut('Resized text');
+    expect(textOf(show('Spaced text').layer('Label'))).toBe('Hi you');
+  });
+
+  it.each([
+    ['turns', { m00: 0, m01: -1, m02: 10, m10: 1, m11: 0, m12: 0 }],
+    ['skews', { m00: 1, m01: 0.5, m02: 0, m10: 0, m11: 1, m12: 0 }],
+    ['flips', { m00: -1, m01: 0, m02: 10, m10: 0, m11: 1, m12: 0 }],
+  ])('is written out when it %s a layer, which keeps that', async (_, turn) => {
+    const { show, writtenOut, nodes } = await importPages([
+      component(1, 'Icon', [
+        box(2, 'Shape'),
+        box(3, 'Always', { transform: turn }),
+      ]),
+      component(4, 'Button', [use(5, 'Inside', 1)]),
+      use(50, 'Turned', 1, {
+        derivedSymbolData: [change([2], { transform: turn })],
+      }),
+      use(51, 'Turned inside', 4, {
+        derivedSymbolData: [change([5, 2], { transform: turn })],
+      }),
+      use(52, 'Moved', 1, {
+        derivedSymbolData: [
+          change([2], { transform: at(4, 0) }),
+          change([3], { transform: { ...turn, m02: turn.m02 + 4 } }),
+        ],
+      }),
+    ]);
+    const turnOf = ({ components: { transform } }: BaseNode) => ({
+      rotation: transform.rotation,
+      skew: transform.skew ?? 0,
+      flip: transform.flipHorizontal === true,
+    });
+    const turned = turnOf(nodes.find(({ name }) => name === 'Always')!);
+    expect(turned).not.toEqual({ rotation: 0, skew: 0, flip: false });
+    for (const name of ['Turned', 'Turned inside'])
+      expect(turnOf(writtenOut(name).layer('Shape')), name).toEqual(turned);
+    expect(show('Moved').layer('Shape').components.transform.x).toBe(4);
+  });
+
+  it('is written out when it shows a contour its component lacks', async () => {
+    const contour = [{ commandsBlob: 0 }];
+    const line = (fields: Partial<FigmaNodeChange> = {}) =>
+      treeNode('VECTOR', 'Line', {
+        guid: g(2),
+        size: { x: 10, y: 10 },
+        strokePaints: RED,
+        strokeWeight: 1,
+        strokeGeometry: contour,
+        ...fields,
+      });
+    const filling = (
+      fillPaints: typeof RED,
+    ): [Partial<FigmaNodeChange>, FigmaInstanceOverride[]] => [
+      { derivedSymbolData: [change([2], { fillGeometry: contour })] },
+      [change([2], { fillPaints })],
+    ];
+    const { show, writtenOut } = await importPages([
+      component(1, 'Icon', [line()]),
+      use(50, 'Filled', 1, ...filling(BLUE)),
+      use(51, 'Recolored', 1, {}, [change([2], { strokePaints: BLUE })]),
+      use(
+        52,
+        'Filled with nothing',
+        1,
+        ...filling([{ ...BLUE[0]!, visible: false }]),
+      ),
+      component(3, 'Bare icon', [line({ strokeGeometry: undefined })]),
+      use(53, 'Filled bare', 3, ...filling(BLUE)),
+      use(54, 'Stroked bare', 3, {
+        derivedSymbolData: [change([2], { strokeGeometry: contour })],
+      }),
+    ]);
+    const { fills, strokes } = writtenOut('Filled').layer('Line').components;
+    expect(fills!.fills).toMatchObject([{ paint: { color: { b: 1 } } }]);
+    expect(strokes!.strokes).toMatchObject([{ paint: { color: { r: 1 } } }]);
+    show('Recolored');
+    show('Filled with nothing');
+    for (const name of ['Filled bare', 'Stroked bare'])
+      expect(
+        writtenOut(name).layer('Line').components.path!.subPaths,
+        name,
+      ).toHaveLength(1);
   });
 });

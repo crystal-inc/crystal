@@ -42,6 +42,7 @@ import { FigmaComponents, isInstance } from './figmaComponents';
 import { instanceChangesOf, type InstanceChanges } from './instanceChanges';
 import { KeptInstances, slotContent } from './keptInstances';
 import { mapNodeType, resolveRadial } from './layerType';
+import { scaleBox, scaleFactorOf } from './scaleLayer';
 import { writeOutInstance } from './writeOutInstance';
 import { wrapVariantInComponentSet } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 import {
@@ -497,7 +498,7 @@ function processNode(
     const key = guidKey(instanceComponentGuid(nc)) ?? '';
     if (isWrittenOut && component && !placement.writtenOut.has(key)) {
       childrenTree = writeOutInstance(components, treeNode);
-      componentSize = component.node.size;
+      componentSize = scaleBox(component.node, scaleFactorOf(nc)).size;
       const copies = new Map<FigmaTreeNode, BaseNode>();
       conversion.copiesIn.set(node.id, copies);
       inside = {
@@ -617,9 +618,10 @@ function processNode(
 
 /** Whether Figma resolved the box of any layer an instance shows. */
 function statesBoxes(changes: InstanceChanges | undefined): boolean {
-  for (const layer of changes?.layers?.values() ?? [])
-    if (layer.fields?.size || layer.fields?.transform || statesBoxes(layer))
-      return true;
+  for (const layer of changes?.layers?.values() ?? []) {
+    const { size, transform } = { ...layer.fields, ...layer.resolved };
+    if (size || transform || statesBoxes(layer)) return true;
+  }
   return false;
 }
 

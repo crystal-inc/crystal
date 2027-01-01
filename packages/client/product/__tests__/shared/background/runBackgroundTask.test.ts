@@ -216,6 +216,22 @@ describe('background task runner', () => {
     instance.dispose();
   });
 
+  it('stops the worker after the other runs when the one reading a whole document was cancelled', async () => {
+    const { instance, workers } = runner(60_000);
+    const other = instance.run(slow, null);
+    const controller = new AbortController();
+    const cancelled = instance.run(readDocument, null, {
+      signal: controller.signal,
+    });
+    controller.abort(new Error('gone'));
+    await expect(cancelled).rejects.toThrow('gone');
+    await vi.waitFor(() => expect(waiting).toHaveLength(1));
+    releaseAll();
+    await expect(other).resolves.toBe('late');
+    expect(workers[0]!.terminated).toBe(true);
+    instance.dispose();
+  });
+
   it('prepares the worker ahead of a run, which then reuses it', async () => {
     const { instance, workers } = runner();
     instance.prepare();

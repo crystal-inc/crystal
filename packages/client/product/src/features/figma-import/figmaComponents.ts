@@ -9,6 +9,7 @@ import {
   instanceChangesOf,
   layerKey,
   mergeFields,
+  mergeInstanceChanges,
   type InstanceChanges,
 } from './instanceChanges';
 import { COMPONENT_LOOK_FIELDS } from './layerFields';
@@ -21,6 +22,7 @@ import type {
   FigmaTextData,
 } from './parseFigFile';
 import { guidKey, instanceComponentGuid } from './resolveInstances';
+import { scaleFactorOf, scaleLayer, scaleText } from './scaleLayer';
 
 /** A component's own layers, without entering the instances among them. */
 interface ComponentLayers {
@@ -29,6 +31,8 @@ interface ComponentLayers {
   readonly instances: readonly FigmaTreeNode[];
   /** Layers with a field decided by a property. */
   readonly bound: readonly FigmaTreeNode[];
+  /** Texts with parts that have a style of their own. */
+  readonly styledTexts: readonly FigmaTreeNode[];
 }
 
 /** One instance's say about the layers of the component it, or an instance
@@ -36,6 +40,8 @@ interface ComponentLayers {
 export interface ChangeLevel {
   readonly changes: InstanceChanges | undefined;
   readonly assignments: readonly FigmaComponentPropAssignment[] | undefined;
+  /** What the instance scales its component by, see `scaleLayer`. */
+  readonly factor: number;
 }
 
 /** A component as one occurrence shows it. Levels run from the instance itself
@@ -87,6 +93,7 @@ export class FigmaComponents {
     const parentOf = new Map<FigmaTreeNode, FigmaTreeNode>();
     const instances: FigmaTreeNode[] = [];
     const bound: FigmaTreeNode[] = [];
+    const styledTexts: FigmaTreeNode[] = [];
     const sameKey: FigmaTreeNode[] = [];
     const walk = (parent: FigmaTreeNode): void => {
       for (const layer of parent.children) {
@@ -96,6 +103,8 @@ export class FigmaComponents {
         else sameKey.push(layer);
         if (isInstance(layer)) instances.push(layer);
         if (layer.node.componentPropRefs?.length) bound.push(layer);
+        if (layer.node.textData?.styleOverrideTable?.length)
+          styledTexts.push(layer);
         walk(layer);
       }
     };
@@ -105,7 +114,7 @@ export class FigmaComponents {
       const key = guidKey(layer.node.guid);
       if (key && !byKey.has(key)) byKey.set(key, layer);
     }
-    const layers = { byKey, parentOf, instances, bound };
+    const layers = { byKey, parentOf, instances, bound, styledTexts };
     this.#layers.set(component, layers);
     return layers;
   }
@@ -147,12 +156,13 @@ export class FigmaComponents {
       component,
       levels: [
         ownLevel(layer, own),
-        ...scope.levels.map(({ changes }) => {
+        ...scope.levels.map(({ changes, factor }) => {
           const inside = changesAt(changes, layer);
           return {
             changes: inside,
-            assignments: rootFields(inside, component)
+            assignments: rootChange(inside, component)?.fields
               ?.componentPropAssignments,
+            factor,
           };
         }),
       ],
@@ -186,33 +196,66 @@ export class FigmaComponents {
     return this.get(instanceComponentGuid(layer.node));
   }
 
-  /** `layer` with everything the levels of `scope` change on it. */
-  fieldsShown(scope: ComponentScope, layer: FigmaTreeNode): FigmaNodeChange {
-    let fields = layer.node;
-    for (const { changes } of scope.levels) {
-      const own = changesAt(changes, layer)?.fields;
-      if (own) fields = mergeFields(fields, own);
-    }
+  /** `layer` with everything the levels of `scope` change on it. `inner` is the
+   *  same without the outermost level, for a caller that has it already. */
+  fieldsShown(
+    scope: ComponentScope,
+    layer: FigmaTreeNode,
+    inner?: FigmaNodeChange,
+  ): FigmaNodeChange {
+    return applyLevels(
+      inner ?? layer.node,
+      scope,
+      (changes) => changesAt(changes, layer),
+      inner !== undefined,
+    );
+  }
+
+  /** The same with what the properties bound to the layer say. */
+  layerShown(scope: ComponentScope, layer: FigmaTreeNode): FigmaNodeChange {
+    let fields = this.fieldsShown(scope, layer);
+    const visible = this.propertyShown(scope, layer, 'VISIBLE');
+    if (typeof visible === 'boolean') fields = { ...fields, visible };
+    const text = this.propertyShown(scope, layer, 'TEXT_DATA');
+    const isChanged = scope.levels.some(
+      ({ changes }) => changesAt(changes, layer)?.fields?.textData,
+    );
+    if (typeof text === 'object' && !isChanged)
+      fields = { ...fields, textData: scaleText(text, factorOf(scope)) };
     return fields;
   }
 
   /** The root of the instance `layer` of `scope`: its own fields and every
    *  change of them. An instance stores the resolved look of its component, so
-   *  after a swap whatever it took from the old one comes from the new. */
+   *  after a swap whatever it took from the old one comes from the new. `inner`
+   *  is as in `fieldsShown`, with the same `component`. */
   instanceShown(
     scope: ComponentScope,
     layer: FigmaTreeNode,
     component: FigmaTreeNode | undefined,
+    inner?: FigmaNodeChange,
   ): FigmaNodeChange {
-    const original = this.get(instanceComponentGuid(layer.node));
-    let fields = layer.node;
-    if (component && original && component !== original)
-      fields = lookOf(fields, original.node, component.node);
-    for (const { changes } of scope.levels) {
-      const own = rootFields(changesAt(changes, layer), component);
-      if (own) fields = mergeFields(fields, own);
-    }
-    return fields;
+    return applyLevels(
+      inner ?? this.#instanceOf(layer, component),
+      scope,
+      (changes) => rootChange(changesAt(changes, layer), component),
+      inner !== undefined,
+    );
+  }
+
+  /** The instance `layer` as its own component has it, showing `component`. */
+  #instanceOf(
+    { node }: FigmaTreeNode,
+    component: FigmaTreeNode | undefined,
+  ): FigmaNodeChange {
+    const original = this.get(instanceComponentGuid(node));
+    if (!component || !original || component === original) return node;
+    const factor = scaleFactorOf(node);
+    return lookOf(
+      node,
+      scaleLayer(original.node, factor),
+      scaleLayer(component.node, factor),
+    );
   }
 
   /** What the property bound to one field of `layer` shows, when it is bound. */
@@ -243,7 +286,42 @@ function ownLevel(
   { node }: FigmaTreeNode,
   changes: InstanceChanges,
 ): ChangeLevel {
-  return { changes, assignments: node.componentPropAssignments };
+  return {
+    changes,
+    assignments: node.componentPropAssignments,
+    factor: scaleFactorOf(node),
+  };
+}
+
+/** What `scope` scales its component by in all. */
+export function factorOf({ levels }: ComponentScope): number {
+  return levels.reduce((product, { factor }) => product * factor, 1);
+}
+
+/** A layer with what each level scales and changes on it, or only the outermost
+ *  one where the layer has the others already. */
+function applyLevels(
+  layer: FigmaNodeChange,
+  { levels }: ComponentScope,
+  changeIn: (
+    changes: InstanceChanges | undefined,
+  ) => InstanceChanges | undefined,
+  isOutermostOnly: boolean,
+): FigmaNodeChange {
+  let fields = layer;
+  let factor = 1;
+  for (const [index, level] of levels.entries()) {
+    factor *= level.factor;
+    if (isOutermostOnly && index < levels.length - 1) continue;
+    fields = scaleLayer(fields, level.factor);
+    const own = changeIn(level.changes);
+    if (own?.fields || own?.resolved)
+      fields = mergeFields(fields, {
+        ...scaleLayer(own.fields ?? {}, factor),
+        ...own.resolved,
+      });
+  }
+  return fields;
 }
 
 /** The look `instance` has with `next` in place of `previous`. */
@@ -261,14 +339,19 @@ function lookOf(
   return look as FigmaNodeChange;
 }
 
-/** The fields of an instance's own root: a change can name it by the instance
- *  layer, or one step further by the component it shows. */
-export function rootFields(
+/** The change of an instance's own root: it can name the instance layer, or one
+ *  step further the component shown. */
+export function rootChange(
   changes: InstanceChanges | undefined,
   component: FigmaTreeNode | undefined,
-): Partial<FigmaNodeChange> | undefined {
-  const inside = component && changes && changesAt(changes, component)?.fields;
-  return inside ? mergeFields(changes?.fields, inside) : changes?.fields;
+): InstanceChanges | undefined {
+  const inside = component && changesAt(changes, component);
+  return inside
+    ? mergeInstanceChanges(
+        { ...changes, layers: undefined },
+        { ...inside, layers: undefined },
+      )
+    : changes;
 }
 
 /** An INSTANCE that leaves its content to its component. Old files can spell the

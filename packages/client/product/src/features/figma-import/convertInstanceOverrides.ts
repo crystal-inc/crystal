@@ -32,14 +32,20 @@ import { convertTransform } from './convertTransform';
 import {
   boundProperty,
   changesAt,
+  factorOf,
   isInstance,
-  rootFields,
+  rootChange,
   type ComponentScope,
   type FigmaComponents,
 } from './figmaComponents';
 import { FigImportError } from './FigImportError';
 import type { PushWarning } from './importWarnings';
-import { mergeFields, layerKey, type InstanceChanges } from './instanceChanges';
+import {
+  isFiniteValue,
+  layerKey,
+  RESOLVED_FIELDS,
+  type InstanceChanges,
+} from './instanceChanges';
 import { slotContent, type KeptInstances } from './keptInstances';
 import {
   STYLE_GROUPS,
@@ -56,6 +62,7 @@ import {
   PAINT_FIELDS,
   STROKE_FIELDS,
 } from './layerFields';
+import { SCALED_LAYER_FIELDS } from './scaleLayer';
 import { normalizeFigmaAutoLayout } from './normalizeAutoLayout';
 import type { FigmaNodeChange as NodeChange } from './parseFigFile';
 import { guidKey } from './resolveInstances';
@@ -90,22 +97,14 @@ const ITEM_LAYOUT_OR_VISIBLE: ReadonlySet<string> = new Set([
   'visible',
 ]);
 const LOOK: ReadonlySet<string> = new Set(COMPONENT_LOOK_FIELDS);
-/** What Figma computed for a layer, not what the designer changed. */
-const CONTOUR: ReadonlySet<string> = new Set([
-  'fillGeometry',
-  'strokeGeometry',
-]);
-const RESOLVED: ReadonlySet<string> = new Set([
-  'size',
-  'transform',
-  ...CONTOUR,
-]);
+const RESOLVED: ReadonlySet<string> = new Set(RESOLVED_FIELDS);
 const NOTHING: ReadonlySet<string> = new Set();
 
 /** What the instance being written does to the fields of one layer. */
 interface FieldChange {
   /** The layer as the component, and the instances inside it, leave it. */
   readonly before: NodeChange;
+  /** The same as the written instance shows it. */
   readonly after: NodeChange;
   /** The fields with another value. */
   readonly changed: ReadonlySet<string>;
@@ -309,8 +308,10 @@ class InstanceOverrideWriter {
     scope,
     copies,
   }: Occurrence): Map<FigmaTreeNode, InstanceChanges | undefined> {
-    const { changes, assignments } = scope.levels.at(-1)!;
-    const { byKey, bound } = this.#components.layersOf(scope.component);
+    const { changes, assignments, factor } = scope.levels.at(-1)!;
+    const { byKey, bound, parentOf } = this.#components.layersOf(
+      scope.component,
+    );
     const touched = new Map<FigmaTreeNode, InstanceChanges | undefined>();
     const rootKeys = [
       layerKey(scope.component),
@@ -319,7 +320,8 @@ class InstanceOverrideWriter {
     for (const [key, change] of changes?.layers ?? []) {
       const layer = byKey.get(key);
       if (layer) {
-        if (change.layers || !isContourOnly(change.fields))
+        const { layers, fields, resolved } = change;
+        if (layers || fields || resolved?.size || resolved?.transform)
           touched.set(layer, change);
       } else if (!rootKeys.includes(key) && !isResolvedOnly(change.fields))
         this.#pushHere(
@@ -327,6 +329,9 @@ class InstanceOverrideWriter {
           'A change to a layer its component no longer has was dropped',
         );
     }
+    if (factor !== 1)
+      for (const layer of parentOf.keys())
+        if (!touched.has(layer)) touched.set(layer, undefined);
     if (!assignments?.length) return touched;
     const assigned = new Set(assignments.map(({ defID }) => guidKey(defID)));
     for (const layer of bound) {
@@ -362,18 +367,21 @@ class InstanceOverrideWriter {
     path: ComponentLayerPath,
     change: InstanceChanges | undefined,
   ): LayerChange {
-    const before = this.#components.fieldsShown(occurrence.inner, layer);
-    let own = change?.fields;
-    if (occurrence.copies && !own?.textData) {
-      const { scope, inner } = occurrence;
-      const shown = this.#components.propertyShown(scope, layer, 'TEXT_DATA');
-      if (
-        typeof shown === 'object' &&
-        shown !== this.#components.propertyShown(inner, layer, 'TEXT_DATA')
-      )
-        own = { ...own, textData: shown };
-    }
-    const fields = changeOf(before, own);
+    const components = this.#components;
+    const { scope, inner, copies } = occurrence;
+    const among = changedFields(scope, change);
+    // The engine resolves a text property on the component's own layers only.
+    const before = copies
+      ? components.layerShown(inner, layer)
+      : components.fieldsShown(inner, layer);
+    const after = copies
+      ? components.layerShown(scope, layer)
+      : components.fieldsShown(scope, layer, before);
+    const fields = changeOf(
+      before,
+      after,
+      copies ? [...among, 'textData'] : among,
+    );
     this.#writeGroups(LAYER_GROUPS, this.#changed(layer, node), path, fields);
     return { ...fields, layer, node, path };
   }
@@ -389,8 +397,12 @@ class InstanceOverrideWriter {
     const scope = components.scopeInside(occurrence.scope, layer);
     const component = scope?.component;
     const before = components.instanceShown(occurrence.inner, layer, component);
-    const own = rootFields(change, component);
-    const root = changeOf(before, own);
+    const own = rootChange(change, component);
+    const root = changeOf(
+      before,
+      components.instanceShown(occurrence.scope, layer, component, before),
+      changedFields(occurrence.scope, own),
+    );
     const written = { ...root, layer, node, path };
     const copies = this.#layers.copiesIn.get(node.id);
     const variant = component && this.#layers.nodeOf.get(component);
@@ -430,7 +442,8 @@ class InstanceOverrideWriter {
       after: look(root.after),
       changed: root.changed,
     });
-    if (!copies && own) this.#writePropertyValues(occurrence, layer, path, own);
+    if (!copies && own?.fields)
+      this.#writePropertyValues(occurrence, layer, path, own.fields);
 
     const inside: Occurrence = {
       scope,
@@ -562,9 +575,11 @@ class InstanceOverrideWriter {
     const rootFieldsShown = withOwn
       ? occurrence.root.after
       : occurrence.root.before;
-    const isRelaid = isRoot
-      ? differs(container.node, rootFieldsShown, CONTAINER_LAYOUT_FIELDS)
-      : changesAny(scope, container, CONTAINER_LAYOUT);
+    const isRelaid =
+      factorOf(scope) !== 1 ||
+      (isRoot
+        ? differs(container.node, rootFieldsShown, CONTAINER_LAYOUT_FIELDS)
+        : changesAny(scope, container, CONTAINER_LAYOUT));
     const visible = (layer: FigmaTreeNode) =>
       components.propertyShown(scope, layer, 'VISIBLE') as boolean | undefined;
     if (
@@ -738,6 +753,7 @@ class InstanceOverrideWriter {
     property: PropertyTarget,
     value: unknown,
   ): void {
+    if (!isFiniteValue(value)) return;
     this.#overrides.push({
       layerPath: path,
       property,
@@ -780,25 +796,28 @@ function nodeIn(
   return copies ? copies.get(layer) : nodeOf.get(layer);
 }
 
-/** `own` over `before`; only the fields in `among`, when given, count. */
 function changeOf(
   before: NodeChange,
-  own: Partial<NodeChange> | undefined,
-  among?: ReadonlySet<string>,
+  after: NodeChange,
+  among: Iterable<string>,
 ): FieldChange {
-  let changed: Set<string> | undefined;
-  for (const field in own) {
-    const value = own[field as keyof NodeChange];
-    if (
-      value !== undefined &&
-      (among?.has(field) ?? !CONTOUR.has(field)) &&
-      !jsonEqual(before[field as keyof NodeChange], value)
-    )
-      (changed ??= new Set()).add(field);
-  }
-  return changed
-    ? { before, after: mergeFields(before, own), changed }
-    : { before, after: before, changed: NOTHING };
+  const changed = new Set<string>();
+  for (const field of among)
+    if (after[field] !== undefined && !jsonEqual(before[field], after[field]))
+      changed.add(field);
+  return { before, after, changed: changed.size > 0 ? changed : NOTHING };
+}
+
+/** The fields that the outermost level of `scope` can have given a layer
+ *  another value: what it changes there, `own`, and what it scales. */
+function changedFields(
+  { levels }: ComponentScope,
+  own: InstanceChanges | undefined,
+): Iterable<string> {
+  const fields = Object.keys({ ...own?.fields, ...own?.resolved });
+  return levels.at(-1)!.factor === 1
+    ? fields
+    : new Set([...fields, ...SCALED_LAYER_FIELDS]);
 }
 
 function hasAny(fields: Iterable<string>, among: ReadonlySet<string>): boolean {
@@ -838,12 +857,9 @@ function opacityOver(
   return own > 0 ? Math.min(1, (opacity ?? 1) / own) : (opacity ?? 1);
 }
 
-const isOnly =
-  (among: ReadonlySet<string>) =>
-  (fields: Partial<NodeChange> = {}): boolean =>
-    Object.keys(fields).every((field) => among.has(field));
-const isResolvedOnly = isOnly(RESOLVED);
-const isContourOnly = isOnly(CONTOUR);
+function isResolvedOnly(fields: Partial<NodeChange> = {}): boolean {
+  return Object.keys(fields).every((field) => RESOLVED.has(field));
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

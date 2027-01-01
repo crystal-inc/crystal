@@ -2,13 +2,19 @@
  * Which instances of a `.fig` file stay instances.
  *
  * An instance keeps its link to a component that is imported with it. It is
- * written out as plain layers when the engine could not show the same thing:
- * its component is not in the import or ends up inside itself, or the instance
- * fills a slot, which the engine has no notion of.
+ * written out as plain layers when the engine could not draw the same thing:
+ * - its component is not in the import, or ends up inside itself;
+ * - it fills a slot, which the engine has no notion of;
+ * - it is more visible than its component, whose opacity and visibility the
+ *   engine applies to every instance;
+ * - it turns, skews or flips a layer of its component;
+ * - it shows a vector with a contour its component lacks, such as the area of
+ *   a line that it fills;
+ * - it shows a text that needs more than one style (see `canShowText`).
  */
 import { parseTransformGeometry } from '@repo/engine/nodes';
 import type { FigmaTreeNode } from './buildTree';
-import { convertTransform } from './convertTransform';
+import { convertTransform, type TransformResult } from './convertTransform';
 import {
   assignedComponent,
   boundProperty,
@@ -18,10 +24,31 @@ import {
   type ComponentScope,
   type FigmaComponents,
 } from './figmaComponents';
-import { authoredChangesOf, type InstanceChanges } from './instanceChanges';
+import {
+  authoredChangesOf,
+  layerKey,
+  type InstanceChanges,
+  type ResolvedFields,
+} from './instanceChanges';
+import { canShowText, isPlain, TEXT_FIELDS } from './instanceText';
 import { mapNodeType } from './layerType';
-import type { FigmaComponentPropAssignment, FigmaGUID } from './parseFigFile';
+import type {
+  FigmaComponentPropAssignment,
+  FigmaGUID,
+  FigmaMatrix,
+  FigmaNodeChange,
+  FigmaPaint,
+  FigmaTextData,
+} from './parseFigFile';
 import { guidKey } from './resolveInstances';
+import { copyLayer } from './writeOutInstance';
+
+const CONTOURS = ['fillGeometry', 'strokeGeometry'] as const;
+type Contour = (typeof CONTOURS)[number];
+const PAINTS_OF = {
+  fillGeometry: 'fillPaints',
+  strokeGeometry: 'strokePaints',
+} as const;
 
 export class KeptInstances {
   readonly #components: FigmaComponents;
@@ -31,6 +58,10 @@ export class KeptInstances {
   readonly #otherVariants = new Set<FigmaTreeNode>();
   /** Swap properties with a value the engine cannot hold. */
   readonly #unheldSwaps = new Set<string>();
+  /** Layers that are turned, skewed or flipped where they stand in the file. */
+  readonly #turned = new Map<string, FigmaMatrix>();
+  /** The contours that vectors have none of there. */
+  readonly #lacking = new Map<string, readonly Contour[]>();
   /** Components shown inside each component; none for those holding themselves. */
   readonly #inside = new Map<FigmaTreeNode, ReadonlySet<FigmaTreeNode>>();
   readonly #kept = new Map<FigmaTreeNode, boolean>();
@@ -48,16 +79,24 @@ export class KeptInstances {
   }
 
   isKept(instance: FigmaTreeNode): boolean {
-    const known = this.#kept.get(instance);
-    if (known !== undefined) return known;
-    const scope = this.#components.authoredScopeOf(instance);
-    const kept =
+    let kept = this.#kept.get(instance);
+    if (kept === undefined)
+      this.#kept.set(instance, (kept = this.#canKeep(instance)));
+    return kept;
+  }
+
+  #canKeep(instance: FigmaTreeNode): boolean {
+    // A new shape is in the layout Figma resolved, which is costly to read.
+    const scope = this.#canReshape(instance)
+      ? this.#components.scopeOf(instance)
+      : this.#components.authoredScopeOf(instance);
+    return (
       scope !== undefined &&
       this.#canShow(scope.component) &&
+      !isMoreVisible(() => instance.node, scope.component.node) &&
       !this.#fillsSlot(instance.node.componentPropAssignments) &&
-      this.#canChange(scope, [scope.component]);
-    this.#kept.set(instance, kept);
-    return kept;
+      this.#canChange(scope, [scope.component])
+    );
   }
 
   /** Whether a swap property carries over. The engine's always shows the default
@@ -71,29 +110,147 @@ export class KeptInstances {
     return this.#placed.has(component) && this.#inside.has(component);
   }
 
-  /** Whether the engine can show everything the outermost level changes. */
-  #canChange(scope: ComponentScope, around: readonly FigmaTreeNode[]): boolean {
+  /** Whether the engine can show everything the outermost level changes. The
+   *  component itself can be written out in the one around it, `isCopy`. */
+  #canChange(
+    scope: ComponentScope,
+    around: readonly FigmaTreeNode[],
+    isCopy = false,
+  ): boolean {
     const level = scope.levels.at(-1)!;
-    if (!level.changes?.layers && !level.assignments?.length) return true;
     const inner = { ...scope, levels: scope.levels.slice(0, -1) };
+    if (!this.#canShowTexts(scope, inner, isCopy)) return false;
+    if (
+      !level.changes?.layers &&
+      !level.assignments?.length &&
+      level.factor === 1
+    )
+      return true;
+    if (this.#reshapes(scope, inner)) return false;
     for (const layer of this.#components.layersOf(scope.component).instances) {
       const change = changesAt(level.changes, layer);
+      if (
+        !change &&
+        level.factor === 1 &&
+        !boundProperty(layer.node, 'OVERRIDDEN_SYMBOL_ID')
+      )
+        continue;
       if (this.#fillsSlot(change?.fields?.componentPropAssignments))
         return false;
-      const inside = this.#components.scopeInside(scope, layer);
-      if (!inside) continue;
-      const { component } = inside;
-      if (component !== this.#components.componentShown(inner, layer)) {
-        if (!this.#canShow(component) || !this.isKept(layer)) return false;
+      const component = this.#components.componentShown(scope, layer);
+      if (!component) continue;
+      const isSwapped =
+        component !== this.#components.componentShown(inner, layer);
+      if (!change && !isSwapped && level.factor === 1) continue;
+      const isKept = isCopy
+        ? this.#canKeep(copyLayer(this.#components, inner, layer))
+        : this.isKept(layer);
+      if (
+        isKept &&
+        isMoreVisible(
+          () => this.#components.instanceShown(scope, layer, component),
+          component.node,
+        )
+      )
+        return false;
+      if (isSwapped) {
+        if (!this.#canShow(component) || !isKept) return false;
         // The engine refuses a component that shows up again inside itself.
         const shown = this.#inside.get(component)!;
         if (around.some((other) => other === component || shown.has(other)))
           return false;
       }
-      if (change && !this.#canChange(inside, [...around, component]))
+      // Copies have the layout Figma resolved for them.
+      const layers = this.#components.scopeInside(
+        isKept ? scope : { ...scope, isAuthoredOnly: false },
+        layer,
+      )!;
+      if (!this.#canChange(layers, [...around, component], !isKept))
         return false;
     }
     return true;
+  }
+
+  /** Whether the engine can show the labels the outermost level has a say in. */
+  #canShowTexts(
+    scope: ComponentScope,
+    inner: ComponentScope,
+    isCopy: boolean,
+  ): boolean {
+    const components = this.#components;
+    const { byKey, bound, styledTexts } = components.layersOf(scope.component);
+    const { changes, factor } = scope.levels.at(-1)!;
+    const labels = new Set<FigmaTreeNode>(factor === 1 ? [] : styledTexts);
+    for (const layer of bound) {
+      if (!boundProperty(layer.node, 'TEXT_DATA')) continue;
+      const text = components.propertyShown(scope, layer, 'TEXT_DATA') as
+        FigmaTextData | undefined;
+      if (isCopy || !isPlain(layer.node.textData) || !isPlain(text))
+        labels.add(layer);
+    }
+    for (const [key, { fields }] of changes?.layers ?? []) {
+      const layer = byKey.get(key);
+      if (layer && fields && hasAny(fields, TEXT_FIELDS)) labels.add(layer);
+    }
+    for (const label of labels) {
+      if (label.type !== 'TEXT') continue;
+      const from = isCopy ? components.layerShown(inner, label) : label.node;
+      const shown = components.layerShown(scope, label);
+      const isBound =
+        !isCopy &&
+        components.propertyShown(scope, label, 'TEXT_DATA') !== undefined;
+      if (!canShowText(from, shown, isBound)) return false;
+    }
+    return true;
+  }
+
+  /** Whether the outermost level turns a layer, or gives one a new contour. */
+  #reshapes(scope: ComponentScope, inner: ComponentScope): boolean {
+    const components = this.#components;
+    const { byKey } = components.layersOf(scope.component);
+    const { changes } = scope.levels.at(-1)!;
+    for (const [key, { fields, resolved }] of changes?.layers ?? []) {
+      const isPlaced = fields?.transform || resolved?.transform;
+      const gained = this.#gained(key, resolved);
+      const layer = isPlaced || gained.length > 0 ? byKey.get(key) : undefined;
+      if (!layer) continue;
+      const before = components.fieldsShown(inner, layer);
+      const after = components.fieldsShown(scope, layer, before);
+      if (isPlaced && !isSameTurn(before, after)) return true;
+      // The engine draws the line of an area by itself.
+      if (before.fillGeometry?.length) continue;
+      if (
+        gained.some(
+          (contour) =>
+            !before[contour]?.length && isPainted(after[PAINTS_OF[contour]]),
+        )
+      )
+        return true;
+    }
+    return false;
+  }
+
+  #gained(
+    key: string,
+    resolved: ResolvedFields | undefined,
+  ): readonly Contour[] {
+    const lacking = resolved ? this.#lacking.get(key) : undefined;
+    return lacking?.filter((contour) => resolved?.[contour]?.length) ?? [];
+  }
+
+  /** The same at first sight, for the layers at any depth. */
+  #canReshape({ node }: FigmaTreeNode): boolean {
+    return (
+      node.derivedSymbolData?.some((entry) => {
+        const { transform, guidPath } = entry;
+        const key = guidKey(guidPath?.guids?.at(-1));
+        return (
+          key !== null &&
+          ((transform && isTurned(transform, this.#turned.get(key))) ||
+            this.#gained(key, entry).length > 0)
+        );
+      }) ?? false
+    );
   }
 
   #fillsSlot(
@@ -114,6 +271,17 @@ export class KeptInstances {
     const box = convertTransform(layer.node.transform, layer.node.size);
     if (!parseTransformGeometry(box, 'complete').ok) return false;
     if (isComponent(layer)) this.#placed.add(layer);
+    const keys = [layerKey(layer), guidKey(layer.node.guid)];
+    for (const key of keys) {
+      if (!key) continue;
+      if (layer.node.transform && isTurned(layer.node.transform))
+        this.#turned.set(key, layer.node.transform);
+      if (type === 'path' && !layer.node.fillGeometry?.length)
+        this.#lacking.set(
+          key,
+          layer.node.strokeGeometry?.length ? ['fillGeometry'] : CONTOURS,
+        );
+    }
     if (isInstance(layer)) instances.push(layer);
     if (type === 'path') return true;
     let hasDefault = false;
@@ -259,6 +427,53 @@ export function slotContent({
   return varValue?.dataType === 'SLOT_CONTENT_ID'
     ? varValue.value?.slotContentIdValue?.guid
     : undefined;
+}
+
+/** The opacity of the engine is a share of the component's, never more. Most
+ *  components are opaque, and then the instance need not be worked out. */
+function isMoreVisible(
+  instance: () => FigmaNodeChange,
+  component: FigmaNodeChange,
+): boolean {
+  if (component.visible === false) return true;
+  const most = (component.opacity ?? 1) + OPACITY_TOLERANCE;
+  return most < 1 && (instance().opacity ?? 1) > most;
+}
+
+const OPACITY_TOLERANCE = 1e-3;
+const TURN_TOLERANCE = 0.01;
+
+const UPRIGHT = { m00: 1, m01: 0, m10: 0, m11: 1 };
+
+/** Whether two matrices differ in more than the place. */
+function isTurned(
+  matrix: FigmaMatrix,
+  from: Omit<FigmaMatrix, 'm02' | 'm12'> = UPRIGHT,
+): boolean {
+  return (['m00', 'm01', 'm10', 'm11'] as const).some(
+    (part) => Math.abs(matrix[part] - from[part]) > 1e-5,
+  );
+}
+
+function isSameTurn(a: FigmaNodeChange, b: FigmaNodeChange): boolean {
+  const [from, to] = [a, b].map(({ transform, size }) =>
+    convertTransform(transform, size),
+  ) as [TransformResult, TransformResult];
+  const turn = Math.abs(from.rotation - to.rotation) % 360;
+  return (
+    Math.min(turn, 360 - turn) <= TURN_TOLERANCE &&
+    Math.abs((from.skew ?? 0) - (to.skew ?? 0)) <= TURN_TOLERANCE &&
+    from.flipHorizontal === to.flipHorizontal
+  );
+}
+
+function isPainted(paints: readonly FigmaPaint[] | undefined): boolean {
+  return paints?.some(({ visible }) => visible !== false) ?? false;
+}
+
+function hasAny(fields: object, among: ReadonlySet<string>): boolean {
+  for (const field in fields) if (among.has(field)) return true;
+  return false;
 }
 
 function isComponent({ type }: FigmaTreeNode): boolean {

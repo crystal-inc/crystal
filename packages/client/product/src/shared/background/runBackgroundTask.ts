@@ -4,8 +4,8 @@
  * Lifetime contract of the shared runner: ONE worker, started on the first
  * run, shared by every run (a task's synchronous work is serialized in it),
  * and terminated
- * - `IDLE_MS` after the last pending run settled, or at once when a task that
- *   reads a whole document ran in it;
+ * - `IDLE_MS` after the last pending run settled, or at once when it was given
+ *   a task that reads a whole document, also one cancelled since;
  * - at once when the last pending run is cancelled, so abandoned work stops;
  * - when it crashes (fails to start, an uncaught error, a reply that cannot
  *   be read): every pending run rejects with `BackgroundWorkerCrashed`, and
@@ -55,7 +55,6 @@ export interface BackgroundTaskRunner {
 const IDLE_MS = 30_000;
 
 interface PendingRun {
-  readonly readsWholeDocument: boolean;
   resolve(output: unknown): void;
   reject(error: unknown): void;
   part(part: unknown): void;
@@ -68,7 +67,7 @@ export function createBackgroundTaskRunner(options: {
   const idleMs = options.idleMs ?? IDLE_MS;
   let worker: BackgroundWorkerLike | null = null;
   let ready = false;
-  /** A run that read a whole document ended in this worker. */
+  /** This worker was given a run that reads a whole document. */
   let holdsDocument = false;
   let queued: [BackgroundRequest, Transferable[]][] = [];
   const pending = new Map<number, PendingRun>();
@@ -157,7 +156,6 @@ export function createBackgroundTaskRunner(options: {
       return;
     }
     pending.delete(reply.id);
-    holdsDocument ||= run.readsWholeDocument;
     if (reply.type === 'done') run.resolve(reply.output);
     else run.reject(new BackgroundTaskError(reply.message, reply.name));
     settled();
@@ -196,7 +194,6 @@ export function createBackgroundTaskRunner(options: {
         };
         const detach = () => signal?.removeEventListener('abort', onAbort);
         pending.set(id, {
-          readsWholeDocument: task.readsWholeDocument === true,
           resolve: (output) => {
             detach();
             resolve(output as Output);
@@ -218,6 +215,7 @@ export function createBackgroundTaskRunner(options: {
           );
           return;
         }
+        holdsDocument ||= task.readsWholeDocument === true;
         send({ type: 'run', id, task: task.name, input }, [
           ...(runOptions.transfer ?? []),
         ]);

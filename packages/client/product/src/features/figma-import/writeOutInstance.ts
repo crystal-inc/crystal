@@ -5,7 +5,7 @@
  */
 import type { FigmaTreeNode } from './buildTree';
 import {
-  changesAt,
+  factorOf,
   isInstance,
   type ComponentScope,
   type FigmaComponents,
@@ -13,12 +13,12 @@ import {
 import {
   mergeAssignments,
   mergeInstanceChanges,
+  scaleResolved,
   type InstanceChanges,
 } from './instanceChanges';
 import type {
   FigmaComponentPropAssignment,
   FigmaNodeChange,
-  FigmaTextData,
 } from './parseFigFile';
 
 export function writeOutInstance(
@@ -33,7 +33,8 @@ export function writeOutInstance(
   );
 }
 
-function copyLayer(
+/** `layer` with what the levels of `scope` make of it. */
+export function copyLayer(
   components: FigmaComponents,
   scope: ComponentScope,
   layer: FigmaTreeNode,
@@ -48,15 +49,11 @@ function copyLayer(
     ...node
   }: FigmaNodeChange = inside
     ? components.instanceShown(scope, layer, inside.component)
-    : components.fieldsShown(scope, layer);
-
-  const visible = components.propertyShown(scope, layer, 'VISIBLE');
-  if (visible !== undefined) node.visible = visible as boolean;
-  const text = components.propertyShown(scope, layer, 'TEXT_DATA');
-  const ownText = scope.levels.some(
-    ({ changes }) => changesAt(changes, layer)?.fields?.textData,
-  );
-  if (text && !ownText) node.textData = text as FigmaTextData;
+    : components.layerShown(scope, layer);
+  if (inside) {
+    const visible = components.propertyShown(scope, layer, 'VISIBLE');
+    if (visible !== undefined) node.visible = visible as boolean;
+  }
 
   const copy: FigmaTreeNode = {
     node,
@@ -71,11 +68,17 @@ function copyLayer(
   let changes: InstanceChanges | undefined;
   let assignments: readonly FigmaComponentPropAssignment[] = [];
   for (const level of inside.levels) {
-    changes = mergeInstanceChanges(changes, level.changes);
+    changes = mergeInstanceChanges(
+      changes && scaleResolved(changes, level.factor),
+      level.changes,
+    );
     if (level.assignments)
       assignments = mergeAssignments(assignments, level.assignments);
   }
-  node.symbolData = { symbolID: inside.component.node.guid };
+  node.symbolData = {
+    symbolID: inside.component.node.guid,
+    uniformScaleFactor: factorOf(inside),
+  };
   node.componentPropAssignments = [...assignments];
   // All of it is in the changes, with what the instances around it make of it.
   node.derivedSymbolData = undefined;

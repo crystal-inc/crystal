@@ -476,6 +476,8 @@ export interface FigmaNodeChange {
     // What this instance changes in its component: each entry is a sparse
     // NodeChange for the layer its path names (see `instanceChanges.ts`).
     symbolOverrides?: FigmaInstanceOverride[];
+    /** Set by Figma's Scale tool (see `scaleLayer.ts`). */
+    uniformScaleFactor?: number;
   };
   // The layout Figma resolved for the layers this instance shows, by the same
   // paths: the box and the drawn contour wherever they differ from the component.
