@@ -209,11 +209,14 @@ pub(super) fn sample() -> Overlay {
         ..ChromeContourVertex::default()
     };
     let contour = vec![
-        corner(20., 20., true),
+        corner(5., 5., true),
         corner(60., 20., false),
         corner(60., 70., false),
     ];
     let chrome = ChromeState {
+        // Skia paints a small and a large outline with shaders of their own. The
+        // close-up shows a large one.
+        hover: contour.clone(),
         selection: vec![selected(contour), selected(Vec::new())],
         corner_handles: vec![ChromeCornerHandles {
             bbox: bbox.clone(),

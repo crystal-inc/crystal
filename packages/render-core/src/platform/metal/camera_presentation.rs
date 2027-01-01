@@ -332,7 +332,14 @@ impl OutputHistory {
                     (Projection { revision: before, .. }, Projection { revision: after, .. })
                         if after > before
                 );
-            if previous.order > output.order && !(cancels_tail || advances_projection) {
+            let rewinds_projection = matches!(
+                (previous.kind, output.kind),
+                (Projection { revision: before, .. }, Projection { revision: after, .. })
+                    if after < before
+            );
+            if rewinds_projection
+                || (previous.order > output.order && !(cancels_tail || advances_projection))
+            {
                 return false;
             }
         }
@@ -376,8 +383,10 @@ impl OutputHistory {
                         if output.snapshot.precedes_native_position(previous.pose, native_frontier_ms))
                 })
             }),
+            // The choice takes the newest camera. Motions of the same gesture that
+            // come while the overlay is painted are left to the next picture.
             Projection { revision, .. } => latest.is_some_and(|latest| {
-                latest.revision == revision
+                latest.revision >= revision
                     && latest.order == output.order
                     && (output.order >= output.snapshot.order
                         || latest.native_motion_after(output.snapshot))
@@ -2657,6 +2666,75 @@ mod tests {
                 PanAndZoom
             ));
         }
+    }
+
+    #[test]
+    fn only_motions_of_the_same_gesture_leave_a_picture_being_painted_valid() {
+        use crate::native_api::CameraMotion;
+
+        let activation = SCOPE.0.unwrap();
+        let at = |x: f32| [x, 0., 1., 16., 16., 1.];
+        let drag = |camera: &CameraPresentation, ms, x| {
+            let motion = CameraMotion { delta: [x, 0.] };
+            assert!(camera.offer_gesture_motion(activation, 0, ms, motion));
+        };
+        // A scene on the screen, and the hand 20 points further.
+        let painting = || {
+            let camera = CameraPresentation::default();
+            camera.activate(Some(activation));
+            let scene = snapshot(1, 1, 0.);
+            let mut history = OutputHistory::default();
+            let shown = history.submit(FrameOutput::exact(scene, None));
+            history.complete(shown, true);
+            assert!(camera.acknowledge_gesture(activation, 0, 2, 10., at(0.)));
+            drag(&camera, 11., 20.);
+            let latest = ProjectionRequest::latest(&camera).unwrap();
+            assert!(history.projection(scene, latest, PanAndZoom).is_some());
+            (camera, history, FrameOutput::projection(scene, latest))
+        };
+        let permits = |camera: &CameraPresentation, history: &OutputHistory, output| {
+            history.permits(output, ProjectionRequest::latest(camera), PanAndZoom)
+        };
+
+        let (camera, mut history, output) = painting();
+        for ms in 12..40 {
+            drag(&camera, f64::from(ms), 1.);
+            assert!(permits(&camera, &history, output), "motion at {ms} ms");
+        }
+        // The next picture shows where the hand is now, and none goes back from it.
+        let latest = ProjectionRequest::latest(&camera).unwrap();
+        history.submit(output);
+        assert_eq!(
+            history.projection(output.snapshot, latest, PanAndZoom),
+            Some([1., -48., 0.])
+        );
+        history.submit(FrameOutput::projection(output.snapshot, latest));
+        assert!(!permits(&camera, &history, output));
+
+        type Event = fn(&CameraPresentation);
+        let spoiling: [(&str, Event); 5] = [
+            ("cancelled", |camera| camera.cancel_gesture((1, 21), 0)),
+            ("back at the editor's camera", |camera| {
+                let motion = CameraMotion { delta: [-20., 0.] };
+                assert!(camera.offer_gesture_motion((1, 21), 0, 12., motion));
+            }),
+            ("a receipt of the editor", |camera| {
+                let values = [-5., 0., 1., 16., 16., 1.];
+                assert!(camera.acknowledge_gesture((1, 21), 0, 3, 10., values));
+            }),
+            ("another scene", CameraPresentation::begin_scene_replacement),
+            ("another canvas", |camera| camera.activate(Some((2, 21)))),
+        ];
+        for (event, happens) in spoiling {
+            let (camera, history, output) = painting();
+            happens(&camera);
+            assert!(!permits(&camera, &history, output), "{event}");
+        }
+
+        let (camera, mut history, output) = painting();
+        history.submit(FrameOutput::exact(snapshot(2, 2, 0.), None));
+        drag(&camera, 12., 1.);
+        assert!(!permits(&camera, &history, output), "a newer scene");
     }
 
     #[test]

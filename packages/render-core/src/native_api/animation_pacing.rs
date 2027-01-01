@@ -1,10 +1,11 @@
 //! The one decision of when the autonomous loop may start a frame. Fresh state
-//! (input, modifiers, a commit) and clock-driven pixels may pipeline behind one
-//! unresolved drawable; owed continuations (unfinished tiles, settles) wait until
-//! none is queued. No frame starts behind two, or three while the display
-//! shows a frame three refreshes after its submission: the render thread keeps
-//! receiving (and coalescing) every mutation while it waits, so the frame it
-//! then renders shows the newest state.
+//! (input, modifiers, a commit) and clock-driven pixels may start behind one scene
+//! on its way to the display, or behind two while the display shows a scene three
+//! refreshes after its submission. Pictures the camera moved do not count, but an
+//! animation paints only one scene for each of them. Owed continuations (unfinished
+//! tiles, settles) wait until nothing is on its way, moved pictures included. The
+//! render thread keeps receiving (and coalescing) every mutation while it waits, so
+//! the frame it then renders shows the newest state.
 use super::CameraPresentation;
 use super::{messages::Msg, present_clock::PresentClock, PresentedFrameCallback};
 pub(crate) use crate::trace::FrameDemand;
