@@ -169,7 +169,8 @@ it('renders local PDFs offline with selection, zoom, navigation, retry and clean
     const pageGap = () =>
       secondPage.element().getBoundingClientRect().top -
       firstPage.element().getBoundingClientRect().bottom;
-    expect(pageGap()).toBeCloseTo((16 * fittedWidth) / 300, 0);
+    // The viewer places pages on whole pixels, so the gap is within 1 px.
+    expect(Math.abs(pageGap() - (16 * fittedWidth) / 300)).toBeLessThan(1);
     // A zoom step keeps the part of the document at the viewport's centre there.
     const centreOnPage = () => {
       const pageBox = firstPage.element().getBoundingClientRect();
@@ -187,7 +188,6 @@ it('renders local PDFs offline with selection, zoom, navigation, retry and clean
       .poll(() => firstPage.element().getBoundingClientRect().width)
       .toBeCloseTo(fittedWidth / 1.25, 0);
     expect(centreOnPage()).toBeCloseTo(centreBeforeZoom, 1);
-    // The viewer places pages on whole pixels, so the gap is within 1 px.
     expect(Math.abs(pageGap() - (16 * fittedWidth) / 1.25 / 300)).toBeLessThan(
       1,
     );
