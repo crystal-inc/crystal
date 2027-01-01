@@ -937,6 +937,21 @@ fn selected_group_representative(
         .flatten();
     representative
 }
+
+/// The size threshold keeps this group inline at rest and during a zoom.
+pub(super) fn variant_below_snapshot_threshold(state: &RenderState, id: u32) -> Option<u32> {
+    use crate::scene::shapes_pool::ShapeSource;
+    let groups = state.instance_groups.as_ref()?;
+    if groups.revision != state.pool.scene_revision() {
+        return None;
+    }
+    let instance = state.pool.get(id)?;
+    let variant = instance.instance_variant?;
+    let hash = *groups.hashes.get(&id)?;
+    let count = *groups.counts.get(&(variant, hash))?;
+    (count < VARIANT_SNAPSHOT_MIN_INSTANCES).then_some(variant)
+}
+
 pub(super) fn selected_resource_representatives(
     state: &mut RenderState,
     candidates: &HashSet<u32>,
