@@ -158,6 +158,7 @@ src/
 │   ├── distributeNodes.ts     # distributeNodes (equal spacing on either axis)
 │   ├── resolveAlignmentSet.ts # the layers align / distribute move: the selection
 │   │                            without layers whose ancestor is also selected
+│   ├── repairComponentSet.ts  # a set that lost variants: its default and its values
 │   ├── writeVariantProperties.ts # a set's axes and its variants' values, written together
 │   └── shiftAlongAxis.ts      # visual world bounds + world offset → local x/y,
 │                                shared by align and distribute

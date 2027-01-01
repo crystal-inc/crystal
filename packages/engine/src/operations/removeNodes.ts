@@ -11,11 +11,10 @@ import type {
 } from '../scene/SceneGraphLike';
 import { getVariantsOf } from '../scene/componentHelpers';
 import { resolveInstanceLayer } from '../scene/resolvedInstanceTree';
-import { readVariantProperties } from '../scene/variantProperties';
 import { detachInstanceInPlace } from './detachInstance';
 import { withNumberedNodeNames } from './assignNumberedNodeNames';
 import { pruneEmptyAncestors } from './pruneEmptyAncestors';
-import { writeVariantProperties } from './writeVariantProperties';
+import { repairComponentSet } from './repairComponentSet';
 
 function addSubtreeToRemoval(
   graph: SceneGraphLike,
@@ -77,7 +76,7 @@ function buildRemovalPlan(
 /** A surviving node whose write changes what some slot or instance renders. */
 type NoteSourceChange = (pageId: string, nodeId: string) => void;
 
-/** Keep a set that loses variants whole: its default variant and its values. */
+/** Repair every set that loses variants and stays. */
 function repairSurvivingSets(
   graph: SceneGraphLike,
   pageId: string,
@@ -94,29 +93,11 @@ function repairSurvivingSets(
     ) {
       continue;
     }
-    const { defaultVariantId, variantAxes } = node.components.componentSet;
     const variants = getVariantsOf(node.id, (id) => graph.getChildren(id));
     const survivors = variants.filter(({ id }) => !removal.has(id));
-    const defaultVariant =
-      survivors.find(({ id }) => id === defaultVariantId) ?? survivors[0];
-    if (!defaultVariant || survivors.length === variants.length) continue;
-    const { valuesOf } = readVariantProperties(
-      variantAxes,
-      survivors,
-      defaultVariant.id,
-    );
-    if (defaultVariant.id !== defaultVariantId) {
-      graph.updateComponent(node.id, 'componentSet', {
-        defaultVariantId: defaultVariant.id,
-      });
+    if (survivors.length === variants.length) continue;
+    if (repairComponentSet(graph, node.id, survivors))
       noteSourceChange(pageId, node.id);
-    }
-    writeVariantProperties(
-      graph,
-      node.id,
-      variantAxes,
-      new Map(survivors.map(({ id }) => [id, valuesOf(id)!])),
-    );
   }
 }
 
