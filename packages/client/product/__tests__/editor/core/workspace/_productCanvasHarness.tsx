@@ -33,6 +33,7 @@ import {
 } from '@/features/editor/templates/primary/WorkSpaceContext';
 import { Editor } from '@/features/editor/ui/editor';
 import { EditorCanvases } from '@/features/editor/ui/editor/components/EditorCanvases';
+import { PageLoadingPlaceholder } from '@/features/editor/templates/primary/PageLoadingPlaceholder';
 import { RouterProvider } from '@/navigation/RouterProvider';
 import * as platform from '@/platform';
 import { ProductApp } from '@/ProductApp';
@@ -431,7 +432,14 @@ function ReadyDocumentEditor({
           <TopBarPages />
           <PrimaryToolbar />
           <DocumentPagesDialog />
-          <EditorCanvases main={<Editor.Canvas />} />
+          <EditorCanvases
+            main={
+              <>
+                <Editor.Canvas />
+                <PageLoadingPlaceholder />
+              </>
+            }
+          />
           {layers}
           <InspectorContent />
         </Editor.Provider>

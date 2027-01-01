@@ -26,23 +26,36 @@ interface RendererStatusState {
    * Reset whenever the status returns to `pending` (a remount).
    */
   firstFramePainted: boolean;
+  /**
+   * The page the canvas is changing to, from the reader's choice until that
+   * page's first painted frame; `null` while the canvas shows the active page.
+   * A remounted canvas starts without one.
+   */
+  openingPageId: string | null;
   setRendererStatus(status: RendererStatus): void;
-  markFirstFramePainted(): void;
+  setOpeningPage(pageId: string | null): void;
+  /** `pageId` is the page the painted frame shows. */
+  markFirstFramePainted(pageId: string | null): void;
 }
 
 export const createRendererStatusStore = () =>
   create<RendererStatusState>((set) => ({
     status: { kind: 'pending' },
     firstFramePainted: false,
+    openingPageId: null,
     setRendererStatus: (status) =>
+      set(
+        status.kind === 'pending'
+          ? { status, firstFramePainted: false, openingPageId: null }
+          : { status },
+      ),
+    setOpeningPage: (openingPageId) => set({ openingPageId }),
+    markFirstFramePainted: (pageId) =>
       set((s) => ({
-        ...s,
-        status,
-        firstFramePainted:
-          status.kind === 'pending' ? false : s.firstFramePainted,
+        firstFramePainted: true,
+        // A late frame of the page being left says nothing about the next one.
+        openingPageId: s.openingPageId === pageId ? null : s.openingPageId,
       })),
-    markFirstFramePainted: () =>
-      set((s) => (s.firstFramePainted ? s : { ...s, firstFramePainted: true })),
   }));
 
 export const useRendererStatusStore = createRendererStatusStore();

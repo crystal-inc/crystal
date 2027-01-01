@@ -215,7 +215,9 @@ export function PageTab({
           <button
             {...tabButtonProps}
             className={cn(
-              'absolute inset-0 transition-[background-color,box-shadow,opacity]',
+              // No transition: the surface answers the click whole, in the one
+              // paint before a large page takes the thread.
+              'absolute inset-0',
               PAGE_TAB_RADIUS_CLASS_NAME,
               showActive && PAGE_TAB_SURFACE_CLASS_NAME,
               PAGE_STRIP_FOCUS_RING_CLASS_NAME,

@@ -151,7 +151,9 @@ describe('ComponentSection: grouped VARIANT axes', () => {
       name: 'Go to Component',
     });
     await rendered.user.click(goToComponent);
-    expect(useActivePageStore.getState().activePageId).toBe(sourcePage.id);
+    await waitFor(() =>
+      expect(useActivePageStore.getState().activePageId).toBe(sourcePage.id),
+    );
     expect([
       ...useSelectionStore.getState().selection.targets.values(),
     ]).toEqual([{ kind: 'node', nodeId: set.id }]);

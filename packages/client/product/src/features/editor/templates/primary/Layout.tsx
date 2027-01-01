@@ -97,6 +97,7 @@ import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerB
 import { RendererFatalOverlay } from '@/features/editor/ui/editor/components/RendererFatalOverlay';
 import { EditorLoadingSurface } from './EditorLoadingSurface';
 import { MainCanvasLoadingPlaceholder } from './MainCanvasLoadingPlaceholder';
+import { PageLoadingPlaceholder } from './PageLoadingPlaceholder';
 import { useCanvasLoadingPlaceholderLifted } from '@/features/editor/core/hooks/useRendererStatus';
 import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
 import { usePublishEditorTransientStateResetPort } from '@/features/editor/lifecycle/editorTransientStateResetPort';
@@ -329,6 +330,7 @@ function PrimaryEditorBody({
                 workspaceId={doc.id}
                 reference={getWorkspaceDocumentRef(doc)}
               />
+              <PageLoadingPlaceholder />
             </>
           }
         />

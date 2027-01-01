@@ -2,6 +2,7 @@ import type { WorkspaceDoc } from '@repo/workspace';
 import { createPublishedCapability } from '@/shared/capability/createPublishedCapability';
 import type { CanvasSession } from './canvasSession';
 import type { createEditorSpace } from '../editor-space/editorSpace';
+import { settlePageChoice } from '../operations/pages/showPage';
 
 /** Main compatibility ownership stays independent of bootstrap and session factories. */
 export const mainCanvasSession = createPublishedCapability<{
@@ -34,8 +35,12 @@ export function canMainAdoptEditingSession(document: WorkspaceDoc): boolean {
   );
 }
 
-/** Puts the canvas in front of whatever covers it, such as a browser tab. */
+/**
+ * Puts the canvas in front of whatever covers it, such as a browser tab, with the page chosen last:
+ * what the caller shows there next comes after that choice.
+ */
 export function showMainCanvas(): void {
+  settlePageChoice();
   mainCanvasSession.read()?.space.focus('main-canvas');
 }
 

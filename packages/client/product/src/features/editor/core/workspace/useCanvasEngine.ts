@@ -429,36 +429,37 @@ export function useCanvasEngine(
 
     /**
      * Reveal the native drawable only once its new scene has presented. The
-     * main output survives Page changes, so cover it before each rebind.
+     * main output survives Page changes, so cover it before each rebind, and
+     * tell the reader's side which page the canvas still owes.
      */
     function watchFirstFrame(
       live: RenderCoreCanvasEngine,
       host?: NativeRenderCoreHost,
     ): () => void {
-      const watchPages = host !== undefined && main;
       let pending: AbortController | null = null;
-      const reveal = () => {
+      const reveal = (page: string | null) => {
         if (!canPublish()) return;
         if (host)
           canvasCover.setProperty('--native-canvas-reveal', 'transparent');
-        state.rendererStatus.getState().markFirstFramePainted();
+        state.rendererStatus.getState().markFirstFramePainted(page);
         markMainOpening('painted');
       };
-      const unsubscribePage = watchPages
+      const unsubscribePage = main
         ? state.page.subscribe((next, previous) => {
             if (next.activePageId === previous.activePageId) return;
             pending?.abort();
             pending = null;
             canvasCover.removeProperty('--native-canvas-reveal');
+            state.rendererStatus.getState().setOpeningPage(next.activePageId);
             live.requestFirstFrame();
           })
         : undefined;
       const release = live.subscribeFirstFrame(() => {
-        if (!watchPages) release();
+        if (!main) release();
         if (!canPublish()) return;
         const page = state.page.getState().activePageId;
         if (!host?.awaitPresentedScene) {
-          reveal();
+          reveal(page);
           return;
         }
         pending?.abort();
@@ -467,12 +468,12 @@ export function useCanvasEngine(
         const publish = () => {
           if (frame.signal.aborted) return;
           pending = null;
-          if (state.page.getState().activePageId === page) reveal();
+          if (state.page.getState().activePageId === page) reveal(page);
         };
         // The reader is bounded. If native presentation feedback is unavailable,
         // let the renderer surface its output or fatal state normally.
         void host
-          .awaitPresentedScene(frame.signal, watchPages ? 'covered' : undefined)
+          .awaitPresentedScene(frame.signal, main ? 'covered' : undefined)
           .then(publish, publish);
       });
       return () => {
@@ -585,6 +586,7 @@ export function useCanvasEngine(
             // Initialization is synchronous; it pushes fonts/background/text-layout
             // source internally (see RenderCoreCanvasEngine.init).
             const releaseFirstFrame = watchFirstFrame(renderEngine);
+            ancillaryTeardown = releaseFirstFrame;
             renderEngine.init(container!, provider, presence);
             markMainOpening('engine-ready');
             const releaseAncillary = wireAncillary(renderEngine);
@@ -732,6 +734,7 @@ export function useCanvasEngine(
         // Initialization is synchronous; it pushes fonts/background/text-layout
         // source internally (see RenderCoreCanvasEngine.init).
         const releaseFirstFrame = watchFirstFrame(renderEngine, host);
+        ancillaryTeardown = releaseFirstFrame;
         renderEngine.init(container!, provider, presence);
         markMainOpening('engine-ready');
         const releaseAncillary = wireAncillary(renderEngine);
