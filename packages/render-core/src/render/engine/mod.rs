@@ -114,13 +114,13 @@ mod image_detail;
 mod image_hold;
 mod live_drawers;
 mod metrics;
-mod screen_still;
 #[cfg(test)]
 mod region_scratch_tests;
 pub mod resources;
 mod reveal_hold;
 mod scene_presentation;
 mod scene_reveal;
+mod screen_still;
 mod settle;
 mod staleness;
 #[cfg(desktop_zoom_preview)]
