@@ -43,7 +43,7 @@ const ALLOWED_DEPENDENCIES = {
     'workspace-collection',
   ],
   drafts: ['personal'],
-  personal: ['workspace-collection'],
+  personal: ['shared', 'workspace-collection'],
   'resource-transfer': ['shared'],
   'shared-with-me': ['personal'],
   trash: [],
@@ -58,7 +58,7 @@ const ALLOWED_DEPENDENCIES = {
   // way to make one: the create-project dialog lives with its feature.
   shell: ['projects', 'shared'],
   'workspace-actions': ['shared', 'resource-transfer'],
-  'workspace-collection': ['shell', 'workspace-actions'],
+  'workspace-collection': ['shared', 'shell', 'workspace-actions'],
 } as const;
 const EXPECTED_SOURCE_DIRECTORIES = [
   'dashboard',
@@ -76,6 +76,7 @@ const EXPECTED_SOURCE_DIRECTORIES = [
 const EXPECTED_TEST_DIRECTORIES = [
   'architecture',
   'dashboard',
+  'personal',
   'projects',
   'shell',
   'workspace-actions',
