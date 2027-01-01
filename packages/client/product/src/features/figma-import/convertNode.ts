@@ -2,6 +2,7 @@
  * Figma layers to engine nodes: one node per layer, then the passes that need
  * every node of the import (instances, component identity and properties).
  */
+import { jsonEqual } from '@repo/engine/compact';
 import {
   encodeImageDataUrl,
   generateId,
@@ -39,7 +40,7 @@ import { convertEndpoints } from './convertEndpoints';
 import { convertExportSettings } from './convertExportSettings';
 import { convertInstanceOverrides } from './convertInstanceOverrides';
 import { FigmaComponents, isInstance } from './figmaComponents';
-import { instanceChangesOf, type InstanceChanges } from './instanceChanges';
+import { instanceChangesOf, statesBoxes } from './instanceChanges';
 import { KeptInstances, slotContent } from './keptInstances';
 import { mapNodeType, resolveRadial } from './layerType';
 import { scaleBox, scaleFactorOf } from './scaleLayer';
@@ -62,6 +63,7 @@ import {
   getParentingConfig,
   parseTransformGeometry,
   type BaseNode,
+  type PathComponent,
 } from '@repo/engine/nodes';
 
 // figma variables not yet imported
@@ -115,11 +117,6 @@ function scaleFlattenedSubtree(
   const sy = instanceSize.y / componentSize.y;
   if (Math.abs(sx - 1) < 1e-6 && Math.abs(sy - 1) < 1e-6) return;
 
-  const scaleVec = (
-    v: { x: number; y: number } | null,
-  ): { x: number; y: number } | null =>
-    v ? { x: v.x * sx, y: v.y * sy } : null;
-
   for (const node of nodes) {
     const t = node.components.transform;
     node.components.transform = {
@@ -131,21 +128,7 @@ function scaleFlattenedSubtree(
     };
 
     const p = node.components.path;
-    if (p) {
-      node.components.path = {
-        ...p,
-        subPaths: p.subPaths.map((sp) => ({
-          ...sp,
-          vertices: sp.vertices.map((v) => ({
-            ...v,
-            x: v.x * sx,
-            y: v.y * sy,
-            handleIn: scaleVec(v.handleIn),
-            handleOut: scaleVec(v.handleOut),
-          })),
-        })),
-      };
-    }
+    if (p) node.components.path = scalePath(p, sx, sy);
 
     const cr = node.components.cornerRadius;
     if (cr) {
@@ -164,6 +147,56 @@ function scaleFlattenedSubtree(
       };
     }
   }
+}
+
+function scalePath(path: PathComponent, sx: number, sy: number): PathComponent {
+  const scaled = (v: { x: number; y: number }) => ({
+    x: v.x * sx,
+    y: v.y * sy,
+  });
+  return {
+    ...path,
+    subPaths: path.subPaths.map((subPath) => ({
+      ...subPath,
+      vertices: subPath.vertices.map((v) => ({
+        ...v,
+        ...scaled(v),
+        handleIn: v.handleIn && scaled(v.handleIn),
+        handleOut: v.handleOut && scaled(v.handleOut),
+      })),
+    })),
+  };
+}
+
+/** The contour of a copy is its component's where Figma resolved none for it,
+ *  and then it takes the size of the copy. */
+function copiedPath(
+  { node, copyOf }: FigmaTreeNode,
+  { path, geometrySource }: ReturnType<typeof convertVectorPath>,
+): PathComponent {
+  const contour =
+    geometrySource === 'outline' ? 'strokeGeometry' : 'fillGeometry';
+  const from = copyOf?.node;
+  // A line has the size of its layer already.
+  if (!from || geometrySource === 'line' || node[contour] !== from[contour])
+    return path;
+  const ratio = (size: number | undefined, before: number | undefined) =>
+    size && before ? size / before : 1;
+  const sx = ratio(node.size?.x, from.size?.x);
+  const sy = ratio(node.size?.y, from.size?.y);
+  return sx === 1 && sy === 1 ? path : scalePath(path, sx, sy);
+}
+
+/** Whether a copy stands elsewhere, or in another size, than its component's
+ *  layer. */
+function isPlacedAnew({ node, copyOf }: FigmaTreeNode): boolean {
+  return (
+    copyOf !== undefined &&
+    !(
+      jsonEqual(node.size, copyOf.node.size) &&
+      jsonEqual(node.transform, copyOf.node.transform)
+    )
+  );
 }
 
 /** One import on its way: every canvas adds to the same maps, because an
@@ -277,6 +310,10 @@ function processNode(
     return null;
   }
   const node = createNode(nodeType, { transform });
+  // Exact, as the boxes of an instance that stays one: a thin line at the edge
+  // of its component must not be rounded out of it.
+  if (isPlacedAnew(treeNode))
+    node.components.transform = { ...node.components.transform, ...transform };
 
   // Override id and set metadata
   node.id = generateId();
@@ -434,7 +471,9 @@ function processNode(
   // blob (covers VECTOR icons, stroke-only outline icons, and pre-flattened
   // boolean ops).
   if (nodeType === 'path') {
-    const { path, geometrySource } = convertVectorPath(nc, blobs);
+    const drawn = convertVectorPath(nc, blobs);
+    const { geometrySource } = drawn;
+    const path = copiedPath(treeNode, drawn);
     node.components.path = path;
     if (geometrySource === 'none' && path.subPaths.length === 0) {
       pushForNode(
@@ -614,15 +653,6 @@ function processNode(
   synthetic.name = node.name;
   nodes.push(synthetic);
   return synthetic;
-}
-
-/** Whether Figma resolved the box of any layer an instance shows. */
-function statesBoxes(changes: InstanceChanges | undefined): boolean {
-  for (const layer of changes?.layers?.values() ?? []) {
-    const { size, transform } = { ...layer.fields, ...layer.resolved };
-    if (size || transform || statesBoxes(layer)) return true;
-  }
-  return false;
 }
 
 /** Convert the top-level layers of several canvases as one import. */

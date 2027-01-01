@@ -45,7 +45,7 @@ export function strokedLine(
   const scaled = ({ x, y }: Point) => ({ x: x * scaleX, y: y * scaleY });
   return {
     vertices: network.vertices.map(scaled),
-    segments: network.segments.map(
+    segments: endToEnd(network.segments).map(
       ({ start, end, tangentStart, tangentEnd }) => ({
         start,
         end,
@@ -54,6 +54,50 @@ export function strokedLine(
       }),
     ),
   };
+}
+
+/** The sides of every open line one after the other, all in one direction: a
+ *  file can hold them in any order. Closed lines are followed either way. */
+function endToEnd(
+  segments: VectorNetwork['segments'],
+): VectorNetwork['segments'] {
+  const sidesAt = new Map<number, number[]>();
+  segments.forEach(({ start, end }, index) => {
+    for (const vertex of [start, end]) {
+      const sides = sidesAt.get(vertex);
+      if (sides) sides.push(index);
+      else sidesAt.set(vertex, [index]);
+    }
+  });
+  const taken = new Set<number>();
+  const ordered: VectorNetwork['segments'][number][] = [];
+  const follow = (from: number): void => {
+    let vertex = from;
+    for (;;) {
+      const index = sidesAt.get(vertex)!.find((side) => !taken.has(side));
+      if (index === undefined) return;
+      taken.add(index);
+      const side = segments[index]!;
+      const isForward = side.start === vertex;
+      ordered.push(
+        isForward
+          ? side
+          : {
+              ...side,
+              start: side.end,
+              end: side.start,
+              tangentStart: side.tangentEnd,
+              tangentEnd: side.tangentStart,
+            },
+      );
+      vertex = isForward ? side.end : side.start;
+    }
+  };
+  const isEnd = (vertex: number) => sidesAt.get(vertex)!.length === 1;
+  // A line keeps the direction it was drawn in, where its ends tell.
+  for (const { start } of segments) if (isEnd(start)) follow(start);
+  for (const { end } of segments) if (isEnd(end)) follow(end);
+  return [...ordered, ...segments.filter((_, index) => !taken.has(index))];
 }
 
 function isPlainStroke(nc: FigmaNodeChange): boolean {

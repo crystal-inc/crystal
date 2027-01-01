@@ -846,6 +846,62 @@ describe('an instance the engine could not draw', () => {
     expect(show('Upright').root.components.transform.rotation).toBe(0);
   });
 
+  it('is written out when layers follow its size to a place the file does not state', async () => {
+    const wide = { size: { x: 200, y: 100 } };
+    const { show, writtenOut } = await importPages([
+      component(1, 'Card', [box(2, 'Bar', { horizontalConstraint: 'SCALE' })]),
+      use(50, 'Wide', 1, wide),
+      use(51, 'Tall', 1, { size: { x: 100, y: 200 } }),
+      use(52, 'Stated', 1, {
+        ...wide,
+        derivedSymbolData: [change([2], { size: { x: 20, y: 10 } })],
+      }),
+      component(
+        3,
+        'Row',
+        [box(4, 'Cell', { horizontalConstraint: 'SCALE' })],
+        row,
+      ),
+      use(53, 'Wide row', 3, wide),
+    ]);
+    expect(writtenOut('Wide').root.components.transform.width).toBe(200);
+    expect(show('Stated').layer('Bar').components.transform.width).toBe(20);
+    show('Tall');
+    show('Wide row');
+  });
+
+  it('is written out with its layers exactly where Figma drew them', async () => {
+    const mark = treeNode('VECTOR', 'Mark', {
+      guid: g(3),
+      size: { x: 10, y: 10 },
+      fillPaints: RED,
+      fillGeometry: [{ commandsBlob: 0 }],
+    });
+    const { writtenOut } = await importPages([
+      component(1, 'Dim', [box(2, 'Border'), mark], { opacity: 0.5 }),
+      use(50, 'Full', 1, {
+        opacity: 1,
+        derivedSymbolData: [
+          change([2], { size: { x: 50, y: 0.5 }, transform: at(0, 49.5) }),
+          change([3], { size: { x: 20, y: 30 } }),
+        ],
+      }),
+    ]);
+    const { layer } = writtenOut('Full');
+    expect(layer('Border').components.transform).toMatchObject({
+      y: 49.5,
+      width: 50,
+      height: 0.5,
+    });
+    const contour = layer('Mark').components.path!.subPaths[0]!.vertices;
+    expect(contour.map(({ x, y }) => [x, y])).toEqual([
+      [0, 0],
+      [20, 0],
+      [20, 30],
+      [0, 30],
+    ]);
+  });
+
   it('is written out when it shows a contour its component lacks', async () => {
     const contour = [{ commandsBlob: 0 }];
     const line = (fields: Partial<FigmaNodeChange> = {}) =>

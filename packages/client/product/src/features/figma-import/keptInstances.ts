@@ -10,6 +10,8 @@
  * - it is more visible than its component, whose opacity and visibility the
  *   engine applies to every instance;
  * - it turns, skews or flips a layer of its component;
+ * - it has another size than its component, and the file does not say where the
+ *   layers went that follow it;
  * - it shows a vector with a contour its component lacks, such as the area of
  *   a line that it fills;
  * - it shows a text that needs more than one style (see `canShowText`).
@@ -28,7 +30,9 @@ import {
 } from './figmaComponents';
 import {
   authoredChangesOf,
+  instanceChangesOf,
   layerKey,
+  statesBoxes,
   type InstanceChanges,
   type ResolvedFields,
 } from './instanceChanges';
@@ -43,6 +47,7 @@ import type {
   FigmaTextData,
 } from './parseFigFile';
 import { guidKey } from './resolveInstances';
+import { scaleBox, scaleFactorOf } from './scaleLayer';
 import { copyLayer } from './writeOutInstance';
 
 const CONTOURS = ['fillGeometry', 'strokeGeometry'] as const;
@@ -98,6 +103,7 @@ export class KeptInstances {
       scope !== undefined &&
       this.#canShow(scope.component) &&
       !isMoreVisible(() => instance.node, scope.component.node) &&
+      !losesLayout(instance, scope.component) &&
       !this.#fillsSlot(instance.node.componentPropAssignments) &&
       this.#canChange(scope, [scope.component])
     );
@@ -452,6 +458,27 @@ function isMoreVisible(
   return most < 1 && (instance().opacity ?? 1) > most;
 }
 
+/** Whether layers of the component follow the size of the instance to a place
+ *  the file does not state. Auto layout is worked out by the engine. */
+function losesLayout(
+  instance: FigmaTreeNode,
+  { node, children }: FigmaTreeNode,
+): boolean {
+  const { size } = instance.node;
+  const before = scaleBox(node, scaleFactorOf(instance.node)).size;
+  if (!size || !before || (node.stackMode ?? 'NONE') !== 'NONE') return false;
+  const isWider = Math.abs(size.x - before.x) > SIZE_TOLERANCE;
+  const isTaller = Math.abs(size.y - before.y) > SIZE_TOLERANCE;
+  return (
+    children.some(
+      ({ node: { horizontalConstraint, verticalConstraint } }) =>
+        (isWider && (horizontalConstraint ?? 'MIN') !== 'MIN') ||
+        (isTaller && (verticalConstraint ?? 'MIN') !== 'MIN'),
+    ) && !statesBoxes(instanceChangesOf(instance))
+  );
+}
+
+const SIZE_TOLERANCE = 0.01;
 const OPACITY_TOLERANCE = 1e-3;
 const TURN_TOLERANCE = 0.01;
 

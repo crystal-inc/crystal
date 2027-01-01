@@ -91,6 +91,15 @@ export function instanceChangesOf(instance: FigmaTreeNode): InstanceChanges {
   return mergeInstanceChanges(authoredChangesOf(instance), resolved)!;
 }
 
+/** Whether Figma resolved the box of any layer an instance shows. */
+export function statesBoxes(changes: InstanceChanges | undefined): boolean {
+  for (const layer of changes?.layers?.values() ?? []) {
+    const { size, transform } = { ...layer.fields, ...layer.resolved };
+    if (size || transform || statesBoxes(layer)) return true;
+  }
+  return false;
+}
+
 /** Whether every number in a value is one the engine can store. Files hold
  *  boxes that are not, and such a box counts as not stated. */
 export function isFiniteValue(value: unknown): boolean {

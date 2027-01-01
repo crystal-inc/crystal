@@ -161,6 +161,59 @@ describe('a vector that only has a stroke', () => {
   });
 
   it.each([
+    [
+      'against each other',
+      [
+        [0, 1],
+        [2, 1],
+      ],
+    ],
+    [
+      'from the last',
+      [
+        [1, 2],
+        [0, 1],
+      ],
+    ],
+    [
+      'away from the corner',
+      [
+        [1, 0],
+        [1, 2],
+      ],
+    ],
+    [
+      'backwards',
+      [
+        [2, 1],
+        [1, 0],
+      ],
+    ],
+  ] as [string, Segment[]][])(
+    'is one line when its sides are stored %s',
+    (_name, segments) => {
+      const curved = segments.map(([start, end]): Segment => [
+        start,
+        end,
+        start === 1 ? [0, 2] : undefined,
+        end === 1 ? [0, 2] : undefined,
+      ]);
+      const { nc, blobs } = vector(CORNER, curved);
+      const { subPaths } = convertVectorPath(nc, blobs).path;
+      expect(subPaths).toHaveLength(1);
+      const { closed, vertices } = subPaths[0]!;
+      expect(closed).toBe(false);
+      const points = vertices.map(({ x, y }) => [x, y]);
+      expect([CORNER, CORNER.toReversed()]).toContainEqual(points);
+      // Each side keeps its handle at the corner, whichever way it is followed.
+      expect(vertices[1]).toMatchObject({
+        handleIn: { x: 0, y: 2 },
+        handleOut: { x: 0, y: 2 },
+      });
+    },
+  );
+
+  it.each([
     ['a stroke beside the line', { strokeAlign: 'OUTSIDE' }],
     ['dashes', { dashPattern: [4, 2] }],
     ['an arrow at its ends', { strokeCap: 'ARROW_LINES' }],
