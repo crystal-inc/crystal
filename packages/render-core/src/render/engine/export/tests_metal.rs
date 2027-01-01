@@ -43,7 +43,7 @@ fn solid_rect_shape(id: u32, x: f32, y: f32, w: f32, h: f32, rgba: u32) -> Shape
 
 /// A root text node ("Export me", bundled Inter 24px opaque black) at `(x, y)`
 /// with box `w × h`: the same span shape `draw_text_single` proves rasterizes.
-fn text_shape(x: f32, y: f32, w: f32, h: f32) -> Shape {
+pub(super) fn text_shape(x: f32, y: f32, w: f32, h: f32) -> Shape {
     let span = TextSpan {
         font_id: 0,
         font_alias: "inter-400-normal".to_string(),
@@ -167,6 +167,7 @@ fn drive_request(state: &mut RenderState, id: ExportRequestId, budget_ms: f64) -
             | ExportStatus::Failed
             | ExportStatus::ResourceLimit
             | ExportStatus::ResourceBytes
+            | ExportStatus::FileTooLarge
             | ExportStatus::SceneCycle => {
                 return state.take_export_outcome(id).expect("ready outcome");
             }
@@ -935,6 +936,36 @@ fn pdf_export_is_a_persistent_job_with_a_scheduling_boundary() {
         .expect("PDF export succeeds");
     assert!(bytes.starts_with(b"%PDF-"));
     assert!(report.degradations.is_empty());
+}
+
+/// Hundreds of layers are thousands of units of work, not thousands of turns.
+#[test]
+fn a_pdf_export_goes_on_until_its_deadline() {
+    let Some(mut state) = crate::testing::offscreen_state(SIZE, SIZE) else {
+        return;
+    };
+    let mut page = solid_rect_shape(1, 0.0, 0.0, 400.0, 6000.0, 0xFFFFFFFF);
+    page.kind = Kind::Frame;
+    state.pool.upsert(page);
+    for id in 2..602 {
+        state.pool.upsert(Shape {
+            parent: 1,
+            ..solid_rect_shape(id, 10.0, id as f32 * 9.0, 300.0, 8.0, 0xFF0000FF)
+        });
+    }
+    let request = state.begin_node_pdf_export(1, true);
+    let mut turns = 0;
+    while matches!(
+        state.pdf_export_status(request),
+        ExportStatus::Queued | ExportStatus::Active
+    ) {
+        state.export_step(f64::INFINITY, &InstantClock::default());
+        turns += 1;
+        assert!(turns < 12, "a turn for every unit of work");
+    }
+    assert!(state
+        .take_pdf_export_outcome(request)
+        .is_some_and(|pdf| pdf.is_ok()));
 }
 
 #[test]
@@ -2228,17 +2259,17 @@ fn rejected_requests_have_explicit_outcomes() {
 }
 
 #[test]
-fn definitely_over_cap_node_framing_rejects_its_turn_and_preserves_the_queue() {
+fn a_certainly_too_large_node_is_rejected_at_its_turn_and_preserves_the_queue() {
     let Some(mut state) = two_rect_state() else {
         eprintln!(
-            "definitely_over_cap_node_framing_rejects_its_turn_and_preserves_the_queue: no \
+            "a_certainly_too_large_node_is_rejected_at_its_turn_and_preserves_the_queue: no \
                  system-default Metal device available; skipping"
         );
         return;
     };
     state
         .pool
-        .upsert(solid_rect_shape(3, 0.0, 0.0, 5000.0, 20.0, 0x00FF00FF));
+        .upsert(solid_rect_shape(3, 0.0, 0.0, 1e6, 1e6, 0x00FF00FF));
     let request = |node_id| NodeExportRequest {
         node_id,
         scale: 1.0,
@@ -2248,20 +2279,20 @@ fn definitely_over_cap_node_framing_rejects_its_turn_and_preserves_the_queue() {
         time_s: 0.0,
     };
     let first = state.begin_node_export(request(1));
-    let over_cap = state.begin_node_export(request(3));
+    let too_large = state.begin_node_export(request(3));
     let last = state.begin_node_export(request(2));
 
     assert_eq!(state.export_status(first), ExportStatus::Active);
-    assert_eq!(state.export_status(over_cap), ExportStatus::Queued);
+    assert_eq!(state.export_status(too_large), ExportStatus::Queued);
     assert_eq!(state.export_status(last), ExportStatus::Queued);
     assert!(matches!(
         drive_request(&mut state, first, f64::INFINITY),
         ExportOutcome::Completed(_)
     ));
     assert_eq!(
-        drive_request(&mut state, over_cap, f64::INFINITY),
+        drive_request(&mut state, too_large, f64::INFINITY),
         ExportOutcome::Rejected,
-        "authored bounds already beyond the cap must reject before Prepare"
+        "authored bounds already too large must reject before Prepare"
     );
     assert!(matches!(
         drive_request(&mut state, last, f64::INFINITY),
@@ -2282,7 +2313,7 @@ fn certainly_invalid_node_geometry_rejects_before_any_export_surface_allocation(
     for (id, w, h, scale) in [
         (10, 0.0, 20.0, 1.0),
         (11, f32::NAN, 20.0, 1.0),
-        (12, 5000.0, 20.0, 1.0),
+        (12, 1e6, 1e6, 1.0),
         (13, 20.0, 20.0, f32::NAN),
     ] {
         state
@@ -3020,7 +3051,9 @@ fn fitted_selection_keeps_overflow_between_roots_without_allocating_off_picture_
         for ids in [vec![1], vec![1, 3]] {
             let single = ids.len() == 1;
             let scale = if single { 1568. / 1440. } else { 1. };
-            assert!(state.node_export_geometry(1, scale, false).is_none());
+            // The whole of it needs more than one surface, the window does not.
+            let whole = state.node_export_geometry(1, scale, false).unwrap();
+            assert!(whole.3 > 4096);
             assert!(state.node_export_geometry(1, scale, true).is_some());
             let request = state.begin_selection_export(SelectionExportRequest {
                 node_ids: ids,
@@ -3058,7 +3091,7 @@ fn fitted_selection_preserves_existing_exact_geometry() {
     );
     assert_eq!(
         selection_device_geometry((0., 0., 1440., 5000.), 1., None),
-        None
+        Some((0, 0, 1440, 5000))
     );
     assert_eq!(
         selection_device_geometry((0., 0., 1440., 5000.), 1., Some([0, 0, 1440, 5000])),

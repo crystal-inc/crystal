@@ -5,18 +5,20 @@ import {
   invertAffine,
   nodeLocalAffine,
   nodeWorldAffine,
+  withGeometryAtItsSize,
   type Affine2D,
 } from '../geometry';
 import { hasComponent } from '../nodes/guards';
 import type { BaseNode, ComponentPropertyDef } from '../nodes/types';
 import {
-  isChildVisibleInInstance,
+  resolveBoundVisibility,
   resolveComponentPropertyValue,
   resolveTextOverride,
 } from './componentProperties';
 import type {
   AlternateVariantLayers,
   ComponentIndexReader,
+  ComponentNodeAddress,
   ComponentSourceScene,
   ResolvedComponentSet,
 } from './ComponentIndexReader';
@@ -26,12 +28,14 @@ import type {
   InstancePropertyOverride,
 } from './componentIdentity';
 import type { ResolvedSceneTarget } from './resolveSceneTarget';
-import type { SceneGraphLike } from './SceneGraphLike';
 import {
   recordInstanceTreeReads,
+  type InstanceTreeGraph,
   type InstanceTreeMemoPass,
 } from './instanceTreeMemo';
 import {
+  appliesToInstanceBody,
+  isConcreteInstanceSourceProperty,
   materializeInstancePropertyOverrideList,
   materializeInstancePropertyOverrides,
 } from './instanceOverrideStorage';
@@ -63,13 +67,17 @@ export interface ResolvedClipRegion {
 
 /** Nearest inherited clip followed by its shared outer ancestors. */
 export interface ResolvedClipLink {
+  /** Tree-local ownership disambiguates clips across pages and repeated sources. */
+  readonly ownerKey?: number;
+  readonly ownerKind?: 'physical' | 'variant';
   readonly parent: ResolvedClipLink | null;
   readonly clip: ResolvedClipRegion;
 }
 
 export interface ResolveInstanceTreeInput {
   readonly pageId: string;
-  readonly graph: SceneGraphLike;
+  /** Holds the instance and its ancestors; sources come from `components`. */
+  readonly graph: InstanceTreeGraph;
   readonly components: ComponentIndexReader;
   readonly instanceId: string;
   /** Optional pure projection used to resolve a not-yet-committed switch. */
@@ -120,10 +128,27 @@ export interface ResolvedInstanceTree {
   readonly layers: readonly ResolvedSceneTarget[];
 }
 
+/**
+ * What one instance inside the resolved component keeps on a layer below it.
+ * A layer carries one per such instance around it, innermost first.
+ */
+export interface KeptLayerOverrides {
+  /** The occurrence that keeps them. */
+  readonly ownerKey: number;
+  readonly direct: readonly InstancePropertyOverride[];
+}
+
 export interface ResolvedInstanceLayerTarget extends ResolvedSceneTarget {
   readonly clipAncestor: ResolvedClipLink | null;
-  /** Authored overrides at this occurrence, already matched during expansion. */
+  /** The resolved instance's own overrides at this occurrence, already matched
+   * during expansion. They apply on top of {@link keptOverrides}. */
   readonly directOverrides: readonly InstancePropertyOverride[];
+  /** Overrides of the instances between the component and this layer. */
+  readonly keptOverrides: readonly KeptLayerOverrides[];
+  /** Whether the resolved instance overrides anything deeper on this path. */
+  readonly overridesBelow: boolean;
+  /** The component whose variant holds this layer's source. */
+  readonly enclosingComponent: ComponentNodeAddress;
   /** Actual selected source for this occurrence, including component-property swaps. */
   readonly activeVariant?: BaseNode;
   readonly componentSourcePageId?: string;
@@ -151,7 +176,7 @@ interface ComponentScopeBase {
 }
 
 interface ComponentScope extends ComponentScopeBase {
-  readonly pathPrefix: ComponentLayerPath;
+  readonly pathPrefix: PersistentLayerPath;
 }
 
 interface OverridePathNode {
@@ -159,13 +184,26 @@ interface OverridePathNode {
   readonly children: Map<string, OverridePathNode>;
 }
 
+/** Where a layer path stands in the overrides one nested instance keeps. */
+interface KeptOverridePath extends KeptLayerOverrides {
+  readonly at: OverridePathNode;
+}
+
+const NO_OVERRIDES: readonly InstancePropertyOverride[] = [];
+const NO_KEPT_OVERRIDES: readonly KeptLayerOverrides[] = [];
+
 interface PersistentLayerPath {
-  readonly kind: 'persistent-layer-path';
   readonly key: number;
   readonly parent: PersistentLayerPath | null;
   readonly segment: ComponentLayerId | null;
   readonly length: number;
+  /** The resolved instance's own overrides at and below this path. */
   readonly overrides: OverridePathNode | undefined;
+  /**
+   * The same for every instance nested around it, innermost first. `null` when
+   * none has a say here, so a tree without them never builds or walks a list.
+   */
+  readonly kept: readonly KeptOverridePath[] | null;
 }
 
 interface PersistentClipChain extends ResolvedClipLink {
@@ -175,17 +213,22 @@ interface PersistentClipChain extends ResolvedClipLink {
   readonly ownerKind: 'physical' | 'variant';
 }
 
-interface WalkComponentScope extends ComponentScopeBase {
-  readonly pathPrefix: PersistentLayerPath;
+interface WalkComponentScope extends ComponentScope {
   readonly clipChain: PersistentClipChain | null;
 }
 
 interface ResolveContext {
   readonly pageId: string;
-  readonly graph: SceneGraphLike;
+  readonly graph: InstanceTreeGraph;
   readonly components: ComponentIndexReader;
   readonly rootInstance: InstanceNode;
   readonly overridePaths: OverridePathNode;
+  /** Indexed once per resolution: a component placed many times repeats the
+   * instances inside it. Absent until one of them keeps an override. */
+  keptOverridePaths?: Map<
+    readonly InstancePropertyOverride[],
+    OverridePathNode | null
+  >;
   readonly projectLayoutNode?: ResolveInstanceTreeInput['projectLayoutNode'];
 }
 
@@ -236,12 +279,12 @@ function resolveContext(
 
 function rootPersistentPath(context: ResolveContext): PersistentLayerPath {
   return {
-    kind: 'persistent-layer-path',
     key: 0,
     parent: null,
     segment: null,
     length: 0,
     overrides: context.overridePaths,
+    kept: null,
   };
 }
 
@@ -249,15 +292,97 @@ function appendPersistentPath(
   parent: PersistentLayerPath,
   segment: ComponentLayerId,
   key: number,
+  control?: InstanceTreeWalkControl,
 ): PersistentLayerPath {
   return {
-    kind: 'persistent-layer-path',
     key,
     parent,
     segment,
     length: parent.length + 1,
     overrides: parent.overrides?.children.get(segment),
+    kept:
+      parent.kept === null
+        ? null
+        : keptOverridesBelow(parent.kept, segment, control),
   };
+}
+
+function keptOverridesBelow(
+  kept: readonly KeptOverridePath[],
+  segment: ComponentLayerId,
+  control: InstanceTreeWalkControl | undefined,
+): readonly KeptOverridePath[] | null {
+  control?.allocate(kept.length);
+  let below: KeptOverridePath[] | null = null;
+  for (const { ownerKey, at } of kept) {
+    const child = at.children.get(segment);
+    if (child === undefined) continue;
+    control?.allocate(child.direct.length);
+    (below ??= []).push({ ownerKey, direct: child.direct, at: child });
+  }
+  return below;
+}
+
+/**
+ * The path a nested instance's own layers continue from. The overrides it
+ * keeps on them join as the innermost: every instance around it, and the
+ * resolved one last, applies on top.
+ */
+function nestedScopePath(
+  context: ResolveContext,
+  path: PersistentLayerPath,
+  nested: InstanceNode,
+  control?: InstanceTreeWalkControl,
+): PersistentLayerPath {
+  const own = nested.components.instanceOverrides?.properties;
+  if (own === undefined || own.length === 0) return path;
+  const indexed = (context.keptOverridePaths ??= new Map());
+  let at = indexed.get(own);
+  if (at === undefined) {
+    // The wrapper already carries its own appearance. Only the variant
+    // body and descendant overrides need an index for the nested walk.
+    control?.preflight(own.length);
+    at = own.some(
+      (entry) => entry.layerPath.length > 0 || appliesToInstanceBody(entry),
+    )
+      ? indexOverridePaths(own, control)
+      : null;
+    indexed.set(own, at);
+  }
+  if (at === null) return path;
+  const outer = path.kept ?? [];
+  control?.allocate(2 + outer.length + at.direct.length);
+  return {
+    ...path,
+    kept: [{ ownerKey: path.key, direct: at.direct, at }, ...outer],
+  };
+}
+
+/** Vertices that count as one unit of walk work. They grow with what somebody
+ * drew, not with how instances multiply, which is what the limit refuses. */
+const VERTICES_PER_WORK_UNIT = 64;
+
+/**
+ * A layer's own vertices, resized with it: an occurrence can stand at another
+ * size than its source, by an override or by the layout around it.
+ */
+function withOccurrenceGeometry(
+  source: BaseNode,
+  node: BaseNode,
+  control?: InstanceTreeWalkControl,
+): BaseNode {
+  const { path, points, transform } = node.components;
+  const authored = source.components.transform;
+  if (
+    (path === undefined && points === undefined) ||
+    (transform.width === authored.width && transform.height === authored.height)
+  )
+    return node;
+  let vertices = points?.points.length ?? 0;
+  for (const subPath of path?.subPaths ?? [])
+    vertices += subPath.vertices.length;
+  control?.allocate(1 + Math.ceil(vertices / VERTICES_PER_WORK_UNIT));
+  return withGeometryAtItsSize(node, source);
 }
 
 function materializePersistentPath(
@@ -317,7 +442,7 @@ interface InstancePlacementReads {
   parentWorld(parentId: string): Affine2D;
 }
 
-function graphPlacementReads(graph: SceneGraphLike): InstancePlacementReads {
+function graphPlacementReads(graph: InstanceTreeGraph): InstancePlacementReads {
   return {
     parentFlexLayout: (parentId) => parentFlexLayoutOf(graph, parentId),
     parentWorld: (parentId) => nodeWorldAffine(graph, parentId),
@@ -325,7 +450,7 @@ function graphPlacementReads(graph: SceneGraphLike): InstancePlacementReads {
 }
 
 function parentFlexLayoutOf(
-  graph: SceneGraphLike,
+  graph: InstanceTreeGraph,
   parentId: string,
 ): FlexLayout | null | undefined {
   return graph.getNode(parentId)?.components.children?.flexLayout;
@@ -382,58 +507,119 @@ export function projectInstanceRoot(
   };
 }
 
+function withVisibility<Node extends BaseNode>(
+  node: Node,
+  visible: boolean,
+): Node {
+  if (node.components.appearance.visible === visible) return node;
+  return {
+    ...node,
+    components: {
+      ...node.components,
+      appearance: { ...node.components.appearance, visible },
+    },
+  };
+}
+
+/**
+ * One layer's overrides, from the innermost enclosing instance outward. Each
+ * instance changes what the ones inside it left, so the outermost wins per
+ * property and the others keep showing wherever it says nothing.
+ */
+function applyEnclosingOverrides(
+  node: BaseNode,
+  path: PersistentLayerPath,
+  parentVisible: boolean,
+  select?: (override: InstancePropertyOverride) => boolean,
+): BaseNode {
+  let effective = node;
+  if (path.kept !== null) {
+    for (const { direct } of path.kept)
+      effective = materializeInstancePropertyOverrideList(
+        effective,
+        direct,
+        select,
+      );
+    // An instance inside the component cannot show a layer of a hidden parent.
+    if (!parentVisible) effective = withVisibility(effective, false);
+  }
+  return materializeInstancePropertyOverrideList(
+    effective,
+    path.overrides?.direct ?? NO_OVERRIDES,
+    select,
+  );
+}
+
+/**
+ * What an occurrence shows: its source layer, then the component properties
+ * bound to it (`boundVisible`, `boundText`), then the overrides of each
+ * instance around it.
+ */
 function effectiveNode(
   context: ResolveContext,
   referencePageId: string,
   source: BaseNode,
-  layerPath: ComponentLayerPath | PersistentLayerPath,
-  visible: boolean,
-  componentText: string | null = null,
+  path: PersistentLayerPath,
+  parentVisible: boolean,
+  boundVisible: boolean | undefined,
+  boundText: string | null,
 ): BaseNode {
   // Component TEXT is occurrence-owned just like component visibility. Apply
   // it before normalized layer overrides so an explicit text-field override at
   // this path retains the canonical last-writer precedence.
-  const componentEffective =
-    componentText === null
+  const withBoundText =
+    boundText === null
       ? source
       : materializePropertyOverrideOnNode(
           source,
           { kind: 'text-field', field: 'content' },
-          { kind: 'value', value: componentText },
+          { kind: 'value', value: boundText },
         );
-  const visibilityResolved =
-    componentEffective.components.appearance.visible === visible
-      ? componentEffective
-      : {
-          ...componentEffective,
-          components: {
-            ...componentEffective.components,
-            appearance: {
-              ...componentEffective.components.appearance,
-              visible,
-            },
-          },
-        };
-  const overrides =
-    context.rootInstance.components.instanceOverrides?.properties ?? [];
-  const materialize = (node: BaseNode): BaseNode => {
-    if (!('kind' in layerPath)) {
-      return materializeInstancePropertyOverrides(node, layerPath, overrides);
-    }
-    return materializeInstancePropertyOverrideList(
-      node,
-      layerPath.overrides?.direct ?? [],
-    );
-  };
-  const propertyEffective = materialize(visibilityResolved);
-  const nested = instanceNode(propertyEffective);
-  if (nested === undefined) return propertyEffective;
-  const inherited = resolveEffectiveInstanceRoot({
-    pageId: referencePageId,
-    components: context.components,
-    rootInstance: nested,
-  }).node;
-  return materialize(inherited);
+  const nested = instanceNode(withBoundText);
+  // Select the source before inheriting its size and layout.
+  const own =
+    nested === undefined
+      ? withBoundText
+      : resolveEffectiveInstanceRoot({
+          pageId: referencePageId,
+          components: context.components,
+          rootInstance: applyEnclosingOverrides(
+            nested,
+            path,
+            parentVisible,
+            isConcreteInstanceSourceProperty,
+          ) as InstanceNode,
+        }).node;
+  // What the nested instance keeps on itself is the layer: a bound property,
+  // a hidden parent and the instances around it still decide over it.
+  return applyEnclosingOverrides(
+    withVisibility(
+      own,
+      parentVisible && (boundVisible ?? own.components.appearance.visible),
+    ),
+    path,
+    parentVisible,
+    source.components.componentVariant && appliesToInstanceBody,
+  );
+}
+
+/** Whether anything inside the component changes this layer before the
+ * resolved instance does. */
+function changedInsideComponent(
+  source: BaseNode,
+  path: PersistentLayerPath,
+  boundText: string | null,
+): boolean {
+  return (
+    boundText !== null ||
+    path.kept !== null ||
+    (source.components.instanceOverrides?.properties.length ?? 0) > 0
+  );
+}
+
+/** The same path without the resolved instance's own overrides. */
+function withoutOwnOverrides(path: PersistentLayerPath): PersistentLayerPath {
+  return { ...path, overrides: undefined };
 }
 
 export interface ResolveEffectiveInstanceRootInput {
@@ -504,7 +690,7 @@ export function resolveEffectiveInstanceRoot(
 }
 
 export function effectiveInstanceRootWorldAffine(
-  graph: SceneGraphLike,
+  graph: InstanceTreeGraph,
   root: InstanceNode,
 ): Affine2D {
   return placedInstanceRootWorldAffine(graphPlacementReads(graph), root);
@@ -604,6 +790,7 @@ function resolvedLayer(
   rootInstance: InstanceNode,
   source: BaseNode,
   node: BaseNode,
+  inheritedNode: BaseNode | undefined,
   layerPath: ComponentLayerPath,
   worldAffine: Affine2D,
   clipChain: readonly ResolvedClipRegion[],
@@ -612,6 +799,7 @@ function resolvedLayer(
     target: layerTarget(rootInstance.id, layerPath),
     node,
     sourceNode: source,
+    inheritedNode,
     rootInstance,
     layerPath,
     parentTarget: instanceLayerParentTarget(rootInstance.id, layerPath),
@@ -723,7 +911,7 @@ export function createInstanceLayerLookup(
     source,
     variantId: rootInstance.components.instance.variantId,
     instanceWorld: effectiveInstanceRootWorldAffine(input.graph, effectiveRoot),
-    pathPrefix: [],
+    pathPrefix: rootPersistentPath(context),
     visible: effectiveRoot.components.appearance.visible,
   };
   const key = variantSourceKey(rootScope);
@@ -781,8 +969,9 @@ function resolveLayerPath(
 
 /** Only ambiguous variants need backtracking. Successful candidates always take their own
  * transform and clipping. A failed suffix is reusable if the ancestors that blocked
- * it are still active. Within one query the suffix fixes every root override; membership
- * depends only on the selected variant and its owner's component property values (swaps). */
+ * it are still active. Within one query the suffix fixes every override of the resolved
+ * instance; membership depends only on the selected variant, its owner's component
+ * property values and the overrides the instances around it keep (swaps). */
 function resolveSharedPath(
   context: ResolveContext,
   scope: ComponentScope,
@@ -803,6 +992,12 @@ function resolveSharedPath(
     clipCount: number;
     prefixes: Generator<LayerPrefix>;
   }[] = [];
+  const keptIds = new Map<OverridePathNode, number>();
+  const keptId = ({ at }: KeptOverridePath) => {
+    const id = keptIds.get(at) ?? keptIds.size;
+    keptIds.set(at, id);
+    return id;
+  };
   function noteBlocker(key: string) {
     const frame = frames.at(-1);
     if (frame) (frame.blockers ??= new Set()).add(key);
@@ -828,6 +1023,7 @@ function resolveSharedPath(
       key,
       remaining.length,
       scope.ownerInstance.components.componentProperties?.values,
+      scope.pathPrefix.kept?.map(keptId),
     ]);
     if (absent.has(proof)) return;
     const prior = blocked.get(proof)?.find((keys) => contains(active, keys));
@@ -906,43 +1102,51 @@ function resolveLayerPrefix(
   if (!chain) return;
 
   const definitions = componentDefinitions(scope);
-  const completePath = [
-    ...scope.pathPrefix,
-    ...remaining.slice(0, found.consumed),
-  ];
-  const traversedPath = [...scope.pathPrefix];
+  const referencePageId = scope.source.address.pageId;
+  let path = scope.pathPrefix;
   let world = scope.instanceWorld;
   let visible = scope.visible;
   let targetNode: BaseNode | undefined;
+  let inheritedNode: BaseNode | undefined;
   for (const source of chain) {
+    const isVariant = source.id === variant.id;
     const logicalId = source.components.componentLayer?.id;
-    if (source.id !== variant.id && logicalId !== undefined) {
-      traversedPath.push(logicalId);
-    }
-    const sourcePath =
-      source.id === variant.id ? scope.pathPrefix : traversedPath;
-    const propertyVisible =
-      visible &&
-      (source.id === variant.id
-        ? source.components.appearance.visible
-        : isChildVisibleInInstance(source, scope.ownerInstance, definitions));
-    const componentText =
-      source.id === variant.id
-        ? null
-        : resolveTextOverride(scope.ownerInstance, source, definitions);
+    if (!isVariant && logicalId !== undefined)
+      path = appendPersistentPath(path, logicalId, path.key + 1);
+    const boundVisible = isVariant
+      ? undefined
+      : resolveBoundVisibility(source, scope.ownerInstance, definitions);
+    const boundText = isVariant
+      ? null
+      : resolveTextOverride(scope.ownerInstance, source, definitions);
     const effective = effectiveNode(
       context,
-      scope.source.address.pageId,
+      referencePageId,
       source,
-      sourcePath,
-      propertyVisible,
-      componentText,
+      path,
+      visible,
+      boundVisible,
+      boundText,
     );
+    if (
+      source.id === found.source.id &&
+      found.consumed === remaining.length &&
+      changedInsideComponent(source, path, boundText)
+    )
+      inheritedNode = path.overrides?.direct.length
+        ? effectiveNode(
+            context,
+            referencePageId,
+            source,
+            withoutOwnOverrides(path),
+            visible,
+            boundVisible,
+            boundText,
+          )
+        : effective;
     world = concatAffine(
       world,
-      source.id === variant.id
-        ? instanceContentAffine(effective)
-        : nodeLocalAffine(effective),
+      isVariant ? instanceContentAffine(variant) : nodeLocalAffine(effective),
     );
     visible = effective.components.appearance.visible;
     if (source.id === found.source.id) targetNode = effective;
@@ -957,8 +1161,9 @@ function resolveLayerPrefix(
     return resolvedLayer(
       context.rootInstance,
       found.source,
-      targetNode,
-      completePath,
+      withOccurrenceGeometry(found.source, targetNode),
+      inheritedNode,
+      materializePersistentPath(path),
       world,
       clips,
     );
@@ -973,14 +1178,14 @@ function resolveLayerPrefix(
     nested,
   );
   if (nestedSource === undefined) return;
-  const clip = clipRegion(found.source, world);
+  const clip = clipRegion(targetNode, world);
   if (clip) clips.push(clip);
   return {
     ownerInstance: nested,
     source: nestedSource.source,
     variantId: nestedSource.variantId,
     instanceWorld: world,
-    pathPrefix: completePath,
+    pathPrefix: nestedScopePath(context, path, nested),
     visible,
   };
 }
@@ -1146,6 +1351,8 @@ interface WalkedInstanceLayer {
   readonly path: PersistentLayerPath;
   readonly sourceNode: BaseNode;
   readonly node: BaseNode;
+  readonly inheritedNode: BaseNode | undefined;
+  readonly enclosingComponent: ComponentNodeAddress;
   /** Active variant selected for this instance occurrence, including swaps. */
   readonly activeVariant?: BaseNode;
   readonly componentSourcePageId?: string;
@@ -1193,7 +1400,9 @@ function walkComponentScopes(
         scope.source.address.pageId,
         variant,
         scope.pathPrefix,
-        scope.visible && variant.components.appearance.visible,
+        scope.visible,
+        undefined,
+        null,
       );
       const visible = effectiveVariant.components.appearance.visible;
       if (pruneHidden && !visible) continue;
@@ -1247,24 +1456,45 @@ function walkComponentScopes(
       frame.parentPath,
       logicalId,
       nextPathKey,
+      control,
     );
     nextPathKey += 1;
-    const propertyVisible =
-      frame.parentVisible &&
-      isChildVisibleInInstance(source, frame.scope.ownerInstance, definitions);
-    const componentText = resolveTextOverride(
+    const referencePageId = frame.scope.source.address.pageId;
+    const boundVisible = resolveBoundVisibility(
+      source,
+      frame.scope.ownerInstance,
+      definitions,
+    );
+    const boundText = resolveTextOverride(
       frame.scope.ownerInstance,
       source,
       definitions,
     );
     const effective = effectiveNode(
       context,
-      frame.scope.source.address.pageId,
+      referencePageId,
       source,
       layerPath,
-      propertyVisible,
-      componentText,
+      frame.parentVisible,
+      boundVisible,
+      boundText,
     );
+    let inheritedNode: BaseNode | undefined;
+    if (changedInsideComponent(source, layerPath, boundText)) {
+      inheritedNode = effective;
+      if (layerPath.overrides?.direct.length) {
+        control?.allocate(1);
+        inheritedNode = effectiveNode(
+          context,
+          referencePageId,
+          source,
+          withoutOwnOverrides(layerPath),
+          frame.parentVisible,
+          boundVisible,
+          boundText,
+        );
+      }
+    }
     const node =
       context.projectLayoutNode?.(
         effective,
@@ -1277,7 +1507,7 @@ function walkComponentScopes(
     const nestedSource = nested
       ? nestedComponentScope(
           context,
-          frame.scope.source.address.pageId,
+          referencePageId,
           frame.scope.ownerInstance,
           definitions,
           nested,
@@ -1294,6 +1524,8 @@ function walkComponentScopes(
       path: layerPath,
       sourceNode: source,
       node,
+      inheritedNode,
+      enclosingComponent: frame.scope.source.address,
       activeVariant,
       componentSourcePageId: nestedSource?.source.address.pageId,
       worldAffine: world,
@@ -1324,7 +1556,7 @@ function walkComponentScopes(
             source: nestedSource.source,
             variantId: nestedSource.variantId,
             instanceWorld: world,
-            pathPrefix: layerPath,
+            pathPrefix: nestedScopePath(context, layerPath, nested, control),
             visible: effectiveVisible,
             clipChain: childClips,
           },
@@ -1492,7 +1724,11 @@ function projectWalkedInstanceLayout(
   );
   const worlds = new Map<number, Affine2D>([[0, projectedRootWorld]]);
   const projectedLayers = walked.layers.map((layer) => {
-    const node = nodes.get(layer.path.key)!;
+    const node = withOccurrenceGeometry(
+      layer.sourceNode,
+      nodes.get(layer.path.key)!,
+      control,
+    );
     const parentKey = layer.path.parent?.key ?? 0;
     const originalParentWorld = originalWorlds.get(parentKey)!;
     const projectedParentWorld = worlds.get(parentKey)!;
@@ -1824,7 +2060,6 @@ function resolveWalk(
       readonly ResolvedClipRegion[]
     >();
     const emptyClips: readonly ResolvedClipRegion[] = [];
-    const emptyOverrides: readonly InstancePropertyOverride[] = [];
     const readPath = (path: PersistentLayerPath): ComponentLayerPath => {
       const prior = paths.get(path);
       if (prior) return prior;
@@ -1870,13 +2105,16 @@ function resolveWalk(
         clipChain,
         node,
         sourceNode,
+        inheritedNode,
         worldAffine,
         activeVariant,
         componentSourcePageId,
+        enclosingComponent,
       }) => ({
         target: targetFor(path),
         node,
         sourceNode,
+        inheritedNode,
         rootInstance: walked.rootInstance,
         get layerPath() {
           return readPath(path);
@@ -1891,7 +2129,10 @@ function resolveWalk(
         },
         activeVariant,
         componentSourcePageId,
-        directOverrides: path.overrides?.direct ?? emptyOverrides,
+        directOverrides: path.overrides?.direct ?? NO_OVERRIDES,
+        keptOverrides: path.kept ?? NO_KEPT_OVERRIDES,
+        overridesBelow: (path.overrides?.children.size ?? 0) > 0,
+        enclosingComponent,
         occurrenceKey: path.key,
         occurrenceParentKey: path.parent?.key ?? 0,
       }),

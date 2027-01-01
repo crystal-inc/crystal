@@ -390,6 +390,27 @@ export class ComponentRegistry
     return result;
   }
 
+  getEnclosingComponentSets(
+    instances: readonly ComponentNodeAddress[],
+  ): readonly ComponentNodeAddress[] {
+    const result: ComponentNodeAddress[] = [];
+    // Instances share most of their ancestors: each is read once.
+    const walked = new Map<string, Set<string>>();
+    for (const { pageId, nodeId } of instances) {
+      const page = this.pages.get(pageId);
+      if (page === undefined || page.componentSetIds.size === 0) continue;
+      let seen = walked.get(pageId);
+      if (seen === undefined) walked.set(pageId, (seen = new Set()));
+      let id: string | null = nodeId;
+      while (id !== null && !seen.has(id)) {
+        seen.add(id);
+        if (page.componentSetIds.has(id)) result.push({ pageId, nodeId: id });
+        id = page.graph.getNode(id)?.parentId ?? null;
+      }
+    }
+    return result;
+  }
+
   /** Nodes whose own data names `componentSetId` as a swap (a set's swap default,
    * an instance's property value or slot override). The value resolves on the
    * page of the slot's component, so every page is matched: a superset. */

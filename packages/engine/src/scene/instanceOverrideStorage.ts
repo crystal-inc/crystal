@@ -7,8 +7,11 @@ import {
   type RGBA,
 } from '@repo/paint';
 import type * as Y from 'yjs';
+import { textOverrideMarkStart } from '../nodes/text/plainText';
 import {
   captureTextRange,
+  resolveAnchoredTextRange,
+  type TextRange,
   resolveTextRange,
   subtractTextRange,
 } from '../nodes/text/textRange';
@@ -308,6 +311,116 @@ function reconcileGradientStopOverrides(
   });
 }
 
+/** The collection an override sets as a whole, where others address its items. */
+function replacedCollection(property: PropertyTarget): string | null {
+  return property.kind === 'component-field' &&
+    property.path.length === 1 &&
+    property.path[0] === property.component
+    ? property.component
+    : null;
+}
+
+/**
+ * Keep a live anchor's positions, otherwise keep the original address.
+ * Clamping to the current label is for drawing only.
+ */
+export function storedInstanceTextRange(
+  range: TextRange,
+  reference?: Y.XmlFragment,
+) {
+  return (
+    (reference && resolveAnchoredTextRange(reference, range)) ?? {
+      from: range.from,
+      to: range.to,
+    }
+  );
+}
+
+/** The characters an override is limited to, if any. */
+function overrideRange(property: PropertyTarget) {
+  return 'range' in property ? property.range : undefined;
+}
+
+/**
+ * One list that shows what `inner` followed by `outer` shows: the overrides an
+ * instance keeps, joined by those the instance around it sets on the same
+ * layers. The outer one wins per address, and where it replaces a collection or
+ * the text as a whole, what `inner` set on a part of the old one goes with it.
+ */
+export function joinInstancePropertyOverrides(
+  inner: readonly InstancePropertyOverride[],
+  outer: readonly InstancePropertyOverride[],
+  referenceFor: (path: ComponentLayerPath) => Y.XmlFragment | undefined,
+): readonly InstancePropertyOverride[] {
+  const collections = new Set<string>();
+  const texts = new Map<
+    string,
+    {
+      length: number;
+      source?: {
+        reference: Y.XmlFragment | undefined;
+        start: number | undefined;
+      };
+    }
+  >();
+  const partKey = (path: ComponentLayerPath, part: string) =>
+    JSON.stringify([path, part]);
+  for (const { layerPath, property, value } of outer) {
+    const collection = replacedCollection(property);
+    if (collection !== null) collections.add(partKey(layerPath, collection));
+    else if (
+      property.kind === 'text-field' &&
+      property.field === 'content' &&
+      value.kind === 'value'
+    )
+      texts.set(partKey(layerPath, 'content'), {
+        length: (value.value as string).length,
+      });
+  }
+  let joined: readonly InstancePropertyOverride[] =
+    collections.size === 0 && texts.size === 0
+      ? inner
+      : inner.flatMap((override): InstancePropertyOverride[] => {
+          const { layerPath, property } = override;
+          const range = overrideRange(property);
+          if (range !== undefined) {
+            const text = texts.get(partKey(layerPath, 'content'));
+            if (text === undefined) return [override];
+            // Only the first run's marks survive a content replacement.
+            if (!text.length) return [];
+            if (!text.source) {
+              const reference = referenceFor(layerPath);
+              text.source = {
+                reference,
+                start: reference && textOverrideMarkStart(reference),
+              };
+            }
+            const { reference, start } = text.source;
+            if (!reference) return [override];
+            const { from, to } = storedInstanceTextRange(range, reference);
+            return start !== undefined && from <= start && to > start
+              ? [
+                  {
+                    ...override,
+                    property: {
+                      ...property,
+                      range: { from: start, to: start + text.length },
+                    },
+                  } as InstancePropertyOverride,
+                ]
+              : [];
+          }
+          return property.kind === 'collection-item-field' &&
+            !('stopId' in property) &&
+            collections.has(partKey(layerPath, property.component))
+            ? []
+            : [override];
+        });
+  for (const override of outer)
+    joined = setInstancePropertyOverride(joined, override);
+  return joined;
+}
+
 export function removeInstancePropertyOverride(
   overrides: readonly InstancePropertyOverride[],
   layerPath: ComponentLayerPath,
@@ -332,6 +445,24 @@ export function listInstancePropertyOverridesAtPath(
   );
 }
 
+export function isConcreteInstanceSourceProperty(
+  override: InstancePropertyOverride,
+): boolean {
+  return (
+    override.property.kind === 'component-field' &&
+    override.property.component === 'instance'
+  );
+}
+
+/** An instance owns its appearance. Its variant has an independent one. */
+export function appliesToInstanceBody({
+  property,
+}: InstancePropertyOverride): boolean {
+  return (
+    property.kind !== 'component-field' || property.component !== 'appearance'
+  );
+}
+
 /** Build a detached effective node by applying only direct overrides at a path. */
 export function materializeInstancePropertyOverrides(
   node: BaseNode,
@@ -344,11 +475,24 @@ export function materializeInstancePropertyOverrides(
   );
 }
 
+// A read-only styled fragment has fresh Yjs IDs but the same positions as
+// its content source. Keep that source for as long as the view is alive.
+// Content replacements and list structure changes start a new address space.
+const styleSources = new WeakMap<Y.XmlFragment, Y.XmlFragment>();
+
+function textRangeSource(node: BaseNode): Y.XmlFragment | undefined {
+  const doc = node.components.text?.doc;
+  return doc && (styleSources.get(doc) ?? doc);
+}
+
 /** Shared ordered materializer for array and persistent instance-tree paths. */
 export function materializeInstancePropertyOverrideList(
   node: BaseNode,
   overrides: readonly InstancePropertyOverride[],
+  select?: (override: InstancePropertyOverride) => boolean,
 ): BaseNode {
+  if (overrides.length === 0) return node;
+  if (select) overrides = overrides.filter(select);
   let effective = node;
   const content = overrides.find(
     ({ property }) =>
@@ -361,7 +505,7 @@ export function materializeInstancePropertyOverrideList(
       content.value,
     );
   }
-  const reference = effective.components.text?.doc;
+  const reference = textRangeSource(effective);
   for (const override of [...overrides].sort(compareOverrides)) {
     if (override === content) continue;
     effective = materializePropertyOverrideOnNode(
@@ -371,6 +515,17 @@ export function materializeInstancePropertyOverrideList(
       reference,
     );
   }
+  const doc = effective.components.text?.doc;
+  if (
+    doc &&
+    reference &&
+    doc !== reference &&
+    !overrides.some(
+      ({ property }) =>
+        property.kind === 'text-field' && property.field === 'listStyle',
+    )
+  )
+    styleSources.set(doc, reference);
   return effective;
 }
 
@@ -384,7 +539,7 @@ export function instanceTextRangeReference(
     field: 'content',
   });
   return content === undefined
-    ? node.components.text?.doc
+    ? textRangeSource(node)
     : materializePropertyOverrideOnNode(node, content.property, content.value)
         .components.text?.doc;
 }

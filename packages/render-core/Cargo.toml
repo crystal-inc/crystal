@@ -28,6 +28,9 @@ krilla = { version = "=0.8.2", default-features = false, features = ["raster-ima
 # Header-only dimensions probe used to reject oversized encoded PDF assets
 # before Skia performs a full pixel decode.
 imagesize = "0.15.0"
+# Pack a large raster export row by row. Skia's encoders take a picture only whole.
+png = "0.18.1"
+jpeg-encoder = "0.7.1"
 
 # Skia's GPU backend per target: the browser draws through GL; macOS through
 # Metal, also for a build without this crate's `metal` feature (`cargo check`,

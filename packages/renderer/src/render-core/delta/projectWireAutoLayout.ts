@@ -37,6 +37,11 @@ export interface WireAutoLayoutProjection<
   /** Results already resolved against this exact effective graph and text
    * projection. Encoding consumes them before this call-local batch ends. */
   readonly occurrences: ReadonlyMap<string, ResolveInstanceTreeResult>;
+  /**
+   * The occurrence an active-page instance is on the wire with: the batch's,
+   * or for one the batch does not carry, at the box it was last sent at.
+   */
+  readonly sentOccurrence: (instanceId: string) => ResolveInstanceTreeResult;
   /** Effective graph used by occurrence section collection for this batch. */
   readonly graph: Graph;
   /** Component reader whose active-page source nodes use the effective view. */
@@ -155,6 +160,18 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
     }
     return result;
   };
+  const sentOccurrence = (instanceId: string): ResolveInstanceTreeResult => {
+    const carried = occurrences.get(instanceId);
+    if (carried !== undefined) return carried;
+    const node = effectiveNode(instanceId);
+    const transform = reflowBaseline?.(instanceId);
+    if (node !== undefined && transform !== undefined)
+      settledInstances.set(instanceId, {
+        ...node,
+        components: { ...node.components, transform: { ...transform } },
+      });
+    return resolveOccurrence(instanceId);
+  };
   const nodes = new Map<string, BaseNode>();
   // Each node as it entered the batch, before any Flex solve rewrote it.
   const unsolved = new Map<string, BaseNode>();
@@ -183,6 +200,7 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
         components: {
           ...source.components,
           transform: occurrence.root.node.components.transform,
+          appearance: occurrence.root.node.components.appearance,
         },
       };
     }
@@ -390,6 +408,7 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
       entered: unsolved,
       containerIds,
       occurrences,
+      sentOccurrence,
       graph: projectionGraph,
       resolution: effectiveResolution,
       converged: true,
@@ -411,6 +430,7 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
     entered: unsolved,
     containerIds,
     occurrences,
+    sentOccurrence,
     graph: projectionGraph,
     resolution: effectiveResolution,
     converged: false,

@@ -35,6 +35,7 @@ export const convertFigFileTask = defineBackgroundTask<
   SourceIRNodesPart
 >({
   name: 'figma-import/convert-fig-file',
+  readsWholeDocument: true,
   async run(bytes, { emit }) {
     try {
       const { nodeChanges, blobs, zipImages } = await parseFigFile(bytes);

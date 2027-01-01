@@ -1606,6 +1606,7 @@ fn layer_blur_filters_the_fill_composite_before_painting_the_parent() {
                         &[1],
                         &skia_safe::Matrix::new_identity(),
                         1.0,
+                        None,
                     )
                     .unwrap();
                 };
@@ -1684,6 +1685,7 @@ fn an_ancestor_clip_crops_the_filter_result_without_removing_its_input_halo() {
         &[1],
         &skia_safe::Matrix::new_identity(),
         1.0,
+        None,
     )
     .unwrap();
     let inside = read_px(&mut surface, 60, 32);

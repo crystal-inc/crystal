@@ -6,17 +6,31 @@ import {
   generateComponentLayerId,
 } from '@repo/engine/scene';
 
+/** The layers of each parent, in the order of `nodes`. */
+export function childrenByParent(
+  nodes: readonly BaseNode[],
+): ReadonlyMap<string, BaseNode[]> {
+  const children = new Map<string, BaseNode[]>();
+  for (const node of nodes) {
+    if (node.parentId === null) continue;
+    const siblings = children.get(node.parentId);
+    if (siblings) siblings.push(node);
+    else children.set(node.parentId, [node]);
+  }
+  return children;
+}
+
 /**
  * Finalize explicit variant axes, coordinates, and logical layer identity at
  * the import boundary. Runtime code never needs to parse names or infer layer
  * correspondence again.
  */
 export function establishImportedComponentIdentity(nodes: BaseNode[]): void {
+  const children = childrenByParent(nodes);
+  const childrenOf = (parentId: string) => children.get(parentId) ?? [];
   for (const set of nodes) {
     if (!hasComponent(set, 'componentSet')) continue;
-    const variants = getVariantsOf(set.id, (parentId) =>
-      nodes.filter((n) => n.parentId === parentId),
-    );
+    const variants = getVariantsOf(set.id, childrenOf);
     if (variants.length === 0) continue;
     const defaultVariantId =
       set.components.componentSet.defaultVariantId || variants[0]!.id;
@@ -34,8 +48,6 @@ export function establishImportedComponentIdentity(nodes: BaseNode[]): void {
       };
     }
 
-    const childrenOf = (parentId: string) =>
-      nodes.filter((node) => node.parentId === parentId);
     const sourceIds = new Map<
       string,
       ReturnType<typeof generateComponentLayerId>

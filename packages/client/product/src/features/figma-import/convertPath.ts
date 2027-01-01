@@ -5,6 +5,7 @@ import type {
 } from './parseFigFile';
 import type { PathComponent, PathVertex, SubPath } from '@repo/engine/nodes';
 import { decodeVectorCommands } from './decodeVectorCommands';
+import { strokedLine } from './strokedLine';
 
 type Segment = NonNullable<FigmaVectorData['segments']>[number];
 type Vertex = NonNullable<FigmaVectorData['vertices']>[number];
@@ -22,12 +23,12 @@ export function convertPath(vd: FigmaVectorData | undefined): PathComponent {
 type GeometryEntry = { commandsBlob?: number; windingRule?: string };
 
 /**
- * Which paint should fill the decoded geometry. `fillGeometry` is filled with
- * the node's `fillPaints`; a stroke-only vector (outline icon) has only
- * `strokeGeometry`, an already-outlined region, which we fill with the
- * `strokePaints` instead. `'none'` means no blob geometry was found.
+ * How the geometry is painted. `'fill'` takes the node's fills and strokes. A
+ * stroke-only vector (outline icon) has nothing to fill: it is a `'line'` with
+ * the node's strokes, or `'outline'`, the area of its stroke, which we fill with
+ * the `strokePaints` instead. `'none'` means no blob geometry was found.
  */
-export type VectorGeometrySource = 'fill' | 'stroke' | 'none';
+export type VectorGeometrySource = 'fill' | 'line' | 'outline' | 'none';
 
 /**
  * Resolve a node's vector geometry. Modern `.fig` files don't store the vector
@@ -35,7 +36,8 @@ export type VectorGeometrySource = 'fill' | 'stroke' | 'none';
  * indexes into the parsed `blobs` array. Resolution order:
  *   1. inline `vectorData` (legacy / synthetic nodes),
  *   2. `fillGeometry` (filled shapes, incl. pre-flattened boolean-op results),
- *   3. `strokeGeometry` (stroke-only outline icons).
+ *   3. the designer's own points, for a stroke-only vector (`strokedLine`),
+ *   4. `strokeGeometry`, the area of its stroke, where the line would differ.
  * Each geometry array may hold several entries (a compound path); their
  * subpaths are concatenated. The returned `geometrySource` tells the caller
  * which paint to apply as the fill.
@@ -53,8 +55,12 @@ export function convertVectorPath(
     return { path: fromFill, geometrySource: 'fill' };
 
   const fromStroke = decodeGeometry(nc.strokeGeometry, blobs);
-  if (fromStroke.subPaths.length > 0)
-    return { path: fromStroke, geometrySource: 'stroke' };
+  if (fromStroke.subPaths.length > 0) {
+    const line = convertPath(strokedLine(nc, blobs) ?? undefined);
+    return line.subPaths.length > 0
+      ? { path: line, geometrySource: 'line' }
+      : { path: fromStroke, geometrySource: 'outline' };
+  }
 
   return {
     path: { subPaths: [], fillRule: 'nonzero' },

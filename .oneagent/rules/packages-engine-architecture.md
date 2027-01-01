@@ -1436,6 +1436,25 @@ and the cluster with the largest summed area wins (its `bounds` and its
 `rootIds` in page order, or `null` for an empty page), so a page preview frames
 the main screens rather than a far-off sketch or a stray marker.
 
+### What an instance shows
+
+One rule decides every property of a layer inside an instance, however deep the
+instances nest: the source layer, then the component property values bound to
+it, then the overrides of each instance around it from the innermost to the
+outermost. The outermost instance that sets a property wins, and a property it
+leaves alone keeps what the ones inside it set. What a nested instance
+overrides on itself (the empty layer path) is part of its source layer. Vertices
+baked for the source's box (a path, a line) follow the box the occurrence stands
+at.
+
+`resolveInstanceTreeResult` is the owner of that rule. Read an occurrence from
+its tree, or one layer through `resolveSceneTarget` / `createInstanceLayerLookup`;
+do not read `instanceOverrides` and apply them again. A resolved layer tells the
+parts apart: `directOverrides` are the resolved instance's own, `keptOverrides`
+those of the instances between, `inheritedNode` the layer without the former
+(absent where that is the source layer itself). Detaching an instance writes the
+same result into the document.
+
 ### Shared instance resolutions
 
 `resolveInstanceTreeResult` takes an optional `memo: InstanceTreeMemoPass`, so

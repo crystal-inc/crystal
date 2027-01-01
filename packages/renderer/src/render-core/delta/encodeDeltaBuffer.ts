@@ -1,6 +1,13 @@
-import type { LocalScene, SceneGraph } from '@repo/engine/scene';
+import {
+  resolveInstanceTreeResult,
+  type ComponentSourceScene,
+  type LocalScene,
+  type ResolveInstanceTreeResult,
+  type SceneGraph,
+} from '@repo/engine/scene';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import type { BlendMode } from '@repo/paint';
+import { devTrace } from '@repo/shared';
 import {
   HEADER_OFFSETS,
   HEADER_SIZE,
@@ -22,10 +29,11 @@ import { resolveInstanceWireDependency } from './nodeWireIdentity';
 import { cornerRadiusToWireTuple } from './geometryWire';
 import type { DeltaWireRegistry } from './deltaWireRegistry';
 import { setWireF32 } from './wireF32';
-import type {
-  InstanceOverrideDigests,
-  InstanceOverrideResolutionContext,
-} from './instanceOverrideWire';
+import type { InstanceOverrideResolutionContext } from './instanceOverrideWire';
+import {
+  createInstanceRecordBatch,
+  type InstanceRecordBatch,
+} from './nestedRecordReach';
 import { encodeNodeSections, measureNodeSections } from './encodeNodeSections';
 import {
   projectWireAutoLayout,
@@ -55,6 +63,8 @@ export type RecordV2 =
       parentId: string | null;
       /** Page that owns this node and therefore scopes raw component refs. */
       sourcePageId?: string;
+      /** Hierarchy of that page, for a node the active scene does not hold. */
+      sourceScene?: ComponentSourceScene;
     }
   | { op: typeof OPS.REMOVE; removeId: number }
   | { op: typeof OPS.REORDER; parent: number; childIds: readonly number[] };
@@ -113,7 +123,7 @@ function writeCore(
   off: number,
   node: BaseNode,
   parentId: string | null,
-  sectionMask: number,
+  sections: NodeSections,
   ctx: EncodeContext,
   sourcePageId?: string,
 ): void {
@@ -127,7 +137,8 @@ function writeCore(
   const instance = node.components.instance;
   const kind = instance !== undefined ? KINDS_V2.instance : KINDS_V2[node.type];
   const t = node.components.transform;
-  const a = node.components.appearance;
+  const a =
+    sections.instanceOverrides?.rootAppearance ?? node.components.appearance;
 
   view.setUint32(off + CORE_OFFSETS.id, registry.intern(node.id), true);
   view.setUint32(
@@ -189,7 +200,7 @@ function writeCore(
     node.components.cornerSmoothing?.cornerSmoothing ?? 0,
     true,
   );
-  view.setUint16(off + CORE_OFFSETS.sectionMask, sectionMask, true);
+  view.setUint16(off + CORE_OFFSETS.sectionMask, sections.mask, true);
 }
 
 /**
@@ -234,6 +245,100 @@ function appendReflowedRecords(
       ctx.effectiveScene?.getEffectiveNode(id) ?? ctx.graph.getNode(id);
     if (!authored) continue;
     records.push({ op: OPS.UPSERT, node: { ...authored, parentId }, parentId });
+  }
+}
+
+/** What the mirror holds for the instances nested in this batch's components. */
+function instanceRecordBatch(
+  ctx: EncodeContext,
+  projection: WireAutoLayoutProjection<SceneGraph> | undefined,
+): InstanceRecordBatch {
+  const resolution = ctx.instanceResolution;
+  let skipped: Map<string, boolean> | undefined;
+  return createInstanceRecordBatch({
+    skipsRecords(node, pageId) {
+      if (
+        !node.components.instance ||
+        !resolution ||
+        pageId === resolution.pageId
+      )
+        return false;
+      let skip = skipped?.get(node.id);
+      if (skip === undefined) {
+        skip = showsComponentAsItIs(node, { ...resolution, pageId });
+        (skipped ??= new Map()).set(node.id, skip);
+      }
+      return skip;
+    },
+    sentTransform: (id) =>
+      projection?.nodes.get(id)?.components.transform ??
+      ctx.registry.projectedTransform(id),
+    resolve(nested, component) {
+      if (resolution === undefined) return { status: 'unavailable' };
+      if (component.pageId === resolution.pageId && projection !== undefined)
+        return projection.sentOccurrence(nested.id);
+      const source = resolution.components.resolveComponentSet(component);
+      if (source === undefined) return { status: 'unavailable' };
+      return readDefinition(
+        nested.id,
+        () =>
+          resolveInstanceTreeResult({
+            pageId: component.pageId,
+            graph: source.scene,
+            components: resolution.components,
+            instanceId: nested.id,
+            memo: resolution.memo,
+          }),
+        () => NO_RECORDS,
+      );
+    },
+  });
+}
+
+/**
+ * Whether an instance nested in another page's component shows its own
+ * component as it is, so it has no records to send. Resolving every level of a
+ * chain of such instances to find that out would cost the chain squared.
+ */
+function showsComponentAsItIs(
+  { components: { instance, instanceOverrides, transform } }: BaseNode,
+  resolution: InstanceOverrideResolutionContext | undefined,
+): boolean {
+  if (
+    instance === undefined ||
+    resolution === undefined ||
+    (instanceOverrides?.properties.length ?? 0) > 0
+  )
+    return false;
+  const source = resolution.components.resolveComponentSet({
+    pageId: resolution.pageId,
+    nodeId: instance.componentSetId,
+  });
+  const box =
+    source &&
+    resolution.components.getVariant({
+      pageId: source.address.pageId,
+      componentSetId: source.address.nodeId,
+      variantId: instance.variantId,
+    })?.components.transform;
+  return box?.width === transform.width && box.height === transform.height;
+}
+const NO_RECORDS: ResolveInstanceTreeResult = { status: 'unavailable' };
+
+/**
+ * What `read` makes of an instance inside another page's component, or `none`
+ * where it fails. The fault is that page's to report: a page that only holds
+ * the definition is drawn, and the instance goes out without records.
+ */
+function readDefinition<T>(nodeId: string, read: () => T, none: () => T): T {
+  try {
+    return read();
+  } catch (error) {
+    devTrace('delta-serializer.definition-refused', () => ({
+      nodeId,
+      reason: String(error),
+    }));
+    return none();
   }
 }
 
@@ -332,10 +437,10 @@ function encodeMeasuredRecords(
     return node === undefined ? record : { ...record, node };
   });
 
-  const overrideDigests: InstanceOverrideDigests = new Map();
+  const recordBatch = instanceRecordBatch(ctx, projection);
   const plans: RecordPlan[] = effectiveRecords.map((record) => {
     if (record.op === OPS.UPSERT) {
-      const active = isActiveUpsert(record);
+      const active: boolean = isActiveUpsert(record);
       const baseResolution = active
         ? projection?.resolution
         : ctx.instanceResolution;
@@ -346,15 +451,29 @@ function encodeMeasuredRecords(
               ...baseResolution,
               pageId: record.sourcePageId ?? baseResolution.pageId,
             };
-      const sections = sectionsOf(
-        record.node,
-        active ? (projection?.graph ?? ctx.graph) : ctx.graph,
-        ctx.registry,
-        instanceResolution,
-        instanceTextProjection,
-        active ? projection?.occurrences.get(record.node.id) : undefined,
-        overrideDigests,
-      );
+      const collect = (occurrence: ResolveInstanceTreeResult | undefined) =>
+        sectionsOf(
+          record.node,
+          active
+            ? (projection?.graph ?? ctx.graph)
+            : (record.sourceScene ?? ctx.graph),
+          ctx.registry,
+          instanceResolution,
+          // Another page's instances keep the text boxes their page stored: a
+          // measurement this batch puts off is owed to this page's nodes only.
+          active ? instanceTextProjection : undefined,
+          occurrence,
+          recordBatch,
+        );
+      const sections = active
+        ? collect(projection?.occurrences.get(record.node.id))
+        : recordBatch.skipsRecords(record.node, record.sourcePageId!)
+          ? collect(NO_RECORDS)
+          : readDefinition(
+              record.node.id,
+              () => collect(undefined),
+              () => collect(NO_RECORDS),
+            );
       return {
         record,
         sections,
@@ -399,7 +518,7 @@ function encodeMeasuredRecords(
         bodyOff,
         plan.record.node,
         plan.record.parentId,
-        plan.sections.mask,
+        plan.sections,
         ctx,
         plan.record.sourcePageId,
       );

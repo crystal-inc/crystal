@@ -211,6 +211,8 @@ function sameEmitState(a: OverlayEmitState, b: OverlayEmitState): boolean {
 
 /** Inputs the overlay diff threads through its record/reconcile helpers. */
 export interface OverlayContext {
+  /** Definitions of other pages refreshed this frame, ahead of their users. */
+  dependencyRecords: RecordV2[];
   encodeContext: EncodeContext;
   localScene: LocalScene;
   /** The prior frame's overlay-affected emit snapshot (diffed against). */
@@ -282,7 +284,7 @@ export function serializeOverlayIncremental(
   const { encodeContext, localScene, overlayPrev, committedChanged } = ctx;
   const { registry } = encodeContext;
 
-  const records: RecordV2[] = [];
+  const records = ctx.dependencyRecords;
   const affectedParents = new Set<string | null>();
   /** Ids newly arrived under each parent, in UPSERT emission order. */
   const arrivals = new DeltaArrivals(registry);

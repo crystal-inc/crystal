@@ -1,3 +1,5 @@
+import type { ExportError } from './ExportResult';
+
 /**
  * The source-INDEPENDENT export plan: the plain data contract an exporter reads
  * BEFORE it lowers a scene to a specific format. It declares the target, the device
@@ -23,7 +25,7 @@ export interface ExportResourceLimits {
   readonly maxBytes?: number;
   /** Max allocated surface size, in DEVICE pixels (bounds × scale, both axes). */
   readonly maxPixels?: number;
-  /** Max wall-clock time for the export, in milliseconds. */
+  /** Max time in milliseconds, excluding the wait behind other raster exports. */
   readonly maxMs?: number;
 }
 
@@ -56,6 +58,43 @@ export function withinPixelBudget(
   if (max === undefined) return true;
   const devicePixels = width * plan.scale * (height * plan.scale);
   return devicePixels <= max;
+}
+
+/** The longest side libjpeg, and so most programs, can open. */
+const MAX_JPG_SIDE = 65_500;
+/** Keep PNG row buffers bounded on both hosts. */
+const MAX_PNG_SIDE = 262_144;
+
+/** Pure predicate: can the plan's format hold a picture of this size at its scale? */
+export function withinFormatSides(
+  plan: ExportPlan,
+  width: number,
+  height: number,
+): boolean {
+  const longest = Math.ceil(Math.max(width, height) * plan.scale);
+  if (plan.format === 'jpg') return longest <= MAX_JPG_SIDE;
+  return plan.format !== 'png' || longest <= MAX_PNG_SIDE;
+}
+
+/** The same device-size check for the canvas and a detached page. */
+export function rasterSizeError(
+  plan: ExportPlan,
+  { width, height }: { readonly width: number; readonly height: number },
+): ExportError | undefined {
+  if (!withinFormatSides(plan, width, height))
+    return {
+      kind: 'resource-limit',
+      limit: 'sides',
+      detail: `${plan.format} cannot store a side this long`,
+    };
+  if (!withinPixelBudget(plan, width, height)) {
+    const pixels = width * plan.scale * (height * plan.scale);
+    return {
+      kind: 'resource-limit',
+      limit: 'pixels',
+      detail: `${pixels} device px exceeds maxPixels ${plan.limits?.maxPixels}`,
+    };
+  }
 }
 
 /**

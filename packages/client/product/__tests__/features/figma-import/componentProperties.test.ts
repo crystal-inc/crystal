@@ -40,10 +40,7 @@ function cmdBlob(...cmds: number[][]): Uint8Array {
 const triangle = () => cmdBlob([1, 0, 0], [2, 10, 0], [2, 0, 10], [0]); // bbox 0,0,10,10 / 3 verts
 
 /** Run conversion with a live warning collector. */
-function convert(
-  nodes: FigmaTreeNode[],
-  library = new Map<string, FigmaTreeNode>(),
-) {
+function convert(nodes: FigmaTreeNode[], library?: Map<string, FigmaTreeNode>) {
   const collector = createWarningCollector();
   const result = convertFigmaTree(
     nodes,
@@ -205,7 +202,7 @@ describe('component-property import: explicit axes + typed defs', () => {
       ],
     });
     const { nodes } = convert([standalone]);
-    const syntheticSet = byName(nodes, 'variant-set');
+    const syntheticSet = nodes.find((n) => n.components.componentSet)!;
     expect(
       defsOf(syntheticSet).find((d) => d.id === 'cpd:0:100'),
     ).toMatchObject({ type: 'boolean', name: 'On' });
@@ -318,13 +315,14 @@ describe('component-property import: instance values', () => {
   });
 });
 
-// ── symbolOverrides: visible applied, text/swap warned ─────────────────────
+// ── symbolOverrides on an instance written out as layers ───────────────────
 
 describe('component-property import: instance symbol overrides', () => {
   // Component "Icon" 24×24 with a single vector "glyph" (triangle geometry, blob 0).
   function iconLibrary() {
     const glyph = treeNode('VECTOR', 'glyph', {
       guid: g(52),
+      overrideKey: g(152),
       transform: tx(0, 0),
       size: { x: 10, y: 10 },
       fillGeometry: [{ commandsBlob: 0 }],
@@ -341,7 +339,7 @@ describe('component-property import: instance symbol overrides', () => {
     return buildComponentLibrary([treeNode('CANVAS', 'lib', {}, [comp])]);
   }
 
-  it('applies a visible=false override by hiding the matched flattened node', () => {
+  it('applies a visible=false override by hiding the layer it names', () => {
     const instance = treeNode('INSTANCE', 'Use', {
       guid: g(200),
       size: { x: 24, y: 24 },
@@ -362,27 +360,45 @@ describe('component-property import: instance symbol overrides', () => {
     expect(byName(nodes, 'glyph').components.appearance.visible).toBe(false);
   });
 
-  it('warns (never-silent) for a per-instance text or swap override on flattened content', () => {
+  it('applies a text override and a component swap', () => {
+    const icon = (id: number, name: string) =>
+      treeNode('COMPONENT', name, { guid: g(id) }, [
+        treeNode('RECTANGLE', `${name} shape`, {}),
+      ]);
+    const component = treeNode('COMPONENT', 'Row', { guid: g(70) }, [
+      treeNode('TEXT', 'label', {
+        guid: g(71),
+        textData: { characters: 'Label' },
+      }),
+      treeNode('INSTANCE', 'icon', {
+        guid: g(72),
+        symbolData: { symbolID: g(80) },
+      }),
+    ]);
+    const library = buildComponentLibrary([
+      treeNode('CANVAS', 'lib', {}, [
+        component,
+        icon(80, 'Star'),
+        icon(81, 'Heart'),
+      ]),
+    ]);
     const instance = treeNode('INSTANCE', 'Use', {
       guid: g(200),
-      size: { x: 24, y: 24 },
       symbolData: {
-        symbolID: g(50),
+        symbolID: g(70),
         symbolOverrides: [
-          {
-            guidPath: { guids: [g(152)] },
-            textData: { characters: 'Overridden' },
-          },
-          { guidPath: { guids: [g(153)] }, symbolData: { symbolID: g(999) } },
+          { guidPath: { guids: [g(71)] }, textData: { characters: 'Name' } },
+          { guidPath: { guids: [g(72)] }, overriddenSymbolID: g(81) },
         ],
       },
     });
-    const { warnings } = convert([instance], iconLibrary());
-    const reasons = cpWarn(warnings).map((w) => w.reason);
-    expect(reasons.some((r) => r.includes('text override'))).toBe(true);
-    expect(reasons.some((r) => r.includes('component-swap override'))).toBe(
-      true,
+    const { nodes, warnings } = convert([instance], library);
+    expect(JSON.stringify(byName(nodes, 'label').components.text)).toContain(
+      'Name',
     );
+    expect(byName(nodes, 'Heart shape')).toBeDefined();
+    expect(byName(nodes, 'Star shape')).toBeUndefined();
+    expect(warnings).toEqual([]);
   });
 });
 

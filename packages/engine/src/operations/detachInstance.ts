@@ -2,6 +2,8 @@ import {
   withNumberedNodeNames,
   type NodeNameAssigner,
 } from './assignNumberedNodeNames';
+import { textRangeReferenceForTarget } from '../scene/resolveSceneTarget';
+import type { NodeGeometryResize } from '../geometry';
 import { cloneNode } from '../nodes/clone';
 import { hasComponent } from '../nodes/guards';
 import { materializePropertyOverrideOnNode } from '../nodes/propertySchema/accessors';
@@ -23,17 +25,20 @@ import {
 } from '../scene/componentIdentity';
 import { deepCloneSubtree } from '../scene/componentHelpers';
 import {
-  isChildVisibleInInstance,
+  resolveBoundVisibility,
   resolveComponentPropertyValue,
   resolveTextOverride,
 } from '../scene/componentProperties';
 import {
   isComponentLayerPathPrefix,
+  isConcreteInstanceSourceProperty,
+  joinInstancePropertyOverrides,
   materializeInstancePropertyOverrides,
-  setInstancePropertyOverride,
+  removeInstancePropertyOverride,
 } from '../scene/instanceOverrideStorage';
 import { COMPONENT_PREFIXES } from '../scene/keys';
 import {
+  createInstanceLayerLookup,
   resolveEffectiveInstanceRoot,
   resolveInstanceTree,
 } from '../scene/resolvedInstanceTree';
@@ -87,12 +92,19 @@ function materializeComponentPropertyRefs(
   const refs = clone.components.componentPropertyRefs;
   if (refs === undefined) return;
 
-  if (refs.visible !== undefined) {
-    clone.components.appearance.visible = isChildVisibleInInstance(
-      clone,
-      outerInstance,
-      definitions,
-    );
+  const visible = resolveBoundVisibility(clone, outerInstance, definitions);
+  if (visible !== undefined) {
+    clone.components.appearance.visible = visible;
+    // The property decides over what a nested instance keeps on itself.
+    const kept = clone.components.instanceOverrides?.properties;
+    if (kept !== undefined)
+      clone.components.instanceOverrides = {
+        properties: removeInstancePropertyOverride(kept, [], {
+          kind: 'component-field',
+          component: 'appearance',
+          path: ['visible'],
+        }),
+      };
   }
 
   if (refs.characters !== undefined && clone.components.text !== undefined) {
@@ -150,22 +162,15 @@ function logicalPathWithinVariant(
   return current?.id === variantId ? path : undefined;
 }
 
-function isConcreteInstanceSourceProperty(
-  override: InstancePropertyOverride,
-): boolean {
-  return (
-    override.property.kind === 'component-field' &&
-    override.property.component === 'instance'
-  );
-}
-
 function materializeNestedInstanceOverrides(
+  input: ResolvedDetachInstanceInput,
+  source: BaseNode,
   clone: BaseNode,
   prefix: ComponentLayerPath,
   outerOverrides: readonly InstancePropertyOverride[],
 ): BaseNode {
   let effective = clone;
-  let nested = clone.components.instanceOverrides?.properties ?? [];
+  const outer: InstancePropertyOverride[] = [];
   for (const override of outerOverrides) {
     if (!isComponentLayerPathPrefix(prefix, override.layerPath)) continue;
     const layerPath = override.layerPath.slice(prefix.length);
@@ -177,18 +182,42 @@ function materializeNestedInstanceOverrides(
       );
       continue;
     }
-    nested = setInstancePropertyOverride(nested, {
-      ...override,
-      layerPath,
-    });
+    outer.push({ ...override, layerPath });
   }
+  let lookup: ReturnType<typeof createInstanceLayerLookup> | undefined;
   return {
     ...effective,
     components: {
       ...effective.components,
-      instanceOverrides: { properties: nested },
+      instanceOverrides: {
+        properties: joinInstancePropertyOverrides(
+          clone.components.instanceOverrides?.properties ?? [],
+          outer,
+          (path) => {
+            // The original instance still has the document its marks were anchored to.
+            lookup ??= createInstanceLayerLookup({
+              graph: input.sourceGraph,
+              pageId: input.source.address.pageId,
+              instanceId: source.id,
+              components: input.components,
+            });
+            const layer = lookup(path);
+            return layer && textRangeReferenceForTarget(layer);
+          },
+        ),
+      },
     },
   };
+}
+
+/** The box an occurrence stands at, with the vertices baked for it. */
+type OccurrenceGeometry = Pick<BaseNode['components'], 'transform'> &
+  NodeGeometryResize;
+
+function occurrenceGeometryOf({
+  components: { transform, path, points },
+}: BaseNode): OccurrenceGeometry {
+  return { transform, ...(path && { path }), ...(points && { points }) };
 }
 
 function materializeDetachedClone(
@@ -199,7 +228,7 @@ function materializeDetachedClone(
   source: BaseNode,
   clone: BaseNode,
   overrides: readonly InstancePropertyOverride[],
-  occurrenceGeometry: ReadonlyMap<string, BaseNode['components']['transform']>,
+  occurrenceGeometry: ReadonlyMap<string, OccurrenceGeometry>,
 ): BaseNode {
   materializeComponentPropertyRefs(input, outerInstance, definitions, clone);
   const layerPath = logicalPathWithinVariant(
@@ -210,13 +239,19 @@ function materializeDetachedClone(
   let effective = clone;
   if (layerPath !== undefined) {
     effective = hasComponent(clone, 'instance')
-      ? materializeNestedInstanceOverrides(clone, layerPath, overrides)
+      ? materializeNestedInstanceOverrides(
+          input,
+          source,
+          clone,
+          layerPath,
+          overrides,
+        )
       : materializeInstancePropertyOverrides(clone, layerPath, overrides);
-    const transform = occurrenceGeometry.get(JSON.stringify(layerPath));
-    if (transform !== undefined) {
+    const geometry = occurrenceGeometry.get(source.id);
+    if (geometry !== undefined) {
       effective = {
         ...effective,
-        components: { ...effective.components, transform },
+        components: { ...effective.components, ...geometry },
       };
     }
   }
@@ -232,7 +267,7 @@ function cloneDetachedChildren(
   outerInstance: BaseNode,
   definitions: readonly ComponentPropertyDef[],
   overrides: readonly InstancePropertyOverride[],
-  occurrenceGeometry: ReadonlyMap<string, BaseNode['components']['transform']>,
+  occurrenceGeometry: ReadonlyMap<string, OccurrenceGeometry>,
 ): BaseNode[][] {
   return input.sourceGraph.getChildIds(variant.id).map((childId) => {
     const source = input.sourceGraph.getNode(childId);
@@ -417,12 +452,19 @@ export function detachInstanceInPlace(
       };
     }
     const effectiveOwner = occurrence.root.node;
-    const occurrenceGeometry = new Map(
-      occurrence.layers.map((layer) => [
-        JSON.stringify(layer.layerPath),
-        layer.node.components.transform,
-      ]),
-    );
+    // Detach clones this variant's physical layers. Several can share the
+    // same override path, and nested definitions can reuse IDs on other pages.
+    const occurrenceGeometry = new Map<string, OccurrenceGeometry>();
+    for (const layer of occurrence.layers) {
+      if (
+        layer.enclosingComponent.pageId === source.address.pageId &&
+        layer.enclosingComponent.nodeId === source.address.nodeId
+      )
+        occurrenceGeometry.set(
+          layer.sourceNode.id,
+          occurrenceGeometryOf(layer.node),
+        );
+    }
     const definitions =
       source.node.components.componentPropertyDefs?.definitions ?? [];
     const materializedChildren = cloneDetachedChildren(

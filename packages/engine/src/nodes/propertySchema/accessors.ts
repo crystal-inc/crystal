@@ -12,7 +12,12 @@ import {
 import { collectionItemIndexByIdentity } from '../../scene/collectionItemIdentity';
 import type { ListKind } from '../text/markOps';
 import { editDetachedTextBody, textBodyRevision } from '../text/textBody';
-import { cloneTextDocFragment } from '../text/textDocFragment';
+import {
+  cloneTextDocFragment,
+  createStandaloneTextFragment,
+  textFragmentToPmJson,
+  type TextDocJson,
+} from '../text/textDocFragment';
 import { resolveTextRange, textRangeIdentity } from '../text/textRange';
 import type * as Y from 'yjs';
 import { type Fill, type Paint, type RGBA } from '@repo/paint';
@@ -287,8 +292,9 @@ export function propertyOverrideValuesEqual<Property extends PropertyTarget>(
 
 function cloneComponentValue(value: object): object {
   if ('doc' in value) {
-    const text = value as NonNullable<NodeComponents['text']>;
-    return { ...text, doc: cloneTextDocFragment(text.doc) };
+    // The body is not one of these fields: the view reads the source's own, as
+    // a layer without overrides does, so the text is measured once for both.
+    return { ...value };
   }
   return cloneCanonicalJson(value);
 }
@@ -447,8 +453,9 @@ function materializeCollectionItemField(
  * (source value, body revision, field, serialized value), so the key is
  * exact; the body revision also covers an in-place edit of the source body
  * read before the graph rebuilt the source value. Capacity:
- * {@link MAX_MATERIALIZED_TEXT_PER_SOURCE} per source, cleared wholesale past
- * it.
+ * {@link MAX_MATERIALIZED_TEXT_PER_SOURCE} per source, least recently used out
+ * first: one label shows hundreds of texts in a design system, and every one
+ * is read on each pass over the page.
  *
  * Returning the SAME value for the same inputs is what lets a consumer that
  * memoizes by identity (above all text measurement, whose unchanged-value
@@ -458,9 +465,44 @@ function materializeCollectionItemField(
  */
 const materializedTextBySource = new WeakMap<
   TextComponent,
-  Map<string, TextComponent>
+  {
+    revision: number;
+    doc: TextDocJson;
+    source: string;
+    values: Map<string, TextComponent>;
+  }
 >();
-const MAX_MATERIALIZED_TEXT_PER_SOURCE = 64;
+const MAX_MATERIALIZED_TEXT_PER_SOURCE = 8_192;
+
+// A rebuilt body is the same when both the source document and the edit match.
+// One key per detached body, valid only until a writer changes it.
+const materializedBodies = new WeakMap<
+  Y.XmlFragment,
+  {
+    readonly revision: number;
+    readonly source: string;
+    readonly edit: string;
+  }
+>();
+
+export function textBodyKey(doc: Y.XmlFragment) {
+  const revision = textBodyRevision(doc);
+  const body = materializedBodies.get(doc);
+  return body?.revision === revision ? body : revision;
+}
+
+export function sameTextBodyKey(
+  left: ReturnType<typeof textBodyKey>,
+  right: ReturnType<typeof textBodyKey>,
+): boolean {
+  return (
+    left === right ||
+    (typeof left !== 'number' &&
+      typeof right !== 'number' &&
+      left.edit === right.edit &&
+      left.source === right.source)
+  );
+}
 
 function materializeTextField(
   node: BaseNode,
@@ -470,27 +512,46 @@ function materializeTextField(
 ): BaseNode {
   const text = node.components.text;
   if (text === undefined || value.kind === 'absent') return node;
+  const revision = textBodyRevision(text.doc);
   let bySource = materializedTextBySource.get(text);
-  if (bySource === undefined) {
-    bySource = new Map();
+  if (bySource?.revision !== revision) {
+    const doc = textFragmentToPmJson(text.doc);
+    bySource = {
+      revision,
+      doc,
+      source: JSON.stringify(doc),
+      values: new Map(),
+    };
     materializedTextBySource.set(text, bySource);
   }
+  const { values } = bySource;
   const range =
     property.field === 'fills' && property.range !== undefined
       ? resolveTextRange(reference ?? text.doc, property.range)
       : undefined;
   const key = canonicalJsonStringify([
     propertyTargetKey(property),
-    textBodyRevision(text.doc),
     range ?? null,
     value,
   ]);
-  let materialized = bySource.get(key);
+  let materialized = values.get(key);
   if (materialized === undefined) {
-    materialized = materializeTextValue(text, property, value, reference);
-    if (bySource.size >= MAX_MATERIALIZED_TEXT_PER_SOURCE) bySource.clear();
-    bySource.set(key, materialized);
-  }
+    materialized = materializeTextValue(
+      text,
+      bySource.doc,
+      property,
+      value,
+      reference,
+    );
+    materializedBodies.set(materialized.doc, {
+      revision: textBodyRevision(materialized.doc),
+      source: bySource.source,
+      edit: key,
+    });
+    if (values.size >= MAX_MATERIALIZED_TEXT_PER_SOURCE)
+      values.delete(values.keys().next().value!);
+  } else values.delete(key);
+  values.set(key, materialized);
   return {
     ...node,
     components: {
@@ -505,11 +566,12 @@ function materializeTextField(
 
 function materializeTextValue(
   text: TextComponent,
+  source: TextDocJson,
   property: Extract<PropertyTarget, { readonly kind: 'text-field' }>,
   value: Extract<SerializedPropertyValue, { readonly kind: 'value' }>,
   reference?: Y.XmlFragment,
 ): TextComponent {
-  const doc = cloneTextDocFragment(text.doc);
+  const doc = createStandaloneTextFragment(source);
   editDetachedTextBody(doc, (body) => {
     if (property.field === 'fills') {
       if (property.range === undefined) clearTextFillOverrides(doc);
@@ -901,11 +963,7 @@ function evaluatePropertySelection(
   let mixed = false;
   let supported = true;
   for (const target of targets) {
-    const next = resolveOneTargetDecision(
-      property,
-      target,
-      definition,
-    );
+    const next = resolveOneTargetDecision(property, target, definition);
     if (!next.enabled && next.reason === 'unsupported') supported = false;
     if (first === undefined) first = next;
     else if (

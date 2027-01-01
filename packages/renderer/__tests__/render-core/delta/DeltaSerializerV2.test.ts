@@ -1396,8 +1396,8 @@ describe('DeltaSerializerV2', () => {
       collectInstanceOverrideWire(instance, consumer, new DeltaWireRegistry(), {
         pageId: 'consumer',
         components,
-      })?.records,
-    ).toHaveLength(1);
+      }),
+    ).toMatchObject({ rootAppearance: { opacity: 0.5 }, records: [] });
     expect(
       flattenInstanceComponentProps(
         instance,
@@ -1416,6 +1416,9 @@ describe('DeltaSerializerV2', () => {
     )!;
 
     expect(records).toHaveLength(4);
+    expect(
+      view.getFloat32(instanceRecord.bodyOff + CORE_OFFSETS.opacity, true),
+    ).toBe(0.5);
     expect(serializer.internedId(set.id)).toBeDefined();
     expect(serializer.internedId(variant.id)).toBeDefined();
     expect(serializer.internedId(child.id)).toBeDefined();

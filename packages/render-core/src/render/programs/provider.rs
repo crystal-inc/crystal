@@ -376,7 +376,7 @@ pub trait ProgramProvider {
 
     /// Node `node_id` was drawn WITHOUT its program effects: its content could
     /// not be baked at all. A canvas repaints it later; an export must say so.
-    fn effect_omitted(&self, _node_id: u32) {}
+    fn effect_omitted(&self, _node_id: u32, _ancestors: &[u32]) {}
 }
 
 /// Draws no program (tests, and paths that do not render programs yet).

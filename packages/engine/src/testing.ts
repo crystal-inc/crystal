@@ -175,6 +175,18 @@ export function createTestComponentIndex(
             )
             .map((node) => ({ pageId, nodeId: node.id }))
         : [],
+    getEnclosingComponentSets: (instances) => {
+      const sets = new Set<string>();
+      for (const instance of instances) {
+        if (instance.pageId !== pageId) continue;
+        let node = graph.getNode(instance.nodeId);
+        while (node) {
+          if (hasComponent(node, 'componentSet')) sets.add(node.id);
+          node = node.parentId ? graph.getNode(node.parentId) : undefined;
+        }
+      }
+      return [...sets].map((nodeId) => ({ pageId, nodeId }));
+    },
   };
 }
 

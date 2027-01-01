@@ -3,6 +3,7 @@ import {
   isComponentSourcePlacementChange,
   isComponentIndexChangeSource,
   type ComponentIndexChange,
+  type ComponentNodeAddress,
   type LocalScene,
   type ResolvedComponentSet,
   type SceneGraph,
@@ -374,8 +375,9 @@ export class DeltaSerializerV2 {
     this.unsubscribeComponents =
       components !== undefined && isComponentIndexChangeSource(components)
         ? components.subscribeComponentIndex((change) => {
-            const local = this.invalidateLocalConsumers(change);
-            const foreign = this.invalidateComponentSources(change);
+            const elsewhere: ComponentNodeAddress[] = [];
+            const local = this.invalidateLocalConsumers(change, elsewhere);
+            const foreign = this.invalidateComponentSources(change, elsewhere);
             if (foreign !== null)
               onForeignSourceChange?.([...new Set([...local, ...foreign])]);
             else if (local.length > 0) {
@@ -1120,6 +1122,7 @@ export class DeltaSerializerV2 {
         node: wireNode,
         parentId,
         sourcePageId: source.address.pageId,
+        sourceScene: source.scene,
       });
       this.registry.intern(sourceNode.id);
       const previousParent = this.registry.parentOf.get(sourceNode.id) ?? null;
@@ -1203,10 +1206,11 @@ export class DeltaSerializerV2 {
     return { active, foreign: anyForeign };
   }
 
-  /** Invalidate the wire dependencies `change` reaches; their consumers, or
-   * `null` when it reaches none. */
+  /** Invalidate the wire dependencies `change` reaches, and the `dependents`
+   * among them; their consumers, or `null` when it reaches none. */
   private invalidateComponentSources(
     change: ComponentIndexChange,
+    dependents: readonly ComponentNodeAddress[],
   ): readonly string[] | null {
     if (
       change.nodeIds !== undefined &&
@@ -1234,6 +1238,14 @@ export class DeltaSerializerV2 {
           this.blockedConsumerIds.add(consumer.nodeId);
         }
       }
+      invalidated = true;
+    }
+    // An instance's records are written from the component it shows, so a set
+    // that holds one goes out again too.
+    for (const { pageId, nodeId } of dependents) {
+      const key = dependencyKey(pageId, nodeId);
+      if (!this.installedDependencies.has(key)) continue;
+      this.invalidatedDependencies.add(key);
       invalidated = true;
     }
     if (!invalidated) return null;
@@ -1276,6 +1288,7 @@ export class DeltaSerializerV2 {
    * exact reverse relation (including source deletion notifications). */
   private invalidateLocalConsumers(
     change: ComponentIndexChange,
+    elsewhere: ComponentNodeAddress[],
   ): readonly string[] {
     const resolution = this.instanceResolution;
     if (resolution === undefined) return [];
@@ -1287,6 +1300,7 @@ export class DeltaSerializerV2 {
         components: resolution.components,
       },
       change,
+      elsewhere,
     )) {
       if (this.invalidatedLocalConsumers.has(id)) continue;
       this.invalidatedLocalConsumers.add(id);
@@ -1336,7 +1350,22 @@ export class DeltaSerializerV2 {
         }
       }
     }
+    // An instance that only a preview shows is in no index.
+    if (pending.length > 0)
+      for (const id of this.localScene.ghostIds())
+        if (this.localScene.getEffectiveNode(id)?.components.instance)
+          consumerIds.add(id);
     return consumerIds;
+  }
+
+  /** Whether an invalidated definition is no longer on the page it came from. */
+  private lostDefinition(): boolean {
+    for (const key of this.invalidatedDependencies) {
+      const dependency = this.installedDependencies.get(key);
+      if (dependency && !this.exactCurrentSource(dependency.source))
+        return true;
+    }
+    return false;
   }
 
   /** Re-resolve without allowing a raw id to migrate to another source page. */
@@ -1406,8 +1435,10 @@ export class DeltaSerializerV2 {
     // outer incremental's empty collector.
     if (
       this.needsBulkReseed ||
-      (this.invalidatedDependencies.size > 0 &&
-        (overlayActive(this.localScene) || this.overlayWasActive)) ||
+      // The overlay diff refreshes an edited definition in place. One that left
+      // its page starts the mirror over, with whatever the preview built on it.
+      ((overlayActive(this.localScene) || this.overlayWasActive) &&
+        this.lostDefinition()) ||
       // A preview overlay over a page still streaming in: the overlay diff
       // works against a complete mirror, so complete it with a whole bulk.
       (this.deferredUnits.size > 0 && overlayActive(this.localScene))
@@ -1490,12 +1521,19 @@ export class DeltaSerializerV2 {
     // Revealed ids join after every dependency expansion: re-encoded alone.
     const withRevealed = (ids: ReadonlySet<string>): ReadonlySet<string> =>
       revealOnly.size === 0 ? ids : new Set([...ids, ...revealOnly]);
+    const dependencyRecords: RecordV2[] = [];
+    const graphChanged = this.withInvalidatedLocalConsumers(
+      changedIds ?? this.drainGraphChanges(),
+    );
+    this.refreshBlockedConsumers(graphChanged);
+    const sourceConsumers =
+      this.refreshInvalidatedDependencies(dependencyRecords);
+    const allChanged =
+      sourceConsumers.size === 0
+        ? graphChanged
+        : new Set([...graphChanged, ...sourceConsumers]);
     if (overlayActive(this.localScene) || this.overlayWasActive) {
-      const graphChanged = this.withInvalidatedLocalConsumers(
-        changedIds ?? this.drainGraphChanges(),
-      );
-      this.refreshBlockedConsumers(graphChanged);
-      const dependents = this.withDependentInstances(graphChanged);
+      const dependents = this.withDependentInstances(allChanged);
       const committedChanged = this.withOuterAutoLayoutDependents(dependents);
       const overlayAffected = new Set([...this.invalidatedOverlayIds]);
       const sources = this.withOverlayComponentConsumers(
@@ -1536,6 +1574,7 @@ export class DeltaSerializerV2 {
         structure.hidden === 0 &&
         structure.reorders === 0;
       const result = serializeOverlayIncremental({
+        dependencyRecords,
         encodeContext: this.encodeCtx(),
         localScene: this.localScene,
         overlayPrev: this.overlayPrev,
@@ -1543,7 +1582,7 @@ export class DeltaSerializerV2 {
         committedChanged: effectiveChanged,
         previewOnly: this.previewOnly(
           overlayAffected,
-          graphChanged,
+          allChanged,
           overlayOnlyIds,
         ),
         holdsCommitted: this.pushedGraphVersion === sourceVersion,
@@ -1586,17 +1625,6 @@ export class DeltaSerializerV2 {
       return result.buffer;
     }
 
-    const dependencyRecords: RecordV2[] = [];
-    const graphChanged = this.withInvalidatedLocalConsumers(
-      changedIds ?? this.drainGraphChanges(),
-    );
-    this.refreshBlockedConsumers(graphChanged);
-    const sourceConsumers =
-      this.refreshInvalidatedDependencies(dependencyRecords);
-    const allChanged =
-      sourceConsumers.size === 0
-        ? graphChanged
-        : new Set([...graphChanged, ...sourceConsumers]);
     const streamed = this.scopeToStreamedScene(
       this.withOuterAutoLayoutDependents(
         this.withDependentInstances(allChanged),
