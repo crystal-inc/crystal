@@ -8,8 +8,8 @@ import { jsonEqual } from '../utils/equality';
 
 /**
  * Write a set's variant properties: the axes on the set and each variant's
- * values on the variant, together, so that neither names something the other
- * lacks. Only what changes is written, so an edit someone else makes to another
+ * values on the variant, together, so that the axes list every value a variant
+ * has. Only what changes is written, so an edit someone else makes to another
  * variant meanwhile stays. Returns the axes as they are now.
  *
  * Atomicity is owned by the caller.

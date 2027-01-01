@@ -135,8 +135,9 @@ export function isVariantNamedAfterValues(
  * another variant's, and an instance's menus could not reach this one.
  *
  * A property a name leaves out has the default variant's value, or
- * {@link INITIAL_VARIANT_VALUE} where the default variant leaves it out too:
- * any spelled value there is another variant's.
+ * {@link INITIAL_VARIANT_VALUE} where the default variant leaves it out too.
+ * Two names can still say the same then: `Size=Large` beside
+ * `Size=Large, State=Hover`, where the default variant is a `State=Hover`.
  */
 export function establishVariantIdentityFromNames(
   variants: readonly NamedVariantBoundaryValue[],

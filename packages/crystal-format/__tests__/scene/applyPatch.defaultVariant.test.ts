@@ -149,8 +149,8 @@ describe.each(['yjs', 'compact'] as const)(
       expect(button()?.variantAxes).toMatchObject([{ values: ['Default'] }]);
     });
 
-    it('lists only values that are text', async () => {
-      const { apply, button } = await open(backend);
+    it('lists the values of the variants that stay as text', async () => {
+      const { doc, apply, button } = await open(backend);
       const variant = { [STATE]: true } as never;
       await apply(
         [{ op: 'set', id: 'hover', attrs: { variant }, unset: [] }],
@@ -160,8 +160,12 @@ describe.each(['yjs', 'compact'] as const)(
       await apply([{ op: 'remove', id: 'pressed' }], AGENT);
 
       expect(button()?.variantAxes).toMatchObject([
-        { values: ['Default'], defaultValue: 'Default' },
+        { values: ['Default', 'true'], defaultValue: 'Default' },
       ]);
+      expect(
+        doc.getPages()[0]!.sceneGraph.getNode('hover')?.components
+          .componentVariant?.coordinates,
+      ).toEqual({ [STATE]: 'true' });
     });
 
     it('writes the rest of the patch beside axes that say no values', async () => {

@@ -656,6 +656,12 @@ describe('NativeSceneSnapshotV4', () => {
       { values: ['Default'], defaultValue: 'Default' },
       true,
     ],
+    [
+      'nothing for a property that lists one',
+      { [variantAxisId('state')]: 'Default' },
+      { values: ['Default', true], defaultValue: 'Default' },
+      true,
+    ],
   ])('leaves out only %s', (_, coordinates, property, drawsSet) => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(node('frame', 'screen'));

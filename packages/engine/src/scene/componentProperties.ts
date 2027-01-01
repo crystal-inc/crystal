@@ -5,8 +5,9 @@ import type { SceneGraphLike } from './SceneGraphLike';
 
 /**
  * Project a variant's persisted coordinates onto the set's current axes. Total:
- * a coordinate the variant lacks reads as the axis default, as does one that is
- * no text (a patch can write any), and one of an axis that is gone is not read.
+ * a coordinate the variant lacks reads as the axis default, and one of an axis
+ * that is gone is not read. A patch can write any JSON: `true` or `24` is the
+ * value with that text, and what has none is no value.
  */
 export function variantValuesFor(
   variant: BaseNode,
@@ -16,9 +17,13 @@ export function variantValuesFor(
     variant.components.componentVariant?.coordinates ?? {};
   const out: Record<VariantAxisId, string> = {};
   for (const axis of axes) {
-    const value = Object.hasOwn(coords, axis.id) ? coords[axis.id] : undefined;
+    const value = coords[axis.id];
+    const text =
+      typeof value === 'boolean' || typeof value === 'number'
+        ? String(value)
+        : value;
     out[axis.id] =
-      typeof value === 'string' && value !== '' ? value : axis.defaultValue;
+      typeof text === 'string' && text !== '' ? text : axis.defaultValue;
   }
   return out;
 }

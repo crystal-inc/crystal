@@ -195,17 +195,21 @@ describe('variantValuesFor', () => {
     });
   });
 
-  it.each([true, 3, null, ''])(
-    'reads %j, which is no value, as the axis default',
-    (stored) => {
-      expect(
-        variantValuesFor(
-          variant('v', 'V', { 'axis-state': stored as string }),
-          established.axes,
-        ),
-      ).toEqual({ 'axis-size': 'Small', 'axis-state': 'Default' });
-    },
-  );
+  it.each([
+    [true, 'true'],
+    [false, 'false'],
+    [24, '24'],
+    [null, 'Default'],
+    ['', 'Default'],
+    [{ on: true }, 'Default'],
+  ])('reads a stored %j as %j', (stored, value) => {
+    expect(
+      variantValuesFor(
+        variant('v', 'V', { 'axis-state': stored as string }),
+        established.axes,
+      ),
+    ).toEqual({ 'axis-size': 'Small', 'axis-state': value });
+  });
 
   it('reads only what the variant holds on an axis called like a member of every object', () => {
     const id = variantAxisId('constructor');
