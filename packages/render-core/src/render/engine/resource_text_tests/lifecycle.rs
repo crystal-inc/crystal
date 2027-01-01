@@ -71,28 +71,41 @@ fn nested_button_label_paints_past_the_tile_edge_on_open() {
     let expected = settled_tail(flat);
     assert!(expected.chunks_exact(4).any(|p| p[0] < 128));
 
-    for with_peer in [true, false] {
+    for (depth, with_peer) in [(2, true), (2, false), (1, true), (1, false), (6, true)] {
         let mut state = make_state();
-        for (id, x, w, h) in [(30, 31000., 120., 30.), (110, 33000., 160., 90.)] {
+        state.pool.upsert(Shape {
+            id: 30,
+            parent: ROOT_PARENT,
+            kind: Kind::Frame,
+            x: 31000.,
+            w: 120.,
+            h: 30.,
+            ..Default::default()
+        });
+        let mut source = label(31, 30, 4., 4., "Button");
+        source.component_prop_refs = Some([None, Some(7), None]);
+        state.pool.upsert(source);
+        for level in 0..depth {
+            let id = 110 + 10 * level;
             state.pool.upsert(Shape {
                 id,
                 parent: ROOT_PARENT,
                 kind: Kind::Frame,
-                x,
-                w,
-                h,
+                x: 33000. + 1000. * level as f32,
+                w: 160.,
+                h: 90.,
                 ..Default::default()
             });
+            if level > 0 {
+                state.pool.upsert(instance(id + 2, id, id - 10, 0., 0.));
+            }
         }
-        let mut source = label(31, 30, 4., 4., "Button");
-        source.component_prop_refs = Some([None, Some(7), None]);
-        state.pool.upsert(source);
         let mut nested = instance(112, 110, 30, 10., 50.);
         nested.component_props = Some(vec![(7, PropValue::Text(LABEL.into()))]);
         state.pool.upsert(nested);
         state
             .pool
-            .upsert(instance(1000, ROOT_PARENT, 110, 300., 20.));
+            .upsert(instance(1000, ROOT_PARENT, 100 + 10 * depth, 300., 20.));
         if with_peer {
             let mut peer = instance(1001, ROOT_PARENT, 30, 20., 180.);
             peer.component_props = Some(vec![(7, PropValue::Text("Own 0".into()))]);
@@ -107,7 +120,7 @@ fn nested_button_label_paints_past_the_tile_edge_on_open() {
         assert_eq!(actual.len(), expected.len());
         assert_eq!(
             wrong, 0,
-            "nested label tail with standalone peer {with_peer}"
+            "nested label tail at depth {depth} with standalone peer {with_peer}"
         );
     }
 }
