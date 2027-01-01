@@ -2967,9 +2967,8 @@ pub fn configure_test_background(state: &mut crate::render::RenderState) {
 /// finished, so the next `render` finds them ready. Preparation runs off the
 /// render thread on native; a test that asserts what a frame shows once its
 /// images are prepared calls this between frames instead of rendering until a
-/// worker happens to finish. Panics after a minute: an unoptimized build
-/// resamples a large photo for seconds where other test programs share the
-/// processor, and only preparation that hangs takes longer.
+/// worker happens to finish. Panics after a minute: the limit only ends a wait for
+/// what never comes, and a busy computer may take many seconds.
 pub fn await_image_preparation(state: &mut crate::render::RenderState) {
     assert!(
         state.wait_for_image_preparation(std::time::Duration::from_secs(60)),
