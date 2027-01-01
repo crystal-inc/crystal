@@ -3,7 +3,10 @@ import type { InstancePropertyOverride } from '../scene/componentIdentity';
 import type { SceneGraph } from '../scene/SceneGraph';
 import type { ComponentIndexReader } from '../scene/ComponentIndexReader';
 import { VariantLayerIndex } from '../scene/VariantLayerIndex';
-import { mapInstanceTextRange } from '../scene/mapInstanceTextRange';
+import {
+  createInstanceTextReferences,
+  mapInstanceTextRange,
+} from '../scene/mapInstanceTextRange';
 
 const SNAPSHOT_PAGE = 'native-text-ranges';
 
@@ -68,21 +71,29 @@ export function createNativeSceneComponentContext(graph: SceneGraph) {
   return { pageId: SNAPSHOT_PAGE, components: snapshotComponents(graph) };
 }
 
+const hasTextRange = ({ property }: InstancePropertyOverride) =>
+  'range' in property && property.range !== undefined;
+
 export function nativeInstanceTextRangeMapper(graph: SceneGraph) {
-  const { pageId, components } = createNativeSceneComponentContext(graph);
+  const context = { ...createNativeSceneComponentContext(graph), graph };
   return (
     node: BaseNode,
     capture: boolean,
   ): readonly InstancePropertyOverride[] | undefined => {
     const properties = node.components.instanceOverrides?.properties;
     if (!properties) return undefined;
-    return properties.map((override) =>
-      mapInstanceTextRange(
-        { pageId, graph, components },
-        node.id,
-        override,
-        capture ? 'anchor' : 'portable',
-      ),
+    if (!properties.some(hasTextRange)) return properties;
+    const referenceOf = createInstanceTextReferences(context, node.id);
+    return properties.flatMap(
+      (override) =>
+        mapInstanceTextRange(
+          context,
+          node.id,
+          override,
+          capture ? 'anchor' : 'portable',
+          override.layerPath,
+          referenceOf,
+        ) ?? [],
     );
   };
 }
@@ -91,9 +102,7 @@ export function nativeInstanceTextRangeMapper(graph: SceneGraph) {
 export function reanchorNativeInstanceTextRanges(graph: SceneGraph): void {
   const map = nativeInstanceTextRangeMapper(graph);
   const nodes = [...graph.getAllNodes().values()].filter((node) =>
-    node.components.instanceOverrides?.properties.some(
-      (entry) => 'range' in entry.property && entry.property.range,
-    ),
+    node.components.instanceOverrides?.properties.some(hasTextRange),
   );
   if (nodes.length === 0) return;
   graph.batchUpdate(() => {

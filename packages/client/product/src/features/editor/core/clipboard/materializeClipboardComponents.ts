@@ -151,11 +151,14 @@ export function materializeClipboardComponents(
       );
       if (!transform)
         throw new Error('Copied component has invalid variant geometry');
-      // The variant scope is the immediate clip of its direct children.
-      const immediateClip =
-        tree.hierarchy.childrenOf(owner)[0]?.clipAncestor?.clip;
+      // A child can inherit a clip from a different page with the same variant ID.
+      const child = tree.hierarchy.childrenOf(owner)[0];
+      const nearest = child?.clipAncestor;
       const clip =
-        immediateClip?.node.id === variant.id ? immediateClip : undefined;
+        nearest?.ownerKind === 'variant' &&
+        nearest.ownerKey === child?.occurrenceParentKey
+          ? nearest.clip
+          : undefined;
       const clipped = clip
         ? literal(cloneNode(clip.node, 'independent'), target)
         : undefined;

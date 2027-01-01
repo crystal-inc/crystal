@@ -20,13 +20,16 @@ export function inheritedNodeOf(resolved: ResolvedSceneTarget): BaseNode {
 }
 
 /** Stable text-content baseline for range anchors, including instance content overrides. */
-export function textRangeReferenceForTarget(resolved: ResolvedSceneTarget) {
+export function textRangeReferenceForTarget(
+  resolved: ResolvedSceneTarget,
+  overrides = resolved.rootInstance?.components.instanceOverrides?.properties,
+) {
   return resolved.rootInstance === undefined
     ? resolved.sourceNode.components.text?.doc
     : instanceTextRangeReference(
         inheritedNodeOf(resolved),
         resolved.layerPath,
-        resolved.rootInstance.components.instanceOverrides?.properties ?? [],
+        overrides ?? [],
       );
 }
 

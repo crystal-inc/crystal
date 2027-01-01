@@ -247,7 +247,7 @@ function materializeDetachedClone(
           overrides,
         )
       : materializeInstancePropertyOverrides(clone, layerPath, overrides);
-    const geometry = occurrenceGeometry.get(JSON.stringify(layerPath));
+    const geometry = occurrenceGeometry.get(source.id);
     if (geometry !== undefined) {
       effective = {
         ...effective,
@@ -452,12 +452,19 @@ export function detachInstanceInPlace(
       };
     }
     const effectiveOwner = occurrence.root.node;
-    const occurrenceGeometry = new Map(
-      occurrence.layers.map((layer) => [
-        JSON.stringify(layer.layerPath),
-        occurrenceGeometryOf(layer.node),
-      ]),
-    );
+    // Detach clones this variant's physical layers. Several can share the
+    // same override path, and nested definitions can reuse IDs on other pages.
+    const occurrenceGeometry = new Map<string, OccurrenceGeometry>();
+    for (const layer of occurrence.layers) {
+      if (
+        layer.enclosingComponent.pageId === source.address.pageId &&
+        layer.enclosingComponent.nodeId === source.address.nodeId
+      )
+        occurrenceGeometry.set(
+          layer.sourceNode.id,
+          occurrenceGeometryOf(layer.node),
+        );
+    }
     const definitions =
       source.node.components.componentPropertyDefs?.definitions ?? [];
     const materializedChildren = cloneDetachedChildren(

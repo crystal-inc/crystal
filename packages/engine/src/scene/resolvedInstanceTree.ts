@@ -67,6 +67,9 @@ export interface ResolvedClipRegion {
 
 /** Nearest inherited clip followed by its shared outer ancestors. */
 export interface ResolvedClipLink {
+  /** Tree-local ownership disambiguates clips across pages and repeated sources. */
+  readonly ownerKey?: number;
+  readonly ownerKind?: 'physical' | 'variant';
   readonly parent: ResolvedClipLink | null;
   readonly clip: ResolvedClipRegion;
 }
@@ -224,7 +227,7 @@ interface ResolveContext {
    * instances inside it. Absent until one of them keeps an override. */
   keptOverridePaths?: Map<
     readonly InstancePropertyOverride[],
-    OverridePathNode
+    OverridePathNode | null
   >;
   readonly projectLayoutNode?: ResolveInstanceTreeInput['projectLayoutNode'];
 }
@@ -336,9 +339,17 @@ function nestedScopePath(
   const indexed = (context.keptOverridePaths ??= new Map());
   let at = indexed.get(own);
   if (at === undefined) {
-    at = indexOverridePaths(own, control);
+    // The wrapper already carries its own appearance. Only the variant
+    // body and descendant overrides need an index for the nested walk.
+    control?.preflight(own.length);
+    at = own.some(
+      (entry) => entry.layerPath.length > 0 || appliesToInstanceBody(entry),
+    )
+      ? indexOverridePaths(own, control)
+      : null;
     indexed.set(own, at);
   }
+  if (at === null) return path;
   const outer = path.kept ?? [];
   control?.allocate(2 + outer.length + at.direct.length);
   return {
@@ -1470,18 +1481,19 @@ function walkComponentScopes(
     );
     let inheritedNode: BaseNode | undefined;
     if (changedInsideComponent(source, layerPath, boundText)) {
-      control?.allocate(1);
-      inheritedNode = layerPath.overrides?.direct.length
-        ? effectiveNode(
-            context,
-            referencePageId,
-            source,
-            withoutOwnOverrides(layerPath),
-            frame.parentVisible,
-            boundVisible,
-            boundText,
-          )
-        : effective;
+      inheritedNode = effective;
+      if (layerPath.overrides?.direct.length) {
+        control?.allocate(1);
+        inheritedNode = effectiveNode(
+          context,
+          referencePageId,
+          source,
+          withoutOwnOverrides(layerPath),
+          frame.parentVisible,
+          boundVisible,
+          boundText,
+        );
+      }
     }
     const node =
       context.projectLayoutNode?.(

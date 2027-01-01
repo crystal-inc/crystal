@@ -184,6 +184,35 @@ describe('baked geometry of a layer an instance shows', () => {
     expect(spent(21)).toBeGreaterThan(spent(20));
   });
 
+  it('detaches each physical path sharing a logical layer with its own vertices', () => {
+    const { graph, input } = scene([]);
+    graph.addNode(
+      createTestNode('path', {
+        componentLayer: { id: componentLayerId('icon') },
+        transform: { width: 20, height: 20 },
+        path: {
+          fillRule: 'nonzero',
+          subPaths: [
+            { closed: true, vertices: [...triangle.vertices, corner(20, 20)] },
+          ],
+        },
+      }),
+      'variant',
+    );
+    expect(
+      detachInstanceInPlace({
+        instancePageId: PAGE,
+        instanceGraph: graph,
+        components: input.components,
+        instanceId: 'instance',
+      }),
+    ).toBeNull();
+    const paths = graph
+      .getChildren('instance')
+      .filter(({ type }) => type === 'path');
+    expect(paths.map(farthest)).toEqual([10, 20]);
+  });
+
   it('stays when the instance is detached', () => {
     const { graph, input } = scene([['icon', WIDTH, 60]]);
     expect(

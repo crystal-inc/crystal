@@ -3,6 +3,8 @@ import { solidFill, type Fill } from '@repo/paint';
 import { DEFAULT_FLEX_LAYOUT } from '../../src/layout';
 import {
   readPlainText,
+  readTextFillRuns,
+  resolvePinnedTextRange,
   setPlainTextOnYFragment,
   textFragmentToPmJson,
   type BaseNode,
@@ -115,6 +117,7 @@ function scene() {
   );
   const word = createTestNode('text', {
     transform: { x: 30, y: 4, width: 40, height: 20 },
+    fills: { fills: [red] },
     ...layer('word'),
   });
   setPlainTextOnYFragment(word.components.text!.doc, 'Hello');
@@ -318,6 +321,55 @@ describe('overrides an instance keeps inside a component', () => {
     expect(
       runs.filter(({ marks }) => marks?.length).map(({ text }) => text),
     ).toEqual(['text']);
+  });
+
+  it('keeps the same letters colored across a style override and a source insertion', () => {
+    const { graph, keep, read } = scene();
+    const source = graph.getNode('word')!.components.text!.doc;
+    const range = captureTextRange(source, { from: 2, to: 4 });
+    keep(
+      'root',
+      override(
+        'card/leaf/word',
+        { kind: 'text-field', field: 'fills', range },
+        [green],
+      ),
+    );
+    keep(
+      'leaf',
+      override('word', { kind: 'text-field', field: 'fontSize' }, 31),
+    );
+    setPlainTextOnYFragment(source, 'XHello');
+    const doc = read('card/leaf/word').node.components.text!.doc;
+    const colored = readTextFillRuns(doc, []).filter((run) => !run.inherited);
+    expect(colored).toMatchObject([{ from: 3, to: 5, fills: [green] }]);
+  });
+
+  it('keeps a Selection Colors pin across reads of an inherited range paint', () => {
+    const { graph, keep, tree } = scene();
+    const source = graph.getNode('word')!.components.text!.doc;
+    const run = { from: 1, to: 6 };
+    keep(
+      'leaf',
+      override(
+        'word',
+        {
+          kind: 'collection-item-field',
+          component: 'fills',
+          itemId: 'paint',
+          field: 'opacity',
+          range: captureTextRange(source, run),
+        },
+        0.5,
+      ),
+    );
+    const word = () =>
+      tree().layers.find((layer) => layer.sourceNode.id === 'word')!;
+    const shown = word().node.components.text!.doc;
+    expect(readTextFillRuns(shown, [red])[0]!.fills[0]!.opacity).toBe(0.5);
+    const reference = () => textRangeReferenceForTarget(word())!;
+    const pin = captureTextRange(reference(), run);
+    expect(resolvePinnedTextRange(reference(), pin)).toEqual(run);
   });
 
   it('lays out a row by the gap the outermost instance sets', () => {

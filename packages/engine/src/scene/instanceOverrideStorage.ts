@@ -10,7 +10,7 @@ import type * as Y from 'yjs';
 import { textOverrideMarkStart } from '../nodes/text/plainText';
 import {
   captureTextRange,
-  resolvePinnedTextRange,
+  resolveAnchoredTextRange,
   type TextRange,
   resolveTextRange,
   subtractTextRange,
@@ -329,7 +329,7 @@ export function storedInstanceTextRange(
   reference?: Y.XmlFragment,
 ) {
   return (
-    (reference && resolvePinnedTextRange(reference, range)) ?? {
+    (reference && resolveAnchoredTextRange(reference, range)) ?? {
       from: range.from,
       to: range.to,
     }
@@ -475,6 +475,16 @@ export function materializeInstancePropertyOverrides(
   );
 }
 
+// A read-only styled fragment has fresh Yjs IDs but the same positions as
+// its content source. Keep that source for as long as the view is alive.
+// Content replacements and list structure changes start a new address space.
+const styleSources = new WeakMap<Y.XmlFragment, Y.XmlFragment>();
+
+function textRangeSource(node: BaseNode): Y.XmlFragment | undefined {
+  const doc = node.components.text?.doc;
+  return doc && (styleSources.get(doc) ?? doc);
+}
+
 /** Shared ordered materializer for array and persistent instance-tree paths. */
 export function materializeInstancePropertyOverrideList(
   node: BaseNode,
@@ -495,7 +505,7 @@ export function materializeInstancePropertyOverrideList(
       content.value,
     );
   }
-  const reference = effective.components.text?.doc;
+  const reference = textRangeSource(effective);
   for (const override of [...overrides].sort(compareOverrides)) {
     if (override === content) continue;
     effective = materializePropertyOverrideOnNode(
@@ -505,6 +515,17 @@ export function materializeInstancePropertyOverrideList(
       reference,
     );
   }
+  const doc = effective.components.text?.doc;
+  if (
+    doc &&
+    reference &&
+    doc !== reference &&
+    !overrides.some(
+      ({ property }) =>
+        property.kind === 'text-field' && property.field === 'listStyle',
+    )
+  )
+    styleSources.set(doc, reference);
   return effective;
 }
 
@@ -518,7 +539,7 @@ export function instanceTextRangeReference(
     field: 'content',
   });
   return content === undefined
-    ? node.components.text?.doc
+    ? textRangeSource(node)
     : materializePropertyOverrideOnNode(node, content.property, content.value)
         .components.text?.doc;
 }
