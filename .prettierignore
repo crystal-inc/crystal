@@ -25,6 +25,21 @@ packages/client/product/src/features/agent/ui/canvas-animation-assets
 .oneagent/skills/**/*.cjs
 .oneagent/skills/**/*.yaml
 
+# Built or downloaded locally. Git ignores them through a package's own
+# `.gitignore`, and Prettier reads only the root one.
+**/target
+**/.toolchains
+**/.assetpack
+**/test-results
+**/playwright-report
+**/blob-report
+**/.playwright
+apps/landing/scenes-out
+apps/landing/.cloudflare
+apps/native/src-tauri/macos/plugin-host-build
+apps/native/src-tauri/resources/local-ai
+packages/render-core/tests/fixtures/scenes
+
 # Read by tests exactly as they are.
 scripts/__tests__/fixtures
 **/fixtures/**/*.html
