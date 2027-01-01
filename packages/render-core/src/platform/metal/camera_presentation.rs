@@ -376,11 +376,12 @@ impl OutputHistory {
                         if output.snapshot.precedes_native_position(previous.pose, native_frontier_ms))
                 })
             }),
-            // The choice takes the newest camera. Motions of the same gesture that
-            // come while the overlay is painted are left to the next picture.
+            // The choice takes the newest camera. What comes while the overlay is
+            // painted, a motion or a receipt of the editor, is left to the next
+            // picture. Only a tail that was taken back spoils this one.
             Projection { revision, .. } => latest.is_some_and(|latest| {
                 latest.revision >= revision
-                    && latest.order == output.order
+                    && (latest.order == output.order || latest.order.intent > output.order.intent)
                     && (output.order >= output.snapshot.order
                         || latest.native_motion_after(output.snapshot))
                     && mode.transform(output.snapshot.pose, output.pose).is_some()
@@ -2625,7 +2626,7 @@ mod tests {
     }
 
     #[test]
-    fn only_motions_of_the_same_gesture_leave_a_picture_being_painted_valid() {
+    fn what_continues_a_gesture_leaves_a_picture_being_painted_valid() {
         use crate::native_api::CameraMotion;
 
         let activation = SCOPE.0.unwrap();
@@ -2657,24 +2658,26 @@ mod tests {
             drag(&camera, f64::from(ms), 1.);
             assert!(permits(&camera, &history, output), "motion at {ms} ms");
         }
+        // So does a wheel, each step of which is a receipt of the editor.
+        for intent in 3..8 {
+            let at = 10. + intent as f64;
+            let values = [-20. - intent as f32, 0., 1., 16., 16., 1.];
+            assert!(camera.acknowledge_gesture((1, 21), 0, intent, at, values));
+            assert!(permits(&camera, &history, output), "receipt {intent}");
+        }
         // The next picture shows where the hand is now.
         let latest = ProjectionRequest::latest(&camera).unwrap();
         history.submit(output);
-        assert_eq!(
-            history.projection(output.snapshot, latest, PanAndZoom),
-            Some([1., -48., 0.])
-        );
+        let shown = FrameOutput::projection(output.snapshot, latest);
+        assert!(history.permits(shown, Some(latest), PanAndZoom));
+        assert!(shown.order > output.order);
 
         type Event = fn(&CameraPresentation);
-        let spoiling: [(&str, Event); 5] = [
+        let spoiling: [(&str, Event); 4] = [
             ("cancelled", |camera| camera.cancel_gesture((1, 21), 0)),
             ("back at the editor's camera", |camera| {
                 let motion = CameraMotion { delta: [-20., 0.] };
                 assert!(camera.offer_gesture_motion((1, 21), 0, 12., motion));
-            }),
-            ("a receipt of the editor", |camera| {
-                let values = [-5., 0., 1., 16., 16., 1.];
-                assert!(camera.acknowledge_gesture((1, 21), 0, 3, 10., values));
             }),
             ("another scene", CameraPresentation::begin_scene_replacement),
             ("another canvas", |camera| camera.activate(Some((2, 21)))),
