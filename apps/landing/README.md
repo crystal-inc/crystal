@@ -29,9 +29,32 @@ both built from `landingCopy` so they cannot drift from the page:
 - `src/lib/structured-data.ts`: one schema.org graph (Organization, WebSite,
   SoftwareApplication, FAQPage). Its FAQ must be the questions the page shows.
 - `src/lib/llms-txt.ts`, served at `/llms.txt`: the site in Markdown for
-  language models (llmstxt.org).
+  language models (llmstxt.org), and the list of every page's Markdown.
 
 Never send form email addresses to analytics.
+
+## Markdown for agents
+
+Every page that exists in all languages also exists as Markdown: the home
+page, pricing, contact, the blog and the docs. `src/content/site-pages.ts` is
+their one list, which the sitemap reads too. A page's Markdown is at its
+address with `.md` after it (`/docs/editor/vectors.md`, `/ja/pricing.md`,
+`/index.md`), and at the address itself for a request that asks for it
+(`Accept: text/markdown`, as coding agents send). `src/proxy.ts` sends both to
+`src/app/markdown/`. Browsers and search engines get HTML, which names its
+Markdown in `<link rel="alternate" type="text/markdown">`. The legal pages and
+`/download` are HTML only.
+
+Nobody writes this Markdown, and there is none to keep up to date:
+
+- A docs page or a post is its MDX file. The build exports the file's own text
+  beside the component (`src/lib/mdx/remark-markdown-export.mjs`), with the
+  site's components written as Markdown. A new component fails the build until
+  it is written there.
+- Any other page is its copy (`src/lib/markdown/copy-pages.ts`), in each
+  language. A new one does not compile until it is written there.
+- Links between pages lead to the other page's Markdown, and each page opens
+  with the address of `/llms.txt`.
 
 ## Analytics
 

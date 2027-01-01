@@ -599,9 +599,12 @@ invitation they opened). The surface wears the editor's clothes (its frame, a ti
 are the steps, the Tasks card where Layers sits, with Layers' own rows (`PANEL_CARD_ROW_CLASS`), a
 canvas, and a tools row cut down to Move and **Skip questions**) with no document behind any of it.
 The canvas pans and zooms like a canvas (scroll, pinch, drag the background) within bounds
-(`shared/pan-zoom`), so the questions can never be lost. Number keys pick an answer and Enter
-continues. A step opens with `StartScreenHeader`, the header of the account screens
-(`AuthScreenFrame`): the shaded mark, the title and one line of help.
+(`shared/pan-zoom`), so the questions can never be lost. A list that scrolls on it is a
+`CanvasScrollList`. Under the canvas's transform WebKit would draw the whole step as a picture at
+100% and stretch it, and all its text would go soft, as it still does on the manual setup page when
+a box there scrolls. Number keys pick an answer and Enter continues. A step opens with
+`StartScreenHeader`, the header of the account screens (`AuthScreenFrame`): the shaded mark, the
+title and one line of help.
 
 The questions are the shared contract's steps (`getOnboardingSteps`: role, then where the user
 found Crystal); copy and icons live in `onboarding.definition.ts`. Where the host can sign in device

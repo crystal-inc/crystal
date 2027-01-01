@@ -31,6 +31,7 @@ const domSetupFiles = [
   './__tests__/_setup/rangeGeometry.ts',
   './__tests__/_setup/selectionModify.ts',
   './__tests__/_setup/pointerEvents.ts',
+  '@repo/vitest-config/livePointers',
   './__tests__/_setup/scrubPixels.ts',
   // jsdom ships no canvas, so the in-thread caret/selection layout
   // has nothing to measure with. The deterministic stand-in lives in

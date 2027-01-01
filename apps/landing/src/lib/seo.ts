@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { isSitePage } from '../content/site-pages';
 import {
   DEFAULT_LOCALE,
   LOCALES,
@@ -12,6 +13,18 @@ export const SITE_URL = 'https://crystal.design';
 /** A page's address in a language. */
 export function siteUrl(path: string, locale: Locale = DEFAULT_LOCALE): string {
   return `${SITE_URL}${localizePath(locale, path)}`;
+}
+
+/**
+ * The address of a page's Markdown: the page's own with `.md` after it. The
+ * home page, which has no name to put it after, is `/index.md`.
+ */
+export function markdownUrl(
+  path: string,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  const address = localizePath(locale, path);
+  return `${SITE_URL}${address === '/' ? '/index' : address}.md`;
 }
 
 /**
@@ -31,7 +44,7 @@ export function languageAlternates(path: string): Record<string, string> {
  * Keep each page's search and social identity together; nested metadata
  * replaces parents. A page in every language names its language, and is
  * linked to its translations; a page in English only (the legal documents)
- * names none.
+ * names none. A page with a Markdown version names it, for agents.
  */
 export function pageMetadata(
   path: string,
@@ -46,6 +59,9 @@ export function pageMetadata(
     alternates: {
       canonical: url,
       ...(locale ? { languages: languageAlternates(path) } : {}),
+      ...(isSitePage(path)
+        ? { types: { 'text/markdown': markdownUrl(path, locale) } }
+        : {}),
     },
     openGraph: {
       type: 'website',

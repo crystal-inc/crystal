@@ -174,15 +174,18 @@ fn writable(parent: &std::path::Path) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-fn writable_installed_bundle(executable: &std::path::Path) -> bool {
-    let Some(bundle) = executable
+pub(crate) fn enclosing_bundle(executable: &std::path::Path) -> Option<&std::path::Path> {
+    executable
         .ancestors()
         .nth(3)
         .filter(|path| path.extension().is_some_and(|extension| extension == "app"))
-    else {
-        return false;
-    };
-    bundle.parent().is_some_and(writable)
+}
+
+#[cfg(target_os = "macos")]
+fn writable_installed_bundle(executable: &std::path::Path) -> bool {
+    enclosing_bundle(executable)
+        .and_then(std::path::Path::parent)
+        .is_some_and(writable)
 }
 
 pub fn start(app: &AppHandle) {

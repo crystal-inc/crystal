@@ -153,6 +153,31 @@ await check('llms.txt', async () => {
   );
   assert(text.includes('## FAQ'));
 });
+await check('Markdown of every page', async () => {
+  const sitemap = await (await fetch(base + '/sitemap.xml')).text();
+  const paths = [...sitemap.matchAll(/<loc>([^<]*)/g)]
+    .map(([, loc]) => new URL(loc).pathname)
+    // The legal pages are in HTML only.
+    .filter((path) => !['/privacy', '/terms'].includes(path));
+  for (const path of paths) {
+    const address = (path === '/' ? '/index' : path) + '.md';
+    const r = await fetch(base + address);
+    assert.equal(r.status, 200, address);
+    assert(r.headers.get('content-type').startsWith('text/markdown'), address);
+    const asked = await fetch(base + path, {
+      headers: { accept: 'text/markdown, text/html, */*' },
+    });
+    assert.equal(await asked.text(), await r.text(), `${path} asked for`);
+  }
+  const page = await fetch(base + '/docs');
+  assert(page.headers.get('content-type').startsWith('text/html'));
+  assert.match(page.headers.get('vary') ?? '', /\bAccept\b/);
+  assert(
+    (await page.text()).includes('href="https://crystal.design/docs.md"'),
+    'The page names its Markdown',
+  );
+  assert.equal((await fetch(base + '/no-such-page.md')).status, 404);
+});
 await check('languages', async () => {
   const r = await fetch(base + '/ja/pricing');
   assert.equal(r.status, 200);

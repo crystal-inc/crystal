@@ -15,6 +15,7 @@ import {
   zoomBy,
   type PanZoom,
 } from './boundedPanZoom';
+import { bindCanvasSheet } from './canvasSheet';
 
 export type PanZoomLimits = Readonly<{
   minScale: number;
@@ -22,6 +23,9 @@ export type PanZoomLimits = Readonly<{
   /** How far the content centre may leave the surface centre, as a share of the surface half-size. */
   travel: number;
 }>;
+
+const sheetRef = (element: HTMLElement | null) =>
+  element ? bindCanvasSheet(element) : undefined;
 
 /** Space typed into a field, or pressed on a control it activates, stays with that element. */
 function spaceBelongsTo(target: EventTarget | null): boolean {
@@ -64,8 +68,9 @@ function pressBelongsTo(
  * Cmd/Ctrl+wheel or Cmd/Ctrl +, −, 0 to zoom (a plain wheel over content that scrolls itself
  * scrolls it instead); drag with Space held or with the middle button to
  * move: kept inside `limits` so the content never leaves reach. A plain left drag away from a
- * control draws a marquee, as on the canvas. Returns the surface's props, the transform for content
- * centred in it, the view and the marquee.
+ * control draws a marquee, as on the canvas. Returns the surface's props, the props of the content
+ * centred in it (one sheet: a list that scrolls on it is a `CanvasScrollList`), the view and the
+ * marquee.
  */
 export function useCanvasPanZoom(
   limits: PanZoomLimits,
@@ -244,9 +249,10 @@ export function useCanvasPanZoom(
     [bounds],
   );
 
-  const contentStyle: CSSProperties = {
-    transform: `translate(${view.offset.x}px, ${view.offset.y}px) scale(${view.scale})`,
-    transformOrigin: 'center',
+  const contentStyle: CSSProperties & Record<`--canvas-${string}`, unknown> = {
+    '--canvas-x': `${view.offset.x}px`,
+    '--canvas-y': `${view.offset.y}px`,
+    '--canvas-scale': view.scale,
     // While the hand is out, the content neither takes the press nor shows its own cursor.
     pointerEvents: spaceHeld || panning ? 'none' : undefined,
   };
@@ -262,7 +268,11 @@ export function useCanvasPanZoom(
         cursor: panning ? 'grabbing' : spaceHeld ? 'grab' : undefined,
       } satisfies CSSProperties,
     },
-    contentStyle,
+    contentProps: {
+      ref: sheetRef,
+      'data-canvas-sheet': '',
+      style: contentStyle,
+    },
     view,
     zoomTo,
     marquee,

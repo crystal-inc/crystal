@@ -243,6 +243,20 @@ it('delivers only the incident collected under the current diagnostic receipt', 
     pageMemoryMb: 2_500,
     losses: 1,
     recoveredAfterMs: 3_000,
+    largeMemory: true,
+    outOfSightMs: 500_000,
+    pageState: {
+      ageMs: 20_000,
+      fileOpen: true,
+      fileLayers: 12_345,
+      filesOpened: 3,
+      closedFilesInMemory: 1,
+      agentWorking: true,
+      textCoreMb: 77,
+      checkpointRunning: true,
+      // A field nobody listed must not reach Sentry either.
+      fileName: 'CUSTOMER_SECRET',
+    },
   };
   let resolveDelayed!: (value: typeof incident) => void;
   const delayed = new Promise<typeof incident>((resolve) => {
@@ -290,10 +304,21 @@ it('delivers only the incident collected under the current diagnostic receipt', 
       recovery: 'reload',
       app_age: 'over-1h',
       page_age: 'under-10m',
-      page_memory: 'under-4gb',
+      page_memory: 'under-3gb',
       losses: '1',
       recovered_after: 'under-10s',
+      computer_memory: 'over-16gb',
+      out_of_sight: 'under-10m',
+      page_state_age: 'under-1m',
+      file: 'open',
+      file_layers: 'under-25k',
+      files_opened: '2-to-3',
+      closed_files_in_memory: '1',
+      agent: 'working',
+      text_core_memory: 'under-256mb',
+      journal_checkpoint: 'running',
     });
+    expect(body).not.toContain('12345');
     expect(event).toMatchObject({
       event_id: incident.eventId,
       timestamp: incident.timestamp / 1000,
