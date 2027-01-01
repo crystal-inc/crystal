@@ -1962,6 +1962,22 @@ pub(super) fn layout_resource_text(state: &mut RenderState, clock: &impl Clock, 
     let mut dirty_roots = std::mem::take(&mut needs.text.newly_observed_roots);
     if !arrived.is_empty() {
         needs.text.add_arrival_roots(&arrived, &mut dirty_roots);
+        // Paint may cull a nested instance using its own cached bounds. Drop
+        // that entry before repainting the consumers that discovered the text.
+        let bounds = state.variant_bounds.get_mut();
+        for (_, key) in &arrived {
+            let owner = key.source.owner();
+            if dirty_roots.contains(&owner) {
+                continue;
+            }
+            if let Some(variant) = state
+                .pool
+                .get(owner)
+                .and_then(|shape| shape.instance_variant)
+            {
+                bounds.invalidate_occurrence(variant, owner);
+            }
+        }
     }
     if needs.complete {
         needs

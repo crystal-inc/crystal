@@ -1,6 +1,118 @@
 use super::*;
 
 #[test]
+fn nested_button_label_paints_past_the_tile_edge_on_open() {
+    use crate::render::Viewport;
+    use crate::scene::paint_data::AutoResize;
+
+    const LABEL: &str = "Continue to the payment and delivery details";
+    let make_state = || {
+        let (ctx, screen) = crate::platform::metal::offscreen_pair(768, 256).unwrap();
+        let mut state = RenderState::new(
+            ctx,
+            screen,
+            Viewport {
+                surface_w: 768.,
+                surface_h: 256.,
+                ..Default::default()
+            },
+        );
+        state.set_background(0xffffffff, 0, 0);
+        state
+    };
+    let label = |id, parent, x, y, value| {
+        let mut text = text_data(value);
+        text.auto_resize = AutoResize::AutoBoth;
+        Shape {
+            id,
+            parent,
+            kind: Kind::Text,
+            x,
+            y,
+            w: 60.,
+            h: 20.,
+            text: Some(text),
+            ..Default::default()
+        }
+    };
+    let instance = |id, parent, variant, x, y| Shape {
+        id,
+        parent,
+        kind: Kind::Instance,
+        instance_variant: Some(variant),
+        x,
+        y,
+        w: 120.,
+        h: 30.,
+        ..Default::default()
+    };
+    let settled_tail = |mut state: RenderState| {
+        tiles::reindex_grid(&mut state);
+        let clock = InstantClock::new();
+        let mut quiet = 0;
+        for _ in 0..500 {
+            if state.render(16., &clock) == FrameType::Full
+                && all_required_ready(&state)
+                && crate::metrics::frame_metrics().tiles_pending_remaining == 0
+            {
+                quiet += 1;
+                if quiet == 5 {
+                    return state.sample_pixels(512, 70, 180, 34);
+                }
+            } else {
+                quiet = 0;
+            }
+        }
+        panic!("nested text fixture did not settle");
+    };
+
+    let mut flat = make_state();
+    flat.pool.upsert(label(1, ROOT_PARENT, 314., 74., LABEL));
+    let expected = settled_tail(flat);
+    assert!(expected.chunks_exact(4).any(|p| p[0] < 128));
+
+    for with_peer in [true, false] {
+        let mut state = make_state();
+        for (id, x, w, h) in [(30, 31000., 120., 30.), (110, 33000., 160., 90.)] {
+            state.pool.upsert(Shape {
+                id,
+                parent: ROOT_PARENT,
+                kind: Kind::Frame,
+                x,
+                w,
+                h,
+                ..Default::default()
+            });
+        }
+        let mut source = label(31, 30, 4., 4., "Button");
+        source.component_prop_refs = Some([None, Some(7), None]);
+        state.pool.upsert(source);
+        let mut nested = instance(112, 110, 30, 10., 50.);
+        nested.component_props = Some(vec![(7, PropValue::Text(LABEL.into()))]);
+        state.pool.upsert(nested);
+        state
+            .pool
+            .upsert(instance(1000, ROOT_PARENT, 110, 300., 20.));
+        if with_peer {
+            let mut peer = instance(1001, ROOT_PARENT, 30, 20., 180.);
+            peer.component_props = Some(vec![(7, PropValue::Text("Own 0".into()))]);
+            state.pool.upsert(peer);
+        }
+        let actual = settled_tail(state);
+        let wrong = actual
+            .chunks_exact(4)
+            .zip(expected.chunks_exact(4))
+            .filter(|(got, want)| got != want)
+            .count();
+        assert_eq!(actual.len(), expected.len());
+        assert_eq!(
+            wrong, 0,
+            "nested label tail with standalone peer {with_peer}"
+        );
+    }
+}
+
+#[test]
 fn inline_arrival_repaints_already_painted_fallback_without_new_input() {
     let mut state = fixture(1);
     resource_text::with_test_layout_limit(0, || {

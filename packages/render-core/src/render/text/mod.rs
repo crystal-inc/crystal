@@ -107,7 +107,7 @@ pub enum OccurrenceTextSource {
 }
 
 impl OccurrenceTextSource {
-    fn owner(self) -> u32 {
+    pub(crate) fn owner(self) -> u32 {
         match self {
             Self::Base { node } => node,
             Self::Normalized { owner, .. } => owner,
