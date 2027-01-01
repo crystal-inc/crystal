@@ -6,10 +6,10 @@ import {
   type LocalAgentHost,
 } from '@/platform';
 import { localAgentDocuments } from '@/features/agent/local/localAgentDocuments';
-import { localLibraryFixture } from '../../workspace-runtime/_library';
-import { fakeLocalAgentHost } from './_fakeLocalAgentHost';
-import { signedInProductAuth } from '../../auth/_testProductRuntime';
-import { createNativeLocalAiHost } from '../../../../../../../apps/native/src/host/localAiHost';
+import { localLibraryFixture } from '../../../../packages/client/product/__tests__/features/workspace-runtime/_library';
+import { fakeLocalAgentHost } from '../../../../packages/client/product/__tests__/features/agent/local/_fakeLocalAgentHost';
+import { signedInProductAuth } from '../../../../packages/client/product/__tests__/features/auth/_testProductRuntime';
+import { createNativeLocalAiHost } from '../../src/host/localAiHost';
 
 it.each(['free', 'pro'] as const)(
   'bridges %s local tools only while their document and product services are active',

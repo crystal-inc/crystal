@@ -650,6 +650,9 @@ importers:
       '@babel/core':
         specifier: ^7.29.21
         version: 7.29.21(supports-color@10.2.2)
+      '@orpc/client':
+        specifier: catalog:orpc
+        version: 1.17.4
       '@repo/eslint-config':
         specifier: workspace:*
         version: link:../../packages/tooling/eslint-config

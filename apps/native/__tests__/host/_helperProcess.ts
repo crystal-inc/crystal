@@ -1,6 +1,6 @@
 import * as Y from 'yjs';
-import { createNativeLocalAgentHost } from '../../../../../../../apps/native/src/host/localAgent';
-import { readDocumentRecords } from '../../../../../../../apps/native/__tests__/host/_documentRecords';
+import { createNativeLocalAgentHost } from '../../src/host/localAgent';
+import { readDocumentRecords } from './_documentRecords';
 
 type Channel = { onmessage: (value: unknown) => void };
 type Frame = {
