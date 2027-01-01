@@ -14,8 +14,9 @@
 //!
 //! Program effects are baked through the walk's node-local path like on the
 //! canvas, always on demand: there is no frame pre-pass to borrow from, no
-//! budget to defer past (a deferred effect would be missing from the file),
-//! and no bake is kept; each occurrence is drawn once.
+//! budget to defer past (a deferred effect would be missing from the file).
+//! No bake is kept: each part of an export drawn in parts bakes the effects it
+//! shows.
 
 use std::cell::RefCell;
 
