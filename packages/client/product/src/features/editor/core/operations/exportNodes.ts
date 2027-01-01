@@ -2,9 +2,12 @@ import { useSceneStore } from '../stores/scene';
 import type { CanvasSession } from '../workspace/canvasSession';
 import { exportFilename } from './exportFilename';
 import { resolveExportSource } from './exportSource';
-import { runExport, type RunExportInput } from './runExport';
+import { notifyExportError, runExport, type RunExportInput } from './runExport';
 
-/** Keep the clicked page and filenames while each file takes its turn. */
+/**
+ * Keep the clicked page and filenames while each file takes its turn. What keeps
+ * several files from being made is said once.
+ */
 export async function exportNodes(
   exports: readonly RunExportInput[],
   canvas?: CanvasSession,
@@ -18,6 +21,12 @@ export async function exportNodes(
       ? [{ input, filename: exportFilename(node.name, input.setting) }]
       : [];
   });
+  const said = new Set<string>();
+  const notice = (message: string) => {
+    if (said.has(message)) return;
+    said.add(message);
+    notifyExportError(message);
+  };
   for (const { input, filename } of files) {
     if (canvas?.signal.aborted || doc?.ydoc.isDestroyed) return;
     if (!canonicalGraph.getNode(input.nodeId)) continue;
@@ -25,6 +34,7 @@ export async function exportNodes(
     if (!shown && !doc) return;
     const result = await runExport(input, canvas, {
       filename,
+      notice,
       ...(!shown &&
         doc && {
           page: { doc, graph: canonicalGraph, signal: canvas?.signal },

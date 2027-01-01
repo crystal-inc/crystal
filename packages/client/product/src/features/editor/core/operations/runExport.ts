@@ -163,7 +163,7 @@ async function runExportUnsafe(
 ): Promise<OperationResult<ExportPayload>> {
   const produced = await produceExport(input, canvas, {
     ...options,
-    notice: notifyError,
+    notice: options.notice ?? notifyExportError,
   });
   if (!produced.ok || !produced.data)
     return {
@@ -196,7 +196,7 @@ async function runExportUnsafe(
   };
 }
 
-function notifyError(message: string): void {
+export function notifyExportError(message: string): void {
   notify(message, { severity: 'error' });
 }
 

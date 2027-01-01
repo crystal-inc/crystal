@@ -151,6 +151,30 @@ describe('exportNodes', () => {
     ]);
   });
 
+  it('says once why several layers cannot be exported', async () => {
+    await setup();
+    publishChannel({
+      exportNode: vi.fn(() =>
+        exportError(
+          { kind: 'resource-limit', limit: 'sides' },
+          createExportReportBuilder().build(),
+        ),
+      ),
+    });
+    await exportNodes(
+      ['-one', '-two', '-three'].map((suffix) => ({
+        nodeId: 'rect',
+        setting: { format: 'jpg', scale: 1, suffix },
+      })),
+    );
+    expect(notify).toHaveBeenCalledExactlyOnceWith(
+      'JPG max size is 65,535 px',
+      {
+        severity: 'error',
+      },
+    );
+  });
+
   it('keeps names from the click and skips a layer deleted during a save', async () => {
     const { doc, graph } = await setup();
     await doc.atomic('add', () =>
