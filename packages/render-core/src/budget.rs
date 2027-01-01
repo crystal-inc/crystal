@@ -147,6 +147,14 @@ impl VramBudget {
         Self::with_cap_bytes(usize::try_from(cap).unwrap_or(usize::MAX))
     }
 
+    /// What another context leaves of this budget when it holds `used` bytes.
+    pub fn beside(&self, used: usize) -> Self {
+        Self {
+            cap_bytes: self.cap_bytes.saturating_sub(used),
+            ..*self
+        }
+    }
+
     /// This budget while the system is short of memory: no more than the fixed
     /// desktop budget.
     pub fn under_memory_pressure(&self) -> Self {

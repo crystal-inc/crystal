@@ -45,14 +45,14 @@ export function PersonalCollectionPage({ kind }: { kind: PersonalCollection }) {
             title={title}
             onRetry={() => void collection.refetch()}
           />
-        ) : collection.data.items.length === 0 &&
-          collection.data.projects.length === 0 ? (
+        ) : collection.items.length === 0 &&
+          collection.projects.length === 0 ? (
           <CollectionEmpty {...empty[kind]} />
         ) : (
           <>
-            {collection.data.projects.length > 0 ? (
+            {collection.projects.length > 0 ? (
               <ul aria-label='Shared projects' className='mb-6 space-y-2'>
-                {collection.data.projects.map((project) => (
+                {collection.projects.map((project) => (
                   <li key={project.id}>
                     <Button
                       disabled={
@@ -72,7 +72,7 @@ export function PersonalCollectionPage({ kind }: { kind: PersonalCollection }) {
               </ul>
             ) : null}
             <WorkspaceGrid aria-label={`${title} files`}>
-              {collection.data.items.map((workspace) => (
+              {collection.items.map((workspace) => (
                 <WorkspaceCard
                   key={workspace.id}
                   workspace={workspace}

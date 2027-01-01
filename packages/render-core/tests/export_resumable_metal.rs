@@ -73,7 +73,7 @@ fn drive(state: &mut RenderState, id: u32, budget_ms: f64) -> (Vec<u8>, u32) {
                 Some(ExportOutcome::ResourceLimit) => {
                     panic!("request {id} exceeded the scene resource limit")
                 }
-                Some(ExportOutcome::ResourceBytes) => {
+                Some(ExportOutcome::ResourceBytes | ExportOutcome::FileTooLarge) => {
                     panic!("request {id} exceeded the byte resource limit")
                 }
                 Some(ExportOutcome::SceneCycle) => {

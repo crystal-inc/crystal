@@ -19,6 +19,8 @@ export {
   resolveTargetEditDecision,
   resolvePropertyAvailability,
   preparePropertyAvailability,
+  sameTextBodyKey,
+  textBodyKey,
 } from './propertySchema/accessors';
 export {
   NODE_FIELD_SCHEMA,

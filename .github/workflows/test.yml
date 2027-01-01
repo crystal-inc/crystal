@@ -373,11 +373,19 @@ jobs:
       # From the package directory, so rustup picks its rust-toolchain.toml.
       - name: Lint render-core
         working-directory: packages/render-core
-        run: cargo clippy --locked -- -D warnings
+        run: |
+          cargo clippy --locked -- -D warnings
+          cargo clippy --locked --all-targets --features metal -- -D warnings
 
+      # With Metal, as the macOS app is built: without it none of the tests that
+      # draw on the graphics chip or count its work exist. The two left out wait
+      # for a display in real time, which a runner does not keep up with.
       - name: Test render-core
         working-directory: packages/render-core
-        run: cargo test --locked --no-fail-fast
+        run: |
+          cargo test --locked --no-fail-fast --features metal -- \
+            --skip animation_poses_are_sampled_at_the_predicted_present_time \
+            --skip native_clock_resumes_after_resize_while_older_drawables_remain_held
 
   plugin-runtime:
     needs: scope

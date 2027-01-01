@@ -192,8 +192,12 @@ fn compositor_translation_fingerprints_the_committed_tile_contents() {
 #[test]
 fn implicit_texture_pool_eviction_drops_diagnostic_metadata() {
     let mut state = fixture();
-    state.textures = TexturePool::with_budget_bytes(4 * crate::tiles::pool::TILE_BYTES);
-    state.render(1000., &InstantClock::default());
+    let clock = crate::render::test_fixtures::FakeClock::new(0.);
+    state.set_resource_budget(crate::budget::VramBudget::with_cap_bytes(8 << 20));
+    state.render(16., &clock);
+    // Pan a full pool by one column to force a slot to change hands.
+    assert!(state.set_viewport(-512., 0., 1., 1024., 768., 1.));
+    state.render(16., &clock);
     assert!(crate::metrics::frame_metrics().evictions > 0);
     assert_eq!(state.textures.len(), 4);
     assert!(
@@ -237,4 +241,35 @@ fn reopening_after_idle_disposal_reproduces_the_retained_scene() {
     assert_eq!(state.apply_deltas(&bulk), 0);
     settle(&mut state);
     assert!(retained == state.sample_pixels(0, 0, 1024, 768));
+}
+
+/// Also when the canvas holds no more than an ordinary one may: a movement that
+/// needed less memory must not keep more of it than one that needed a lot.
+#[test]
+fn a_rest_gives_back_scratch_of_any_size() {
+    use skia_safe::gpu::{surfaces, Budgeted, SurfaceOrigin};
+    let mut state = fixture();
+    settle(&mut state);
+    let info = skia_safe::ImageInfo::new_n32_premul((1024, 1024), None);
+    let mut scratch: Vec<_> = (0..40)
+        .map(|_| {
+            let origin = SurfaceOrigin::TopLeft;
+            let ctx = &mut state.ctx;
+            surfaces::render_target(ctx, Budgeted::Yes, &info, None, origin, None, false, None)
+                .unwrap()
+        })
+        .collect();
+    // Skia makes the texture of a surface once something is drawn.
+    for surface in &mut scratch {
+        surface.canvas().clear(skia_safe::Color::RED);
+    }
+    state.ctx.flush_submit_and_sync_cpu().unwrap();
+    drop(scratch);
+    let held = |state: &RenderState| state.ctx.resource_cache_usage().resource_bytes;
+    let before = held(&state);
+    assert!(before < crate::budget::VramBudget::desktop().skia_cache_limit_bytes());
+    assert!(state.may_have_excess_scratch());
+    while state.trim_idle_cache_step() {}
+    assert!(held(&state) + (100 << 20) < before);
+    assert!(!state.may_have_excess_scratch());
 }

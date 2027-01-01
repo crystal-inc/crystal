@@ -41,6 +41,8 @@ export const NATIVE_SCENE_SNAPSHOT_LIMITS = Object.freeze({
   maxStringLength: 16_384,
   maxCanonicalJsonBytes: 64 * 1024 * 1024,
   maxComponentItems: 2_048,
+  // One instance can change every layer of a large component, several times each.
+  maxInstanceOverrides: 65_536,
   maxPathVertices: 100_000,
 });
 

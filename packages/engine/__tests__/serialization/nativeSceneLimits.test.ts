@@ -3,6 +3,10 @@ import {
   createStandaloneSceneGraph,
   createTestNode as createNode,
 } from '../../src/testing';
+import {
+  componentLayerId,
+  type InstancePropertyOverride,
+} from '../../src/scene';
 import { assertNativeSceneLimit } from '../../src/serialization/nativeSceneLimitValidation';
 import {
   createNativeSceneResourceBundle,
@@ -13,6 +17,7 @@ import {
   NATIVE_SCENE_RESOURCE_LIMITS,
   NATIVE_SCENE_SNAPSHOT_LIMITS,
   parseNativeSceneSnapshot,
+  validateNativeSceneComponents,
 } from '../../src/serialization';
 
 function snapshotNode(id: string, parentId: string | null = null) {
@@ -27,6 +32,24 @@ function snapshotNode(id: string, parentId: string | null = null) {
     components: node.components,
   };
 }
+
+/** A component and an instance of it. */
+const ROLES: Record<string, object> = {
+  set: { componentSet: { defaultVariantId: 'variant', variantAxes: [] } },
+  variant: { componentVariant: { coordinates: {} } },
+  instance: { instance: { componentSetId: 'set', variantId: 'variant' } },
+};
+
+const boxOverride = (layer: string, field: string) =>
+  ({
+    layerPath: [componentLayerId(layer)],
+    property: {
+      kind: 'component-field',
+      component: 'transform',
+      path: [field],
+    },
+    value: { kind: 'value', value: 1 },
+  }) as unknown as InstancePropertyOverride;
 
 function emptyResources(overrides: Record<string, unknown> = {}) {
   return {
@@ -50,6 +73,7 @@ describe('native scene locked limit boundaries', () => {
       maxStringLength: 16_384,
       maxCanonicalJsonBytes: 64 * 1024 * 1024,
       maxComponentItems: 2_048,
+      maxInstanceOverrides: 65_536,
       maxPathVertices: 100_000,
     });
     expect(NATIVE_SCENE_RESOURCE_LIMITS).toEqual({
@@ -263,6 +287,49 @@ describe('native scene locked limit boundaries', () => {
     };
     expect(() => parseNativeSceneSnapshot(tooManyVertices)).toThrow(
       /subPaths has too many vertices/i,
+    );
+  }, 30_000);
+
+  it('admits an instance with more changes than other lists have items, up to a limit of its own', () => {
+    const { maxComponentItems, maxInstanceOverrides } =
+      NATIVE_SCENE_SNAPSHOT_LIMITS;
+    const box = ['x', 'y', 'width', 'height'];
+    const changes = (count: number) => ({
+      properties: Array.from({ length: count }, (_, index) =>
+        boxOverride(`layer-${index >> 2}`, box[index & 3]!),
+      ),
+    });
+    const graph = createStandaloneSceneGraph();
+    for (const { parentId, ...node } of [
+      snapshotNode('set'),
+      snapshotNode('variant', 'set'),
+      snapshotNode('instance'),
+    ])
+      graph.addNode(
+        {
+          ...node,
+          parentId,
+          components: { ...node.components, ...ROLES[node.id] },
+        },
+        parentId,
+      );
+    const instanceOverrides = changes(maxComponentItems * 2);
+    graph.updateComponent('instance', 'instanceOverrides', instanceOverrides);
+    const { components } = encodeNativeSceneSnapshot(graph, [
+      'instance',
+    ]).nodes.find(({ id }) => id === 'instance')!;
+    expect(components.instanceOverrides!.properties).toHaveLength(
+      maxComponentItems * 2,
+    );
+
+    const validate = (count: number) => () =>
+      validateNativeSceneComponents(
+        { ...components, instanceOverrides: changes(count) },
+        'components',
+      );
+    expect(validate(maxInstanceOverrides)).not.toThrow();
+    expect(validate(maxInstanceOverrides + 1)).toThrow(
+      /instanceOverrides\.properties has too many items/,
     );
   }, 30_000);
 

@@ -3,8 +3,14 @@ import type { WorkspaceQuery, WorkspaceSummary } from '@repo/workspace';
 import { useWorkspaceCatalog } from '../context/WorkspaceCatalogContext';
 import { collectionQuery } from './catalogQueries';
 
-export function useWorkspaceCollection(query: WorkspaceQuery) {
-  return useQuery(collectionQuery(useWorkspaceCatalog(), query));
+export function useWorkspaceCollection(
+  query: WorkspaceQuery,
+  { enabled }: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    ...collectionQuery(useWorkspaceCatalog(), query),
+    enabled,
+  });
 }
 
 /** Several collections at once, each its own cached query, combined into one result. */

@@ -37,6 +37,7 @@ function paintFirstFrame(): void {
 }
 const forkEngine = {
   subscribeFirstFrame,
+  requestFirstFrame: vi.fn(),
   sceneReveal,
   canvasAnimations,
   init: forkInit,
@@ -109,6 +110,7 @@ import { useCanvasEngine } from '@/features/editor/core/workspace/useCanvasEngin
 import { getCurrentCanvasEngine } from '@/features/editor/core/engine/currentCanvasEngine';
 import { getCurrentPresence } from '@/features/editor/core/engine/presenceProvider';
 import { readEditorExportChannel } from '@/features/editor/core/engine/editorExportCapability';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useRendererStatusStore } from '@/features/editor/core/stores/rendererStatus';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { usePerformanceTab } from '@/features/editor/devtools/tabs/performance/usePerformanceTab';
@@ -218,7 +220,22 @@ describe('useCanvasEngine: one render-core backend', () => {
     act(() => paintFirstFrame());
 
     expect(useRendererStatusStore.getState().firstFramePainted).toBe(true);
-    // One mount, one record: the listener releases itself.
+  });
+
+  it('waits for the first painted frame of each page, until it unmounts', async () => {
+    firstFrameListeners.clear();
+    const { result } = mountWithContainer();
+    await waitFor(() => expect(firstFrameListeners.size).toBe(1));
+    act(() => paintFirstFrame());
+    const opening = () => useRendererStatusStore.getState().openingPageId;
+    expect(opening()).toBeNull();
+
+    act(() => useActivePageStore.getState().setActivePageId('next-page'));
+    expect(opening()).toBe('next-page');
+    act(() => paintFirstFrame());
+    expect(opening()).toBeNull();
+
+    result.unmount();
     expect(firstFrameListeners.size).toBe(0);
   });
 
@@ -807,6 +824,11 @@ describe('useCanvasEngine: one render-core backend', () => {
     forkInit.mockImplementationOnce(() => {
       throw new Error('init_gl wrap failed');
     });
+    const requestFirstFrame = vi.fn();
+    createRenderCoreEngine.mockReturnValueOnce({
+      ...forkEngine,
+      requestFirstFrame,
+    });
     const mounted = mountWithContainer();
     try {
       await waitFor(() => {
@@ -820,6 +842,9 @@ describe('useCanvasEngine: one render-core backend', () => {
       expect(forkEngine.destroy).toHaveBeenCalledOnce();
       expect(loadedCore.teardown).toHaveBeenCalledOnce();
       expect(mounted.div.querySelector('canvas')).toBeNull();
+      expect(firstFrameListeners.size).toBe(0);
+      act(() => useActivePageStore.getState().setActivePageId('later-page'));
+      expect(requestFirstFrame).not.toHaveBeenCalled();
     } finally {
       mounted.result.unmount();
     }

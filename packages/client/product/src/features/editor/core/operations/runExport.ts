@@ -3,7 +3,9 @@ import type { CanvasSession } from '../workspace/canvasSession';
 import type { OperationResult } from '@repo/workspace/operations';
 import type { ExportSetting } from '@repo/engine/nodes';
 import {
+  rasterSizeError,
   resolveExportChannelTarget,
+  resolveExportTarget,
   type ExportError,
   type ExportReport,
 } from '@repo/engine/export';
@@ -11,7 +13,10 @@ import { serializeNodeToSvgWithImages } from '@repo/engine/svg-export';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import { createTextGeometryProvider } from '@/features/editor/core/operations/textGeometryProvider';
 import { svgExportSceneContext } from '@/features/editor/core/operations/svgExportSceneContext';
-import { DEFAULT_EXPORT_LIMITS } from '@/features/editor/core/operations/exportPolicy';
+import {
+  DEFAULT_EXPORT_LIMITS,
+  rasterExportLimits,
+} from '@/features/editor/core/operations/exportPolicy';
 import { saveFile } from '@/platform/saveFile';
 import { exportFilename } from './exportFilename';
 import { resolveExportChannel, resolveExportSource } from './exportSource';
@@ -47,6 +52,22 @@ const MIME: Record<ExportSetting['format'], string> = {
 };
 
 /**
+ * What a person can change when the size of a picture is what ends its export;
+ * `null` for every other error.
+ */
+function sizeAdvice(
+  format: ExportSetting['format'],
+  error: ExportError,
+): string | null {
+  if (error.kind !== 'resource-limit') return null;
+  if (error.limit === 'sides' && format === 'jpg')
+    return 'JPG max size is 65,500 px';
+  return error.limit === 'pixels' || error.limit === 'sides' || error.fileBytes
+    ? 'Export is too large, try a smaller scale'
+    : null;
+}
+
+/**
  * Map a render-core-export {@link ExportError} to this op's `OperationResult` code +
  * user copy. Never-silent: every failure names itself (a dead renderer, an aborted
  * export, a resource ceiling, a hard failure). There is no silent empty file. The
@@ -64,7 +85,9 @@ function mapExportError(
     case 'resource-limit':
       return {
         code: 'export-resource-limit',
-        message: `${label} export exceeded its ${error.limit} limit`,
+        message:
+          (format === 'pdf' ? null : sizeAdvice(format, error)) ??
+          `${label} export exceeded its ${error.limit} limit`,
       };
     case 'failed':
       return format === 'svg'
@@ -90,7 +113,7 @@ function mapExportError(
  *                 (never-silent), the file still downloads.
  *  - `png`/`jpg`→ X2 render-core offscreen raster via the active export channel.
  *                 A typed `ExportError` (no live render-core channel registered /
- *                 unknown id / over-cap / cancellation) reports via `notify` and
+ *                 unknown id / too large / cancellation) reports via `notify` and
  *                 returns `ok:false`, never a truncated/empty file.
  *  - `pdf`      → the render-core vector PDF (krilla) through the same
  *                 export channel (`export_node_pdf`). Same never-silent contract as
@@ -103,10 +126,11 @@ function mapExportError(
 export async function runExport(
   input: RunExportInput,
   canvas?: CanvasSession,
+  options: ProduceExportOptions = {},
 ): Promise<OperationResult<ExportPayload>> {
   const track = bindProductTracker();
   try {
-    const result = await runExportUnsafe(input, canvas);
+    const result = await runExportUnsafe(input, canvas, options);
     track({
       type: 'output',
       kind: 'export',
@@ -134,9 +158,13 @@ export async function runExport(
 
 async function runExportUnsafe(
   input: RunExportInput,
-  canvas?: CanvasSession,
+  canvas: CanvasSession | undefined,
+  options: ProduceExportOptions,
 ): Promise<OperationResult<ExportPayload>> {
-  const produced = await produceExport(input, canvas, { notice: notifyError });
+  const produced = await produceExport(input, canvas, {
+    ...options,
+    notice: options.notice ?? notifyExportError,
+  });
   if (!produced.ok || !produced.data)
     return {
       ok: false,
@@ -168,7 +196,7 @@ async function runExportUnsafe(
   };
 }
 
-function notifyError(message: string): void {
+export function notifyExportError(message: string): void {
   notify(message, { severity: 'error' });
 }
 
@@ -183,6 +211,8 @@ export interface ProducedExport {
 }
 
 export interface ProduceExportOptions {
+  /** Filename chosen when a batch was requested. */
+  filename?: string;
   /** Told, in user copy, why a failure happened (the editor shows a toast). */
   notice?: (message: string) => void;
   /**
@@ -223,10 +253,32 @@ export async function produceExport(
       error: { code: 'no-node', message: `Node ${nodeId} not found` },
     };
   }
-  const filename = exportFilename(node.name, setting);
+  const filename = options.filename ?? exportFilename(node.name, setting);
 
-  if (setting.format !== 'svg' && options.page)
+  if (setting.format !== 'svg' && options.page) {
+    if (setting.format !== 'pdf') {
+      const contentsOnly = setting.contentsOnly ?? true;
+      const bounds = resolveExportTarget(graph, nodeId, contentsOnly);
+      const error =
+        bounds &&
+        rasterSizeError(
+          {
+            format: setting.format,
+            scale: setting.scale,
+            contentsOnly,
+            transparentBackground: setting.format === 'png',
+            limits: setting.limits ?? DEFAULT_EXPORT_LIMITS,
+          },
+          bounds,
+        );
+      if (error) {
+        const mapped = mapExportError(setting.format, error);
+        notice(mapped.message);
+        return { ok: false, error: mapped };
+      }
+    }
     return produceDetachedExport(input, filename, options.page, notice);
+  }
 
   if (setting.format === 'svg') {
     const result = await serializeNodeToSvgWithImages(
@@ -274,7 +326,7 @@ export async function produceExport(
   // vector, resolution-independent export, so it carries NO bounds and the channel
   // skips the pixel ceiling for it (only its encoded byte ceiling applies). Raster
   // hands the node's world visual bounds so the channel can reject an over-budget
-  // surface BEFORE allocation.
+  // picture BEFORE any work.
   const isRaster = setting.format === 'png' || setting.format === 'jpg';
   const requestedContentsOnly = setting.contentsOnly ?? true;
   let bounds: { width: number; height: number } | undefined;
@@ -302,7 +354,11 @@ export async function produceExport(
   // returns a typed `ExportResult`, so a failure names itself instead of a silent
   // null. Every export runs under the DEFAULT resource policy unless the setting
   // carries an explicit `limits` override.
-  const requestedLimits = setting.limits ?? DEFAULT_EXPORT_LIMITS;
+  const requestedLimits =
+    setting.limits ??
+    (isRaster
+      ? rasterExportLimits(bounds, setting.scale)
+      : DEFAULT_EXPORT_LIMITS);
   const result = await (setting.format === 'pdf'
     ? channel.exportNode(nodeId, {
         scale: setting.scale,
@@ -325,7 +381,10 @@ export async function produceExport(
     // over-budget node, a cancellation, a hidden/degenerate root, or a dead native
     // host. A real failure, not "not implemented yet".
     const mapped = mapExportError(setting.format, result.error);
-    notice(`${setting.format.toUpperCase()} export failed`);
+    notice(
+      (isRaster ? sizeAdvice(setting.format, result.error) : null) ??
+        `${setting.format.toUpperCase()} export failed`,
+    );
     return { ok: false, error: mapped };
   }
   return {
@@ -356,7 +415,15 @@ async function produceDetachedExport(
     {
       op: 'export',
       documentId: page.doc.id,
-      crystal: print(fromWorkspaceRenderScope(page.doc, { rootIds: [nodeId] })),
+      crystal: print(
+        fromWorkspaceRenderScope(page.doc, {
+          rootIds: [nodeId],
+          // An old document can hold the same id on another page too.
+          pageId: page.doc
+            .getPages()
+            .find(({ sceneGraph }) => sceneGraph === page.graph)?.id,
+        }),
+      ),
       rootId: nodeId,
       format,
       scale: setting.scale,

@@ -44,3 +44,26 @@ export function resizeNodeGeometry(
   }
   return undefined;
 }
+
+/**
+ * `shown` is `source` at another size: its baked geometry, still drawn for the
+ * source's box, resized to its own. The same node where nothing is baked.
+ */
+export function withGeometryAtItsSize<Node extends BaseNode>(
+  shown: Node,
+  source: BaseNode,
+): Node {
+  const geometry = resizeNodeGeometry(
+    {
+      ...shown,
+      components: {
+        ...shown.components,
+        transform: source.components.transform,
+      },
+    },
+    shown.components.transform,
+  );
+  return geometry === undefined
+    ? shown
+    : { ...shown, components: { ...shown.components, ...geometry } };
+}

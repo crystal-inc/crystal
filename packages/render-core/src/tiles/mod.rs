@@ -7,5 +7,5 @@ pub mod pending;
 pub mod pool;
 
 pub use grid::{Bounds, Tile, TileGrid, TileRange, TILE_SIZE};
-pub use pending::{spiral_from, PendingTiles, TilePriority, TileSpiral};
+pub use pending::{PendingTiles, TilePriority};
 pub use pool::{TexturePool, TILE_BYTES, TILE_POOL_BYTES};

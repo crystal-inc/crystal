@@ -91,7 +91,10 @@ export interface World {
   readonly yjsDefect: { current: string | null };
 }
 
-export async function createWorlds(): Promise<{ yjs: World; history: World }> {
+/** `clientIds`: which of two concurrent writes Yjs puts first depends on them. */
+export async function createWorlds(
+  clientIds = { local: 1, remote: 2 },
+): Promise<{ yjs: World; history: World }> {
   // The seed writes under a client id neither peer uses: a peer receiving
   // its own id from elsewhere would reassign itself a random one.
   const seed = await WorkspaceTesting.open({
@@ -109,17 +112,17 @@ export async function createWorlds(): Promise<{ yjs: World; history: World }> {
   const yjs: World = {
     name: 'yjs',
     local: await WorkspaceTesting.openFromUpdate(
-      { workspaceId: 'history', clientId: 1 },
+      { workspaceId: 'history', clientId: clientIds.local },
       update,
       YjsOracleUndo.factory,
     ),
-    remote: await open(2),
+    remote: await open(clientIds.remote),
     yjsDefect: { current: null },
   };
   const history: World = {
     name: 'history',
-    local: await open(1),
-    remote: await open(2),
+    local: await open(clientIds.local),
+    remote: await open(clientIds.remote),
     yjsDefect: { current: null },
   };
   watchYjsDefects(yjs);

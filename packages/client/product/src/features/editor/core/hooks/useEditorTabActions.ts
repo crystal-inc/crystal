@@ -6,7 +6,6 @@ import {
   useWorkspaceDoc,
   useOptionalWorkspaceDocumentBinding,
 } from '../workspace/WorkspaceDocContext';
-import { useCanvasPorts } from './useCanvasState';
 import { usePageActions } from './usePage';
 import { useEditorNavigationIntent } from './useEditorNavigationIntent';
 import { useEditorSpace } from '../workspace/EditorSpaceContext';
@@ -41,7 +40,6 @@ export function useEditorTabActions() {
   const { controller } = owner;
   const editor = useEditorSpace();
   const doc = useWorkspaceDoc();
-  const ports = useCanvasPorts();
   const navigation = useNavigation();
   const pages = usePageActions();
   const captureNavigation = useEditorNavigationIntent();
@@ -83,8 +81,7 @@ export function useEditorTabActions() {
     }
     controller.activate(tab.id);
     if (destination) navigation.navigate(destination);
-    else if (doc.getPage(page.pageId))
-      ports.page.getState().setActivePageId(page.pageId);
+    else if (doc.getPage(page.pageId)) pages.showPage(page.pageId);
     editor?.mainFocus();
   };
   const close = (ids: readonly string[], preferredTabId?: string) => {

@@ -15,7 +15,7 @@ import {
   type RasterExportChannel,
 } from '@/features/editor/core/engine/editorExportCapability';
 import { createTextGeometryProvider } from '@/features/editor/core/operations/textGeometryProvider';
-import { DEFAULT_EXPORT_LIMITS } from '@/features/editor/core/operations/exportPolicy';
+import { rasterExportLimits } from '@/features/editor/core/operations/exportPolicy';
 import { svgExportSceneContext } from '@/features/editor/core/operations/svgExportSceneContext';
 
 import { effectiveExportReader } from '@/features/editor/core/operations/effectiveExportReader';
@@ -98,7 +98,7 @@ export function createExportPort(
           : {}),
         contentsOnly: resolved.contentsOnly,
         ...(resolved.bounds === undefined ? {} : { bounds: resolved.bounds }),
-        limits: DEFAULT_EXPORT_LIMITS,
+        limits: rasterExportLimits(resolved.bounds, opts.scale ?? 1),
         ...(options.signal === undefined ? {} : { signal: options.signal }),
       });
       if (!result.ok) {

@@ -760,7 +760,7 @@ export function agentBody() {
           <Frame id="agt-composer" name="Prompt box" x={0} y={0} w={${AGENT_CHAT_W - 24}} h={74} sizeW="fill" wSizing="fixed" ${RAISED} radius="{board.radius.tile}" layout="column" gap={10} padding={12} clip={false}>
             ${chatText('agt-placeholder', run('What do you want to create?'), '{board.color.faint}')}
             <Frame id="agt-actions" name="Actions" x={0} y={0} w={${AGENT_CHAT_W - 48}} h={24} sizeW="fill" wSizing="fixed" fill={[]} layout="row" justify="end" align="center" gap={10} padding={0} clip={false}>
-              ${label('agt-model', run('Claude Opus 5.5'), '{board.size.small}', '{board.color.muted}', REGULAR)}
+              ${label('agt-model', run('Claude Opus 5.6'), '{board.size.small}', '{board.color.muted}', REGULAR)}
               <Frame id="agt-send" name="Send" x={0} y={0} w={24} h={24} fill="{board.color.ink}" radius="{board.radius.chip}" layout="row" justify="center" align="center" gap={0} padding={0} wSizing="fixed" hSizing="fixed" clip={false}>
                 ${icon('agt-send-icon', 'Arrow up', [10, 11], ICON.up, false, { stroke: '{board.color.card}', strokeWidth: 1.4 })}
               </Frame>

@@ -19,6 +19,8 @@ export interface DeviceAgentStatus {
   readonly entry: DeviceAgentMetadata | undefined;
   readonly installed: boolean;
   readonly readiness: ProviderReadiness;
+  /** The catalog has an ACP agent's sign-in state only once Crystal has prepared the agent. */
+  readonly signInKnown: boolean;
   readonly unavailableMessage: string | undefined;
 }
 
@@ -83,6 +85,7 @@ export function useDeviceAgentStatus() {
       entry,
       readiness,
       installed: !!entry?.installed || readiness === 'ready',
+      signInKnown: entry?.signIn !== undefined,
       unavailableMessage:
         isAcpAgentId(agentId) && entry?.signIn === 'failed'
           ? entry.unavailableMessage

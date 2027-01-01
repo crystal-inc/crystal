@@ -107,7 +107,7 @@ describe('explicit component role routing', () => {
 });
 
 describe('synthetic ComponentSet wrap (task 2)', () => {
-  it('wraps a standalone COMPONENT in a synthetic Set named "variant-set"', () => {
+  it('wraps a standalone COMPONENT in a synthetic Set of the same name', () => {
     const standalone = treeNode('COMPONENT', 'MyButton', {
       transform: { m00: 1, m01: 0, m02: 50, m10: 0, m11: 1, m12: 100 },
       size: { x: 120, y: 40 },
@@ -116,11 +116,12 @@ describe('synthetic ComponentSet wrap (task 2)', () => {
 
     expect(rootIds).toHaveLength(1);
     const root = nodes.find((n) => n.id === rootIds[0])!;
-    expect(root.name).toBe('variant-set');
+    expect(root.name).toBe('MyButton');
     expect(hasComponent(root, 'componentSet')).toBe(true);
     expect(hasComponent(root, 'componentVariant')).toBe(false);
 
-    const variant = nodes.find((n) => n.name === 'MyButton')!;
+    const variant = nodes.find((n) => n.components.componentVariant)!;
+    expect(variant.name).toBe('MyButton');
     expect(variant.parentId).toBe(root.id);
     expect(hasComponent(variant, 'componentVariant')).toBe(true);
 
@@ -147,8 +148,8 @@ describe('synthetic ComponentSet wrap (task 2)', () => {
     ]);
     const { nodes } = convertFigmaTree([frame], [], new Map());
 
-    const card = nodes.find((n) => n.name === 'Card')!;
-    const synthetic = nodes.find((n) => n.name === 'variant-set')!;
+    const card = nodes.find((n) => n.components.componentVariant)!;
+    const synthetic = nodes.find((n) => n.components.componentSet)!;
     const page = nodes.find((n) => n.name === 'Page')!;
 
     expect(synthetic, 'synthetic set must exist').toBeDefined();
@@ -187,7 +188,7 @@ describe('synthetic ComponentSet wrap (task 2)', () => {
     const parent = nodes.find(
       (node) => node.name === 'Auto Layout components',
     )!;
-    const synthetic = nodes.find((node) => node.name === 'variant-set')!;
+    const synthetic = nodes.find((node) => node.components.componentSet)!;
     expect(synthetic.parentId).toBe(parent.id);
     expect(parent.components.children?.flexLayout).not.toBeNull();
   });
@@ -198,7 +199,7 @@ describe('synthetic ComponentSet wrap (task 2)', () => {
     ]);
     const { nodes } = convertFigmaTree([standalone], [], new Map());
 
-    const variant = nodes.find((n) => n.name === 'Card')!;
+    const variant = nodes.find((n) => n.components.componentVariant)!;
     const label = nodes.find((n) => n.name === 'label')!;
     expect(label.parentId).toBe(variant.id);
   });
@@ -233,8 +234,8 @@ describe('instance resolution (task 3)', () => {
     const instance = treeNode('INSTANCE', 'Use', { componentID: variantGuid });
     const { nodes } = convertFigmaTree([standalone, instance], [], new Map());
 
-    const variant = nodes.find((n) => n.name === 'Card')!;
-    const synthetic = nodes.find((n) => n.name === 'variant-set')!;
+    const variant = nodes.find((n) => n.components.componentVariant)!;
+    const synthetic = nodes.find((n) => n.components.componentSet)!;
     const inst = nodes.find((n) => n.name === 'Use')!;
 
     expect(inst.components.instance).toEqual({
@@ -297,7 +298,7 @@ describe('cross-canvas instance flatten (task 5)', () => {
     expect(glyph!.parentId).toBe(inst.id);
   });
 
-  it('flattens an INSTANCE whose component is on the SAME canvas to editable content', () => {
+  it('keeps an INSTANCE whose component is imported with it', () => {
     const compGuid = makeGuid(60);
     const component = treeNode(
       'COMPONENT',
@@ -306,33 +307,20 @@ describe('cross-canvas instance flatten (task 5)', () => {
       [treeNode('RECTANGLE', 'g', {})],
     );
     const instance = treeNode('INSTANCE', 'SameUse', { componentID: compGuid });
-    const library = buildComponentLibrary([
-      treeNode('CANVAS', 'c', {}, [component, instance]),
-    ]);
 
-    const { nodes } = convertFigmaTree(
-      [component, instance],
-      [],
-      new Map(),
-      library,
-    );
+    const { nodes } = convertFigmaTree([component, instance], [], new Map());
 
     const inst = nodes.find((n) => n.name === 'SameUse')!;
-    // Imported instances are inlined as editable vector content (not kept as a
-    // non-selectable texture-snapshot instance): same-canvas included.
-    expect(
-      hasComponent(inst, 'instance'),
-      'same-canvas instance is flattened, not kept as an instance',
-    ).toBe(false);
-    const inlined = nodes.find((n) => n.name === 'g' && n.parentId === inst.id);
-    expect(
-      inlined,
-      "the component's content is inlined as an editable child",
-    ).toBeDefined();
+    const variant = nodes.find((n) => n.components.componentVariant)!;
+    expect(inst.components.instance).toEqual({
+      componentSetId: variant.parentId,
+      variantId: variant.id,
+    });
+    expect(nodes.filter((n) => n.parentId === inst.id)).toEqual([]);
   });
 });
 
-describe('instance fill overrides (derived geometry bridge)', () => {
+describe('the changes of an instance written out as layers', () => {
   const BLACK_FILL = {
     type: 'SOLID',
     color: { r: 0, g: 0, b: 0, a: 1 },
@@ -362,6 +350,7 @@ describe('instance fill overrides (derived geometry bridge)', () => {
   function iconLibrary() {
     const glyph = treeNode('VECTOR', 'glyph', {
       guid: makeGuid(52),
+      overrideKey: makeGuid(152),
       transform: tx(0, 0),
       size: { x: 18, y: 12 },
       fillGeometry: [{ commandsBlob: 0 }],
@@ -372,6 +361,7 @@ describe('instance fill overrides (derived geometry bridge)', () => {
       'inner',
       {
         guid: makeGuid(51),
+        overrideKey: makeGuid(151),
         transform: tx(3, 6),
         size: { x: 18, y: 12 },
       },
@@ -442,9 +432,7 @@ describe('instance fill overrides (derived geometry bridge)', () => {
     expect(Math.max(...xs)).toBeCloseTo(5, 5);
   });
 
-  it('recolors the matching flattened piece via the derived geometry bridge (different guid space)', () => {
-    // Override + derived use a DIFFERENT guid space (151/152) than the component
-    // definition (51/52): the real-world case a direct guid match cannot solve.
+  it('recolors the layer an override names by its override key', () => {
     const instance = treeNode('INSTANCE', 'Use', {
       size: { x: 24, y: 24 },
       symbolData: {
@@ -484,14 +472,46 @@ describe('instance fill overrides (derived geometry bridge)', () => {
     });
   });
 
+  it('takes the boxes of an instance two deep from the outermost one', () => {
+    const resolved = (path: number[], width: number) => ({
+      guidPath: { guids: path.map(makeGuid) },
+      size: { x: width, y: width },
+    });
+    const face = treeNode('COMPONENT', 'Face', { guid: makeGuid(80) }, [
+      treeNode('ELLIPSE', 'Eye', {
+        guid: makeGuid(81),
+        size: { x: 10, y: 10 },
+      }),
+    ]);
+    const badge = treeNode('COMPONENT', 'Badge', { guid: makeGuid(82) }, [
+      treeNode('INSTANCE', 'Face', {
+        guid: makeGuid(83),
+        symbolData: { symbolID: makeGuid(80) },
+        derivedSymbolData: [resolved([81], 20)],
+      }),
+    ]);
+    const { nodes } = convertFigmaTree(
+      [
+        treeNode('INSTANCE', 'Use', {
+          symbolData: { symbolID: makeGuid(82) },
+          derivedSymbolData: [resolved([83, 81], 40)],
+        }),
+      ],
+      [],
+      new Map(),
+      buildComponentLibrary([treeNode('CANVAS', 'lib', {}, [face, badge])]),
+    );
+
+    const eye = nodes.find((n) => n.name === 'Eye')!;
+    expect(eye.components.transform.width).toBe(40);
+  });
+
   it('preserves base colors on pieces the override does not target (2-color icon)', () => {
-    // Clock-like: circle (base gray) + hand (base white); override recolors ONLY
-    // the circle. The hand must keep its base color: derived-rendering would have
-    // lost it (no per-piece base), the flatten bridge keeps it.
-    // circle = triangle geometry (blob 0), hand = square geometry (blob 1): distinct
-    // signatures so the override (circle) matches its piece, not the hand.
+    // Clock-like: circle (base gray) + hand (base white); the override recolors
+    // ONLY the circle.
     const circle = treeNode('VECTOR', 'circle', {
       guid: makeGuid(61),
+      overrideKey: makeGuid(161),
       transform: tx(0, 0),
       size: { x: 24, y: 24 },
       fillGeometry: [{ commandsBlob: 0 }],
@@ -499,6 +519,7 @@ describe('instance fill overrides (derived geometry bridge)', () => {
     });
     const hand = treeNode('VECTOR', 'hand', {
       guid: makeGuid(62),
+      overrideKey: makeGuid(162),
       transform: tx(10, 6),
       size: { x: 4, y: 8 },
       fillGeometry: [{ commandsBlob: 1 }],
@@ -518,7 +539,6 @@ describe('instance fill overrides (derived geometry bridge)', () => {
       size: { x: 24, y: 24 },
       symbolData: {
         symbolID: makeGuid(60),
-        // nested-style derived entries: geometry blob but NO transform/size.
         symbolOverrides: [
           { guidPath: { guids: [makeGuid(161)] }, fillPaints: [PURPLE_FILL] },
         ],
@@ -583,8 +603,8 @@ describe('default variant resolution (task 4)', () => {
   it('does not touch synthetic Sets (their defaultVariantId is already populated)', () => {
     const standalone = treeNode('COMPONENT', 'Card');
     const { nodes } = convertFigmaTree([standalone], [], new Map());
-    const synthetic = nodes.find((n) => n.name === 'variant-set')!;
-    const variant = nodes.find((n) => n.name === 'Card')!;
+    const synthetic = nodes.find((n) => n.components.componentSet)!;
+    const variant = nodes.find((n) => n.components.componentVariant)!;
     expect(synthetic.components.componentSet!.defaultVariantId).toBe(
       variant.id,
     );

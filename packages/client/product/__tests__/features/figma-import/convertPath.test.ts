@@ -286,13 +286,13 @@ describe('convertVectorPath (blob-backed geometry)', () => {
     ]);
   });
 
-  it('falls back to strokeGeometry when there is no fill, reporting source "stroke"', () => {
+  it('falls back to strokeGeometry when there is no fill, reporting source "outline"', () => {
     const nc = {
       strokeGeometry: [{ commandsBlob: 0 }],
     } as unknown as FigmaNodeChange;
     const blobs: FigmaBlob[] = [{ bytes: triangle() }];
     const { path, geometrySource } = convertVectorPath(nc, blobs);
-    expect(geometrySource).toBe('stroke');
+    expect(geometrySource).toBe('outline');
     expect(path.subPaths).toHaveLength(1);
   });
 

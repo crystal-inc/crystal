@@ -126,7 +126,7 @@ describe('createExportPort', () => {
           contentsOnly: false,
           bounds: { width: 120, height: 80 },
           limits: {
-            maxPixels: 16_777_216,
+            maxPixels: 1_073_741_823,
             maxBytes: 268_435_456,
             maxMs: 30_000,
           },

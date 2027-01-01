@@ -2,6 +2,7 @@ import { use, useCallback } from 'react';
 import { useOptionalNavigation } from '@/navigation/RouterProvider';
 import { useOptionalEditorTabsOwner } from './useEditorTabs';
 import { useCanvasPorts } from './useCanvasState';
+import { settlePageChoice } from '../operations/pages/showPage';
 import { useOptionalCanvasSession } from '../workspace/CanvasSessionContext';
 import { WorkspaceSurfaceContext } from '../workspace/workspaceSurfaceContext';
 
@@ -13,14 +14,19 @@ export function useEditorNavigationIntent() {
   const session = useOptionalCanvasSession();
   const surface = use(WorkspaceSurfaceContext);
   return useCallback(() => {
+    settlePageChoice();
     const tabsCurrent = owner?.controller.captureIntent();
     const route = navigation?.captureNavigation();
     const pageIntent = ports.page.getState();
-    return () =>
-      (tabsCurrent?.() ?? true) &&
-      (route?.isCurrent() ?? true) &&
-      !surface?.signal.aborted &&
-      (session?.binding.isCurrent() ?? true) &&
-      ports.page.getState() === pageIntent;
+    return () => {
+      settlePageChoice();
+      return (
+        (tabsCurrent?.() ?? true) &&
+        (route?.isCurrent() ?? true) &&
+        !surface?.signal.aborted &&
+        (session?.binding.isCurrent() ?? true) &&
+        ports.page.getState() === pageIntent
+      );
+    };
   }, [owner, navigation, ports, session, surface]);
 }

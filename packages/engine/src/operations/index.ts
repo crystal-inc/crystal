@@ -144,4 +144,5 @@ export {
   type ComponentPatchIntentFailure,
   type ComponentPatchIntentResult,
 } from './componentPatchIntents';
+export { repairComponentSet } from './repairComponentSet';
 export { writeVariantProperties } from './writeVariantProperties';

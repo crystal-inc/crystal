@@ -398,17 +398,21 @@ pub(crate) trait OrderedOverrideLayerAdapter<'a> {
     ) -> Result<(), Self::Error>;
 }
 
+/// What decides how one occurrence looks, from the innermost instance outward:
+/// the instance's own appearance on its variant root, the record it keeps for
+/// the layer, then the records of the instances around it, nearest first. Each
+/// changes what the ones before it left, so the outermost wins per property.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum OrderedOverridePhase {
-    Inherited,
-    Body,
     Appearance,
     Current,
+    Inherited,
+    Body,
 }
 
 impl OrderedOverridePhase {
     pub(crate) const ALL: [Self; 4] =
-        [Self::Inherited, Self::Body, Self::Appearance, Self::Current];
+        [Self::Appearance, Self::Current, Self::Inherited, Self::Body];
 }
 
 pub(crate) fn reduce_ordered_override_layers<'a, A: OrderedOverrideLayerAdapter<'a>>(
@@ -422,10 +426,10 @@ pub(crate) fn reduce_ordered_override_layers<'a, A: OrderedOverrideLayerAdapter<
     };
     for phase in OrderedOverridePhase::ALL {
         match phase {
-            OrderedOverridePhase::Inherited => adapter.apply_inherited(base, &mut reduction)?,
-            OrderedOverridePhase::Body => adapter.apply_body(base, &mut reduction)?,
             OrderedOverridePhase::Appearance => adapter.apply_appearance(base, &mut reduction)?,
             OrderedOverridePhase::Current => adapter.apply_current(base, &mut reduction)?,
+            OrderedOverridePhase::Inherited => adapter.apply_inherited(base, &mut reduction)?,
+            OrderedOverridePhase::Body => adapter.apply_body(base, &mut reduction)?,
         }
     }
     Ok(reduction)
@@ -676,15 +680,16 @@ impl<'a> OverrideContext<'a> {
         root_id: u32,
         parent: Option<Arc<OverrideContext<'a>>>,
     ) -> Option<Self> {
-        let inherited_values = parent
+        let set_around = parent
             .as_deref()
-            .map(|context| context.values_for(source_id));
-        let values = inherited_values
-            .map(|binding| binding.values)
-            .unwrap_or_else(|| instance.component_props.as_deref().unwrap_or(&[]));
-        let values_source = inherited_values
-            .map(|binding| binding.source)
-            .unwrap_or(ComponentValuesSource::Shape(instance.id));
+            .and_then(|context| context.record_values_for(source_id));
+        let (values, values_source) = match set_around {
+            Some(binding) => (binding.values, binding.source),
+            None => (
+                instance.component_props.as_deref().unwrap_or(&[]),
+                ComponentValuesSource::Shape(instance.id),
+            ),
+        };
         let mask = appearance_source.instance_appearance_overrides;
         let normalized = instance
             .instance_overrides
@@ -727,12 +732,15 @@ impl<'a> OverrideContext<'a> {
         !self.values.is_empty() || !self.normalized.is_empty() || self.normalized_parent.is_some()
     }
 
-    fn values_for(&self, id: u32) -> ComponentValueBinding<'a> {
+    /// The property values a record sets on the nested instance `id`. `None`
+    /// leaves the instance its own: this lens's values belong to its component.
+    fn record_values_for(&self, id: u32) -> Option<ComponentValueBinding<'a>> {
         let mut adapter = BorrowedOverrideLayers { context: self, id };
-        match reduce_ordered_override_layers(None, &mut adapter) {
+        let values = match reduce_ordered_override_layers(None, &mut adapter) {
             Ok(reduction) => reduction.values,
             Err(never) => match never {},
-        }
+        };
+        (values.source != self.values_source).then_some(values)
     }
 
     /// Return the effective source shape when this lens carries values for it.
@@ -752,21 +760,17 @@ impl<'a> OverrideContext<'a> {
         current_scope: &OverrideContext,
         visit: &mut impl FnMut(OverrideRecordLayer<'a>),
     ) {
-        // Collect only matching layers. Ancestors apply before descendants.
-        let mut matches = Vec::new();
+        // The nearest instance applies first and the outermost last.
         let mut context = Some(self);
         while let Some(layer) = context {
             if let Some((index, record)) = layer.normalized_record_with_index(id, current_scope) {
-                matches.push(OverrideRecordLayer {
+                visit(OverrideRecordLayer {
                     owner: layer.owner,
                     index,
                     record,
                 });
             }
             context = layer.normalized_parent.as_deref();
-        }
-        for layer in matches.into_iter().rev() {
-            visit(layer);
         }
     }
 
@@ -840,7 +844,10 @@ impl<'a> OverrideContext<'a> {
             id,
             definition,
             reduction.normalized_text_source,
-            reduction.values,
+            ComponentValueBinding {
+                source: self.values_source,
+                values: self.values,
+            },
         )
         .source
     }
@@ -958,6 +965,29 @@ pub(crate) fn apply_normalized_record_without_component_values(
     apply_normalized_record_impl(effective, override_, false);
 }
 
+/// What a record says about visibility. An occurrence's explicit value decides
+/// over the component property its layer is bound to, so it unbinds the layer;
+/// a later record that carries the same references leaves it unbound.
+pub(crate) fn apply_record_visibility(
+    record: &InstanceNodeOverride,
+    visible: &mut bool,
+    refs: &mut Option<[Option<u32>; 3]>,
+) {
+    if record.section_mask & SECTION_BIT_COMPONENT_PROPS != 0 {
+        let unbound = refs.is_some_and(|refs| refs[0].is_none());
+        *refs = record.component_prop_refs;
+        if let Some(refs) = refs.as_mut().filter(|_| unbound) {
+            refs[0] = None;
+        }
+    }
+    if record.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_VISIBLE != 0 {
+        *visible = record.visible;
+        if let Some(refs) = refs.as_mut() {
+            refs[0] = None;
+        }
+    }
+}
+
 fn apply_normalized_record_impl(
     effective: &mut Shape,
     override_: &InstanceNodeOverride,
@@ -966,9 +996,11 @@ fn apply_normalized_record_impl(
     if override_.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_OPACITY != 0 {
         effective.opacity = override_.opacity;
     }
-    if override_.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_VISIBLE != 0 {
-        effective.visible = override_.visible;
-    }
+    apply_record_visibility(
+        override_,
+        &mut effective.visible,
+        &mut effective.component_prop_refs,
+    );
     if override_.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_CLIP_CONTENT != 0 {
         effective.clip_content = override_.clip_content;
     }
@@ -1017,11 +1049,8 @@ fn apply_normalized_record_impl(
     if override_.section_mask & SECTION_BIT_TEXT != 0 {
         effective.text = override_.text.clone();
     }
-    if override_.section_mask & SECTION_BIT_COMPONENT_PROPS != 0 {
-        effective.component_prop_refs = override_.component_prop_refs;
-        if clone_component_values {
-            effective.component_props = override_.component_props.clone();
-        }
+    if clone_component_values && override_.section_mask & SECTION_BIT_COMPONENT_PROPS != 0 {
+        effective.component_props = override_.component_props.clone();
     }
     if override_.section_mask & SECTION_BIT_RADIAL != 0 {
         effective.radial = override_.radial;

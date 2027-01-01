@@ -1012,6 +1012,18 @@ export function createDetachedRenderCoreHostNative(
                 `Selected root ${rootId} is not present in the serialized scene.`,
               );
             }
+            if (input.fittedSelection) {
+              // No per-root bake: a root may paint any distance outside the shared
+              // window. Selection admission validates that window.
+              rootBounds.push({
+                rootId,
+                bounds: {
+                  width: input.viewport.width,
+                  height: input.viewport.height,
+                },
+              });
+              continue;
+            }
             const rawGeometry = await invokeBounded(
               DETACHED_RENDERER_COMMANDS.nodeExportGeometry,
               buildGeometryRequest({
@@ -1024,17 +1036,6 @@ export function createDetachedRenderCoreHostNative(
               deadline,
             );
             const geometry = parseDetachedGeometryResponse(rawGeometry);
-            if (geometry === null && input.fittedSelection) {
-              // No per-root bake. Selection admission validates the shared window.
-              rootBounds.push({
-                rootId,
-                bounds: {
-                  width: input.viewport.width,
-                  height: input.viewport.height,
-                },
-              });
-              continue;
-            }
             if (geometry === null) {
               throw new Error(
                 `Exact export geometry is unavailable for root ${rootId}.`,

@@ -1,4 +1,3 @@
-use super::tile_space::{viewport_center_tile, zoom_step};
 use super::tiles::update_subtrees_tiles;
 use super::RenderState;
 use crate::scene::chrome_state::{decode_chrome, ChromeState};
@@ -73,7 +72,7 @@ const MAX_SANE_SCALE: f32 = 1.0e6;
 /// ONLY `max_x`/`max_y` (`max_x = surface_w - pan_dx`), so `min_col` stays
 /// small while `max_col` saturates toward `i32::MAX`; a `TileRange`
 /// genuinely spanning ~2 BILLION tiles, no panic needed to make it dangerous:
-/// `range.tiles()` (or the eager `visible.tiles()` walk `count_blank_visible`
+/// `range.tiles()` (or the eager `visible.tiles()` walk `blank_visible`
 /// does unconditionally at the top of every `render()`) would try to iterate
 /// it. No real backing surface is anywhere near this size, even a
 /// many-monitor 16K canvas is a few tens of thousands of device px.
@@ -189,6 +188,7 @@ impl RenderState {
         self.scene_presentation.invalidate();
         self.note_program_visibility_change();
         self.coverage.clear();
+        self.overlay_left_out = None;
         self.screen = screen;
         self.viewport.surface_w = width;
         self.viewport.surface_h = height;
@@ -247,36 +247,14 @@ impl RenderState {
         }
     }
 
+    /// The camera of the last frame and the page behind the design.
     #[cfg(all(feature = "metal", target_os = "macos"))]
     pub(crate) fn screen_capture_camera(
         &self,
     ) -> (
         crate::render::Viewport,
         Option<crate::render::BackgroundState>,
-        bool,
     ) {
-        let chrome = &self.chrome;
-        let background = self.background.get().copied();
-        let fixed_dots = background.is_some_and(|bg| {
-            bg.pattern == crate::render::background::BackgroundPattern::Dots
-                && bg.bg_color != bg.dot_color
-                && crate::render::background::camera_grid(&bg, &self.viewport).opacity[0] > 0.
-        });
-        let fixed_chrome = fixed_dots
-            || self.debug_tiles
-            || (self.lod_flags.show_labels && !chrome.labels.is_empty())
-            || !chrome.selection.is_empty()
-            || !chrome.snap_lines.is_empty()
-            || chrome.marquee.is_some()
-            || !chrome.hover.is_empty()
-            || !chrome.cursors.is_empty()
-            || !chrome.corner_handles.is_empty()
-            || !chrome.path_vertices.is_empty()
-            || !chrome.measure_lines.is_empty()
-            || !chrome.remote_selections.is_empty()
-            || !chrome.pen_guides.is_empty()
-            || !chrome.auto_layout_marks.is_empty()
-            || self.animation_player.painted_fixed_pixels;
         // The camera as the host sent it: the presenter compares it with the
         // host's newest one to tell whether the view has moved since.
         let (tx, ty) = self.pushed_pan;
@@ -285,7 +263,30 @@ impl RenderState {
             ty,
             ..self.viewport
         };
-        (camera, background, fixed_chrome)
+        (camera, self.background.get().copied())
+    }
+
+    /// Whether the target paints the overlay of the next frames itself. Such a
+    /// frame leaves it out. `held` is what the target keeps in memory for it.
+    #[cfg(all(feature = "metal", target_os = "macos"))]
+    pub(crate) fn leave_overlay_out(&mut self, target_paints_it: bool, held: usize) {
+        self.overlay_bytes_at_frame_start = held;
+        if target_paints_it && !self.target_paints_overlay {
+            self.coverage.clear();
+        }
+        self.target_paints_overlay = target_paints_it;
+    }
+
+    /// The overlay missing from the last frame.
+    #[cfg(all(feature = "metal", target_os = "macos"))]
+    pub(crate) fn overlay_left_out(&self) -> Option<&crate::render::overlay::Overlay> {
+        self.overlay_left_out.as_ref()
+    }
+
+    #[cfg(all(test, feature = "metal", target_os = "macos"))]
+    pub(crate) fn set_chrome_for_test(&mut self, chrome: ChromeState) {
+        self.animation_instances_pending |= self.chrome.animations != chrome.animations;
+        self.chrome = chrome.into();
     }
 
     /// The persistent screen a presenting target copies from. Its content is the
@@ -309,24 +310,13 @@ impl RenderState {
             warn_swap_screen_size_mismatch_once(old, new);
             return;
         }
+        self.overlay_left_out = None;
         self.screen = screen;
     }
 
-    /// Update the viewport (pan/zoom/dpr/surface-size).
-    ///
-    /// DEBOUNCE MODEL. This NO LONGER reindexes on a zoom-band crossing. During an
-    /// active zoom (scale moving frame-to-frame) a band crossing would mean O(N)
-    /// grid rebuilds every band, for a 50k-shape scene that is a ~34 ms spike per
-    /// crossing, and a continuous sweep crosses ~9–10 bands. Instead the grid is
-    /// LEFT at `baked_step` and the stale-scale blit (in `render`) stretches the
-    /// cached tiles to the continuous scale (blurry-but-fast). The actual re-tiling
-    /// at the new resolution is DEFERRED to gesture-settle, where `render` performs
-    /// it exactly ONCE (see the debounced reindex at the top of `render`).
-    ///
-    /// This call therefore only: updates the viewport, moves the pool eviction
-    /// center, and advances the scale-stability counter. When the scale stops
-    /// moving for `SETTLE_FRAMES` consecutive calls the gesture is considered
-    /// settled and the next `render` sharpens the view.
+    /// Record the camera and surface size, and whether the step from the last one
+    /// is large enough to count as motion for the fast mode. False if the camera is
+    /// unchanged or not valid, and then the last one stays.
     pub fn set_viewport(&mut self, x: f32, y: f32, scale: f32, w: f32, h: f32, dpr: f32) -> bool {
         // FAIL-SAFE on non-finite / absurd input (P0 #15), symmetric to
         // `world_to_tiles`'s existing NaN/inf guard (`tiles/grid.rs`). This
@@ -417,27 +407,6 @@ impl RenderState {
         self.viewport.surface_h = h;
         self.viewport.dpr = dpr;
         self.pushed_pan = (x, y);
-        // Live band of the current scale: read (debounced) by `render`.
-        self.zoom_step = zoom_step(scale);
-
-        // Keep the texture pool's eviction origin at the viewport center tile
-        // so a pan sheds the now-farthest tiles. Computed in BAKE space (the tile
-        // coordinates the pool actually keys on), not the live continuous scale;
-        // otherwise a zoom would mis-locate the center and shed on-screen tiles.
-        let center = viewport_center_tile(&self.bake_viewport());
-        self.textures.set_viewport_center(center);
-
-        // The zoom-settle counter is RENDER-driven (`zoom_motion`, sampled in
-        // `render`), NOT tracked here: a `set_viewport`-driven counter froze the moment
-        // a zoom gesture's events stopped. So `set_viewport` no longer touches settle
-        // state. It just records the live scale + bake anchor above.
-
-        // NOTE: neither a within-band pan NOR a mid-sweep zoom clears
-        // `self.pending`. Tiles are pan-invariant, and a zoom is now handled by
-        // the stretch-blit while the grid stays at `baked_step`, so a Partial
-        // continuation (which is indexed against `baked_step`) stays valid. The
-        // ONLY thing that invalidates `pending` is the settle reindex itself,
-        // which clears it where it rebuilds the grid (in `render`).
         true
     }
 
@@ -552,7 +521,7 @@ impl RenderState {
             };
             chrome
         };
-        if self.chrome == next {
+        if *self.chrome == next {
             return false;
         }
         if !next
@@ -577,7 +546,7 @@ impl RenderState {
         }
         self.animation_instances_pending |= self.chrome.animations != next.animations;
         self.growth_inputs_pending |= self.chrome.frame_growth != next.frame_growth;
-        self.chrome = next;
+        self.chrome = next.into();
         true
     }
 

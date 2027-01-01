@@ -741,13 +741,9 @@ export function createDetachedRenderCoreHost(
                 `Selected root ${rootId} is not present in the serialized scene.`,
               );
             }
-            const geometry = sessionCore.nodeExportGeometry(
-              internedId,
-              input.viewport.scale,
-              input.viewport.contentsOnly,
-            );
-            if (!geometry && input.fittedSelection) {
-              // No per-root bake. Selection admission validates the shared window.
+            if (input.fittedSelection) {
+              // No per-root bake: a root may paint any distance outside the shared
+              // window. Selection admission validates that window.
               return {
                 rootId,
                 bounds: {
@@ -756,6 +752,11 @@ export function createDetachedRenderCoreHost(
                 },
               };
             }
+            const geometry = sessionCore.nodeExportGeometry(
+              internedId,
+              input.viewport.scale,
+              input.viewport.contentsOnly,
+            );
             if (!geometry) {
               throw new Error(
                 `Exact export geometry is unavailable for root ${rootId}.`,

@@ -168,6 +168,63 @@ describe('serializeNodeToSvg: bounded scene walk', () => {
     expect(copiedLayerPathSegments).toBeLessThan(depth * 8);
   });
 
+  it('exports 2,777 cards whose nested instance keeps only its own opacity', () => {
+    const graph = createStandaloneSceneGraph();
+    const transform = { x: 0, y: 0, width: 20, height: 20, rotation: 0 };
+    const component = () => {
+      const variant = createNode('frame', {
+        transform,
+        children: { clipContent: false },
+        componentVariant: { coordinates: {} },
+      });
+      const set = createNode('frame', {
+        componentSet: { defaultVariantId: variant.id, variantAxes: [] },
+      });
+      graph.addNode(set);
+      graph.addNode(variant, set.id);
+      return { componentSetId: set.id, variantId: variant.id, transform };
+    };
+    const leaf = component();
+    graph.addNode(
+      createNode('rect', {
+        transform,
+        componentLayer: { id: componentLayerId('art') },
+      }),
+      leaf.variantId,
+    );
+    const card = component();
+    const nested = createInstanceNode(leaf);
+    nested.components.componentLayer = { id: componentLayerId('nested') };
+    nested.components.instanceOverrides = {
+      properties: [
+        {
+          layerPath: [],
+          property: {
+            kind: 'component-field',
+            component: 'appearance',
+            path: ['opacity'],
+          },
+          value: { kind: 'value', value: 0.5 },
+        },
+      ],
+    };
+    graph.addNode(nested, card.variantId);
+    const root = createNode('frame', {
+      transform,
+      children: { clipContent: false },
+    });
+    graph.addNode(root);
+    graph.batchUpdate(() => {
+      for (let i = 0; i < 2_777; i++)
+        graph.addNode(createInstanceNode(card), root.id);
+    });
+    const result = serializeNodeToSvg(graph, root.id, {
+      scene: { pageId: 'page', components: createTestComponentIndex(graph) },
+    });
+    expect(result.ok).toBe(true);
+    expect(result.svg.match(/opacity="0.5"/g)).toHaveLength(2_777);
+  });
+
   it('rejects over-budget document roots before allocating root adapters', () => {
     const graph = createStandaloneSceneGraph();
     const slice = {

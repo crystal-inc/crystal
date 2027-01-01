@@ -5,6 +5,12 @@ import type {
   WorkspaceQuery,
 } from '@repo/workspace';
 
+const ORDERED_BY_VISIT: ReadonlySet<unknown> = new Set<WorkspaceQuery['kind']>([
+  'recent',
+  'drafts',
+  'shared-with-me',
+]);
+
 export const workspaceCatalogQueryKeys = {
   all: ['workspace-catalog'] as const,
   resource: (key: readonly unknown[], nativeScope?: string) =>
@@ -42,14 +48,17 @@ export const workspaceCatalogQueryKeys = {
       ...(scope ? [scope] : []),
     ] as const,
   collections: () => [...workspaceCatalogQueryKeys.all, 'collections'] as const,
-  /** Whether `queryKey` is a Recent list's, built by `collection` below. */
-  isRecentCollection: (queryKey: readonly unknown[]) => {
+  /**
+   * Whether `queryKey`, built by `collection` below, is that of a list shown with the file opened
+   * last first.
+   */
+  isOrderedByVisit: (queryKey: readonly unknown[]) => {
     const collections = workspaceCatalogQueryKeys.collections();
     if (!collections.every((part, index) => queryKey[index] === part))
       return false;
-    // ['workspace-catalog', 'collections', scope?, 'recent', teamId, userId]
-    const rest = queryKey.slice(collections.length);
-    return rest.length === 4 ? rest[1] === 'recent' : rest[0] === 'recent';
+    // ['workspace-catalog', 'collections', scope?, kind, ...]
+    const [first, second] = queryKey.slice(collections.length);
+    return ORDERED_BY_VISIT.has(first) || ORDERED_BY_VISIT.has(second);
   },
   collection: (query: WorkspaceQuery, scope?: string) => {
     switch (query.kind) {

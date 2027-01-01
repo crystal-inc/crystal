@@ -53,6 +53,7 @@ pub enum ExportOutcome {
     Failed,
     ResourceLimit,
     ResourceBytes,
+    FileTooLarge,
     SceneCycle,
 }
 
@@ -67,6 +68,7 @@ pub enum ExportStatus {
     Failed,
     ResourceLimit,
     ResourceBytes,
+    FileTooLarge,
     SceneCycle,
 }
 
@@ -87,6 +89,7 @@ pub enum RasterExportStatus {
     SceneLimit = 7,
     SceneCycle = 8,
     ByteLimit = 9,
+    FileLimit = 10,
 }
 
 impl RasterExportStatus {
@@ -102,6 +105,7 @@ impl RasterExportStatus {
             ExportOutcome::Failed => Self::Failed,
             ExportOutcome::ResourceLimit => Self::SceneLimit,
             ExportOutcome::ResourceBytes => Self::ByteLimit,
+            ExportOutcome::FileTooLarge => Self::FileLimit,
             ExportOutcome::SceneCycle => Self::SceneCycle,
         }
     }
@@ -119,6 +123,7 @@ impl From<ExportStatus> for RasterExportStatus {
             ExportStatus::Failed => Self::Failed,
             ExportStatus::ResourceLimit => Self::SceneLimit,
             ExportStatus::ResourceBytes => Self::ByteLimit,
+            ExportStatus::FileTooLarge => Self::FileLimit,
             ExportStatus::SceneCycle => Self::SceneCycle,
         }
     }
@@ -226,6 +231,7 @@ impl<A> ExportQueue<A> {
                 Some(ExportOutcome::Failed) => ExportStatus::Failed,
                 Some(ExportOutcome::ResourceLimit) => ExportStatus::ResourceLimit,
                 Some(ExportOutcome::ResourceBytes) => ExportStatus::ResourceBytes,
+                Some(ExportOutcome::FileTooLarge) => ExportStatus::FileTooLarge,
                 Some(ExportOutcome::SceneCycle) => ExportStatus::SceneCycle,
                 None => ExportStatus::Unknown,
             }

@@ -11,13 +11,17 @@ import {
   type OptionalComponentKey,
   type TransformComponent,
 } from '@repo/engine/nodes';
-import type {
-  CollectionItem,
-  CollectionKey,
-  SceneGraphLike,
+import {
+  getVariantsOf,
+  type CollectionItem,
+  type CollectionKey,
+  type SceneGraphLike,
 } from '@repo/engine/scene';
 import { placeRightOfContent, resizeNodeGeometry } from '@repo/engine/geometry';
-import { resizeContainerContents } from '@repo/engine/operations';
+import {
+  repairComponentSet,
+  resizeContainerContents,
+} from '@repo/engine/operations';
 import type { TokenId, TokenSetStatus } from '@repo/engine/tokens';
 import { validateProgramDefinition } from '@repo/paint';
 import {
@@ -262,6 +266,8 @@ class Writer {
   readonly declaringOps = new Map<string, CrystalPatchOp[]>();
   /** The binding slots each operation introduced or changed. */
   readonly declaringSlots = new Map<CrystalPatchOp, ReadonlySet<string>>();
+  /** Component sets this patch took a variant from, to repair once it is written. */
+  private readonly setsLosingVariants = new Set<string>();
   /** The component sets before the patch: a swap to one it removes still names a set. */
   private readonly setsBefore: ReadonlySet<string>;
   tokenContextChanged = false;
@@ -562,7 +568,7 @@ class Writer {
    * root the patch later gave a position, or moved under a parent, is left
    * where it is; one moved to another page is placed on that page.
    */
-  placeUnpositionedRoots(): void {
+  private placeUnpositionedRoots(): void {
     const pending = new Set(this.unpositionedRoots);
     for (const id of this.unpositionedRoots) {
       pending.delete(id);
@@ -598,8 +604,42 @@ class Writer {
         `node "${op.id}" does not exist`,
         op.id,
       );
-    found.graph.removeNode(op.id);
+    const { graph, node } = found;
+    graph.removeNode(op.id);
+    this.noteVariantLeaving(node);
     this.applied += 1;
+  }
+
+  /** `node`, as it was before this patch took it out of the set it stood in. */
+  private noteVariantLeaving(node: BaseNode): void {
+    if (hasComponent(node, 'componentVariant') && node.parentId !== null)
+      this.setsLosingVariants.add(node.parentId);
+  }
+
+  /**
+   * What the patch decides as a whole, once every op is written: a default
+   * variant it names itself stands, and a root is placed beside its final size.
+   */
+  completeStructure(): void {
+    this.repairComponentSets();
+    this.placeUnpositionedRoots();
+  }
+
+  /**
+   * An agent takes a variant out as the editor does: the component stays whole,
+   * also around a variant the agent may only write inside. A user's patch
+   * states the component's default too, and is written exactly.
+   */
+  private repairComponentSets(): void {
+    if (this.authority.kind !== 'agent') return;
+    for (const setId of this.setsLosingVariants) {
+      const found = this.locate(setId);
+      if (!found || !hasComponent(found.node, 'componentSet')) continue;
+      const { graph } = found;
+      const variants = getVariantsOf(setId, (id) => graph.getChildren(id));
+      if (repairComponentSet(graph, setId, variants))
+        this.tokenScopeRoots.add(setId);
+    }
   }
 
   set(op: Extract<CrystalPatchOp, { op: 'set' }>): void {
@@ -777,6 +817,7 @@ class Writer {
       }
     }
     if (contents) this.writeResizedContents(graph, contents);
+    if (!built.components.componentVariant) this.noteVariantLeaving(node);
     this.writtenNodes.add(op.id);
     // A Theme or a slot's source (a swap, a property, a default) moves the
     // Theme chain of everything drawn through this node.
@@ -943,8 +984,10 @@ class Writer {
       }
     }
     if (op.parentId === null) this.createdRoots.push(op.id);
-    if (op.pageId !== found.pageId || op.parentId !== found.node.parentId)
+    if (op.pageId !== found.pageId || op.parentId !== found.node.parentId) {
+      this.noteVariantLeaving(found.node);
       this.tokenScopeRoots.add(op.id);
+    }
     this.applied += 1;
   }
 
@@ -1636,7 +1679,7 @@ async function applyPatchAttempt(
       ? async () => {
           begin();
           await writeInSlices(slices, writeSlice);
-          writer.placeUnpositionedRoots();
+          writer.completeStructure();
           // Resolving what the patch wrote takes a turn of its own.
           await slices.yield();
           const invalidation = finish();
@@ -1650,7 +1693,7 @@ async function applyPatchAttempt(
       : () => {
           begin();
           writeSlice(() => true);
-          writer.placeUnpositionedRoots();
+          writer.completeStructure();
           const invalidation = finish();
           if (invalidation) reconcileValueSources(workspace, invalidation);
         };
