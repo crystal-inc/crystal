@@ -642,15 +642,21 @@ describe('NativeSceneSnapshotV4', () => {
   });
 
   it.each([
+    ['a property without values', {}, { defaultValue: 'Default' }, false],
+    ['a property without a default', {}, { values: ['Default'] }, false],
     [
-      'a variant with an empty value',
+      'nothing for an empty value',
       { [variantAxisId('state')]: '' },
       { values: ['Default'], defaultValue: 'Default' },
-      'bad',
+      true,
     ],
-    ['a property without values', {}, { defaultValue: 'Default' }, 'set'],
-    ['a property without a default', {}, { values: ['Default'] }, 'set'],
-  ])('leaves out only %s', (_, coordinates, property, refused) => {
+    [
+      'nothing for a value that is no text',
+      { [variantAxisId('state')]: true as never },
+      { values: ['Default'], defaultValue: 'Default' },
+      true,
+    ],
+  ])('leaves out only %s', (_, coordinates, property, drawsSet) => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(node('frame', 'screen'));
     graph.addNode(node('rect', 'beside'), 'screen');
@@ -678,7 +684,7 @@ describe('NativeSceneSnapshotV4', () => {
       'set',
     );
     graph.addNode(
-      node('frame', 'bad', { componentVariant: { coordinates } }),
+      node('frame', 'odd', { componentVariant: { coordinates } }),
       'set',
     );
 
@@ -686,8 +692,8 @@ describe('NativeSceneSnapshotV4', () => {
 
     const drawn = snapshot.nodes.map(({ id }) => id);
     expect(drawn).toContain('beside');
-    expect(drawn).not.toContain(refused);
-    expect(drawn.includes('base')).toBe(refused !== 'set');
+    for (const id of ['set', 'base', 'odd'])
+      expect(drawn.includes(id)).toBe(drawsSet);
   });
 
   it('round-trips each selected-root role and includes only its exact component owners', () => {

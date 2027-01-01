@@ -5,6 +5,7 @@ import {
   establishVariantIdentityFromNames,
   generateVariantAxisId,
   getVariantsOf,
+  INITIAL_VARIANT_VALUE,
   isVariantNamedAfterValues,
   readVariantProperties,
   variantNameFromValues,
@@ -17,9 +18,6 @@ import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import type { WorkspaceSceneContext } from '../../workspace/workspaceSceneContext';
-
-/** The value every variant starts with on a property added beside others. */
-const INITIAL_VALUE = 'Default';
 
 interface Variant {
   readonly id: string;
@@ -282,7 +280,8 @@ export async function addVariantProperty(
         (variant) => ({
           ...variant.values,
           [axisId]:
-            (set.axes.length === 0 && variant.name.trim()) || INITIAL_VALUE,
+            (set.axes.length === 0 && variant.name.trim()) ||
+            INITIAL_VARIANT_VALUE,
         }),
       );
       return { ok: true, data: { axisId } };

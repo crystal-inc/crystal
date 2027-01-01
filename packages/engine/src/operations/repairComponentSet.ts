@@ -7,7 +7,8 @@ import { writeVariantProperties } from './writeVariantProperties';
 /**
  * Keep a component set that loses variants whole: one of the variants that stay
  * is its default, and its properties list the values those have. Properties that
- * are not well formed are left as they are. Returns whether the set has another
+ * are not well formed are left as they are, and so is what a variant says about
+ * a property the set does not have. Returns whether the set has another
  * default now, which changes what a slot swapped to it shows. A set none of
  * whose variants stay is left as it is.
  *
@@ -39,7 +40,12 @@ export function repairComponentSet(
     graph,
     setId,
     variantAxes,
-    new Map(staying.map(({ id }) => [id, valuesOf(id)!])),
+    new Map(
+      staying.map(({ id, components }) => [
+        id,
+        { ...components.componentVariant?.coordinates, ...valuesOf(id)! },
+      ]),
+    ),
   );
   return changed;
 }

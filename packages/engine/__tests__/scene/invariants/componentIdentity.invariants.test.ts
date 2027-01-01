@@ -68,4 +68,41 @@ describe('component identity invariants', () => {
       { numRuns: 100 },
     );
   });
+
+  it('keeps variants apart whose names spell different values, however few they spell', () => {
+    const spelledArb = fc.record(
+      {
+        Size: fc.constantFrom('Small', 'Large'),
+        State: fc.constantFrom('Hover', 'Pressed'),
+        Tone: fc.constantFrom('Warm', 'Cold'),
+      },
+      { requiredKeys: [] },
+    );
+    const nameOf = (spelled: Partial<Record<string, string>>) =>
+      Object.entries(spelled)
+        .map(([name, value]) => `${name}=${value}`)
+        .join(', ') || 'Plain';
+    fc.assert(
+      fc.property(
+        fc.uniqueArray(spelledArb, { selector: nameOf, minLength: 1 }),
+        fc.constantFrom('Small', 'Large'),
+        (others, size) => {
+          // The default variant names only its size, as a first variant does.
+          const names = [
+            ...new Set([`Size=${size}`, ...others.map(nameOf)]),
+          ].filter((name) => name.includes('Size=') || name === 'Plain');
+          const { coordinatesByVariantId } = establishVariantIdentityFromNames(
+            names.map((name) => ({ id: name, name })),
+            names[0]!,
+            (name) => variantAxisId(`axis:${name}`),
+          );
+          const combinations = Object.values(coordinatesByVariantId).map(
+            (coordinates) => JSON.stringify(Object.entries(coordinates).sort()),
+          );
+          expect(new Set(combinations).size).toBe(names.length);
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
 });

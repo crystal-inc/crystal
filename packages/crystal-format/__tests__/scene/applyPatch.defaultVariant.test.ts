@@ -126,7 +126,42 @@ describe.each(['yjs', 'compact'] as const)(
         AGENT,
       );
 
-      expect(button()?.defaultVariantId).toBe('pressed');
+      expect(button()).toMatchObject({
+        defaultVariantId: 'pressed',
+        variantAxes: [{ defaultValue: 'Pressed' }],
+      });
+    });
+
+    it('keeps what a variant says about a property the component does not have', async () => {
+      const { doc, apply, button } = await open(backend);
+      const variant = { State: 'Hover' };
+      await apply(
+        [{ op: 'set', id: 'hover', attrs: { variant }, unset: [] }],
+        AGENT,
+      );
+
+      await apply([{ op: 'remove', id: 'pressed' }], AGENT);
+
+      const graph = doc.getPages()[0]!.sceneGraph;
+      expect(
+        graph.getNode('hover')?.components.componentVariant?.coordinates,
+      ).toMatchObject(variant);
+      expect(button()?.variantAxes).toMatchObject([{ values: ['Default'] }]);
+    });
+
+    it('lists only values that are text', async () => {
+      const { apply, button } = await open(backend);
+      const variant = { [STATE]: true } as never;
+      await apply(
+        [{ op: 'set', id: 'hover', attrs: { variant }, unset: [] }],
+        AGENT,
+      );
+
+      await apply([{ op: 'remove', id: 'pressed' }], AGENT);
+
+      expect(button()?.variantAxes).toMatchObject([
+        { values: ['Default'], defaultValue: 'Default' },
+      ]);
     });
 
     it('writes the rest of the patch beside axes that say no values', async () => {

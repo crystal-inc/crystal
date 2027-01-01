@@ -663,7 +663,7 @@ function encodeSnapshotInput(
  * variant with a value its set does not list, or without one; the snapshot
  * contract refuses that, and with it the whole scene. Only what is missing is
  * filled in: a listed value no variant has is valid, and stays. Data that is
- * no property or no value is left for the contract to refuse where it is.
+ * no property is left for the contract to refuse where it is.
  */
 function variantIdentityOf(
   graph: SceneGraph,

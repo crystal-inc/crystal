@@ -121,13 +121,35 @@ describe('establishVariantIdentityFromNames', () => {
         values: ['Default', 'Hover', 'Large'],
         defaultValue: 'Default',
       },
-      { name: 'State', values: ['Hover'], defaultValue: 'Hover' },
+      { name: 'State', values: ['Default', 'Hover'], defaultValue: 'Default' },
     ]);
     expect(identity.coordinatesByVariantId).toEqual({
-      default: { 'axis-size': 'Default', 'axis-state': 'Hover' },
-      hover: { 'axis-size': 'Hover', 'axis-state': 'Hover' },
+      default: { 'axis-size': 'Default', 'axis-state': 'Default' },
+      hover: { 'axis-size': 'Hover', 'axis-state': 'Default' },
       large: { 'axis-size': 'Large', 'axis-state': 'Hover' },
-      unnamed: { 'axis-size': 'Default', 'axis-state': 'Hover' },
+      unnamed: { 'axis-size': 'Default', 'axis-state': 'Default' },
+    });
+  });
+
+  it('tells a variant that leaves a property out from one that names it', () => {
+    const identity = establishVariantIdentityFromNames(
+      [
+        { id: 'small', name: 'Size=Small' },
+        { id: 'large', name: 'Size=Large' },
+        { id: 'hover', name: 'Size=Large, State=Hover' },
+      ],
+      'small',
+      (name) => variantAxisId(`axis-${name.toLowerCase()}`),
+    );
+
+    expect(identity.axes[1]).toMatchObject({
+      values: ['Default', 'Hover'],
+      defaultValue: 'Default',
+    });
+    expect(identity.coordinatesByVariantId).toMatchObject({
+      small: { 'axis-state': 'Default' },
+      large: { 'axis-state': 'Default' },
+      hover: { 'axis-state': 'Hover' },
     });
   });
 
@@ -143,12 +165,12 @@ describe('establishVariantIdentityFromNames', () => {
 
     expect(identity.axes[1]).toMatchObject({
       name: 'constructor',
-      values: ['Steel'],
-      defaultValue: 'Steel',
+      values: ['Default', 'Steel'],
+      defaultValue: 'Default',
     });
     expect(identity.coordinatesByVariantId.a).toEqual({
       'axis-Size': 'Small',
-      'axis-constructor': 'Steel',
+      'axis-constructor': 'Default',
     });
   });
 
@@ -171,6 +193,27 @@ describe('variantValuesFor', () => {
       'axis-size': 'Small',
       'axis-state': 'Hover',
     });
+  });
+
+  it.each([true, 3, null, ''])(
+    'reads %j, which is no value, as the axis default',
+    (stored) => {
+      expect(
+        variantValuesFor(
+          variant('v', 'V', { 'axis-state': stored as string }),
+          established.axes,
+        ),
+      ).toEqual({ 'axis-size': 'Small', 'axis-state': 'Default' });
+    },
+  );
+
+  it('reads only what the variant holds on an axis called like a member of every object', () => {
+    const id = variantAxisId('constructor');
+    expect(
+      variantValuesFor(variant('v', 'V', {}), [
+        { id, name: 'Material', values: ['Steel'], defaultValue: 'Steel' },
+      ]),
+    ).toEqual({ [id]: 'Steel' });
   });
 });
 

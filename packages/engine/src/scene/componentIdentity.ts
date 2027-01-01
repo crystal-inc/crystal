@@ -74,6 +74,9 @@ export interface EstablishedVariantIdentity {
   >;
 }
 
+/** What a variant has on a property nothing gives it a value for. */
+export const INITIAL_VARIANT_VALUE = 'Default';
+
 /** The values a variant's name spells, by property name. */
 function parseBoundaryVariantName(name: string): ReadonlyMap<string, string> {
   const coordinates = new Map<string, string>();
@@ -130,6 +133,10 @@ export function isVariantNamedAfterValues(
  * Where only some names spell properties, a variant whose name spells none has
  * that name as its value on the first one. The default's value there would be
  * another variant's, and an instance's menus could not reach this one.
+ *
+ * A property a name leaves out has the default variant's value, or
+ * {@link INITIAL_VARIANT_VALUE} where the default variant leaves it out too:
+ * any spelled value there is another variant's.
  */
 export function establishVariantIdentityFromNames(
   variants: readonly NamedVariantBoundaryValue[],
@@ -155,14 +162,13 @@ export function establishVariantIdentityFromNames(
   );
   const defaultCoordinates = parsed[defaultIndex];
   const axes = names.map((name): VariantAxis => {
-    const values = [
-      ...new Set(parsed.flatMap((coordinates) => coordinates.get(name) ?? [])),
-    ];
+    const defaultValue = defaultCoordinates?.get(name) ?? INITIAL_VARIANT_VALUE;
+    const values = parsed.map((values) => values.get(name) ?? defaultValue);
     return {
       id: createAxisId(name),
       name,
-      values,
-      defaultValue: defaultCoordinates?.get(name) ?? values[0]!,
+      values: [...new Set(values)],
+      defaultValue,
     };
   });
   const coordinatesByVariantId = Object.fromEntries(
