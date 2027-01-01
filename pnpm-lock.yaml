@@ -1070,8 +1070,8 @@ importers:
         specifier: 3.10.0
         version: 3.10.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@extend-ai/react-docx':
-        specifier: 0.16.0
-        version: 0.16.0(patch_hash=d84943a90d24561a0f3b0b1467e594689f5c1b48649bbeb0bf964e8dd4d422fa)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 0.16.1
+        version: 0.16.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@extend-ai/react-pptx':
         specifier: 0.8.0
         version: 0.8.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -3101,8 +3101,8 @@ packages:
       '@noble/hashes':
         optional: true
 
-  '@extend-ai/react-docx@0.16.0':
-    resolution: {integrity: sha512-eO+ARVQiRK6+nshLnJmKb098LOT665Z/KVLgdJd289zy4KIuA74R2cpLJWEXxt5USRqLeu5h39EkS3rPSS/8Cw==}
+  '@extend-ai/react-docx@0.16.1':
+    resolution: {integrity: sha512-2g0T1jkxMH2/2c8Odx7wENG7GbXaGG29nntwq4CZYD4mUWogup39t3qH6nvRMSvkSewqvPp6SVS37qd75C87Sw==}
     peerDependencies:
       react: '>=18'
       react-dom: '>=18'
@@ -11444,7 +11444,7 @@ snapshots:
     optionalDependencies:
       '@noble/hashes': 2.5.0
 
-  '@extend-ai/react-docx@0.16.0(patch_hash=d84943a90d24561a0f3b0b1467e594689f5c1b48649bbeb0bf964e8dd4d422fa)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@extend-ai/react-docx@0.16.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@chenglou/pretext': 1.0.0
       csstype: 3.2.3
