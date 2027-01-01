@@ -305,6 +305,61 @@ describe('instance occurrence text beyond one wire batch', () => {
     ).toHaveLength(7);
   });
 
+  it('sizes a label behind two that no batch can measure', () => {
+    const { graph, instanceIds } = cardDesign(3, {
+      overrideFor: (index) =>
+        index < 2
+          ? `override ${index} ${'x'.repeat(10_000)}`
+          : `Card ${index}: override`,
+    });
+    overrideProvider();
+    const { box } = pushUntilSettled(graph);
+    expect(instanceIds.map((id) => box(id))).toEqual([
+      { w: 30, h: 20 },
+      { w: 30, h: 20 },
+      { w: 130, h: 30 },
+    ]);
+  });
+
+  it('sizes every label that changes again before all are measured', () => {
+    const { graph, instanceIds } = cardDesign(4, {
+      overrideFor: () => 'override '.repeat(250),
+    });
+    const serializer = new DeltaSerializerV2(graph, new LocalScene(graph), {
+      pageId: 'page',
+      components: createTestComponentIndex(graph),
+    });
+    onTestFinished(() => serializer.dispose());
+    const mirror = new BoxMirror();
+    overrideProvider();
+    mirror.apply(serializer.serializeBulk());
+    mirror.apply(serializer.serializeIncremental());
+    expect(serializer.pendingInstanceTextIds().length).toBeGreaterThan(0);
+    overrideProvider(240);
+    graph.batchUpdate(() => {
+      for (const id of instanceIds)
+        graph.updateComponent(id, 'instanceOverrides', {
+          properties: [
+            {
+              layerPath: [componentLayerId('label')],
+              property: { kind: 'text-field', field: 'content' },
+              value: { kind: 'value', value: 'new override '.repeat(180) },
+            },
+          ],
+        });
+    });
+    let frames = 0;
+    do {
+      mirror.apply(serializer.serializeIncremental());
+      if (++frames > 20) throw new Error('never went back to sleep');
+    } while (serializer.pendingInstanceTextIds().length > 0);
+    expect(
+      instanceIds.filter(
+        (id) => mirror.get(serializer.internedId(id))?.w !== 250,
+      ),
+    ).toEqual([]);
+  });
+
   it('sizes every instance of a one-update design, not just the first 4 KiB', () => {
     const { graph, instanceIds } = cardDesign(60);
     const requests = overrideProvider();

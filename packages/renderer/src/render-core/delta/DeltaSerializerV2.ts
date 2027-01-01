@@ -269,8 +269,11 @@ export class DeltaSerializerV2 {
    * wakes the loop for them. Empty once every occurrence has been measured.
    */
   private deferredInstanceText: ReadonlySet<string> = new Set();
-  /** Ledger keys of every text measured since something is owed. */
-  private measuredInstanceText: ReadonlySet<string> = new Set();
+  /**
+   * What the batches sent for nothing but owed text have done so far: the
+   * ledger keys they measured and the instances they no longer owe.
+   */
+  private instanceTextProgress: ReadonlySet<string> = new Set();
   /** Collects what the current batch defers and what it measures meanwhile;
    * `null` outside a serialize call. */
   private collectingDeferred: {
@@ -748,7 +751,7 @@ export class DeltaSerializerV2 {
       const buffer = this.serializeBulkAttempt();
       this.needsBulkReseed = false;
       this.deferredInstanceText = collected.ids;
-      this.measuredInstanceText = collected.measured;
+      this.instanceTextProgress = collected.measured;
       return buffer;
     } catch (error) {
       this.needsBulkReseed = true;
@@ -1730,27 +1733,23 @@ export class DeltaSerializerV2 {
         stagedSlice,
         overlayOnlyIds,
       );
-      // Progress is the ledger's: a fresh batch admits any request within the
-      // per-request limit, an oversized one is never deferred, and an
-      // occurrence already measured is recognised without being charged
-      // (materialized text is identity-stable per source and override). The
-      // stall rule is the backstop for whatever could still charge ahead of
-      // the owed instances every batch: a batch for what was owed that spends
-      // its budget on nothing but texts measured before drops that debt rather
-      // than spinning. Those occurrences keep their source boxes.
-      const stalled =
-        tailOnly &&
-        [...collected.measured].every((key) =>
-          this.measuredInstanceText.has(key),
-        );
+      // A batch sent for nothing but owed text has to get somewhere: measure a
+      // text, or settle an instance owed before. Text measured earlier settles
+      // one without being charged, and so does text too large for any batch.
+      // Each counts once until something else changes, so this ends; a batch
+      // that adds nothing drops the debt rather than spinning, and those
+      // occurrences keep their source boxes. What only this batch came to owe
+      // is not part of that debt.
       const before = this.deferredInstanceText;
+      const progress = new Set(tailOnly ? this.instanceTextProgress : []);
+      const known = progress.size;
+      for (const key of collected.measured) progress.add(key);
+      for (const id of before) if (!collected.ids.has(id)) progress.add(id);
+      const stalled = tailOnly && progress.size === known;
       this.deferredInstanceText = stalled
         ? new Set([...collected.ids].filter((id) => !before.has(id)))
         : collected.ids;
-      this.measuredInstanceText =
-        this.deferredInstanceText.size === 0
-          ? new Set()
-          : new Set([...this.measuredInstanceText, ...collected.measured]);
+      this.instanceTextProgress = progress;
       return buffer;
     } catch (error) {
       this.needsBulkReseed = true;
