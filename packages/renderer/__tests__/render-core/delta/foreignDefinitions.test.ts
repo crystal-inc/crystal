@@ -244,14 +244,15 @@ describe('a component of another page that cannot be resolved', () => {
     ];
     await f.doc.atomic('Create', () => {
       addComponent(f.library, 'iconSet', { icon: [rect('dot')] });
-      addComponent(f.library, 'plainSet', { plain: [rect('mark')] });
+      addComponent(f.library, 'plainSet', { plainIcon: [rect('mark')] });
       addComponent(f.library, 'card', {
-        cardOnly: [instance('slot', 'plainSet', 'plain', 60)],
+        cardOnly: [instance('slot', 'plainSet', 'plainIcon', 60)],
       });
       addComponent(f.library, 'panel', {
-        panelOnly: [instance('held', 'card', 'cardOnly', 40, toIcon('slot'))],
+        plain: [rect('face')],
+        other: [instance('held', 'card', 'cardOnly', 40, toIcon('slot'))],
       });
-      f.page.addNode(instance('placed', 'panel', 'panelOnly', 60), null);
+      f.page.addNode(instance('placed', 'panel', 'plain', 60), null);
     });
     f.open();
     const held = () => f.pool.get(f.wire.internedId('held')!);
