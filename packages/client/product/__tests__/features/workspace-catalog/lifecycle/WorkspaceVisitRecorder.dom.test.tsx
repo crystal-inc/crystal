@@ -1,5 +1,9 @@
 import { cleanup, render, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+} from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   ProjectId,
@@ -153,6 +157,33 @@ describe('WorkspaceVisitRecorder', () => {
       expect(listProject).toHaveBeenCalledTimes(1);
     },
   );
+
+  it('leaves a list on the screen to the catalog, which announces the visit', async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { staleTime: Infinity } },
+    });
+    const listed = (kind: 'drafts' | 'shared-with-me') => ({
+      queryKey: workspaceCatalogQueryKeys.collection({ kind, userId }),
+      queryFn: vi.fn(async () => []),
+    });
+    const shown = listed('shared-with-me');
+    const unseen = listed('drafts');
+    const unsubscribe = new QueryObserver(client, shown).subscribe(() => {});
+    await client.fetchQuery(unseen);
+    await waitFor(() =>
+      expect(client.getQueryData(shown.queryKey)).toEqual([]),
+    );
+
+    renderRecorder(
+      vi.fn(async () => undefined),
+      'opened-now',
+      { client },
+    );
+
+    await waitFor(() => expect(unseen.queryFn).toHaveBeenCalledTimes(2));
+    expect(shown.queryFn).toHaveBeenCalledTimes(1);
+    unsubscribe();
+  });
 
   it('swallows a failed visit', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
