@@ -28,8 +28,9 @@ both built from `landingCopy` so they cannot drift from the page:
 
 - `src/lib/structured-data.ts`: one schema.org graph (Organization, WebSite,
   SoftwareApplication, FAQPage). Its FAQ must be the questions the page shows.
-- `src/lib/llms-txt.ts`, served at `/llms.txt`: the site in Markdown for
-  language models (llmstxt.org), and the list of every page's Markdown.
+- `src/lib/llms-txt.ts`, served at `/llms.txt` and, the same, at
+  `/docs/llms.txt`: the site in Markdown for language models (llmstxt.org), and
+  the list of every page's Markdown.
 
 Never send form email addresses to analytics.
 
