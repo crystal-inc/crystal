@@ -57,10 +57,10 @@ function sizeAdvice(error: ExportError): string | null {
   if (error.kind !== 'resource-limit') return null;
   switch (error.limit) {
     case 'sides':
-      return 'JPG max size is 65,535 px.';
+      return 'JPG max size is 65,535 px';
     case 'pixels':
     case 'bytes':
-      return 'Export is too large. Try a smaller scale.';
+      return 'Export is too large, try a smaller scale';
     default:
       return null;
   }

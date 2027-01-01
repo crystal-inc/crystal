@@ -19,10 +19,7 @@ import {
 } from '@/features/editor/core/operations/runExport';
 import type { SaveResult } from '@/platform';
 import { saveFile } from '@/platform/saveFile';
-import {
-  parseToolInput,
-  type EditorMcpTool,
-} from './editorMcpTools';
+import { parseToolInput, type EditorMcpTool } from './editorMcpTools';
 
 export interface ExportMcpToolDeps {
   readonly document: WorkspaceDoc;
@@ -37,7 +34,8 @@ export interface ExportMcpToolDeps {
 }
 
 const HINTS: Readonly<Record<string, string>> = {
-  'export-resource-limit': 'Lower scale, use jpg, or export a smaller element.',
+  'export-resource-limit':
+    'Lower scale, change the format, or export a smaller element.',
   'renderer-unavailable': 'The renderer is not ready; try again shortly.',
   'no-node': 'Check the id with read.',
 };
