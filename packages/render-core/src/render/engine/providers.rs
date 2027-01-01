@@ -3,7 +3,9 @@ use crate::render::images::ImageProvider;
 use crate::render::instances::InstanceProvider;
 use crate::render::text::{CachedText, TextLayoutProvider};
 use crate::scene::modifiers::Modifiers;
-use crate::scene::shapes_pool::{dependent_variant_roots, Aabb, ShapeSource, ShapesPool};
+use crate::scene::shapes_pool::{
+    dependent_variant_roots, Aabb, ShapeSource, ShapesPool, ROOT_PARENT,
+};
 use skia_safe::{Image, Rect};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -136,6 +138,47 @@ impl VariantBounds {
         self.local.remove(&variant);
     }
 
+    pub(super) fn invalidate_occurrence(&mut self, variant: u32, owner: u32) {
+        if let Some(bounds) = self.local.get_mut(&variant) {
+            bounds.remove(&Some(owner));
+            if bounds.is_empty() {
+                self.local.remove(&variant);
+            }
+        }
+    }
+
+    /// Bounds measured before the paragraphs arrived can cull paint at any
+    /// enclosing instance. Evict those bounds and let the known consumers
+    /// drive tile repaint and snapshot invalidation.
+    pub(super) fn invalidate_text_sources(
+        &mut self,
+        pool: &ShapesPool,
+        owners: impl Iterator<Item = u32>,
+        repainting: &HashSet<u32>,
+    ) {
+        if self.local.is_empty() {
+            return;
+        }
+        let mut sources: HashSet<_> = owners.collect();
+        sources.retain(|&owner| {
+            let Some(shape) = pool.get(owner) else {
+                return false;
+            };
+            if let Some(variant) = shape
+                .instance_variant
+                .filter(|_| !repainting.contains(&owner))
+            {
+                self.invalidate_occurrence(variant, owner);
+            }
+            shape.parent != ROOT_PARENT || pool.is_variant_key(owner)
+        });
+        if !sources.is_empty() {
+            for variant in dependent_variant_roots(pool, sources, [], |_| false) {
+                self.invalidate(variant);
+            }
+        }
+    }
+
     /// A fully decoded edit with unchanged instance ownership has a known
     /// reverse-use closure. Other edits use the scene-revision fallback.
     pub(super) fn advance_scene(
@@ -259,6 +302,60 @@ mod tests {
     use crate::render::engine::resources::pinned_assets::AssetRegistration;
     use skia_safe::surfaces;
     use std::sync::Arc;
+
+    #[test]
+    fn text_arrival_evicts_shared_containing_bounds_through_an_instance_cycle() {
+        use crate::scene::shape::{Kind, Shape};
+
+        let mut pool = ShapesPool::new();
+        for id in [10, 20, 30, 40] {
+            pool.upsert(Shape {
+                id,
+                kind: Kind::Frame,
+                ..Default::default()
+            });
+        }
+        for (id, parent, variant) in [
+            (101, 20, 10),
+            (102, 20, 10),
+            (103, ROOT_PARENT, 10),
+            (201, 30, 20),
+            (202, 30, 20),
+            (301, 20, 30),
+            (401, ROOT_PARENT, 40),
+        ] {
+            pool.upsert(Shape {
+                id,
+                parent,
+                kind: Kind::Instance,
+                instance_variant: Some(variant),
+                ..Default::default()
+            });
+        }
+        let mut bounds = VariantBounds::default();
+        for (variant, owner) in [
+            (10, 101),
+            (10, 102),
+            (10, 103),
+            (20, 201),
+            (20, 202),
+            (30, 301),
+            (40, 401),
+        ] {
+            bounds
+                .local
+                .entry(variant)
+                .or_default()
+                .insert(Some(owner), (0, None));
+        }
+
+        bounds.invalidate_text_sources(&pool, [101, 102, 101].into_iter(), &HashSet::new());
+
+        assert_eq!(bounds.local[&10], HashMap::from([(Some(103), (0, None))]));
+        assert!(!bounds.contains(20));
+        assert!(!bounds.contains(30));
+        assert_eq!(bounds.local[&40], HashMap::from([(Some(401), (0, None))]));
+    }
 
     #[test]
     fn instance_bounds_reuse_unrelated_poses_and_measure_changed_descendants() {

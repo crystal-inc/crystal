@@ -1,6 +1,131 @@
 use super::*;
 
 #[test]
+fn nested_button_label_paints_past_the_tile_edge_on_open() {
+    use crate::render::Viewport;
+    use crate::scene::paint_data::AutoResize;
+
+    const LABEL: &str = "Continue to the payment and delivery details";
+    let make_state = || {
+        let (ctx, screen) = crate::platform::metal::offscreen_pair(768, 256).unwrap();
+        let mut state = RenderState::new(
+            ctx,
+            screen,
+            Viewport {
+                surface_w: 768.,
+                surface_h: 256.,
+                ..Default::default()
+            },
+        );
+        state.set_background(0xffffffff, 0, 0);
+        state
+    };
+    let label = |id, parent, x, y, value| {
+        let mut text = text_data(value);
+        text.auto_resize = AutoResize::AutoBoth;
+        Shape {
+            id,
+            parent,
+            kind: Kind::Text,
+            x,
+            y,
+            w: 60.,
+            h: 20.,
+            text: Some(text),
+            ..Default::default()
+        }
+    };
+    let instance = |id, parent, variant, x, y| Shape {
+        id,
+        parent,
+        kind: Kind::Instance,
+        instance_variant: Some(variant),
+        x,
+        y,
+        w: 120.,
+        h: 30.,
+        ..Default::default()
+    };
+    let settled_tail = |mut state: RenderState| {
+        tiles::reindex_grid(&mut state);
+        let clock = InstantClock::new();
+        let mut quiet = 0;
+        for _ in 0..500 {
+            if state.render(16., &clock) == FrameType::Full
+                && all_required_ready(&state)
+                && crate::metrics::frame_metrics().tiles_pending_remaining == 0
+            {
+                quiet += 1;
+                if quiet == 5 {
+                    return state.sample_pixels(512, 70, 180, 34);
+                }
+            } else {
+                quiet = 0;
+            }
+        }
+        panic!("nested text fixture did not settle");
+    };
+
+    let mut flat = make_state();
+    flat.pool.upsert(label(1, ROOT_PARENT, 314., 74., LABEL));
+    let expected = settled_tail(flat);
+    assert!(expected.chunks_exact(4).any(|p| p[0] < 128));
+
+    for (depth, with_peer) in [(2, true), (2, false), (1, true), (1, false), (6, true)] {
+        let mut state = make_state();
+        state.pool.upsert(Shape {
+            id: 30,
+            parent: ROOT_PARENT,
+            kind: Kind::Frame,
+            x: 31000.,
+            w: 120.,
+            h: 30.,
+            ..Default::default()
+        });
+        let mut source = label(31, 30, 4., 4., "Button");
+        source.component_prop_refs = Some([None, Some(7), None]);
+        state.pool.upsert(source);
+        for level in 0..depth {
+            let id = 110 + 10 * level;
+            state.pool.upsert(Shape {
+                id,
+                parent: ROOT_PARENT,
+                kind: Kind::Frame,
+                x: 33000. + 1000. * level as f32,
+                w: 160.,
+                h: 90.,
+                ..Default::default()
+            });
+            if level > 0 {
+                state.pool.upsert(instance(id + 2, id, id - 10, 0., 0.));
+            }
+        }
+        let mut nested = instance(112, 110, 30, 10., 50.);
+        nested.component_props = Some(vec![(7, PropValue::Text(LABEL.into()))]);
+        state.pool.upsert(nested);
+        state
+            .pool
+            .upsert(instance(1000, ROOT_PARENT, 100 + 10 * depth, 300., 20.));
+        if with_peer {
+            let mut peer = instance(1001, ROOT_PARENT, 30, 20., 180.);
+            peer.component_props = Some(vec![(7, PropValue::Text("Own 0".into()))]);
+            state.pool.upsert(peer);
+        }
+        let actual = settled_tail(state);
+        let wrong = actual
+            .chunks_exact(4)
+            .zip(expected.chunks_exact(4))
+            .filter(|(got, want)| got != want)
+            .count();
+        assert_eq!(actual.len(), expected.len());
+        assert_eq!(
+            wrong, 0,
+            "nested label tail at depth {depth} with standalone peer {with_peer}"
+        );
+    }
+}
+
+#[test]
 fn inline_arrival_repaints_already_painted_fallback_without_new_input() {
     let mut state = fixture(1);
     resource_text::with_test_layout_limit(0, || {
@@ -640,4 +765,156 @@ fn an_expired_copy_budget_preserves_pixels_and_valid_hits() {
     assert!(state.deferred_bake_ids.is_empty());
     assert_eq!(state.snapshot_pool.variant_count(), 0);
     assert_eq!(state.sample_pixels(0, 0, 128, 128), before);
+}
+
+#[test]
+fn growing_override_ink_keeps_pending_work_for_the_same_visible_instances() {
+    fn scene() -> RenderState {
+        let mut state = fixture(2);
+        let mut label = state.pool.get(11).unwrap().clone();
+        label.text.as_mut().unwrap().auto_resize = crate::scene::paint_data::AutoResize::AutoBoth;
+        state.pool.upsert(label);
+        replace_value(&mut state, &"A long label ".repeat(12));
+        state
+    }
+
+    for finish_walk in [false, true] {
+        let mut state = scene();
+        let clock = InstantClock::new();
+        resource_text::with_test_discovery_limit(1, || {
+            for _ in 0..512 {
+                resource_needs::prepare_resource_needs(&mut state, &clock, f64::MAX);
+                if state.resource_needs.complete
+                    || (!finish_walk && state.resource_needs.text.jobs.len() == 2)
+                {
+                    break;
+                }
+            }
+            assert_eq!(state.resource_needs.complete, finish_walk);
+            assert_eq!(state.resource_needs.text.jobs.len(), 2);
+
+            // Measuring the first label extends its ink into another tile.
+            let grid = state.grid.membership_revision();
+            resource_text::with_test_layout_limit(1, || {
+                resource_needs::layout_resource_text(&mut state, &clock, f64::MAX);
+            });
+            assert_ne!(state.grid.membership_revision(), grid);
+            assert_eq!(state.resource_needs.text.jobs.len(), 1);
+            resource_needs::prepare_resource_needs(&mut state, &clock, f64::MAX);
+            assert_eq!(state.resource_needs.text.jobs.len(), 1);
+            assert!(state.resource_needs.text.required.contains_key(&20));
+        });
+
+        let mut fresh = scene();
+        for x in [0., -512.] {
+            for view in [&mut state, &mut fresh] {
+                view.set_viewport(x, 0., 1., 128., 128., 1.);
+                settle(view);
+                assert!(all_required_ready(view));
+            }
+            assert_eq!(
+                state.sample_pixels(0, 0, 128, 128),
+                fresh.sample_pixels(0, 0, 128, 128)
+            );
+        }
+    }
+}
+
+#[test]
+fn arriving_instance_owned_text_keeps_an_unrelated_occurrence_clean() {
+    fn scene() -> RenderState {
+        let mut state = fixture_state(2, false);
+        let mut label = state.pool.get(11).unwrap().clone();
+        let label_text = label.text.as_mut().unwrap();
+        label_text.auto_resize = crate::scene::paint_data::AutoResize::AutoBoth;
+        let label_text = label_text.clone();
+        state.pool.upsert(label);
+
+        for (id, x, value) in [
+            (
+                20,
+                350.,
+                "This instance has a caption that grows into the next tile",
+            ),
+            (21, 1536., "Independent caption"),
+        ] {
+            let mut instance = state.pool.get(id).unwrap().clone();
+            instance.x = x;
+            let mut text = label_text.clone();
+            text.paragraphs[0].spans[0].text = value.into();
+            instance.instance_overrides = Some(InstanceOverrides {
+                hash: u64::from(id),
+                records: vec![InstanceNodeOverride {
+                    source_id: 11,
+                    section_mask: crate::delta::generated_layout_v2::SECTION_BIT_TEXT,
+                    text: Some(text),
+                    ..Default::default()
+                }],
+            });
+            state.pool.upsert(instance);
+        }
+        tiles::reindex_grid(&mut state);
+        state
+    }
+
+    let mut state = scene();
+    let clock = InstantClock::new();
+    state.set_viewport(0., 0., 1., 2048., 128., 1.);
+    resource_needs::prepare_resource_needs(&mut state, &clock, f64::MAX);
+    assert!(state.resource_needs.complete);
+    assert_eq!(state.resource_needs.text.jobs.len(), 2);
+
+    // Pay the first observation of both owners, then finish only the first job.
+    resource_text::with_test_layout_limit(0, || {
+        resource_needs::layout_resource_text(&mut state, &clock, f64::MAX);
+    });
+    state.grid.take_dirty();
+    let initial = state.grid.tiles_of(20).unwrap();
+    let independent = state.grid.tiles_of(21).unwrap();
+    resource_text::with_test_layout_limit(1, || {
+        resource_needs::layout_resource_text(&mut state, &clock, f64::MAX);
+    });
+    assert_eq!(state.resource_needs.text.jobs.len(), 1);
+    let extended = state.grid.tiles_of(20).unwrap();
+    assert!(extended.max_col > initial.max_col);
+    let dirtied = state.grid.take_dirty();
+    assert!(dirtied
+        .iter()
+        .any(|&tile| extended.contains(tile) && !initial.contains(tile)));
+    assert!(dirtied.iter().all(|&tile| !independent.contains(tile)));
+    for tile in dirtied {
+        state.grid.mark_tile_dirty(tile);
+    }
+
+    let mut fresh = scene();
+    for x in [-350., -512., -1536.] {
+        for view in [&mut state, &mut fresh] {
+            view.set_viewport(x, 0., 1., 128., 128., 1.);
+            settle(view);
+        }
+        let pixels = state.sample_pixels(0, 0, 128, 128);
+        assert!(pixels.chunks_exact(4).any(|pixel| pixel != &pixels[..4]));
+        assert_eq!(pixels, fresh.sample_pixels(0, 0, 128, 128));
+    }
+}
+
+#[test]
+fn newly_indexed_grid_restarts_even_with_the_same_queued_text_roots() {
+    let mut state = fixture(2);
+    let clock = InstantClock::new();
+    resource_needs::prepare_resource_needs(&mut state, &clock, f64::MAX);
+    assert!(state.resource_needs.complete);
+    assert_eq!(state.resource_needs.text.jobs.len(), 2);
+
+    let old_grid = state.grid.membership_revision();
+    state.grid = crate::tiles::grid::TileGrid::new();
+    tiles::reindex_grid(&mut state);
+    assert!(state.grid.membership_changes_since(old_grid).is_none());
+    resource_text::with_test_discovery_limit(1, || {
+        resource_needs::prepare_resource_needs(&mut state, &clock, f64::MAX);
+    });
+    assert!(!state.resource_needs.complete);
+    assert!(state.resource_needs.text.jobs.is_empty());
+    settle(&mut state);
+    assert!(all_required_ready(&state));
 }
