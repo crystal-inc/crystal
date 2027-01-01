@@ -7,6 +7,7 @@ import {
   nodeNameProblem,
   normalizeTransformForWrite,
   type BaseNode,
+  type ComponentPropertiesComponent,
   type NodeComponents,
   type OptionalComponentKey,
   type TransformComponent,
@@ -815,7 +816,15 @@ class Writer {
     const dropped = Object.keys(node.components[key] ?? {}).filter(
       (field) => !(field in next),
     );
-    if (dropped.length === 0) {
+    if (key === 'componentProperties') {
+      // Its values merge one by one, so a value left out goes one by one too:
+      // one a peer sets meanwhile stays.
+      const { values } = next as ComponentPropertiesComponent;
+      graph.updateComponent(node.id, key, { values });
+      for (const id of Object.keys(node.components[key]?.values ?? {}))
+        if (!Object.hasOwn(values, id))
+          graph.removeComponentPropertyValue(node.id, id);
+    } else if (dropped.length === 0) {
       graph.updateComponent(node.id, key, next as never);
     } else if (key === 'transform' || key === 'appearance') {
       // Required components: a field present as `undefined` is cleared.
