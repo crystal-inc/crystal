@@ -117,6 +117,13 @@ interface InstalledDependency {
   readonly consumerIds: Set<string>;
 }
 
+/** What a definition sent again leaves to do once the whole batch is known. */
+interface RefreshedDefinition {
+  /** The layers it held before and holds no longer. */
+  readonly previousIds: readonly string[];
+  readonly childLists: ReadonlyMap<string, readonly string[]>;
+}
+
 function dependencyKey(pageId: string, setId: string): string {
   return `${pageId}:${setId}`;
 }
@@ -1222,10 +1229,20 @@ export class DeltaSerializerV2 {
     return appendDefinitionRemovals(buffer, removals);
   }
 
-  /** Each source pauses at a nested reference until its definition is installed. */
   private emitDependency(
     source: ResolvedComponentSet,
     records: RecordV2[],
+  ): void {
+    const refreshed: RefreshedDefinition[] = [];
+    this.emitDefinitions(source, records, refreshed);
+    this.settleDefinitions(refreshed, records);
+  }
+
+  /** Each source pauses at a nested reference until its definition is installed. */
+  private emitDefinitions(
+    source: ResolvedComponentSet,
+    records: RecordV2[],
+    refreshed: RefreshedDefinition[],
   ): void {
     const key = dependencyKey(source.address.pageId, source.address.nodeId);
     const installed = this.installedDependencies.get(key);
@@ -1237,17 +1254,57 @@ export class DeltaSerializerV2 {
       return;
     const active = new Set<string>();
     const siblings: DependencySiblingMembership = new Map();
-    const pending = [
-      this.emitDependencySource(source, records, active, siblings),
-    ];
+    const emit = (next: ResolvedComponentSet) =>
+      this.emitDependencySource(next, records, active, siblings, refreshed);
+    const pending = [emit(source)];
     while (pending.length) {
       const next = pending[pending.length - 1]!.next();
       if (next.done) pending.pop();
-      else
-        pending.push(
-          this.emitDependencySource(next.value, records, active, siblings),
-        );
+      else pending.push(emit(next.value));
     }
+  }
+
+  /**
+   * Remove what the refreshed definitions no longer hold, then send their child
+   * orders. Only once all of them are in the batch: a layer that moved from one
+   * to another stays, in whichever order the two were sent.
+   */
+  private settleDefinitions(
+    refreshed: readonly RefreshedDefinition[],
+    records: RecordV2[],
+  ): void {
+    const left = refreshed.flatMap(({ previousIds }) => previousIds);
+    if (left.length > 0) {
+      const isInDefinition = this.heldByDefinitions();
+      for (const id of left) {
+        const removeId = this.registry.internedId(id);
+        if (removeId === undefined || isInDefinition(id)) continue;
+        records.push({ op: OPS.REMOVE, removeId });
+        this.registry.retireSubtree(id);
+      }
+    }
+    for (const { childLists } of refreshed)
+      for (const [parent, children] of childLists)
+        this.sendChildOrder(parent, children, undefined, records);
+  }
+
+  /** Tells whether the mirror holds a layer as part of a component of another page. */
+  private heldByDefinitions(): (id: string) => boolean {
+    const roots = new Map<string, InstalledDependency>();
+    for (const dependency of this.installedDependencies.values())
+      if (this.isLiveForeignRoot(dependency))
+        roots.set(dependency.source.address.nodeId, dependency);
+    return (id) => {
+      if (roots.size === 0) return false;
+      let root = id;
+      for (
+        let parent = this.registry.parentOf.get(root);
+        parent;
+        parent = this.registry.parentOf.get(root)
+      )
+        root = parent;
+      return roots.get(root)?.nodeIds.has(id) ?? false;
+    };
   }
 
   private *emitDependencySource(
@@ -1255,6 +1312,7 @@ export class DeltaSerializerV2 {
     records: RecordV2[],
     active: Set<string>,
     siblings: DependencySiblingMembership,
+    refreshed: RefreshedDefinition[],
   ): Generator<ResolvedComponentSet, void> {
     const key = dependencyKey(source.address.pageId, source.address.nodeId);
     if (active.has(key)) return;
@@ -1276,6 +1334,9 @@ export class DeltaSerializerV2 {
       return;
     }
     active.add(key);
+    // The layers of one that was removed went with it, and may be elsewhere now.
+    const heldIds =
+      installed && this.isLiveForeignRoot(installed) ? installed.nodeIds : [];
     const nodeIds = new Set<string>();
     const variants = new Set<number>();
 
@@ -1364,15 +1425,9 @@ export class DeltaSerializerV2 {
         if (child) pending.push({ node: child, parentId: sourceNode.id });
       }
     }
-    for (const previousId of installed?.nodeIds ?? []) {
-      if (nodeIds.has(previousId)) continue;
-      const removeId = this.registry.internedId(previousId);
-      if (removeId === undefined) continue;
-      records.push({ op: OPS.REMOVE, removeId });
-      this.registry.retireSubtree(previousId);
-    }
-    for (const [parent, children] of childLists)
-      this.sendChildOrder(parent, children, undefined, records);
+    const previousIds: string[] = [];
+    for (const id of heldIds) if (!nodeIds.has(id)) previousIds.push(id);
+    refreshed.push({ previousIds, childLists });
     for (const variant of installed?.variants ?? []) {
       if (
         variants.has(variant) ||
@@ -1566,6 +1621,7 @@ export class DeltaSerializerV2 {
         ? new Set<string>()
         : this.dependencyConsumers(this.invalidatedDependencies);
     const pending = [...this.invalidatedDependencies];
+    const refreshed: RefreshedDefinition[] = [];
     for (const key of pending) {
       const dependency = this.installedDependencies.get(key);
       if (dependency === undefined) continue;
@@ -1580,7 +1636,7 @@ export class DeltaSerializerV2 {
         for (const nodeId of dependency.consumerIds) {
           this.blockedConsumerIds.delete(nodeId);
         }
-        this.emitDependency(currentSource, records);
+        this.emitDefinitions(currentSource, records, refreshed);
       }
       for (const address of this.instanceResolution?.components.getInstances(
         dependency.source.address,
@@ -1590,6 +1646,7 @@ export class DeltaSerializerV2 {
         }
       }
     }
+    this.settleDefinitions(refreshed, records);
     // An instance that only a preview shows is in no index.
     if (pending.length > 0)
       for (const id of this.localScene.ghostIds())
@@ -1843,6 +1900,7 @@ export class DeltaSerializerV2 {
           this.emitForeignDependency(node, records);
           if (records.length !== before) foreignRoots = undefined;
         },
+        heldByDefinitions: () => this.heldByDefinitions(),
         hasForeignRoots: () => (foreignRoots ??= this.hasLiveForeignRoots()),
         ...(this.stagedArrivals
           ? {
@@ -2243,9 +2301,13 @@ export class DeltaSerializerV2 {
     // under a text ancestor) surfaces only its root: the recursive retirement
     // through our own childOrder mirror covers both paths, so interned ids
     // never leak and an already-retired id is skipped here.
+    const isInDefinition =
+      departed.length > 0 ? this.heldByDefinitions() : undefined;
     for (const nodeId of departed) {
       const removeId = this.registry.internedId(nodeId);
       if (removeId === undefined || !this.registry.isEmitted(nodeId)) continue;
+      // It went into a component of another page, which sent it already.
+      if (isInDefinition?.(nodeId)) continue;
       affectedParents.add(this.registry.parentOf.get(nodeId) ?? null);
       records.push({ op: OPS.REMOVE, removeId });
       if (this.graph.getNode(nodeId) === undefined)

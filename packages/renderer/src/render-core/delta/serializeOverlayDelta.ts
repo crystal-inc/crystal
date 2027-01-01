@@ -240,6 +240,11 @@ export interface OverlayContext {
    * scene. Asked where it matters: this diff may install the first one.
    */
   hasForeignRoots: () => boolean;
+  /**
+   * Tells whether the mirror holds a layer as part of a component of another
+   * page: one that left this scene for it was sent with it already.
+   */
+  heldByDefinitions: () => (id: string) => boolean;
   /** Acknowledged prior publication, unchanged source revision and no structural previews. */
   allowRootPositions?: boolean;
   /** Staged nodes to send now, parents first (see `core/arrivalStaging`). */
@@ -414,9 +419,12 @@ export function serializeOverlayIncremental(
 
   // Last, as in the committed diff: a layer that moved out of a departed
   // parent has left it on the reader by now, and keeps its id and children.
+  const isInDefinition =
+    departed.length > 0 ? ctx.heldByDefinitions() : undefined;
   for (const id of departed) {
     const removeId = registry.internedId(id);
     if (removeId === undefined || !registry.isEmitted(id)) continue;
+    if (isInDefinition?.(id)) continue;
     affectedParents.add(registry.parentOf.get(id) ?? null);
     records.push({ op: OPS.REMOVE, removeId });
     registry.retireSubtree(id);

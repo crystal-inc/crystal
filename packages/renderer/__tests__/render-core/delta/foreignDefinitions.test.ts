@@ -387,3 +387,92 @@ describe('a component of another page during a preview', () => {
     f.expectAsSentWhole();
   });
 });
+
+describe('a layer that changes the component it is in', () => {
+  /** `card` and `bar`, on the other page, are shown in the order `shown`. */
+  const open = async (shown: readonly string[], preview: boolean) => {
+    const f = await design();
+    await f.doc.atomic('Create', () => {
+      addComponent(f.library, 'iconSet', { icon: [rect('dot')] });
+      addComponent(f.library, 'card', { cardOnly: [rect('face')] });
+      addComponent(f.library, 'bar', { barOnly: [rect('edge')] });
+      const group = createTestNode('frame', { transform: box(30) });
+      group.id = 'group';
+      f.library.addNode(group, 'cardOnly');
+      f.library.addNode(instance('held', 'iconSet', 'icon', 30), 'group');
+      for (const id of shown)
+        f.page.addNode(instance(`${id}1`, id, `${id}Only`, 60), null);
+      f.page.addNode(rect('layer'), null);
+    });
+    f.open();
+    if (preview)
+      f.scene
+        .forOwner('drag')
+        .replaceOverride('layer', { transform: { ...box(10), x: 30 } });
+    f.frame();
+    return f;
+  };
+  const orders = [
+    ['card', 'bar'],
+    ['bar', 'card'],
+  ];
+  const cases = orders.flatMap((shown) =>
+    [false, true].map((preview) => ({ shown, preview })),
+  );
+
+  it.each(
+    cases.flatMap((each) => [
+      { ...each, moved: 'group', index: 0 },
+      { ...each, moved: 'group', index: undefined },
+      { ...each, moved: 'held', index: 0 },
+      { ...each, moved: 'held', index: undefined },
+    ]),
+  )(
+    'stays drawn there and back: $moved to $index, $shown, preview $preview',
+    async ({ shown, preview, moved, index }) => {
+      const f = await open(shown, preview);
+      // The only use of the icon goes with it, so its definition has to stay.
+      for (const home of ['barOnly', 'cardOnly', 'barOnly', 'cardOnly']) {
+        await f.doc.atomic('Move', () =>
+          f.library.moveNode(moved, home, index),
+        );
+        expect(f.frame().whole).toBe(false);
+        f.expectAsSentWhole();
+      }
+    },
+  );
+
+  it.each(cases)(
+    'stays drawn by way of the open page: $shown, preview $preview',
+    async ({ shown, preview }) => {
+      const f = await open(shown, preview);
+      for (const home of ['barOnly', 'cardOnly']) {
+        await f.doc.atomic('Move', () =>
+          f.page.transferSubtreeFrom(f.library, 'group', null, 0),
+        );
+        f.frame();
+        f.expectAsSentWhole();
+        await f.doc.atomic('Move', () =>
+          f.library.transferSubtreeFrom(f.page, 'group', home, 0),
+        );
+        f.frame();
+        f.expectAsSentWhole();
+      }
+    },
+  );
+
+  it('stays drawn when the component it left is gone and comes back', async () => {
+    const f = await open(['card', 'bar'], false);
+    await f.doc.atomic('Move', () => {
+      f.page.transferSubtreeFrom(f.library, 'group', null, 0);
+      f.page.transferSubtreeFrom(f.library, 'card', null, 0);
+    });
+    f.frame();
+    f.expectAsSentWhole();
+    await f.doc.atomic('Move', () =>
+      f.library.transferSubtreeFrom(f.page, 'card', null, 0),
+    );
+    f.frame();
+    f.expectAsSentWhole();
+  });
+});
