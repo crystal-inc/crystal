@@ -1,5 +1,5 @@
 import { LoadingSpinner } from '@/shared/components/LoadingSpinner';
-import { AGENT_LIST_SCROLL } from '@/features/agent-apps/agentListScroll';
+import { AGENT_LIST_MAX_HEIGHT } from '@/features/agent-apps/agentListScroll';
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import {
   MCP_SETUP_CLIENTS,
@@ -33,6 +33,7 @@ import {
   OnboardingQuietAction,
 } from './OnboardingActions';
 import { StartScreenHeader } from '@/shared/components/StartScreenHeader';
+import { CanvasScrollList } from '@/shared/pan-zoom/CanvasScrollList';
 
 /** How many rows the search shows while it looks: about the list's visible height. */
 const SEARCHED_ROWS = 8;
@@ -280,20 +281,18 @@ function ClientList({
   readonly children: ReactNode;
 }) {
   return (
-    <div
+    <CanvasScrollList
       role='group'
       aria-label={label}
       aria-busy={busy || undefined}
       // However many apps a Mac has, the step keeps its button in view: the list scrolls, and its
       // rows keep their height rather than shrinking to fit. The inset gives rows' shadows and
       // focus rings room inside the scroll box.
-      className={cn(
-        AGENT_LIST_SCROLL,
-        '-m-1 flex w-[calc(100%+8px)] flex-col gap-2 p-1 *:shrink-0',
-      )}
+      className={cn(AGENT_LIST_MAX_HEIGHT, '-m-1 w-[calc(100%+8px)]')}
+      contentClassName='flex flex-col gap-2 p-1 *:shrink-0'
     >
       {children}
-    </div>
+    </CanvasScrollList>
   );
 }
 
