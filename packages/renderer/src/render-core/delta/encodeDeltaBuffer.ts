@@ -7,6 +7,7 @@ import {
 } from '@repo/engine/scene';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import type { BlendMode } from '@repo/paint';
+import { devTrace } from '@repo/shared';
 import {
   HEADER_OFFSETS,
   HEADER_SIZE,
@@ -278,13 +279,18 @@ function instanceRecordBatch(
         return projection.sentOccurrence(nested.id);
       const source = resolution.components.resolveComponentSet(component);
       if (source === undefined) return { status: 'unavailable' };
-      return resolveInstanceTreeResult({
-        pageId: component.pageId,
-        graph: source.scene,
-        components: resolution.components,
-        instanceId: nested.id,
-        memo: resolution.memo,
-      });
+      return readDefinition(
+        nested.id,
+        () =>
+          resolveInstanceTreeResult({
+            pageId: component.pageId,
+            graph: source.scene,
+            components: resolution.components,
+            instanceId: nested.id,
+            memo: resolution.memo,
+          }),
+        () => NO_RECORDS,
+      );
     },
   });
 }
@@ -318,6 +324,23 @@ function showsComponentAsItIs(
   return box?.width === transform.width && box.height === transform.height;
 }
 const NO_RECORDS: ResolveInstanceTreeResult = { status: 'unavailable' };
+
+/**
+ * What `read` makes of an instance inside another page's component, or `none`
+ * where it fails. The fault is that page's to report: a page that only holds
+ * the definition is drawn, and the instance goes out without records.
+ */
+function readDefinition<T>(nodeId: string, read: () => T, none: () => T): T {
+  try {
+    return read();
+  } catch (error) {
+    devTrace('delta-serializer.definition-refused', () => ({
+      nodeId,
+      reason: String(error),
+    }));
+    return none();
+  }
+}
 
 /** Write the 12 B header at offset 0. Little-endian. */
 function writeHeaderV2(view: DataView, count: number, flags: number): void {
@@ -428,23 +451,29 @@ function encodeMeasuredRecords(
               ...baseResolution,
               pageId: record.sourcePageId ?? baseResolution.pageId,
             };
-      const sections = sectionsOf(
-        record.node,
-        active
-          ? (projection?.graph ?? ctx.graph)
-          : (record.sourceScene ?? ctx.graph),
-        ctx.registry,
-        instanceResolution,
-        // Another page's instances keep the text boxes their page stored: a
-        // measurement this batch puts off is owed to this page's nodes only.
-        active ? instanceTextProjection : undefined,
-        active
-          ? projection?.occurrences.get(record.node.id)
-          : recordBatch.skipsRecords(record.node, record.sourcePageId!)
-            ? NO_RECORDS
-            : undefined,
-        recordBatch,
-      );
+      const collect = (occurrence: ResolveInstanceTreeResult | undefined) =>
+        sectionsOf(
+          record.node,
+          active
+            ? (projection?.graph ?? ctx.graph)
+            : (record.sourceScene ?? ctx.graph),
+          ctx.registry,
+          instanceResolution,
+          // Another page's instances keep the text boxes their page stored: a
+          // measurement this batch puts off is owed to this page's nodes only.
+          active ? instanceTextProjection : undefined,
+          occurrence,
+          recordBatch,
+        );
+      const sections = active
+        ? collect(projection?.occurrences.get(record.node.id))
+        : recordBatch.skipsRecords(record.node, record.sourcePageId!)
+          ? collect(NO_RECORDS)
+          : readDefinition(
+              record.node.id,
+              () => collect(undefined),
+              () => collect(NO_RECORDS),
+            );
       return {
         record,
         sections,
