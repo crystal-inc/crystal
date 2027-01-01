@@ -1,13 +1,17 @@
 import { geometryTestScene } from './_geometryTestScene';
 import { drainNodeChanges } from '../_nodeChanges';
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect } from 'vitest';
+import * as Y from 'yjs';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode, type NodeComponents } from '@repo/engine/nodes';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
+import type { SceneGraph } from '@repo/engine/scene';
+import { createWorkspaceUpdateParts, type WorkspaceDoc } from '@repo/workspace';
+import { WorkspaceTesting } from '@repo/workspace/testing';
 import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
 import type { DirtyFlags } from '../../src/types';
 
-function makeContext(g: ReturnType<typeof createStandaloneSceneGraph>) {
+function makeContext(g: SceneGraph) {
   return {
     localScene: geometryTestScene(g),
     state: {
@@ -537,5 +541,169 @@ describe('a resize written together with its reflowed layers', () => {
       system.destroy();
       g.destroy();
     }
+  });
+});
+
+describe('a resize whose layers arrive in several steps', () => {
+  // An imported SVG in a frame: every level scales with the one around it.
+  const scale = { horizontal: 'scale', vertical: 'scale' } as const;
+  const square = (size: number) => ({
+    x: 0,
+    y: 0,
+    width: size,
+    height: size,
+    rotation: 0,
+  });
+  const SMALL = {
+    frame: { width: 50, height: 50 },
+    drawing: { width: 50, height: 50 },
+    shape: { x: 5, y: 5, width: 20, height: 20 },
+  };
+  const LARGE = {
+    frame: { width: 100, height: 100 },
+    drawing: { width: 100, height: 100 },
+    shape: { x: 10, y: 10, width: 40, height: 40 },
+  };
+  type Boxes = typeof SMALL;
+
+  function addDrawing(g: SceneGraph, boxes: Boxes) {
+    for (const [id, parentId] of [
+      ['frame', null],
+      ['drawing', 'frame'],
+      ['shape', 'drawing'],
+    ] as const) {
+      const node = createNode(id === 'shape' ? 'rect' : 'frame', {
+        transform: { ...square(0), ...boxes[id] },
+        ...(parentId ? { constraints: scale } : {}),
+      });
+      node.id = id;
+      g.addNode(node, parentId);
+    }
+  }
+  const resize = (g: SceneGraph, boxes: Boxes) => {
+    for (const id of ['frame', 'drawing', 'shape'] as const)
+      g.updateComponent(id, 'transform', boxes[id]);
+  };
+
+  const open: { destroy(): unknown }[] = [];
+  afterEach(async () => {
+    for (const each of open.splice(0).reverse()) await each.destroy();
+  });
+
+  /** The canvas over `g`, settled. */
+  function canvas(g: SceneGraph) {
+    const system = new SceneGeometrySystem();
+    system.init(makeContext(g));
+    open.push(system);
+    const frame = () => {
+      const changed = drainNodeChanges(g);
+      const isEmpty = changed.nodes.size === 0;
+      system.update({ ...emptyDirty(), ...changed, isEmpty });
+    };
+    frame();
+    const box = (id: string) =>
+      geometryTestScene(g).getEffectiveNode(id)!.components.transform;
+    return {
+      frame,
+      box,
+      expectShown(boxes: Boxes) {
+        frame();
+        frame();
+        for (const id of ['frame', 'drawing', 'shape'] as const)
+          expect(box(id), id).toMatchObject(boxes[id]);
+      },
+    };
+  }
+  function standalone() {
+    const g = createStandaloneSceneGraph();
+    open.push(g);
+    addDrawing(g, LARGE);
+    return { g, shown: canvas(g) };
+  }
+
+  it('keeps a layer written after its frame was resized, before a frame is drawn', () => {
+    const { g, shown } = standalone();
+    resize(g, SMALL);
+    shown.expectShown(SMALL);
+  });
+
+  it('reflows a layer written before its frame is resized on its own', () => {
+    const { g, shown } = standalone();
+    g.updateComponent('drawing', 'transform', { width: 80, height: 80 });
+    g.updateComponent('frame', 'transform', SMALL.frame);
+    shown.frame();
+    shown.frame();
+    expect(shown.box('drawing')).toMatchObject({ width: 40, height: 40 });
+  });
+
+  it('keeps a layer the resizing write adds or moves in, not one it only reorders', () => {
+    const { g, shown } = standalone();
+    for (const [id, parentId] of [
+      ['outside', null],
+      ['sibling', 'frame'],
+    ] as const) {
+      const node = createNode('rect', {
+        transform: square(40),
+        constraints: scale,
+      });
+      node.id = id;
+      g.addNode(node, parentId);
+    }
+    shown.frame();
+    g.batchUpdate(() => {
+      g.updateComponent('frame', 'transform', SMALL.frame);
+      const added = createNode('rect', {
+        transform: square(40),
+        constraints: scale,
+      });
+      added.id = 'added';
+      g.addNode(added, 'frame');
+      g.moveNode('outside', 'frame');
+      g.reorderChildren('frame', ['sibling', 'drawing', 'added', 'outside']);
+    });
+    shown.frame();
+    shown.frame();
+    for (const id of ['added', 'outside'])
+      expect(shown.box(id), id).toMatchObject({ width: 40, height: 40 });
+    expect(shown.box('sibling')).toMatchObject({ width: 20, height: 20 });
+  });
+
+  // A large received write is integrated over several transactions. A resize
+  // names the frame before its layers, undoing it names them the other way.
+  describe.each(['resize', 'undo'] as const)('%s received in parts', (kind) => {
+    it.each([
+      ['with nothing drawn in between', false],
+      ['with a frame drawn after each part', true],
+    ])('is not applied to the layers again, %s', async (_label, drawn) => {
+      const page = (doc: WorkspaceDoc) => doc.getPages()[0]!.sceneGraph;
+      const author = await WorkspaceTesting.open({ workspaceId: 'author' });
+      open.push(author);
+      const g = page(author);
+      g.batchUpdate(() => addDrawing(g, LARGE));
+      author.undo.stopCapturing();
+      if (kind === 'undo') g.batchUpdate(() => resize(g, SMALL));
+      const receiver = await WorkspaceTesting.openFromUpdate(
+        { workspaceId: 'receiver' },
+        Y.encodeStateAsUpdate(author.ydoc),
+      );
+      open.push(receiver);
+      const shown = canvas(page(receiver));
+      const before = Y.encodeStateVector(author.ydoc);
+      if (kind === 'undo') author.undo.undo();
+      else g.batchUpdate(() => resize(g, SMALL));
+      const parts = createWorkspaceUpdateParts(
+        receiver.ydoc,
+        Y.encodeStateAsUpdate(author.ydoc, before),
+      );
+      let applied = 0;
+      for (let part = parts.next(1); part; part = parts.next(1)) {
+        if (!part.apply) continue;
+        part.apply({ kind: 'received' });
+        applied += 1;
+        if (drawn) shown.frame();
+      }
+      expect(applied).toBeGreaterThan(1);
+      shown.expectShown(kind === 'undo' ? LARGE : SMALL);
+    });
   });
 });

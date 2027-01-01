@@ -3646,10 +3646,11 @@ export class SceneGeometrySystem implements EngineSystem {
             this.context.state.getGeometryPublicationPermit?.(info.source) ??
             null;
           this.retireReplacedPrivateFields(graph, info.facts);
+          const arrived = this.inputLedger.arrivals(graph, info.facts);
           this.inputLedger.record(graph, info.facts, permit);
           this.pendingConstraints.receive(
             graph,
-            info.facts,
+            { facts: info.facts, arrived, partOf: info.partOf },
             permit !== null,
             this.previousSizesWriter,
           );

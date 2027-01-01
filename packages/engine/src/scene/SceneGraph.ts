@@ -51,7 +51,7 @@ import type {
   SceneGraphCausalSubscription,
 } from './SceneGraphLike';
 import type { NodeLifecycleHooks } from './NodeLifecycleHooks';
-import { transact } from '../crdt/transact';
+import { transact, writeOfPart } from '../crdt/transact';
 import {
   activeTransaction,
   hasUnpublishedTransactions,
@@ -170,6 +170,12 @@ export interface SceneGraphCausalBatchInfo extends SceneGraphBatchInfo {
   readonly source: SceneChangeSource;
   /** What changed, in the engine's semantic vocabulary (`./changeFacts`). */
   readonly facts: readonly SceneChangeFact[];
+  /**
+   * Present on a batch that is only a part of one write: the same object on
+   * every part of it. What a write says about a node may then stand in another
+   * batch than what it says about the nodes around it.
+   */
+  readonly partOf?: object;
 }
 export type CausalAllListener = (
   dirtyIds: ReadonlySet<string>,
@@ -1775,6 +1781,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
       this.pending = null;
     }
     const bodyEffects = this.takeTextBodyEffects(events);
+    const partOf = writeOfPart(transaction);
     const causal = this.subscriptions.hasCausalListeners()
       ? {
           source: this.classifySource({
@@ -1786,6 +1793,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
             this.yNodes,
             (nodeId) => bodyEffects.get(nodeId) ?? null,
           ),
+          ...(partOf ? { partOf } : {}),
         }
       : undefined;
     const batch = measureDevWork(

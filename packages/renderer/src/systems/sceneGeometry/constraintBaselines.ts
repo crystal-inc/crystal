@@ -1,6 +1,7 @@
 import { getParentingConfig, type BaseNode } from '@repo/engine/nodes';
 import {
   collectConstraintParticipants,
+  constraintFrameOf,
   passesConstraintsThrough,
 } from '@repo/engine/layout';
 import type {
@@ -68,13 +69,115 @@ function participantBox(
   return { box, via };
 }
 
+/** One received batch, as the constraint baselines read it. */
+export interface ReceivedConstraintInput {
+  readonly facts: readonly SceneChangeFact[];
+  /** Nodes the batch created or moved under another parent. */
+  readonly arrived: ReadonlySet<string>;
+  /** The write the batch is only a part of (`SceneGraphCausalBatchInfo`). */
+  readonly partOf?: object | undefined;
+}
+
+type BoxFields = ReadonlySet<string>;
+const BOX_FIELDS: BoxFields = new Set(
+  ['x', 'y', 'width', 'height'].map(transformFieldLabel),
+);
+
+function boxFieldsIn(...sets: readonly BoxFields[]): BoxFields {
+  const found = new Set<string>();
+  for (const field of BOX_FIELDS)
+    if (sets.some((fields) => fields.has(field))) found.add(field);
+  return found;
+}
+
+/** Which box fields a batch wrote, per node: all of them for one that arrived. */
+function writtenBoxes(
+  touches: ReadonlyMap<string, BoxFields>,
+  arrived: ReadonlySet<string>,
+): Map<string, BoxFields> {
+  const written = new Map<string, BoxFields>();
+  for (const [id, fields] of touches) {
+    const box = boxFieldsIn(fields);
+    if (box.size > 0) written.set(id, box);
+  }
+  for (const id of arrived) written.set(id, BOX_FIELDS);
+  return written;
+}
+
+/**
+ * The frames whose reflow a batch bears on (each written node, and the frame
+ * that would reflow it), and those frames with only what the batch wrote in
+ * them: a large write arrives in many parts, and none may read every layer.
+ */
+function writtenLayers(
+  graph: SceneGraphLike,
+  boxes: ReadonlyMap<string, BoxFields>,
+): {
+  readonly frameIds: ReadonlySet<string>;
+  readonly layers: Pick<SceneGraphLike, 'getNode' | 'getChildIds'>;
+} {
+  const getNode = (id: string) => graph.getNode(id);
+  const frameIds = new Set(boxes.keys());
+  const wayDown = new Map<string, Set<string>>();
+  for (const id of boxes.keys()) {
+    let node = getNode(id);
+    const frame = node && constraintFrameOf(node, getNode)?.frame;
+    if (!frame) continue;
+    frameIds.add(frame.id);
+    for (
+      ;
+      node?.parentId && node.id !== frame.id;
+      node = getNode(node.parentId)
+    ) {
+      const children = wayDown.get(node.parentId);
+      if (children) children.add(node.id);
+      else wayDown.set(node.parentId, new Set([node.id]));
+    }
+  }
+  return {
+    frameIds,
+    layers: {
+      getNode,
+      // A group the batch wrote moves everything in it.
+      getChildIds: (id) =>
+        id !== null && boxes.has(id)
+          ? graph.getChildIds(id)
+          : [...(wayDown.get(id ?? '') ?? [])],
+    },
+  };
+}
+
 /** Numeric work-in-progress for private constraint axes. One branch per live
  * parent/axis; no transaction identities or histories. Incoming ambiguous child
  * axes rebase to canonical authority, never replaying the old parent delta. */
 export class PendingConstraintBaselines {
   private readonly axes = new Map<string, PendingAxis>();
+  /**
+   * The boxes earlier parts of a write gave, by the write: a frame and the
+   * layers it reflowed can arrive in different parts, in either order. Weak,
+   * so a write's boxes go once nothing applies it any more.
+   */
+  private partedWrites = new WeakMap<object, Map<string, BoxFields>>();
   clear(): void {
     this.axes.clear();
+    this.partedWrites = new WeakMap();
+  }
+  /** `boxes` with what the earlier parts of the same write gave, kept for its next part. */
+  private withEarlierParts(
+    boxes: Map<string, BoxFields>,
+    write: object | undefined,
+  ): ReadonlyMap<string, BoxFields> {
+    if (!write) return boxes;
+    const all = this.partedWrites.get(write);
+    if (!all) {
+      this.partedWrites.set(write, boxes);
+      return boxes;
+    }
+    for (const [id, fields] of boxes) {
+      const earlier = all.get(id);
+      all.set(id, earlier ? boxFieldsIn(earlier, fields) : fields);
+    }
+    return all;
   }
   read(): ConstraintBaselines {
     const result = new Map<
@@ -91,7 +194,7 @@ export class PendingConstraintBaselines {
   }
   receive(
     graph: SceneGraphLike,
-    facts: readonly SceneChangeFact[],
+    { facts, arrived, partOf }: ReceivedConstraintInput,
     owned: boolean,
     /** The remembered container sizes; a rebase writes through `set`. */
     previous: {
@@ -184,13 +287,19 @@ export class PendingConstraintBaselines {
         this.axes.delete(key);
       }
     }
-    // A joint canonical parent/child write already supplies that child's answer.
+    // A child's box written while its frame already stands at the new size, or
+    // by the write that resizes the frame, is that child's answer: whether both
+    // come in one batch, in two before a frame is drawn, or in parts of one
+    // write, and whether the child was there before or arrives with it.
     // Remember its per-field parent extent, irrespective of publication authority.
     // Parent-only input still derives every constraint field from its old basis.
     // The children are the frame's reflow participants: a layer inside groups
     // passing constraints through is answered by the same write, in the frame's
     // space, whether the writer moved it or the group around it.
-    for (const [frameId, frameFields] of touches) {
+    const boxes = writtenBoxes(touches, arrived);
+    const { frameIds, layers } = writtenLayers(graph, boxes);
+    const written = this.withEarlierParts(boxes, partOf);
+    for (const frameId of frameIds) {
       const frame = graph.getNode(frameId);
       const old = previous.get(frameId);
       if (
@@ -201,13 +310,15 @@ export class PendingConstraintBaselines {
       )
         continue;
       const resized = (['width', 'height'] as const).filter(
-        (dimension) =>
-          frameFields.has(transformFieldLabel(dimension)) &&
-          frame.components.transform[dimension] !== old[dimension],
+        (dimension) => frame.components.transform[dimension] !== old[dimension],
       );
       if (resized.length === 0) continue;
-      for (const participant of collectConstraintParticipants(graph, frameId)) {
-        const fields = touches.get(participant.id);
+      for (const participant of collectConstraintParticipants(
+        // A frame resized earlier has the answers given since then already.
+        boxes.has(frameId) ? graph : layers,
+        frameId,
+      )) {
+        const fields = written.get(participant.id);
         for (const dimension of resized) {
           const position = dimension === 'width' ? 'x' : 'y';
           const mode =
@@ -218,7 +329,7 @@ export class PendingConstraintBaselines {
           const positionWritten =
             (fields?.has(transformFieldLabel(position)) === true ||
               participant.via.some((groupId) =>
-                touches.get(groupId)?.has(transformFieldLabel(position)),
+                written.get(groupId)?.has(transformFieldLabel(position)),
               )) &&
             (mode === 'max' || mode === 'center' || mode === 'scale');
           const extentWritten =

@@ -4,6 +4,7 @@ import {
   NODES,
   projectParentLinksInSteps,
   readHierarchyParent,
+  transactPartOfWrite,
 } from '@repo/engine/scene';
 import { PAGES } from './workspaceRoots';
 
@@ -193,6 +194,18 @@ class UpdateParts implements WorkspaceUpdateParts {
   }
 
   next(minStructs: number): WorkspaceUpdatePart | null {
+    const part = this.nextPart(minStructs);
+    const apply = part?.apply;
+    if (!apply) return part;
+    // Observers see several transactions; each says which write it belongs to.
+    return {
+      ...part,
+      apply: (origin) =>
+        transactPartOfWrite(this.ydoc, this, origin, () => apply(origin)),
+    };
+  }
+
+  private nextPart(minStructs: number): WorkspaceUpdatePart | null {
     if (!this.read(minStructs * READ_STRUCTS_PER_APPLIED)) return {};
     if (!this.assignDeletes(minStructs * SCAN_STRUCTS_PER_APPLIED)) return {};
     this.applied ??= new Uint8Array(this.structs.length);

@@ -110,6 +110,7 @@ export {
 } from './instanceTreeMemo';
 export {
   transact,
+  transactPartOfWrite,
   installLocalMutationGuard,
   assertLocalMutationAllowed,
   runLocalMutationRollback,

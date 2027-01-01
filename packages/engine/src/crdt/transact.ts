@@ -1,5 +1,5 @@
 import { measureDevWork } from '@repo/shared';
-import type * as Y from 'yjs';
+import * as Y from 'yjs';
 import {
   activeTransaction,
   registerEngineTransaction,
@@ -78,6 +78,35 @@ export function transact(ydoc: Y.Doc, origin: unknown, fn: () => void): void {
       measureDevWork('yjs.write-body', fn);
     }, origin);
   });
+}
+
+const PART_OF_WRITE = Symbol('part-of-write');
+
+/**
+ * Apply one part of a received write that is integrated over several
+ * transactions. Every part names the same `write` object, so an observer can
+ * tell the parts of one write from separate writes (`writeOfPart`).
+ */
+export function transactPartOfWrite(
+  ydoc: Y.Doc,
+  write: object,
+  origin: unknown,
+  apply: () => void,
+): void {
+  Y.transact(
+    ydoc,
+    (transaction) => {
+      transaction.meta.set(PART_OF_WRITE, write);
+      apply();
+    },
+    origin,
+    false,
+  );
+}
+
+/** The write `transaction` is only a part of; `undefined` for a whole one. */
+export function writeOfPart(transaction: Y.Transaction): object | undefined {
+  return transaction.meta.get(PART_OF_WRITE) as object | undefined;
 }
 
 /**
