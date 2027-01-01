@@ -1,0 +1,46 @@
+namespace crystal
+
+@repr(C) @derive(Copy)
+pub struct ResListParagraph {
+    level: u16,
+    style: u8
+}
+
+@derive(Copy)
+struct ResListRun {
+    level: u16,
+    style: u8,
+    next: u32
+}
+
+// The flat paragraph stream has no explicit list tree. Open runs keep the
+// ordinal across nested lists and retire on a level/style break.
+@export("crystal_res_list_ordinals")
+@overflow(wrap)
+pub fn res_list_ordinals(paragraphs: [ResListParagraph], mut ordinals: [u32]) {
+    let runs: Vec<ResListRun> = []
+    for i in 0..paragraphs.len() {
+        let paragraph = paragraphs[i]
+        ordinals[i] = 0
+        if paragraph.style == 0 {
+            runs.truncate(0)
+            continue
+        }
+        while runs.len() != 0 {
+            let last = runs.len() - 1
+            let run = runs[last]
+            if run.level > paragraph.level || (run.level == paragraph.level && run.style != paragraph.style) {
+                runs.truncate(last)
+            } else {
+                break
+            }
+        }
+        if runs.len() != 0 && runs[runs.len() - 1].level == paragraph.level {
+            let last = runs.len() - 1
+            ordinals[i] = runs[last].next
+            runs[last].next += 1
+        } else {
+            runs.push(ResListRun { level: paragraph.level, style: paragraph.style, next: 1 })
+        }
+    }
+}

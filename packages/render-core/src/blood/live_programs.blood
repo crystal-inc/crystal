@@ -1,0 +1,91 @@
+namespace crystal
+
+// The native scene supplies occurrence geometry in traversal order. Work
+// below the live threshold keeps its previous bake, even when it is on screen.
+@repr(C)
+pub struct LiveGeometry {
+    world: SceneAffine, width: f32, height: f32
+}
+
+@export("crystal_live_geometry")
+pub fn live_geometry(nodes: [LiveGeometry], device: f32, minimum: f32, mut indices: [u64]) -> u64 {
+    let count: u64 = 0
+    for i in 0..nodes.len() {
+        // Preserve the basis-vector projection even for non-finite transforms.
+        let m = nodes[i].world
+        let xx = m.a + m.c * 0.0
+        let xy = m.b + m.d * 0.0
+        let yx = m.a * 0.0 + m.c
+        let yy = m.b * 0.0 + m.d
+        let scale = std.f32.sqrt(std.f32.abs(xx * yy - xy * yx))
+        let short_side = std.f32.min(nodes[i].width, nodes[i].height) * scale * device
+        if short_side >= minimum {
+            indices[count] = i
+            count += 1
+        }
+    }
+    count
+}
+
+@repr(C) @derive(Copy)
+pub struct LiveFootprint {
+    bounds: TilesBounds, id: u32, variant: u32, instance: bool, content: bool
+}
+
+@repr(C) @derive(Copy)
+pub struct LiveRepaint {
+    range: TilesRange, id: u32, variant: u32, invalidate: bool, rebake: bool
+}
+
+@export("crystal_live_repaints")
+pub fn live_repaints(nodes: [LiveFootprint], view: TilesRange, scale: f32, dpr: f32,
+    repaint: bool, mut output: [LiveRepaint]) -> u64 {
+    let count: u64 = 0
+    for node in nodes {
+        let cells = tiles_intersection(view, tiles_world_range(node.bounds, scale, dpr))
+        if cells.max_col < cells.min_col || cells.max_row < cells.min_row { continue }
+        if repaint {
+            output[count] = LiveRepaint { range: cells, id: node.id, variant: node.variant,
+                invalidate: node.instance, rebake: node.content }
+        }
+        count += 1
+    }
+    count
+}
+
+// A variant can contain nested instances. Build the reverse-use adjacency
+// once per batch, then use the growing output as a bounded work queue. Every
+// root enters it at most once, even in a cycle or a diamond.
+@repr(C) @derive(Copy)
+pub struct LiveDependency { owner: u32, root: u32, previous: u64 }
+
+@export("crystal_live_variant_closure")
+pub fn live_variant_closure(mut edges: [LiveDependency], mut roots: [u32], seeds: u64) -> u64 {
+    let first: Map<u32, u64> = Map.new()
+    let seen: Set<u32> = Set.new()
+    for i in 0..seeds { let _ = seen.insert(roots[i]) }
+    for i in 0..edges.len() {
+        let owner = edges[i].owner
+        if edges[i].root == owner { continue }
+        if first.lookup(owner) is .Some(previous) { edges[i].previous = previous }
+        first.insert(owner, i + 1)
+    }
+    let count = seeds
+    let at: u64 = 0
+    while at < count {
+        let parent = roots[at]
+        at += 1
+        if first.lookup(parent) is .Some(head) {
+            let link = head
+            while link != 0 {
+                let edge = edges[link - 1]
+                if seen.insert(edge.root) {
+                    roots[count] = edge.root
+                    count += 1
+                }
+                link = edge.previous
+            }
+        }
+    }
+    count
+}

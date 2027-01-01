@@ -1,0 +1,189 @@
+namespace crystal
+
+const PAINT_NO_ANCESTOR: u64 = 18446744073709551615
+
+@repr(C)
+@derive(Copy)
+pub struct PaintWalkBounds {
+    left: f32
+    top: f32
+    right: f32
+    bottom: f32
+}
+
+fn paint_bounds_touch(a: PaintWalkBounds, b: PaintWalkBounds) -> bool {
+    a.left <= b.right && b.left <= a.right && a.top <= b.bottom && b.top <= a.bottom
+}
+
+@repr(C)
+@derive(Copy)
+pub struct PaintRegionNode {
+    children_start: u64
+    children_end: u64
+    id: u32
+    opacity: f32
+    visible: bool
+    container: bool
+    pass_through: bool
+    has_fills: bool
+    solid_fills: bool
+    has_other_paint: bool
+    clips: bool
+    wrapper: bool
+}
+
+@repr(C)
+@derive(Copy)
+pub struct PaintRegionDraft {
+    parent: u64
+    end: u64
+    id: u32
+    native_filters: bool
+    split: bool
+    body: bool
+    wrapper: bool
+    test_clip: bool
+    needs_matrix: bool
+}
+
+@derive(Copy)
+struct PaintRegionStep {
+    index: u64
+    parent: u64
+    depth: u64
+    native_filters: bool
+    close: bool
+}
+
+fn paint_region_children(
+    mut stack: Vec<PaintRegionStep>, start: u64, end: u64,
+    parent: u64, depth: u64, native_filters: bool,
+) {
+    let child = end
+    while child > start {
+        child -= 1
+        stack.push(PaintRegionStep { index: child, parent, depth, native_filters, close: false })
+    }
+}
+
+// Decide which subtrees must paint atomically. The draft carries only the
+// split ancestors a native matrix adapter needs to project clip bounds.
+@export("crystal_paint_region_draft")
+pub fn paint_region_draft(
+    nodes: [PaintRegionNode], roots_start: u64, roots_end: u64, split_solid: bool,
+    depth_limit: u64, mut draft: [PaintRegionDraft],
+) -> u64 {
+    let pending = Vec.new<PaintRegionStep>()
+    paint_region_children(mut pending, roots_start, roots_end, PAINT_NO_ANCESTOR, 0, true)
+    let length = 0u64
+    loop {
+        let step = pending.pop() ?? { break }
+        if step.close {
+            let entry = step.index
+            draft[entry].end = length
+            let parent = draft[entry].parent
+            if draft[entry].needs_matrix && parent != PAINT_NO_ANCESTOR {
+                draft[parent].needs_matrix = true
+            }
+            continue
+        }
+        let node = nodes[step.index]
+        let split_body = split_solid && step.depth < depth_limit
+        let split = (step.native_filters || split_body)
+            && node.visible && node.children_start < node.children_end && node.container
+            && node.opacity == 1.0 && node.pass_through && !node.has_other_paint
+            && (!node.has_fills || (split_body && node.solid_fills))
+        let body = split && node.has_fills
+        let entry = length
+        length += 1
+        let test_clip = split && node.clips && (body || !step.native_filters)
+        draft[entry] = PaintRegionDraft {
+            parent: step.parent, end: length, id: node.id, native_filters: step.native_filters,
+            split, body, wrapper: split && node.wrapper,
+            test_clip, needs_matrix: test_clip,
+        }
+        if split {
+            pending.push(PaintRegionStep { index: entry, parent: 0, depth: 0, native_filters: false, close: true })
+            paint_region_children(
+                mut pending, node.children_start, node.children_end, entry, step.depth + 1,
+                step.native_filters && !body,
+            )
+        }
+    }
+    length
+}
+
+@repr(C)
+@derive(Copy)
+pub struct PaintRegionAncestor {
+    parent: u64
+    id: u32
+}
+
+@repr(C)
+@derive(Copy)
+pub struct PaintRegionUnit {
+    ancestor: u64
+    target: u32
+    scope: u8
+    native_filters: bool
+}
+
+@derive(Copy)
+struct PaintRegionExit {
+    draft: u64
+    ancestor: u64
+    parent: u64
+}
+
+// Emit body, descendants and wrapper in authored paint order. Cull only at
+// the same clipping scopes as the atomic walk, using the native mapped bounds.
+@export("crystal_paint_region_emit")
+pub fn paint_region_emit(
+    draft: [PaintRegionDraft], clips: [PaintWalkBounds], tile: PaintWalkBounds,
+    mut ancestors: [PaintRegionAncestor], mut units: [PaintRegionUnit], mut ancestor_count: u64,
+) -> u64 {
+    let exits = Vec.new<PaintRegionExit>()
+    let index = 0u64
+    let count = 0u64
+    ancestor_count = 0
+    loop {
+        while exits.len() > 0 {
+            let exit = exits[exits.len() - 1]
+            let node = draft[exit.draft]
+            if node.end > index {
+                break
+            }
+            let _ = exits.pop() ?? exit
+            if node.wrapper {
+                units[count] = PaintRegionUnit { ancestor: exit.parent, target: node.id, scope: 2, native_filters: node.native_filters }
+                count += 1
+            }
+        }
+        if index == draft.len() {
+            break
+        }
+
+        let node = draft[index]
+        if clips.len() != 0 && node.test_clip && !paint_bounds_touch(clips[index], tile) {
+            index = node.end
+            continue
+        }
+        let parent = if exits.len() == 0 { PAINT_NO_ANCESTOR } else { exits[exits.len() - 1].ancestor }
+        if !node.split {
+            units[count] = PaintRegionUnit { ancestor: parent, target: node.id, scope: 0, native_filters: node.native_filters }
+            count += 1
+        } else {
+            if node.body {
+                units[count] = PaintRegionUnit { ancestor: parent, target: node.id, scope: 1, native_filters: false }
+                count += 1
+            }
+            let ancestor = ancestor_count
+            ancestor_count += 1
+            ancestors[ancestor] = PaintRegionAncestor { parent, id: node.id }
+            exits.push(PaintRegionExit { draft: index, ancestor, parent })
+        }
+        index += 1
+    }
+    count
+}

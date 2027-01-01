@@ -1,3 +1,4 @@
+#[cfg(not(feature = "blood"))]
 use std::collections::HashSet;
 
 use super::ShapeSource;
@@ -84,6 +85,7 @@ impl SceneWalkBudget {
     }
 }
 
+#[cfg(not(feature = "blood"))]
 struct Frame {
     id: u32,
     instance_scope: Option<SceneWalkInstanceScope>,
@@ -105,10 +107,15 @@ pub(crate) struct SceneWalkInstanceScope {
 /// supplied per step so resumable exports can retain this state without a
 /// self-referential borrow into their pinned scene.
 pub(crate) struct SceneWalkState {
+    #[cfg(feature = "blood")]
+    owned: blood_walk::OwnedWalk,
     next_root: usize,
     options: SceneWalkOptions,
+    #[cfg(not(feature = "blood"))]
     stack: Vec<Frame>,
+    #[cfg(not(feature = "blood"))]
     active: HashSet<u32>,
+    #[cfg(not(feature = "blood"))]
     complete: HashSet<u32>,
     budget: SceneWalkBudget,
 }
@@ -116,10 +123,15 @@ pub(crate) struct SceneWalkState {
 impl SceneWalkState {
     pub fn with_limit(options: SceneWalkOptions, visit_limit: usize) -> Self {
         Self {
+            #[cfg(feature = "blood")]
+            owned: blood_walk::OwnedWalk::new(),
             next_root: 0,
             options,
+            #[cfg(not(feature = "blood"))]
             stack: Vec::new(),
+            #[cfg(not(feature = "blood"))]
             active: HashSet::new(),
+            #[cfg(not(feature = "blood"))]
             complete: HashSet::new(),
             budget: SceneWalkBudget::with_limit(visit_limit),
         }
@@ -228,6 +240,7 @@ impl SceneWalkState {
         }
     }
 
+    #[cfg(not(feature = "blood"))]
     fn push(&mut self, id: u32, instance_scope: Option<SceneWalkInstanceScope>) {
         self.stack.push(Frame {
             id,

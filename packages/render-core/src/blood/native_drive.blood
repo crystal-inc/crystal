@@ -1,0 +1,68 @@
+namespace crystal
+
+// The render thread owns this state. A retry deadline stays an opaque Instant
+// on the host. Actions only arm it once (1), clear it (2), or keep it (0).
+@repr(C) @derive(Copy)
+pub struct NativeDrive {
+    dirty: bool, fresh: bool, resource_active: bool, window_seen: bool
+}
+
+@export("crystal_native_drive_event")
+pub fn native_drive_event(mut state: NativeDrive, event: u8, value: bool) -> u8 {
+    match event {
+        0 => { // Display discarded an outstanding drawable.
+            if !state.window_seen { return 0 }
+            state.dirty = true
+            return 1
+        }
+        1 => { // The hidden scene released its derived resources.
+            state.dirty = true
+            return 2
+        }
+        2 => {
+            state.resource_active = value
+            if !value { return 2 }
+        }
+        3 => {
+            let returned = value && !state.window_seen
+            state.window_seen = value
+            if !returned { return 0 }
+        }
+        _ => { return 0 }
+    }
+    state.dirty = true
+    state.fresh = true
+    2
+}
+
+// An edit prepared without an input ticket advances the displayed generation.
+// Only a real change, not preparation alone, displaces the previous ticket.
+@export("crystal_native_drive_edit")
+pub fn native_drive_edit(mut state: NativeDrive, changed: bool, prepared: bool, claims_input: bool) -> u8 {
+    if !changed && !prepared { return 0 }
+    state.dirty = true
+    state.fresh = true
+    if changed && !claims_input { 2 } else { 1 }
+}
+
+@export("crystal_native_drive_read")
+pub fn native_drive_read(mut state: NativeDrive, background: bool, scene: u64, displayed: u64, covered: bool) -> bool {
+    if background && scene != 0 && scene != displayed { state.dirty = true }
+    covered
+}
+
+// An unpainted commit can still contribute input to the next drawable. A
+// visual commit supersedes the old ticket even if the new identity is partial.
+@export("crystal_native_accept_ticket")
+pub fn native_accept_ticket(mut contained: u64, input: u64, complete: bool, visual: bool) -> u8 {
+    contained = std.num.max(contained, input)
+    if !visual { 0 } else if !complete { 1 } else { 2 }
+}
+
+@export("crystal_native_frame_id")
+pub fn native_frame_id(mut next: u64, mut progress: bool, limit: u64) -> u64 {
+    progress = false
+    let frame = next
+    if frame <= limit { next += 1 }
+    frame
+}

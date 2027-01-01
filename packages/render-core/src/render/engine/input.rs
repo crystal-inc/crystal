@@ -1016,6 +1016,12 @@ impl RenderState {
     /// the host must render a frame then (to restore fidelity / re-tile a
     /// settled zoom). `None` when nothing is settling, or under a tick clock,
     /// whose frames report `Partial` instead.
+    #[cfg(feature = "blood")]
+    pub fn settle_due_ms(&self) -> Option<f64> {
+        super::camera_frame::deadline(self)
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub fn settle_due_ms(&self) -> Option<f64> {
         let clock = self.settle_clock;
         // Fast mode ends once BOTH channels rest.

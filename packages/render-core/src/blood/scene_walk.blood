@@ -1,5 +1,6 @@
 namespace crystal
 
+@derive(Copy)
 @repr(C)
 pub struct SceneWalkFrame {
     next_child: u64
@@ -11,6 +12,7 @@ pub struct SceneWalkFrame {
     variant_scheduled: bool
 }
 
+@derive(Copy)
 @repr(C)
 pub struct SceneWalkCursor {
     next_root: u64
@@ -26,17 +28,15 @@ pub struct SceneWalkNode {
     has_variant: bool
 }
 
+priv struct SceneOwnedWalk {
+    stack: Vec<SceneWalkFrame>
+    active: Set<u32>
+    complete: Set<u32>
+}
+
 extern service SceneWalkHost {
-    fn top(state: u64, mut out: SceneWalkFrame) -> bool = "crystal_scene_walk_top"
-    fn push(state: u64, id: u32, has_scope: bool, scope_instance: u32, scope_variant: u32) = "crystal_scene_walk_push"
-    fn pop(state: u64) = "crystal_scene_walk_pop"
-    fn node(state: u64, frame: SceneWalkFrame, visible_only: bool, follow_variants: bool, mut out: SceneWalkNode) -> bool = "crystal_scene_walk_node"
-    fn seen(state: u64, id: u32) -> u8 = "crystal_scene_walk_seen"
-    fn enter(state: u64, id: u32) = "crystal_scene_walk_enter"
-    fn child(state: u64, id: u32, index: u64) -> u64 = "crystal_scene_walk_child"
-    fn advance_child(state: u64) = "crystal_scene_walk_advance_child"
-    fn schedule_variant(state: u64, id: u32, follow_variants: bool) -> u64 = "crystal_scene_walk_schedule_variant"
-    fn exit(state: u64, id: u32) = "crystal_scene_walk_exit"
+    fn node(state: u64, frame: SceneWalkFrame, visible_only: bool, follow_variants: bool, mut out: SceneWalkNode) -> u8 = "crystal_scene_walk_node"
+    fn next_edge(state: u64, id: u32, index: u64, schedule_variant: bool, follow_variants: bool, mut child: u32) -> u8 = "crystal_scene_walk_next_edge"
 }
 
 fn scene_walk_charge_allowed(remaining: u64, pending: u64, fanout: u64) -> bool {
@@ -53,69 +53,100 @@ pub fn scene_walk_charge(pending: u64, fanout: u64, mut remaining: u64, mut visi
     true
 }
 
-@export("crystal_scene_walk_next_event")
-pub fn scene_walk_next_event(state: u64, roots: [u32], mut cursor: SceneWalkCursor, mut out_id: u32) -> u8 {
-    provide { SceneWalkHost } {
-        loop {
-            let frame = SceneWalkFrame {
-                next_child: 0, id: 0, scope_instance: 0, scope_variant: 0,
-                has_scope: false, entered: false, variant_scheduled: false
-            }
-            if !SceneWalkHost.top(state, mut frame) {
-                if cursor.next_root >= roots.len() {
-                    return 0
-                }
-                let root = roots[cursor.next_root]
-                cursor.next_root += 1
-                SceneWalkHost.push(state, root, false, 0, 0)
-                continue
-            }
-            let id = frame.id
-            if !frame.entered {
-                let node = SceneWalkNode { child_count: 0, has_variant: false }
-                if !SceneWalkHost.node(state, frame, cursor.visible_only, cursor.follow_variants, mut node) {
-                    SceneWalkHost.pop(state)
-                    continue
-                }
-                // Validate fanout before touching a single child or charging a visit.
-                let virtual_child: u64 = if node.has_variant { 1 } else { 0 }
-                if !scene_walk_charge_allowed(cursor.remaining, virtual_child, node.child_count) {
-                    return 3
-                }
-                cursor.remaining -= 1
-                cursor.visits += 1
-                let seen = SceneWalkHost.seen(state, id)
-                if seen == 1 {
-                    return 4
-                }
-                if seen == 2 {
-                    SceneWalkHost.pop(state)
-                    continue
-                }
-                SceneWalkHost.enter(state, id)
-                out_id = id
-                return 1
-            }
+@export("crystal_scene_walk_create")
+pub fn scene_walk_create() -> u64 {
+    let walk = SceneOwnedWalk {
+        stack: Vec.new<SceneWalkFrame>(), active: Set.new<u32>(), complete: Set.new<u32>(),
+    }
+    match std.hot.try_box_new_shared(walk) {
+        .Ok(handle) => handle,
+        .Err(_) => 0,
+    }
+}
 
-            let child = SceneWalkHost.child(state, id, frame.next_child)
-            if child != 0 {
-                SceneWalkHost.advance_child(state)
-                let child_id = (child & 0xFFFFFFFF).to_u32()
-                SceneWalkHost.push(state, child_id, frame.has_scope, frame.scope_instance, frame.scope_variant)
-                continue
-            }
-            if !frame.variant_scheduled {
-                let variant = SceneWalkHost.schedule_variant(state, id, cursor.follow_variants)
-                if variant != 0 {
-                    let variant_id = (variant & 0xFFFFFFFF).to_u32()
-                    SceneWalkHost.push(state, variant_id, true, id, variant_id)
-                    continue
-                }
-            }
+@export("crystal_scene_walk_drop")
+pub fn scene_walk_drop(handle: u64) -> bool {
+    std.hot.try_box_drop<SceneOwnedWalk>(handle)
+}
 
-            SceneWalkHost.exit(state, id)
-            out_id = id
-            return 2
+priv fn scene_walk_frame(id: u32, has_scope: bool, scope_instance: u32, scope_variant: u32) -> SceneWalkFrame {
+    SceneWalkFrame {
+        next_child: 0, id, scope_instance, scope_variant,
+        has_scope, entered: false, variant_scheduled: false,
+    }
+}
+
+priv fn scene_walk_advance(mut walk: SceneOwnedWalk, host: u64, roots: [u32], mut cursor: SceneWalkCursor, mut out_id: u32) -> u8 needs { SceneWalkHost } {
+    loop {
+        if walk.stack.is_empty() {
+            if cursor.next_root >= roots.len() { return 0 }
+            let root = roots[cursor.next_root]
+            cursor.next_root += 1
+            walk.stack.push(scene_walk_frame(root, false, 0, 0))
         }
+        let index = walk.stack.len() - 1
+        let frame = walk.stack[index]
+        let id = frame.id
+        if !frame.entered {
+            let node = SceneWalkNode { child_count: 0, has_variant: false }
+            let found = SceneWalkHost.node(host, frame, cursor.visible_only, cursor.follow_variants, mut node)
+            if found == 0 { return 0 }
+            if found == 1 {
+                let _ = walk.stack.pop() ?? frame
+                continue
+            }
+            // Validate fanout before touching a single child or charging a visit.
+            let virtual_child: u64 = if node.has_variant { 1 } else { 0 }
+            if !scene_walk_charge_allowed(cursor.remaining, virtual_child, node.child_count) { return 3 }
+            cursor.remaining -= 1
+            cursor.visits += 1
+            if walk.active.contains(id) { return 4 }
+            if walk.complete.contains(id) {
+                let _ = walk.stack.pop() ?? frame
+                continue
+            }
+            let _ = walk.active.insert(id)
+            walk.stack[index].entered = true
+            out_id = id
+            return 1
+        }
+
+        let child: u32 = 0
+        let edge = SceneWalkHost.next_edge(host, id, frame.next_child, !frame.variant_scheduled, cursor.follow_variants, mut child)
+        if edge == 0 { return 0 }
+        if edge == 2 {
+            walk.stack[index].next_child += 1
+            walk.stack.push(scene_walk_frame(child, frame.has_scope, frame.scope_instance, frame.scope_variant))
+            continue
+        }
+        if edge == 3 {
+            walk.stack[index].variant_scheduled = true
+            walk.stack.push(scene_walk_frame(child, true, id, child))
+            continue
+        }
+        let _ = walk.stack.pop() ?? frame
+        let _ = walk.active.remove(id)
+        let _ = walk.complete.insert(id)
+        out_id = id
+        return 2
+    }
+}
+
+@export("crystal_scene_walk_next_event")
+pub fn scene_walk_next_event(handle: u64, host: u64, roots: [u32], mut cursor: SceneWalkCursor, mut out_id: u32) -> u8 {
+    provide { SceneWalkHost } {
+        let initial = cursor
+        let result = std.hot.try_with_box_mut<SceneOwnedWalk, (u8, SceneWalkCursor, u32)>(handle) { mut walk =>
+            let next = initial
+            let id: u32 = 0
+            let event = scene_walk_advance(mut walk, host, roots, mut next, mut id)
+            (event, next, id)
+        }
+        if result is .Some((event, next, id)) {
+            cursor = next
+            out_id = id
+            return event
+        }
+        5
     }
 }

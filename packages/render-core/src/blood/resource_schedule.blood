@@ -77,20 +77,6 @@ pub fn resource_free_snapshots(entries: [ResourceTrimEntry], need: u64, mut vict
     count
 }
 
-@export("crystal_resource_evictable_preparation")
-pub fn resource_evictable_preparation(batch: u64, latest: u64, previous: u64, wanted: u64, epoch: u64) -> bool {
-    !((batch == latest && batch > previous) || wanted == epoch)
-}
-
-@export("crystal_resource_prepare_request")
-pub fn resource_prepare_request(
-    in_flight_current: bool,
-    in_flight_count: u64,
-    max_in_flight: u64,
-) -> bool {
-    !in_flight_current && in_flight_count < max_in_flight
-}
-
 @export("crystal_resource_upgrade_exhausted")
 pub fn resource_upgrade_exhausted(now_ms: f64, start_ms: f64, budget_ms: f64) -> bool {
     now_ms - start_ms >= budget_ms

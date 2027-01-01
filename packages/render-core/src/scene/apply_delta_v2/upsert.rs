@@ -29,9 +29,9 @@ use crate::delta::generated_layout_v2::{
 use crate::scene::paint_data::BlendMode;
 use crate::scene::shape::{Kind, Shape};
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 #[repr(C)]
-struct UpsertCore {
+pub(super) struct UpsertCore {
     id: u32,
     parent: u32,
     x: f32,
@@ -57,24 +57,12 @@ struct UpsertCore {
 
 #[cfg(feature = "blood")]
 unsafe extern "C" {
-    fn crystal_scene_upsert_core(bytes: *const u8, len: usize, out: *mut UpsertCore) -> u32;
     fn crystal_scene_radial_matches_kind(
         kind: u8,
         has_path: bool,
         has_radial: bool,
         has_inner_ratio: bool,
     ) -> bool;
-}
-
-#[cfg(feature = "blood")]
-fn decode_core(body: &[u8]) -> Result<UpsertCore, DeltaError> {
-    let mut core = UpsertCore::default();
-    // SAFETY: the initialized core is disjoint from the borrowed body.
-    let status = crate::blood::checked(|| unsafe {
-        crystal_scene_upsert_core(body.as_ptr(), body.len(), &mut core)
-    });
-    DeltaError::from_blood_status(status)?;
-    Ok(core)
 }
 
 #[cfg(not(feature = "blood"))]
@@ -134,7 +122,9 @@ pub(super) fn parse_upsert(
     buf: &[u8],
     body_off: usize,
     body_end: usize,
+    #[cfg(feature = "blood")] core: UpsertCore,
 ) -> Result<Shape, DeltaError> {
+    #[cfg(not(feature = "blood"))]
     let core = decode_core(&buf[body_off..body_end])?;
     let kind = Kind::from_byte(core.kind).expect("validated UPSERT node kind");
     let section_mask = core.section_mask;
@@ -203,16 +193,20 @@ pub(super) fn parse_upsert(
 
     #[cfg(feature = "blood")]
     // SAFETY: the call passes only primitive values.
-    let valid_geometry = crate::blood::checked(|| unsafe {
-        crystal_scene_radial_matches_kind(
-            core.kind,
-            path.is_some(),
-            radial.is_some(),
-            radial
-                .as_ref()
-                .is_some_and(|data| data.inner_ratio.is_some()),
-        )
-    });
+    let valid_geometry = if radial.is_none() && !matches!(kind, Kind::Polygon | Kind::Star) {
+        true
+    } else {
+        crate::blood::checked(|| unsafe {
+            crystal_scene_radial_matches_kind(
+                core.kind,
+                path.is_some(),
+                radial.is_some(),
+                radial
+                    .as_ref()
+                    .is_some_and(|data| data.inner_ratio.is_some()),
+            )
+        })
+    };
     #[cfg(not(feature = "blood"))]
     let valid_geometry = match &kind {
         Kind::Polygon => {

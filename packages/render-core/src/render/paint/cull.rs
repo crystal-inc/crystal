@@ -9,6 +9,28 @@ use skia_safe::Rect;
 use crate::scene::shape::{Kind, Shape};
 use crate::scene::shapes_pool::{ShapeSource, ShapesPool, ROOT_PARENT};
 
+#[cfg(feature = "blood")]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub(super) struct BloodBounds {
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
+}
+
+#[cfg(feature = "blood")]
+impl From<Rect> for BloodBounds {
+    fn from(rect: Rect) -> Self {
+        Self {
+            left: rect.left,
+            top: rect.top,
+            right: rect.right,
+            bottom: rect.bottom,
+        }
+    }
+}
+
 // ── Sub-pixel node skip (8c.2: geometry LOD) ────────────────────────────────
 // A node whose painted DEVICE footprint is below one device pixel contributes
 // nothing visible, so the paint walk skips it. This is the dominant cut on the
@@ -308,36 +330,50 @@ unsafe extern "C" {
         candidates_len: usize,
         root: u32,
         context: u64,
-    );
+    ) -> bool;
 }
 
 #[cfg(feature = "blood")]
 #[unsafe(no_mangle)]
-unsafe extern "C" fn crystal_paint_ancestor_parent(
+unsafe extern "C" fn crystal_paint_ancestor_parents(
     context: u64,
-    id: u32,
-    result: *mut u32,
+    ids: *const u32,
+    ids_len: usize,
+    root: u32,
+    parents: *mut u32,
+    parents_len: usize,
 ) -> bool {
-    // SAFETY: the live context is borrowed synchronously for this callback.
-    let context = unsafe { &*(context as *const AncestorContext<'_>) };
-    let Some(node) = context.pool.get(id) else {
-        return false;
-    };
-    // SAFETY: Blood passes an exclusive scalar output.
-    unsafe { result.write(node.parent) };
-    true
+    // SAFETY: the live context and two disjoint spans are lent by Blood for this callback.
+    let host = unsafe { &mut *(context as *mut crate::blood::CallbackHost<AncestorContext<'_>>) };
+    host.invoke(|context| {
+        assert_eq!(ids_len, parents_len);
+        if ids_len != 0 {
+            let ids = unsafe { std::slice::from_raw_parts(ids, ids_len) };
+            let parents = unsafe { std::slice::from_raw_parts_mut(parents, parents_len) };
+            for (&id, parent) in ids.iter().zip(parents) {
+                *parent = context.pool.get(id).map_or(root, |node| node.parent);
+            }
+        }
+        true
+    })
 }
 
 #[cfg(feature = "blood")]
 #[unsafe(no_mangle)]
-unsafe extern "C" fn crystal_paint_ancestor_publish(context: u64, ids: *const u32, ids_len: usize) {
-    if ids_len != 0 {
-        // SAFETY: the context is exclusive and live, and Blood lends its independent,
-        // initialized ID slice for this callback only.
-        let context = unsafe { &mut *(context as *mut AncestorContext<'_>) };
-        let ids = unsafe { std::slice::from_raw_parts(ids, ids_len) };
-        context.relevant.extend(ids.iter().copied());
-    }
+unsafe extern "C" fn crystal_paint_ancestor_publish(
+    context: u64,
+    ids: *const u32,
+    ids_len: usize,
+) -> bool {
+    // SAFETY: the context is exclusive and live and the read-only slice is lent by Blood.
+    let host = unsafe { &mut *(context as *mut crate::blood::CallbackHost<AncestorContext<'_>>) };
+    host.invoke(|context| {
+        if ids_len != 0 {
+            let ids = unsafe { std::slice::from_raw_parts(ids, ids_len) };
+            context.relevant.extend(ids.iter().copied());
+        }
+        true
+    })
 }
 
 #[cfg(feature = "blood")]
@@ -352,12 +388,17 @@ fn extend_relevant(
     );
     relevant.reserve(candidates.len() * 2);
     let candidates: Vec<_> = candidates.collect();
-    let mut context = AncestorContext { pool, relevant };
-    let handle = (&mut context as *mut AncestorContext<'_>) as u64;
+    let mut host = crate::blood::CallbackHost::new(AncestorContext { pool, relevant });
+    let handle = std::ptr::from_mut(&mut host) as u64;
     // SAFETY: the input buffer spans its stated length and the callback context is live.
-    crate::blood::checked(|| unsafe {
+    let complete = crate::blood::checked(|| unsafe {
         crystal_paint_ancestor_closure(candidates.as_ptr(), candidates.len(), ROOT_PARENT, handle)
     });
+    host.finish();
+    assert!(
+        complete,
+        "Blood ancestor closure aborted without a host panic"
+    );
 }
 
 #[cfg(test)]

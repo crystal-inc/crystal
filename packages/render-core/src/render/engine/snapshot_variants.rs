@@ -328,8 +328,9 @@ unsafe extern "C" {
         device_bytes: usize,
         fraction: f32,
     ) -> bool;
-    fn crystal_resource_snapshot_priority(
-        rect: *const [f32; 4],
+    fn crystal_res_snapshot_priority(
+        occurrences: *const SnapshotOccurrence,
+        occurrences_len: usize,
         view: *const [f32; 4],
         blit: *const [f32; 4],
         pointer_x: f32,
@@ -866,19 +867,21 @@ pub(super) fn snapshot_referenced_variants(
                     priority,
                     id,
                     props,
-                    index,
+                    index: index as u64,
                 },
             )
             .collect();
+        crate::blood::checked(|| unsafe {
+            crystal_discovery_snapshots(priorities.as_mut_ptr(), priorities.len())
+        });
         let mut ranked: Vec<_> = ranked.into_iter().map(Some).collect();
-        super::resources::discovery_host::index_queue(
-            |index| bake_one(ranked[index].take().expect("unique ranked snapshot")),
-            |handle| {
-                crate::blood::checked(|| unsafe {
-                    crystal_discovery_snapshots(handle, priorities.as_mut_ptr(), priorities.len())
-                });
-            },
-        );
+        for entry in priorities {
+            bake_one(
+                ranked[entry.index as usize]
+                    .take()
+                    .expect("unique ranked snapshot"),
+            );
+        }
     }
     #[cfg(not(feature = "blood"))]
     {
@@ -901,20 +904,17 @@ struct DiscoverySnapshotPriority {
     priority: f32,
     id: u32,
     props: u64,
-    index: usize,
+    index: u64,
 }
 
 #[cfg(feature = "blood")]
 unsafe extern "C" {
-    fn crystal_discovery_snapshots(
-        host: usize,
-        priorities: *mut DiscoverySnapshotPriority,
-        len: usize,
-    );
+    fn crystal_discovery_snapshots(priorities: *mut DiscoverySnapshotPriority, len: usize);
 }
 
 /// Prefer a large visible body near the pointer, or the centre of the view
 /// when no pointer is present. A shadow alone can be drawn directly.
+#[cfg(not(feature = "blood"))]
 fn copy_priority(state: &RenderState, ids: &[u32], blit: Rect, step: f32) -> Option<f32> {
     let view = super::tile_space::screen_world_rect(&state.viewport);
     let [x, y] = state
@@ -934,55 +934,85 @@ fn copy_priority(state: &RenderState, ids: &[u32], blit: Rect, step: f32) -> Opt
                 return None;
             }
             let (left, top) = world.map_point(blit.left, blit.top);
-            #[cfg(not(feature = "blood"))]
-            {
-                if !crate::render::instances::aligned_origin(left, top, step) {
-                    return None;
-                }
-                let rect = world.map_rect_aabb(local.w, local.h);
-                let l = rect.x.max(view.x);
-                let t = rect.y.max(view.y);
-                let r = (rect.x + rect.w).min(view.x + view.w);
-                let b = (rect.y + rect.h).min(view.y + view.h);
-                if !(l < r && t < b) {
-                    return None;
-                }
-                // At high magnification a sliver of a component can fill a tile.
-                // Draw the clipped content there instead of caching its unseen body.
-                if (blit.width().max(blit.height()) * step > crate::tiles::grid::TILE_SIZE)
-                    && (left < view.x
-                        || top < view.y
-                        || left + blit.width() > view.x + view.w
-                        || top + blit.height() > view.y + view.h)
-                {
-                    return None;
-                }
-                let dx = (x - x.clamp(l, r)) * factor;
-                let dy = (y - y.clamp(t, b)) * factor;
-                let area = (r - l) * (b - t) * factor * factor;
-                Some(area / (1. + (dx * dx + dy * dy) / crate::tiles::grid::TILE_SIZE.powi(2)))
+            if !crate::render::instances::aligned_origin(left, top, step) {
+                return None;
             }
-            #[cfg(feature = "blood")]
-            {
-                let rect = world.map_rect_aabb(local.w, local.h);
-                let mut score = 0.;
-                let included = crate::blood::checked(|| unsafe {
-                    crystal_resource_snapshot_priority(
-                        &[rect.x, rect.y, rect.w, rect.h],
-                        &[view.x, view.y, view.w, view.h],
-                        &[left, top, blit.width(), blit.height()],
-                        x,
-                        y,
-                        factor,
-                        step,
-                        crate::tiles::grid::TILE_SIZE,
-                        &mut score,
-                    )
-                });
-                included.then_some(score)
+            let rect = world.map_rect_aabb(local.w, local.h);
+            let l = rect.x.max(view.x);
+            let t = rect.y.max(view.y);
+            let r = (rect.x + rect.w).min(view.x + view.w);
+            let b = (rect.y + rect.h).min(view.y + view.h);
+            if !(l < r && t < b) {
+                return None;
             }
+            // At high magnification a sliver of a component can fill a tile.
+            // Draw the clipped content there instead of caching its unseen body.
+            if (blit.width().max(blit.height()) * step > crate::tiles::grid::TILE_SIZE)
+                && (left < view.x
+                    || top < view.y
+                    || left + blit.width() > view.x + view.w
+                    || top + blit.height() > view.y + view.h)
+            {
+                return None;
+            }
+            let dx = (x - x.clamp(l, r)) * factor;
+            let dy = (y - y.clamp(t, b)) * factor;
+            let area = (r - l) * (b - t) * factor * factor;
+            Some(area / (1. + (dx * dx + dy * dy) / crate::tiles::grid::TILE_SIZE.powi(2)))
         })
         .max_by(f32::total_cmp)
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct SnapshotOccurrence {
+    matrix: [f32; 6],
+    width: f32,
+    height: f32,
+}
+
+#[cfg(feature = "blood")]
+fn copy_priority(state: &RenderState, ids: &[u32], blit: Rect, step: f32) -> Option<f32> {
+    let view = super::tile_space::screen_world_rect(&state.viewport);
+    let [x, y] = state
+        .program_pointer_input
+        .world
+        .unwrap_or([view.x + view.w * 0.5, view.y + view.h * 0.5]);
+    let occurrences: Vec<_> = ids
+        .iter()
+        .filter_map(|&id| {
+            let shape = state.pool.get(id)?;
+            let local = state.modifiers.effective_local(shape);
+            let world = state
+                .pool
+                .parent_world_affine(id, &state.modifiers)?
+                .concat(&crate::scene::shapes_pool::local_affine(&local));
+            Some(SnapshotOccurrence {
+                matrix: world.coefficients(),
+                width: local.w,
+                height: local.h,
+            })
+        })
+        .collect();
+    if occurrences.is_empty() {
+        return None;
+    }
+    let mut score = 0.;
+    let included = crate::blood::checked(|| unsafe {
+        crystal_res_snapshot_priority(
+            occurrences.as_ptr(),
+            occurrences.len(),
+            &[view.x, view.y, view.w, view.h],
+            &[blit.left, blit.top, blit.width(), blit.height()],
+            x,
+            y,
+            state.viewport.factor(),
+            step,
+            crate::tiles::grid::TILE_SIZE,
+            &mut score,
+        )
+    });
+    included.then_some(score)
 }
 
 // Shared snapshot selection used by both baking and resource-plan preparation.

@@ -1,0 +1,87 @@
+namespace crystal
+
+@repr(C) @derive(Copy)
+pub struct TilePoolEdit { tile: TilesCoord, kind: u8 }
+
+@repr(C) @derive(Copy)
+pub struct TilePoolReclaimed { count: u64, resident: u64 }
+
+priv struct TilePoolState { tiles: Map<u64, bool>, resident: u64 }
+
+@export("crystal_tile_pool_new")
+pub fn tile_pool_new() -> u64 {
+    std.hot.box_new_shared(TilePoolState { tiles: Map.new(), resident: 0 })
+}
+
+@export("crystal_tile_pool_drop")
+pub fn tile_pool_drop(handle: u64) {
+    std.hot.box_drop<TilePoolState>(handle)
+}
+
+@export("crystal_tile_pool_clear")
+pub fn tile_pool_clear(handle: u64) {
+    std.hot.with_box_mut<TilePoolState, ()>(handle) { mut pool =>
+        pool.tiles.clear()
+        pool.resident = 0
+    }
+}
+
+priv fn tile_pool_erase(mut pool: TilePoolState, key: u64) {
+    if pool.tiles.remove(key) is .Some(true) { pool.resident -= 1 }
+}
+
+@export("crystal_tile_pool_edit")
+pub fn tile_pool_edit(handle: u64, edits: [TilePoolEdit]) -> u64 {
+    std.hot.with_box_mut<TilePoolState, u64>(handle) { mut pool =>
+        for edit in edits {
+            let key = tile_grid_key(edit.tile)
+            if edit.kind == 0 {
+                tile_pool_erase(mut pool, key)
+            } else {
+                let stores_surface = edit.kind == 2
+                let stored_surface = pool.tiles.replace(key, stores_surface) is .Some(true)
+                if stores_surface && !stored_surface { pool.resident += 1 }
+                if !stores_surface && stored_surface { pool.resident -= 1 }
+            }
+        }
+        pool.resident
+    }
+}
+
+@export("crystal_tile_pool_reclaim")
+pub fn tile_pool_reclaim(
+    handle: u64, window: TilesWindow, capacity: u64, mut evicted: [TilesCoord]
+) -> TilePoolReclaimed {
+    std.hot.with_box_mut<TilePoolState, TilePoolReclaimed>(handle) { mut pool =>
+        let cap = std.num.max(capacity, 1)
+        let size = pool.tiles.len()
+        if size < cap { return TilePoolReclaimed { count: 0, resident: pool.resident } }
+
+        let count = size - cap + 1
+        let keys = pool.tiles.keys_view()
+        if count == 1 {
+            let victim = tile_grid_coord(keys[0])
+            let farthest = tiles_rank(window, victim)
+            for i in 1..size {
+                let coord = tile_grid_coord(keys[i])
+                let rank = tiles_rank(window, coord)
+                if tiles_rank_order(rank, farthest) == .Greater {
+                    farthest = rank
+                    victim = coord
+                }
+            }
+            evicted[0] = victim
+        } else {
+            // A lower budget can discard several cells in one pass. Sort
+            // by the same rank as the single-victim path.
+            let coords = Vec.with_capacity<TilesCoord>(size)
+            for key in keys { coords.push(tile_grid_coord(key)) }
+            coords.sort_by { a, b => tiles_rank_order(tiles_rank(window, b), tiles_rank(window, a)) }
+            for i in 0..count { evicted[i] = coords[i] }
+        }
+        for i in 0..count {
+            tile_pool_erase(mut pool, tile_grid_key(evicted[i]))
+        }
+        TilePoolReclaimed { count, resident: pool.resident }
+    }
+}

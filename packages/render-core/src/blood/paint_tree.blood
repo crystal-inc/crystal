@@ -36,23 +36,35 @@ pub fn paint_tree_order(mut entries: [PaintTreeEntry], mut ids: [u32], mut range
 }
 
 extern service PaintAncestorSource {
-    fn parent(context: u64, id: u32, mut result: u32) -> bool = "crystal_paint_ancestor_parent"
-    fn publish(context: u64, ids: [u32]) = "crystal_paint_ancestor_publish"
+    fn parents(context: u64, ids: [u32], root: u32, mut parents: [u32]) -> bool = "crystal_paint_ancestor_parents"
+    fn publish(context: u64, ids: [u32]) -> bool = "crystal_paint_ancestor_publish"
 }
 
 // Follow each candidate's complete transform/clip ancestry. Previously found
 // chains, missing records, and malformed cycles are all terminal.
 @export("crystal_paint_ancestor_closure")
-pub fn paint_ancestor_closure(candidates: [u32], root: u32, context: u64) needs { PaintAncestorSource } {
+pub fn paint_ancestor_closure(candidates: [u32], root: u32, context: u64) -> bool needs { PaintAncestorSource } {
     let ids = Set.new<u32>()
+    let frontier = Vec.with_capacity<u32>(candidates.len())
     for candidate in candidates {
-        let id = candidate
-        while ids.insert(id) {
-            let parent = root
-            if !PaintAncestorSource.parent(context, id, mut parent) || parent == root {
-                break
+        if ids.insert(candidate) {
+            frontier.push(candidate)
+        }
+    }
+
+    // At most one parent per input, so both buffers can be reused all the
+    // way to the root. Resolve one frontier at a time across the native ABI.
+    let parents = Vec.filled<u32>(frontier.len(), root)
+    while frontier.len() != 0 {
+        let length = frontier.len()
+        if !PaintAncestorSource.parents(context, frontier, root, mut parents[0..length]) {
+            return false
+        }
+        frontier.clear()
+        for id in parents[0..length] {
+            if id != root && ids.insert(id) {
+                frontier.push(id)
             }
-            id = parent
         }
     }
     PaintAncestorSource.publish(context, ids.items_view())

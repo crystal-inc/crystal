@@ -60,6 +60,8 @@ use skia_safe::{
 use tile_space::zoom_step;
 
 mod assets;
+#[cfg(feature = "blood")]
+mod camera_frame;
 mod compose;
 mod compose_reserve;
 mod delta;
@@ -70,6 +72,8 @@ mod paint_bounds;
 mod providers;
 mod raster;
 pub mod raster_prep;
+#[cfg(feature = "blood")]
+mod raster_schedule;
 use compose_reserve::ComposeReserve;
 use frame_admission::FrameAdmission;
 #[cfg(all(test, target_os = "macos", feature = "metal"))]
@@ -112,6 +116,8 @@ mod frame;
 mod image_detail;
 mod image_hold;
 mod live_drawers;
+#[cfg(feature = "blood")]
+mod live_programs;
 mod metrics;
 #[cfg(test)]
 mod region_scratch_tests;

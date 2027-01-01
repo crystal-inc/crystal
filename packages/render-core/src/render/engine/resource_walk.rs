@@ -1,5 +1,6 @@
 use crate::scene::modifiers::{EffectiveLocal, Modifiers};
 use crate::scene::shapes_pool::{instance_source_pose_base, local_affine, Affine};
+#[cfg(not(feature = "blood"))]
 use std::collections::HashSet;
 
 use crate::render::paint::{
@@ -10,26 +11,37 @@ use crate::render::paint::{
 use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::{SceneWalkBudget, SceneWalkError, ShapeSource};
 
+#[cfg(feature = "blood")]
+#[path = "resources/resource_walk_blood.rs"]
+mod blood;
+
 struct Frame {
     id: u32,
     parent_world: Affine,
     world: Affine,
     scope: Option<OccurrenceScope>,
     resolve: Option<OccurrenceResolveCursor>,
+    #[cfg(not(feature = "blood"))]
     entered: bool,
+    #[cfg(not(feature = "blood"))]
     next_child: usize,
     variant: Option<u32>,
     variant_values: Option<ComponentValuesSource>,
     variant_scope: Option<OccurrenceScope>,
     nested_scope: Option<NestedScopeCursor>,
     variant_scope_ready: bool,
+    #[cfg(not(feature = "blood"))]
     variant_scheduled: bool,
 }
 
 pub(in crate::render) struct EffectiveOccurrenceResourceWalk {
     indexed_roots: bool,
+    #[cfg(not(feature = "blood"))]
     next_root: usize,
+    #[cfg(feature = "blood")]
+    cursor: blood::Cursor,
     stack: Vec<Frame>,
+    #[cfg(not(feature = "blood"))]
     active: HashSet<u32>,
     budget: SceneWalkBudget,
     resolver: OccurrenceResolver,
@@ -53,10 +65,18 @@ pub(in crate::render) enum EffectiveOccurrenceResourceStep<'a> {
 
 impl EffectiveOccurrenceResourceWalk {
     pub(in crate::render) fn new() -> Self {
+        Self::with_indexed_roots(false)
+    }
+
+    fn with_indexed_roots(indexed_roots: bool) -> Self {
         Self {
-            indexed_roots: false,
+            indexed_roots,
+            #[cfg(not(feature = "blood"))]
             next_root: 0,
+            #[cfg(feature = "blood")]
+            cursor: blood::Cursor::new(indexed_roots),
             stack: Vec::new(),
+            #[cfg(not(feature = "blood"))]
             active: HashSet::new(),
             budget: SceneWalkBudget::production(),
             resolver: OccurrenceResolver::new(),
@@ -69,11 +89,17 @@ impl EffectiveOccurrenceResourceWalk {
     pub(in crate::render) fn for_instance_variant(owner: u32, variant: u32) -> Self {
         let mut walk = Self::new();
         walk.push(owner, None, Affine::IDENTITY);
-        walk.active.insert(owner);
-        walk.next_root = 1;
+        #[cfg(not(feature = "blood"))]
+        {
+            walk.active.insert(owner);
+            walk.next_root = 1;
+            let root = &mut walk.stack[0];
+            root.entered = true;
+            root.next_child = usize::MAX;
+        }
+        #[cfg(feature = "blood")]
+        walk.cursor.seed(owner, variant);
         let root = &mut walk.stack[0];
-        root.entered = true;
-        root.next_child = usize::MAX;
         root.variant = Some(variant);
         root.variant_values = Some(ComponentValuesSource::Shape(owner));
         walk
@@ -82,10 +108,7 @@ impl EffectiveOccurrenceResourceWalk {
     /// Index candidates already include ordinary descendants. Only instance
     /// expansion traverses a subtree in this mode.
     pub(super) fn for_indexed_roots() -> Self {
-        Self {
-            indexed_roots: true,
-            ..Self::new()
-        }
+        Self::with_indexed_roots(true)
     }
 
     #[cfg(test)]
@@ -137,18 +160,7 @@ impl EffectiveOccurrenceResourceWalk {
         roots: &[u32],
         modifiers: Option<&Modifiers>,
     ) -> Result<EffectiveOccurrenceResourceStep<'a>, SceneWalkError> {
-        let host = DiscoveryWalkHost {
-            walk: self,
-            source,
-            roots,
-            modifiers,
-            result: None,
-        };
-        let (host, ()) = super::resources::discovery_host::lend(host, |handle| {
-            crate::blood::checked(|| unsafe { crystal_discovery_walk(handle) });
-        });
-        host.result
-            .unwrap_or(Ok(EffectiveOccurrenceResourceStep::Complete))
+        blood::advance(self, source, roots, modifiers)
     }
 
     #[cfg(not(feature = "blood"))]
@@ -172,7 +184,13 @@ impl EffectiveOccurrenceResourceWalk {
             }
             let frame = self.stack.last().expect("active resource walk frame");
             if !frame.entered {
-                return self.enter_frame(source, roots, modifiers);
+                let depth = self.stack.len() - 1;
+                return self.enter_frame(
+                    source,
+                    roots[self.next_root - 1],
+                    depth > 0 && self.stack[depth - 1].variant_scheduled,
+                    modifiers,
+                );
             }
             if self.try_push_child(source, self.indexed_roots && self.stack.len() == 1) {
                 continue;
@@ -199,7 +217,10 @@ impl EffectiveOccurrenceResourceWalk {
             self.budget = SceneWalkBudget::production();
             self.resolver = OccurrenceResolver::new();
         }
-        self.next_root += 1;
+        #[cfg(not(feature = "blood"))]
+        {
+            self.next_root += 1;
+        }
         let parent = modifiers
             .and_then(|m| source.parent_world_affine(root, m))
             .unwrap_or(Affine::IDENTITY);
@@ -209,7 +230,8 @@ impl EffectiveOccurrenceResourceWalk {
     fn enter_frame<'a>(
         &mut self,
         source: &'a dyn ShapeSource,
-        roots: &[u32],
+        root_id: u32,
+        variant_root: bool,
         modifiers: Option<&Modifiers>,
     ) -> Result<EffectiveOccurrenceResourceStep<'a>, SceneWalkError> {
         let frame_index = self.stack.len() - 1;
@@ -257,18 +279,21 @@ impl EffectiveOccurrenceResourceWalk {
                 .len()
                 .saturating_add(usize::from(variant.is_some())),
         )?;
-        if !self.active.insert(id) {
-            return Err(SceneWalkError::Cycle);
+        #[cfg(not(feature = "blood"))]
+        {
+            if !self.active.insert(id) {
+                return Err(SceneWalkError::Cycle);
+            }
+            self.stack[frame_index].entered = true;
         }
-        self.stack[frame_index].entered = true;
         self.stack[frame_index].variant = variant;
         self.stack[frame_index].variant_values = Some(occurrence.values);
         Ok(EffectiveOccurrenceResourceStep::Node(Box::new(
             EffectiveOccurrenceResourceNode {
                 depth: frame_index,
-                variant_root: frame_index > 0 && self.stack[frame_index - 1].variant_scheduled,
+                variant_root,
                 source_id: id,
-                root_id: roots[self.next_root - 1],
+                root_id,
                 world,
                 local,
                 occurrence,
@@ -276,6 +301,7 @@ impl EffectiveOccurrenceResourceWalk {
         )))
     }
 
+    #[cfg(not(feature = "blood"))]
     fn try_push_child(&mut self, source: &dyn ShapeSource, indexed_root: bool) -> bool {
         let frame = self.stack.last_mut().expect("active resource walk frame");
         let children = source.children_of(frame.id);
@@ -291,6 +317,7 @@ impl EffectiveOccurrenceResourceWalk {
         true
     }
 
+    #[cfg(not(feature = "blood"))]
     fn next_variant(&self, source: &dyn ShapeSource) -> Option<u32> {
         let frame = self.stack.last().expect("active resource walk frame");
         if frame.variant_scheduled
@@ -347,7 +374,10 @@ impl EffectiveOccurrenceResourceWalk {
                 }
             }
         }
-        self.stack[frame_index].variant_scheduled = true;
+        #[cfg(not(feature = "blood"))]
+        {
+            self.stack[frame_index].variant_scheduled = true;
+        }
         let scope = self.stack[frame_index].variant_scope.clone();
         let variant_shape = source.get(variant).ok_or(SceneWalkError::Limit)?;
         // Share the paint path's source-root pose cancellation:
@@ -364,6 +394,7 @@ impl EffectiveOccurrenceResourceWalk {
         Ok(true)
     }
 
+    #[cfg(not(feature = "blood"))]
     fn leave_frame(&mut self) {
         let frame = self.stack.pop().expect("active resource walk frame");
         self.active.remove(&frame.id);
@@ -376,139 +407,19 @@ impl EffectiveOccurrenceResourceWalk {
             world: Affine::IDENTITY,
             scope,
             resolve: None,
+            #[cfg(not(feature = "blood"))]
             entered: false,
+            #[cfg(not(feature = "blood"))]
             next_child: 0,
             variant: None,
             variant_values: None,
             variant_scope: None,
             nested_scope: None,
             variant_scope_ready: false,
+            #[cfg(not(feature = "blood"))]
             variant_scheduled: false,
         });
     }
-}
-
-#[cfg(feature = "blood")]
-#[derive(Default)]
-#[repr(C)]
-struct BloodWalkState {
-    depth: u64,
-    next_root: u64,
-    root_count: u64,
-    indexed: bool,
-    entered: bool,
-    variant_scheduled: bool,
-}
-
-#[cfg(feature = "blood")]
-struct DiscoveryWalkHost<'call, 'scene> {
-    walk: &'call mut EffectiveOccurrenceResourceWalk,
-    source: &'scene dyn ShapeSource,
-    roots: &'call [u32],
-    modifiers: Option<&'call Modifiers>,
-    result: Option<Result<EffectiveOccurrenceResourceStep<'scene>, SceneWalkError>>,
-}
-
-#[cfg(feature = "blood")]
-unsafe extern "C" {
-    fn crystal_discovery_walk(host: usize);
-}
-
-#[cfg(feature = "blood")]
-fn invoke<T>(
-    handle: usize,
-    callback: impl FnOnce(&mut DiscoveryWalkHost<'_, '_>) -> T,
-) -> Option<T> {
-    // SAFETY: only the synchronous Blood walk calls these symbols with its lent host.
-    unsafe { super::resources::discovery_host::invoke(handle, callback) }
-}
-
-#[cfg(feature = "blood")]
-#[no_mangle]
-extern "C" fn crystal_discovery_walk_state(handle: usize, facts: &mut BloodWalkState) -> bool {
-    invoke(handle, |host| {
-        let walk = &host.walk;
-        *facts = BloodWalkState {
-            depth: walk.stack.len() as u64,
-            next_root: walk.next_root as u64,
-            root_count: host.roots.len() as u64,
-            indexed: walk.indexed_roots,
-            entered: walk.stack.last().is_some_and(|frame| frame.entered),
-            variant_scheduled: walk
-                .stack
-                .last()
-                .is_some_and(|frame| frame.variant_scheduled),
-        };
-    })
-    .is_some()
-}
-
-#[cfg(feature = "blood")]
-#[no_mangle]
-extern "C" fn crystal_discovery_walk_start_root(handle: usize, restart: bool) -> bool {
-    invoke(handle, |host| {
-        let root = host.roots[host.walk.next_root];
-        host.walk
-            .start_root(host.source, root, host.modifiers, restart);
-    })
-    .is_some()
-}
-
-#[cfg(feature = "blood")]
-#[no_mangle]
-extern "C" fn crystal_discovery_walk_enter(handle: usize) {
-    invoke(handle, |host| {
-        host.result = Some(
-            host.walk
-                .enter_frame(host.source, host.roots, host.modifiers),
-        );
-    });
-}
-
-#[cfg(feature = "blood")]
-#[no_mangle]
-extern "C" fn crystal_discovery_walk_child(handle: usize, indexed_root: bool) -> bool {
-    invoke(handle, |host| {
-        host.walk.try_push_child(host.source, indexed_root)
-    })
-    .unwrap_or(false)
-}
-
-#[cfg(feature = "blood")]
-#[no_mangle]
-extern "C" fn crystal_discovery_walk_has_variant(handle: usize) -> bool {
-    invoke(handle, |host| host.walk.next_variant(host.source).is_some()).unwrap_or(false)
-}
-
-#[cfg(feature = "blood")]
-#[no_mangle]
-extern "C" fn crystal_discovery_walk_variant(handle: usize) -> bool {
-    invoke(handle, |host| {
-        let variant = host
-            .walk
-            .stack
-            .last()
-            .and_then(|frame| frame.variant)
-            .expect("admitted instance variant");
-        match host.walk.push_variant(host.source, variant, host.modifiers) {
-            Ok(true) => true,
-            Ok(false) => {
-                host.result = Some(Ok(EffectiveOccurrenceResourceStep::Inspected));
-                false
-            }
-            Err(error) => {
-                host.result = Some(Err(error));
-                false
-            }
-        }
-    })
-    .unwrap_or(false)
-}
-
-#[cfg(feature = "blood")]
-#[no_mangle]
-extern "C" fn crystal_discovery_walk_leave(handle: usize) {
-    invoke(handle, |host| host.walk.leave_frame());
 }
 
 #[cfg(test)]

@@ -196,6 +196,7 @@ extern "C" fn crystal_paint_walk_finish(handle: u64, temporary: bool, root: bool
 }
 
 #[repr(u8)]
+#[derive(Clone, Copy)]
 #[allow(dead_code, reason = "Blood selects the native draw commands")]
 pub(in crate::render::paint) enum DrawCommand {
     CountDrawables,
@@ -232,6 +233,18 @@ pub(in crate::render::paint) enum DrawCommand {
     SaveProgramGroup,
     DrawProgramOutput,
     ReportMissingProgramContent,
+}
+
+#[repr(C)]
+struct DrawRun {
+    count: u64,
+    command: DrawCommand,
+}
+
+#[repr(C)]
+struct DrawFeedback {
+    backdrop_layers: u64,
+    last: u64,
 }
 
 #[repr(C)]
@@ -280,6 +293,7 @@ unsafe extern "C" {
         shadows: bool,
         image: bool,
         text: bool,
+        backdrop_capture: bool,
     );
     fn crystal_paint_node_sequence(host: u64, input: *const NodeSequence) -> u8;
     fn crystal_paint_apply_ancestor_scope(host: u64, count: u64);
@@ -300,15 +314,29 @@ fn with_draw_host<R>(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn crystal_paint_draw_command(
+unsafe extern "C" fn crystal_paint_draw_batch(
     handle: u64,
-    command: DrawCommand,
-    result: &mut u64,
+    runs: *const DrawRun,
+    len: usize,
+    feedback: &mut DrawFeedback,
 ) -> bool {
-    // SAFETY: this export lends the live host for synchronous, non-overlapping callbacks.
+    // SAFETY: this export lends the live host and initialized runs for the
+    // synchronous callback. The feedback is disjoint from both.
     let host = unsafe { &mut *(handle as *mut DrawHost<'_>) };
     host.invoke(|callback| {
-        *result = callback(command);
+        feedback.backdrop_layers = 0;
+        feedback.last = 0;
+        if len != 0 {
+            let runs = unsafe { std::slice::from_raw_parts(runs, len) };
+            for run in runs {
+                for _ in 0..run.count {
+                    feedback.last = callback(run.command);
+                    if matches!(run.command, DrawCommand::OpenBackdrop) {
+                        feedback.backdrop_layers = feedback.last;
+                    }
+                }
+            }
+        }
         true
     })
 }
@@ -432,12 +460,21 @@ pub(super) fn body_sequence(
     shadows: bool,
     image: bool,
     text: bool,
+    backdrop_capture: bool,
     draw: impl FnMut(DrawCommand) -> u64,
 ) {
     with_draw_host(draw, |host| {
         // SAFETY: the matching draw host is live only during this call.
         crate::blood::checked(|| unsafe {
-            crystal_paint_body_sequence(host, slice, show_guides, shadows, image, text)
+            crystal_paint_body_sequence(
+                host,
+                slice,
+                show_guides,
+                shadows,
+                image,
+                text,
+                backdrop_capture,
+            )
         });
     });
 }

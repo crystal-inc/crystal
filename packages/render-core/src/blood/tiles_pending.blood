@@ -37,6 +37,7 @@ pub struct TilesBatch {
     origin: TilesCoord,
     dimension: u8,
     edited: bool,
+    anchor: u64,
     first: u64,
     second: u64,
     third: u64
@@ -120,12 +121,19 @@ priv fn tiles_range_size(range: TilesRange) -> u64 {
     std.u64.saturating_mul(cols, rows)
 }
 
-@export("crystal_tiles_cutoff")
-pub fn tiles_cutoff(window: TilesWindow, capacity: u64, mut cutoff: TilesRank) -> bool {
-    if tiles_range_size(window.interest) <= capacity { return false }
+extern service TilesPrefetchHost {
+    fn publish(host: u64, tiles: [TilesCoord]) = "crystal_tiles_publish_prefetch"
+}
+
+// Visible cells are always admitted. Only a bounded prefetch ring needs a
+// materialized table for the frame's repeated membership checks.
+@export("crystal_tiles_choose_prefetch")
+pub fn tiles_choose_prefetch(window: TilesWindow, capacity: u64, host: u64) -> bool needs { TilesPrefetchHost } {
+    let area = tiles_range_size(window.interest)
+    if area <= capacity { return false }
     let spare = std.u64.saturating_sub(capacity, tiles_range_size(window.visible))
+    if spare == 0 { return tiles_range_size(tiles_intersection(window.visible, window.interest)) != area }
     let ring = Vec.new<TilesRank>()
-    // i64 cursors include the last i32 cell without overflowing at MAX.
     for col in window.interest.min_col.to_i64()..=window.interest.max_col.to_i64() {
         for row in window.interest.min_row.to_i64()..=window.interest.max_row.to_i64() {
             let tile = TilesCoord { col: col.to_i32(), row: row.to_i32() }
@@ -136,7 +144,12 @@ pub fn tiles_cutoff(window: TilesWindow, capacity: u64, mut cutoff: TilesRank) -
     }
     if spare >= ring.len() { return false }
     ring.sort_by(tiles_rank_order)
-    cutoff = ring[spare]
+    let picked = Vec.with_capacity<TilesCoord>(spare)
+    for i in 0..spare {
+        let rank = ring[i]
+        picked.push(TilesCoord { col: rank.col, row: rank.row })
+    }
+    TilesPrefetchHost.publish(host, picked)
     true
 }
 
@@ -193,27 +206,34 @@ priv fn tiles_batch_joins(anchor: TilesScheduled, entry: TilesScheduled) -> bool
 }
 
 priv fn tiles_batch_position(
-    tile: TilesCoord, anchor: TilesScheduled, front: [TilesScheduled], back: [TilesScheduled]
-) -> Option<(u64, bool)> {
-    for index in 0..front.len() {
-        let entry = front[index]
-        if tiles_same_coord(entry.tile, tile) && tiles_batch_joins(anchor, entry) {
-            return .Some((index, entry.edited))
+    tile: TilesCoord, anchor: TilesScheduled, ordered: [TilesScheduled], active: [u8],
+    positions: Map<u64, u64>, duplicates: bool
+) -> Option<u64> {
+    if !duplicates {
+        if positions.lookup(tile_grid_key(tile)) is .Some(i) {
+            if active[i] != 0 && tiles_batch_joins(anchor, ordered[i]) { return .Some(i) }
         }
+        return .None
     }
-    for index in 0..back.len() {
-        let entry = back[index]
-        if tiles_same_coord(entry.tile, tile) && tiles_batch_joins(anchor, entry) {
-            return .Some((front.len() + index, entry.edited))
+    for i in 0..ordered.len() {
+        let entry = ordered[i]
+        if active[i] != 0 && tiles_same_coord(entry.tile, tile) && tiles_batch_joins(anchor, entry) {
+            return .Some(i)
         }
     }
     .None
 }
 
-@export("crystal_tiles_batch")
-pub fn tiles_batch(anchor: TilesScheduled, front: [TilesScheduled], back: [TilesScheduled]) -> TilesBatch {
+priv fn tiles_plan_one(
+    index: u64, ordered: [TilesScheduled], active: [u8],
+    positions: Map<u64, u64>, duplicates: bool
+) -> TilesBatch {
+    let anchor = ordered[index]
     let origin = TilesCoord { col: anchor.tile.col & -2, row: anchor.tile.row & -2 }
-    let single = TilesBatch { origin: anchor.tile, dimension: 1, edited: anchor.edited, first: 0, second: 0, third: 0 }
+    let single = TilesBatch {
+        origin: anchor.tile, dimension: 1, edited: anchor.edited, anchor: index,
+        first: 0, second: 0, third: 0
+    }
     let indices: [u64; 3] = [0, 0, 0]
     let i: u64 = 0
     let edited = anchor.edited
@@ -221,30 +241,51 @@ pub fn tiles_batch(anchor: TilesScheduled, front: [TilesScheduled], back: [Tiles
         for row in 0..2 {
             let tile = TilesCoord { col: origin.col + col.to_i32(), row: origin.row + row.to_i32() }
             if !tiles_same_coord(tile, anchor.tile) {
-                let .Some((index, changed)) = tiles_batch_position(tile, anchor, front, back) else {
+                let .Some(neighbor) = tiles_batch_position(tile, anchor, ordered, active, positions, duplicates) else {
                     return single
                 }
-                indices[i] = index
+                indices[i] = neighbor
                 i += 1
-                edited = edited || changed
+                edited = edited || ordered[neighbor].edited
             }
         }
     }
-    // Return removals in descending deque index order.
-    let low = std.num.min(indices[0], std.num.min(indices[1], indices[2]))
-    let high = std.num.max(indices[0], std.num.max(indices[1], indices[2]))
-    let middle = if indices[0] != low && indices[0] != high { indices[0] } else if indices[1] != low && indices[1] != high { indices[1] } else { indices[2] }
-    TilesBatch { origin, dimension: 2, edited, first: high, second: middle, third: low }
+    TilesBatch {
+        origin, dimension: 2, edited, anchor: index,
+        first: indices[0], second: indices[1], third: indices[2]
+    }
+}
+
+// Build the complete grouping before Rust starts processing GPU work. A tile
+// claimed by an earlier batch is absent from every later batch's neighborhood.
+@export("crystal_tiles_plan_batches")
+pub fn tiles_plan_batches(ordered: [TilesScheduled], active: [u8], mut planned: [TilesBatch]) -> u64 {
+    let remaining = active.to_vec()
+    let positions = Map.with_capacity<u64, u64>(ordered.len())
+    let duplicates = false
+    for i in 0..ordered.len() {
+        if active[i] != 0 {
+            let key = tile_grid_key(ordered[i].tile)
+            duplicates = positions.replace(key, i).is_some() || duplicates
+        }
+    }
+    let count: u64 = 0
+    for i in 0..ordered.len() {
+        if remaining[i] == 0 { continue }
+        let batch = tiles_plan_one(i, ordered, remaining, positions, duplicates)
+        remaining[i] = 0
+        if batch.dimension == 2 {
+            remaining[batch.first] = 0
+            remaining[batch.second] = 0
+            remaining[batch.third] = 0
+        }
+        planned[count] = batch
+        count += 1
+    }
+    count
 }
 
 @export("crystal_tiles_distance")
 pub fn tiles_distance_export(a: TilesCoord, b: TilesCoord) -> i32 {
     tiles_distance(a, b)
-}
-
-@export("crystal_tiles_admitted")
-pub fn tiles_admitted(window: TilesWindow, tile: TilesCoord, cutoff: TilesRank, bounded: bool) -> bool {
-    tiles_range_has(window.visible, tile) ||
-        (tiles_range_has(window.interest, tile) &&
-            (!bounded || tiles_rank_order(tiles_rank(window, tile), cutoff) == .Less))
 }

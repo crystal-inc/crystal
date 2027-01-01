@@ -2,7 +2,6 @@ namespace crystal
 
 // A completed decode can already supply either the target raster or the
 // native source. Other targets need the preparation queue.
-@export("crystal_discovery_upload_plan")
 pub fn discovery_upload_plan(
     resident: bool, resident_size_matches: bool, resident_mips: bool, wants_mips: bool,
     prepared: bool, native_source: bool, native_size_matches: bool

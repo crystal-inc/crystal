@@ -1,0 +1,447 @@
+namespace crystal
+
+// This table is the live topology. Rust borrows the same C-layout buckets for
+// read-only traversal and never maintains a second hierarchy or sibling index.
+@derive(Copy)
+@repr(C)
+pub struct SceneTopologyEntry {
+    key: u64
+    order: u64
+    children: u64
+    child_count: u64
+    parent: u32
+    visible: bool
+}
+
+@repr(C)
+pub struct SceneTopologyView {
+    buckets: u64
+    count: u64
+    membership_revision: u64
+}
+
+@repr(C)
+pub struct SceneRemovalView {
+    ids: u64
+    count: u64
+}
+
+extern service SceneTopologyAddress {
+    fn buckets(values: [SceneTopologyEntry]) -> u64 = "crystal_scene_topology_bucket_address"
+    fn ids(values: [u32]) -> u64 = "crystal_scene_topology_id_address"
+}
+
+priv struct ScenePersistentTopology {
+    buckets: Vec<SceneTopologyEntry>
+    children: Map<u32, Vec<u32>>
+    removal: Vec<u32>
+    live: u64
+    used: u64
+    membership_revision: u64
+}
+
+priv fn scene_empty_entry() -> SceneTopologyEntry {
+    SceneTopologyEntry { key: 0, order: std.u64.MAX, children: 0, child_count: 0, parent: 0, visible: false }
+}
+
+priv fn scene_topology_new() -> ScenePersistentTopology {
+    ScenePersistentTopology {
+        buckets: Vec.filled<SceneTopologyEntry>(8, scene_empty_entry()),
+        children: Map.new<u32, Vec<u32>>(), removal: Vec.new<u32>(),
+        live: 0, used: 0, membership_revision: 0,
+    }
+}
+
+// Rust's borrowed lookup uses this same hash and probe sequence. Zero is an
+// untouched bucket, MAX is a tombstone; every u32 scene id is representable.
+priv fn scene_topology_hash(key: u64) -> u64 {
+    (key ^ (key >> 16)) * 0x9e3779b1
+}
+
+priv fn scene_topology_slot(buckets: [SceneTopologyEntry], key: u64) -> u64 {
+    let mask = buckets.len() - 1
+    let index = scene_topology_hash(key) & mask
+    let vacant = buckets.len()
+    loop {
+        let current = buckets[index].key
+        if current == key { return index }
+        if current == 0 { return if vacant == buckets.len() { index } else { vacant } }
+        if current == std.u64.MAX && vacant == buckets.len() { vacant = index }
+        index = (index + 1) & mask
+    }
+}
+
+priv fn scene_topology_find(state: ScenePersistentTopology, id: u32) -> SceneTopologyEntry {
+    scene_topology_lookup(state.buckets, id)
+}
+
+priv fn scene_topology_ensure(mut state: ScenePersistentTopology, id: u32) -> u64 {
+    let key = id.to_u64() + 1
+    let index = scene_topology_slot(state.buckets, key)
+    if state.buckets[index].key == key { return index }
+    let capacity = state.buckets.len()
+    if state.used * 4 >= capacity * 3 {
+        let next_capacity = if state.live * 2 >= capacity { capacity * 2 } else { capacity }
+        let next = Vec.filled<SceneTopologyEntry>(next_capacity, scene_empty_entry())
+        for entry in state.buckets {
+            if entry.key != 0 && entry.key != std.u64.MAX {
+                next[scene_topology_slot(next, entry.key)] = entry
+            }
+        }
+        state.buckets = next
+        state.used = state.live
+        index = scene_topology_slot(state.buckets, key)
+    }
+    if state.buckets[index].key == 0 { state.used += 1 }
+    state.live += 1
+    state.buckets[index].key = key
+    index
+}
+
+priv fn scene_topology_prune(mut state: ScenePersistentTopology, index: u64) {
+    let entry = state.buckets[index]
+    if entry.order == std.u64.MAX && entry.child_count == 0 {
+        state.buckets[index] = SceneTopologyEntry {
+            key: std.u64.MAX, order: std.u64.MAX, children: 0, child_count: 0, parent: 0, visible: false,
+        }
+        state.live -= 1
+    }
+}
+
+priv fn scene_topology_set_order(mut state: ScenePersistentTopology, id: u32, parent: u32, order: u64) {
+    let index = scene_topology_ensure(mut state, id)
+    state.buckets[index].parent = parent
+    state.buckets[index].order = order
+}
+
+priv fn scene_topology_view(state: ScenePersistentTopology) -> SceneTopologyView needs { SceneTopologyAddress } {
+    SceneTopologyView {
+        buckets: SceneTopologyAddress.buckets(state.buckets),
+        count: state.buckets.len(), membership_revision: state.membership_revision,
+    }
+}
+
+priv fn scene_topology_publish_children(mut state: ScenePersistentTopology, parent: u32, ids: [u32]) needs { SceneTopologyAddress } {
+    let index = scene_topology_ensure(mut state, parent)
+    state.buckets[index].children = if ids.is_empty() { 0 } else { SceneTopologyAddress.ids(ids) }
+    state.buckets[index].child_count = ids.len()
+    scene_topology_prune(mut state, index)
+}
+
+@overflow(wrap)
+priv fn scene_topology_changed(mut state: ScenePersistentTopology) {
+    state.membership_revision += 1
+}
+
+priv fn scene_topology_unlink(mut state: ScenePersistentTopology, parent: u32, order: u64) needs { SceneTopologyAddress } {
+    let children = state.children.take_or_default(parent)
+    let _ = children.remove_copy(order) ?? 0
+    for index in order..children.len() {
+        scene_topology_set_order(mut state, children[index], parent, index)
+    }
+    scene_topology_publish_children(mut state, parent, children)
+    if !children.is_empty() { state.children.insert(parent, children) }
+    scene_topology_changed(mut state)
+}
+
+priv fn scene_topology_link(mut state: ScenePersistentTopology, id: u32, parent: u32) needs { SceneTopologyAddress } {
+    let children = state.children.take_or_default(parent)
+    scene_topology_set_order(mut state, id, parent, children.len())
+    children.push(id)
+    scene_topology_publish_children(mut state, parent, children)
+    state.children.insert(parent, children)
+    scene_topology_changed(mut state)
+}
+
+@export("crystal_scene_topology_create")
+pub fn scene_persistent_topology_create(mut out: SceneTopologyView) -> u64 {
+    provide { SceneTopologyAddress } {
+        let state = scene_topology_new()
+        let view = scene_topology_view(state)
+        match std.hot.try_box_new_shared(state) {
+            .Ok(handle) => { out = view; handle },
+            .Err(_) => 0,
+        }
+    }
+}
+
+@export("crystal_scene_topology_drop")
+pub fn scene_persistent_topology_drop(handle: u64) -> bool {
+    std.hot.try_box_drop<ScenePersistentTopology>(handle)
+}
+
+@export("crystal_scene_topology_upsert")
+pub fn scene_persistent_topology_upsert(handle: u64, id: u32, parent: u32, visible: bool, mut out: SceneTopologyView) -> bool {
+    provide { SceneTopologyAddress } {
+        let result = std.hot.try_with_box_mut<ScenePersistentTopology, SceneTopologyView>(handle) { mut state =>
+            let old = scene_topology_find(state, id)
+            if old.order == std.u64.MAX {
+                scene_topology_link(mut state, id, parent)
+            } else if old.parent != parent {
+                scene_topology_unlink(mut state, old.parent, old.order)
+                scene_topology_link(mut state, id, parent)
+            }
+            let index = scene_topology_slot(state.buckets, id.to_u64() + 1)
+            state.buckets[index].visible = visible
+            scene_topology_view(state)
+        }
+        if result is .Some(view) { out = view; return true }
+        false
+    }
+}
+
+@export("crystal_scene_topology_clear")
+pub fn scene_persistent_topology_clear(handle: u64, mut out: SceneTopologyView) -> bool {
+    provide { SceneTopologyAddress } {
+        let result = std.hot.try_with_box_mut<ScenePersistentTopology, SceneTopologyView>(handle) { mut state =>
+            let revision = state.membership_revision
+            state = scene_topology_new()
+            state.membership_revision = revision
+            scene_topology_changed(mut state)
+            scene_topology_view(state)
+        }
+        if result is .Some(view) { out = view; return true }
+        false
+    }
+}
+
+priv fn scene_topology_reordered_moved(old_positions: [u64], ordered_ids: [u32], mut moved: [u32]) -> i64 {
+    let count = old_positions.len()
+    let tails = Vec.with_capacity<u64>(count)
+    let predecessors = Vec.filled<u64>(count, count)
+    let seen = Vec.filled<bool>(count, false)
+
+    // Patience sorting with predecessor links. Use the first tail >= the old
+    // position so equal-length subsequences pick the same movers as Rust.
+    for index in 0..count {
+        let position = old_positions[index]
+        if position >= count || seen[position] {
+            return -1
+        }
+        seen[position] = true
+        let left: u64 = 0
+        let right = tails.len()
+        while left < right {
+            let middle = left + (right - left) / 2
+            if old_positions[tails[middle]] < position {
+                left = middle + 1
+            } else {
+                right = middle
+            }
+        }
+        if left > 0 {
+            predecessors[index] = tails[left - 1]
+        }
+        if left == tails.len() {
+            tails.push(index)
+        } else {
+            tails[left] = index
+        }
+    }
+
+    // Reuse the membership buffer to mark the longest kept subsequence.
+    if count == 0 {
+        return 0
+    }
+    for index in 0..count {
+        seen[index] = false
+    }
+    let current = tails[tails.len() - 1]
+    while current != count {
+        seen[current] = true
+        current = predecessors[current]
+    }
+    let written: u64 = 0
+    for index in 0..count {
+        if !seen[index] {
+            moved[written] = ordered_ids[index]
+            written += 1
+        }
+    }
+    written.to_i64()
+}
+
+@export("crystal_scene_topology_reorder_plan")
+pub fn scene_persistent_topology_reorder_plan(buckets: [SceneTopologyEntry], parent: u32, ids: [u32], mut moved: [u32]) -> i64 {
+    let count = scene_topology_lookup(buckets, parent).child_count
+    if ids.len() != count || moved.len() != count { return -1 }
+    let positions = Vec.with_capacity<u64>(count)
+    for id in ids {
+        let child = scene_topology_lookup(buckets, id)
+        positions.push(if child.parent == parent { child.order } else { std.u64.MAX })
+    }
+    scene_topology_reordered_moved(positions, ids, mut moved)
+}
+
+@export("crystal_scene_topology_commit_reorder")
+pub fn scene_persistent_topology_commit_reorder(handle: u64, parent: u32, ids: [u32], mut out: SceneTopologyView) -> bool {
+    provide { SceneTopologyAddress } {
+        let result = std.hot.try_with_box_mut<ScenePersistentTopology, SceneTopologyView>(handle) { mut state =>
+            let children = ids.to_vec()
+            for i in 0..children.len() {
+                scene_topology_set_order(mut state, children[i], parent, i)
+            }
+            scene_topology_publish_children(mut state, parent, children)
+            state.children.insert(parent, children)
+            scene_topology_view(state)
+        }
+        if result is .Some(view) { out = view; return true }
+        false
+    }
+}
+
+@export("crystal_scene_topology_plan_remove")
+pub fn scene_persistent_topology_plan_remove(handle: u64, id: u32, mut out: SceneRemovalView) -> bool {
+    provide { SceneTopologyAddress } {
+        let result = std.hot.try_with_box_mut<ScenePersistentTopology, SceneRemovalView>(handle) { mut state =>
+            state.removal.clear()
+            if scene_topology_find(state, id).order != std.u64.MAX {
+                let visited = Set.new<u32>()
+                let pending: Vec<u32> = [id]
+                while !pending.is_empty() {
+                    let node = pending.pop() ?? 0
+                    if visited.insert(node) {
+                        state.removal.push(node)
+                        if state.children.get_view(node) is .Some(children) {
+                            for child in children.view_of() { pending.push(child) }
+                        }
+                    }
+                }
+            }
+            SceneRemovalView { ids: SceneTopologyAddress.ids(state.removal), count: state.removal.len() }
+        }
+        if result is .Some(view) { out = view; return true }
+        false
+    }
+}
+
+@export("crystal_scene_topology_commit_remove")
+pub fn scene_persistent_topology_commit_remove(handle: u64, mut out: SceneTopologyView) -> bool {
+    provide { SceneTopologyAddress } {
+        let result = std.hot.try_with_box_mut<ScenePersistentTopology, SceneTopologyView>(handle) { mut state =>
+            let removed = std.mem.take(mut state.removal)
+            if !removed.is_empty() {
+                let id = removed[0]
+                let root = scene_topology_find(state, id)
+                scene_topology_unlink(mut state, root.parent, root.order)
+                for victim in removed {
+                    let index = scene_topology_slot(state.buckets, victim.to_u64() + 1)
+                    let _ = state.children.remove(victim)
+                    state.buckets[index].children = 0
+                    state.buckets[index].child_count = 0
+                    state.buckets[index].order = std.u64.MAX
+                    scene_topology_prune(mut state, index)
+                }
+            }
+            removed.clear()
+            state.removal = removed
+            scene_topology_view(state)
+        }
+        if result is .Some(view) { out = view; return true }
+        false
+    }
+}
+
+priv fn scene_topology_lookup(buckets: [SceneTopologyEntry], id: u32) -> SceneTopologyEntry {
+    let key = id.to_u64() + 1
+    let entry = buckets[scene_topology_slot(buckets, key)]
+    if entry.key == key { entry } else { scene_empty_entry() }
+}
+
+@export("crystal_scene_topology_parent_cycle")
+pub fn scene_persistent_topology_parent_cycle(buckets: [SceneTopologyEntry], child: u32, parent: u32, root: u32, size: u64, mut steps: u64) -> bool {
+    let current = parent
+    while current != root {
+        if current == child { return true }
+        let entry = scene_topology_lookup(buckets, current)
+        if entry.order == std.u64.MAX { return false }
+        if steps >= size { return true }
+        current = entry.parent
+        steps += 1
+    }
+    false
+}
+
+@export("crystal_scene_topology_ancestors")
+pub fn scene_persistent_topology_ancestors(buckets: [SceneTopologyEntry], first: u32, root: u32, size: u64, include_first_root: bool, mut out: [u32]) -> u64 {
+    let current = first
+    let written: u64 = 0
+    for _ in 0..size + 1 {
+        if current == root && (!include_first_root || written != 0) { break }
+        if written < out.len() { out[written] = current }
+        written += 1
+        let entry = scene_topology_lookup(buckets, current)
+        if entry.order == std.u64.MAX { break }
+        current = entry.parent
+    }
+    written
+}
+
+@repr(C)
+pub struct SceneTopologyLink {
+    id: u32
+    parent: u32
+    visible: bool
+}
+
+@export("crystal_scene_topology_append_batch")
+pub fn scene_persistent_topology_append_batch(handle: u64, links: [SceneTopologyLink], mut out: SceneTopologyView) -> bool {
+    provide { SceneTopologyAddress } {
+        let result = std.hot.try_with_box_mut<ScenePersistentTopology, SceneTopologyView>(handle) { mut state =>
+            // Publish each touched child span once, after all appends. The Rust
+            // adapter stages only new identities that cannot close a cycle.
+            let touched = Set.new<u32>()
+            for link in links {
+                let slot = state.children.ensure_default(link.parent)
+                let order = state.children.values_view()[slot].len()
+                let node = scene_topology_ensure(mut state, link.id)
+                state.buckets[node].parent = link.parent
+                state.buckets[node].order = order
+                state.buckets[node].visible = link.visible
+                state.children.push_at(slot, link.id)
+                let _ = touched.insert(link.parent)
+                scene_topology_changed(mut state)
+            }
+            for parent in touched.items_view() {
+                if state.children.get_view(parent) is .Some(children) {
+                    let ids = children.view_of()
+                    let address = SceneTopologyAddress.ids(ids)
+                    let count = ids.len()
+                    let index = scene_topology_ensure(mut state, parent)
+                    state.buckets[index].children = address
+                    state.buckets[index].child_count = count
+                }
+            }
+            scene_topology_view(state)
+        }
+        if result is .Some(view) { out = view; return true }
+        false
+    }
+}
+
+priv fn scene_topology_is_shown(buckets: [SceneTopologyEntry], id: u32, root: u32, size: u64) -> bool {
+    let node = scene_topology_lookup(buckets, id)
+    if node.order == std.u64.MAX || !node.visible { return false }
+    let current = id
+    for _ in 0..size + 1 {
+        if current == root { return true }
+        let entry = scene_topology_lookup(buckets, current)
+        if entry.order == std.u64.MAX { return true }
+        if !entry.visible { return false }
+        current = entry.parent
+    }
+    false
+}
+
+@export("crystal_scene_topology_reveals")
+pub fn scene_persistent_topology_reveals(buckets: [SceneTopologyEntry], root: u32, size: u64, mut changed: [u32]) -> u64 {
+    let written: u64 = 0
+    for i in 0..changed.len() {
+        let id = changed[i]
+        if scene_topology_is_shown(buckets, id, root, size) {
+            changed[written] = id
+            written += 1
+        }
+    }
+    written
+}

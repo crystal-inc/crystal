@@ -1,6 +1,7 @@
 use super::{
     SceneWalkBudget, SceneWalkError, SceneWalkEvent, SceneWalkInstanceScope, SceneWalkState,
 };
+use crate::blood::CallbackHost;
 use crate::scene::{shape::Shape, shapes_pool::ShapeSource, Kind};
 
 #[derive(Default)]
@@ -33,14 +34,16 @@ struct WireNode {
 type Visibility<'a> = dyn FnMut(u32, &Shape, Option<SceneWalkInstanceScope>) -> bool + 'a;
 
 struct WalkHost<'a> {
-    walk: &'a mut SceneWalkState,
     source: &'a dyn ShapeSource,
     visible: &'a mut Visibility<'a>,
 }
 
 unsafe extern "C" {
+    fn crystal_scene_walk_create() -> u64;
+    fn crystal_scene_walk_drop(handle: u64) -> bool;
     fn crystal_scene_walk_next_event(
-        state: u64,
+        handle: u64,
+        host: u64,
         roots: *const u32,
         root_count: usize,
         cursor: *mut WireCursor,
@@ -52,6 +55,25 @@ unsafe extern "C" {
         remaining: *mut u64,
         visits: *mut u64,
     ) -> bool;
+}
+
+pub(super) struct OwnedWalk(u64);
+
+impl OwnedWalk {
+    pub(super) fn new() -> Self {
+        // SAFETY: this export has no borrowed arguments.
+        let handle = crate::blood::checked(|| unsafe { crystal_scene_walk_create() });
+        assert_ne!(handle, 0, "allocate Blood scene walk");
+        Self(handle)
+    }
+}
+
+impl Drop for OwnedWalk {
+    fn drop(&mut self) {
+        // SAFETY: the unique owner is dropped with no call in flight.
+        let ok = crate::blood::checked(|| unsafe { crystal_scene_walk_drop(self.0) });
+        assert!(ok, "invalid Blood scene walk handle");
+    }
 }
 
 impl SceneWalkBudget {
@@ -89,23 +111,24 @@ impl SceneWalkState {
             follow_variants: self.options.follow_instance_variants,
             visible_only: self.options.visible_only,
         };
-        let mut host = WalkHost {
-            walk: self,
+        let mut host = CallbackHost::new(WalkHost {
             source,
             visible: &mut is_visible,
-        };
+        });
         let mut id = 0;
         // SAFETY: Blood reads roots and updates initialized cursor/id outputs.
         // Its callbacks access the separate synchronous host borrow only.
         let status = crate::blood::checked(|| unsafe {
             crystal_scene_walk_next_event(
-                &mut host as *mut WalkHost<'_> as u64,
+                self.owned.0,
+                std::ptr::from_mut(&mut host) as u64,
                 roots.as_ptr(),
                 roots.len(),
                 &mut cursor,
                 &mut id,
             )
         });
+        host.finish();
         self.next_root = cursor.next_root as usize;
         self.budget.remaining = cursor.remaining as usize;
         self.budget.visits = cursor.visits as usize;
@@ -120,65 +143,6 @@ impl SceneWalkState {
     }
 }
 
-impl WalkHost<'_> {
-    /// Recover the host view during a synchronous call from the Blood walker.
-    /// No handle may escape the invocation of `crystal_scene_walk_next_event`.
-    unsafe fn from_handle<'a>(handle: u64) -> &'a mut WalkHost<'a> {
-        // SAFETY: the caller holds the originating exclusive stack borrow.
-        unsafe { &mut *(handle as *mut WalkHost<'a>) }
-    }
-}
-
-fn encode_id(id: u32) -> u64 {
-    (1 << 32) | u64::from(id)
-}
-
-#[no_mangle]
-unsafe extern "C" fn crystal_scene_walk_top(state: u64, out: *mut WireFrame) -> bool {
-    // SAFETY: the call provides the live host and a separate C-layout output.
-    let host = unsafe { WalkHost::from_handle(state) };
-    let Some(frame) = host.walk.stack.last() else {
-        return false;
-    };
-    let scope = frame.instance_scope;
-    unsafe {
-        out.write(WireFrame {
-            next_child: frame.next_child as u64,
-            id: frame.id,
-            scope_instance: scope.map_or(0, |scope| scope.instance_id),
-            scope_variant: scope.map_or(0, |scope| scope.variant_root),
-            has_scope: scope.is_some(),
-            entered: frame.entered,
-            variant_scheduled: frame.variant_scheduled,
-        });
-    }
-    true
-}
-
-#[no_mangle]
-unsafe extern "C" fn crystal_scene_walk_push(
-    state: u64,
-    id: u32,
-    has_scope: bool,
-    scope_instance: u32,
-    scope_variant: u32,
-) {
-    // SAFETY: this callback holds the live host exclusively.
-    let host = unsafe { WalkHost::from_handle(state) };
-    let scope = has_scope.then_some(SceneWalkInstanceScope {
-        instance_id: scope_instance,
-        variant_root: scope_variant,
-    });
-    host.walk.push(id, scope);
-}
-
-#[no_mangle]
-unsafe extern "C" fn crystal_scene_walk_pop(state: u64) {
-    // SAFETY: this callback holds the live host exclusively.
-    let host = unsafe { WalkHost::from_handle(state) };
-    host.walk.stack.pop();
-}
-
 #[no_mangle]
 unsafe extern "C" fn crystal_scene_walk_node(
     state: u64,
@@ -186,106 +150,64 @@ unsafe extern "C" fn crystal_scene_walk_node(
     visible_only: bool,
     follow_variants: bool,
     out: *mut WireNode,
-) -> bool {
-    // SAFETY: the transient C-layout frame and output do not alias the live host.
-    let (host, frame) = unsafe { (WalkHost::from_handle(state), &*frame) };
-    let id = frame.id;
-    let Some(shape) = host.source.get(id) else {
-        return false;
-    };
-    let scope = frame.has_scope.then_some(SceneWalkInstanceScope {
-        instance_id: frame.scope_instance,
-        variant_root: frame.scope_variant,
-    });
-    if visible_only && !(host.visible)(id, shape, scope) {
-        return false;
-    }
-    unsafe {
-        out.write(WireNode {
-            child_count: host.source.children_of(id).len() as u64,
-            has_variant: follow_variants
-                && matches!(shape.kind, Kind::Instance)
-                && shape.instance_variant.is_some(),
+) -> u8 {
+    // SAFETY: the synchronous export holds exclusive access to this host.
+    let host = unsafe { &mut *(state as *mut CallbackHost<WalkHost<'_>>) };
+    host.invoke(|host| {
+        // SAFETY: the transient C-layout frame and output do not alias the host.
+        let frame = unsafe { &*frame };
+        let id = frame.id;
+        let Some(shape) = host.source.get(id) else {
+            return 1;
+        };
+        let scope = frame.has_scope.then_some(SceneWalkInstanceScope {
+            instance_id: frame.scope_instance,
+            variant_root: frame.scope_variant,
         });
-    }
-    true
-}
-
-#[no_mangle]
-unsafe extern "C" fn crystal_scene_walk_seen(state: u64, id: u32) -> u8 {
-    // SAFETY: this callback holds the live host exclusively.
-    let host = unsafe { WalkHost::from_handle(state) };
-    if host.walk.active.contains(&id) {
-        1
-    } else if host.walk.complete.contains(&id) {
+        if visible_only && !(host.visible)(id, shape, scope) {
+            return 1;
+        }
+        unsafe {
+            out.write(WireNode {
+                child_count: host.source.children_of(id).len() as u64,
+                has_variant: follow_variants
+                    && matches!(shape.kind, Kind::Instance)
+                    && shape.instance_variant.is_some(),
+            });
+        }
         2
-    } else {
-        0
-    }
+    })
 }
 
 #[no_mangle]
-unsafe extern "C" fn crystal_scene_walk_enter(state: u64, id: u32) {
-    // SAFETY: this callback holds the live host exclusively.
-    let host = unsafe { WalkHost::from_handle(state) };
-    host.walk.active.insert(id);
-    host.walk
-        .stack
-        .last_mut()
-        .expect("entered walk frame")
-        .entered = true;
-}
-
-#[no_mangle]
-unsafe extern "C" fn crystal_scene_walk_child(state: u64, id: u32, index: u64) -> u64 {
-    // SAFETY: this callback holds the live host exclusively.
-    let host = unsafe { WalkHost::from_handle(state) };
-    host.source
-        .children_of(id)
-        .get(index as usize)
-        .copied()
-        .map_or(0, encode_id)
-}
-
-#[no_mangle]
-unsafe extern "C" fn crystal_scene_walk_advance_child(state: u64) {
-    // SAFETY: this callback holds the live host exclusively.
-    let host = unsafe { WalkHost::from_handle(state) };
-    host.walk
-        .stack
-        .last_mut()
-        .expect("parent walk frame")
-        .next_child += 1;
-}
-
-#[no_mangle]
-unsafe extern "C" fn crystal_scene_walk_schedule_variant(
+unsafe extern "C" fn crystal_scene_walk_next_edge(
     state: u64,
     id: u32,
+    index: u64,
+    schedule_variant: bool,
     follow_variants: bool,
-) -> u64 {
-    // SAFETY: this callback holds the live host exclusively.
-    let host = unsafe { WalkHost::from_handle(state) };
-    host.walk
-        .stack
-        .last_mut()
-        .expect("variant host frame")
-        .variant_scheduled = true;
-    host.source
-        .get(id)
-        .and_then(|shape| {
-            (follow_variants && matches!(shape.kind, Kind::Instance))
-                .then_some(shape.instance_variant)
-                .flatten()
-        })
-        .map_or(0, encode_id)
-}
-
-#[no_mangle]
-unsafe extern "C" fn crystal_scene_walk_exit(state: u64, id: u32) {
-    // SAFETY: this callback holds the live host exclusively.
-    let host = unsafe { WalkHost::from_handle(state) };
-    host.walk.stack.pop();
-    host.walk.active.remove(&id);
-    host.walk.complete.insert(id);
+    out: *mut u32,
+) -> u8 {
+    // SAFETY: the synchronous export holds exclusive access to this host.
+    let host = unsafe { &mut *(state as *mut CallbackHost<WalkHost<'_>>) };
+    host.invoke(|host| {
+        if let Some(&child) = host.source.children_of(id).get(index as usize) {
+            // SAFETY: Blood lends a separate scalar out parameter.
+            unsafe { out.write(child) };
+            return 2;
+        }
+        if schedule_variant {
+            let variant = host.source.get(id).and_then(|shape| {
+                (follow_variants && matches!(shape.kind, Kind::Instance))
+                    .then_some(shape.instance_variant)
+                    .flatten()
+            });
+            if let Some(variant) = variant {
+                // SAFETY: Blood lends a separate scalar out parameter.
+                unsafe { out.write(variant) };
+                return 3;
+            }
+        }
+        1
+    })
 }

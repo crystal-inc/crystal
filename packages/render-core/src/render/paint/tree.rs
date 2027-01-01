@@ -103,6 +103,11 @@ impl PaintTree {
     pub(super) fn ids(&self) -> impl Iterator<Item = u32> + '_ {
         self.ids.iter().copied()
     }
+
+    #[cfg(feature = "blood")]
+    pub(super) fn child_slots(&self, parent: u32) -> std::ops::Range<usize> {
+        self.children.get(&parent).cloned().unwrap_or_default()
+    }
 }
 
 #[cfg(feature = "blood")]

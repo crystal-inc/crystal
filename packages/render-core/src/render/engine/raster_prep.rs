@@ -24,6 +24,8 @@ use skia_safe::{
 use std::collections::HashMap;
 use std::sync::Arc;
 
+#[cfg(feature = "blood")]
+mod blood_queue;
 pub mod remote;
 
 /// Jobs in flight at once. Each holds at most one decoded source and one
@@ -159,21 +161,7 @@ pub(super) enum Prepared {
 pub const MAX_IMAGE_PIXELS: u64 = 16384 * 16384;
 
 #[cfg(feature = "blood")]
-#[repr(C)]
-struct DiscoveryCompletion {
-    matches_in_flight: bool,
-    remove_in_flight: bool,
-    sequence: u64,
-}
-
-#[cfg(feature = "blood")]
 unsafe extern "C" {
-    fn crystal_discovery_collect(
-        finished: *mut DiscoveryCompletion,
-        len: usize,
-        batch: *mut u64,
-        sequence: *mut u64,
-    );
     fn crystal_discovery_raster_admit(
         target_resolved: bool,
         same_upload: bool,
@@ -193,18 +181,7 @@ unsafe extern "C" {
     );
     fn crystal_resource_halving(from: u32, to: u32, remaining_reduction: u32) -> u32;
     fn crystal_resource_image_decodable(width: u32, height: u32, max_pixels: u64) -> bool;
-    fn crystal_resource_evictable_preparation(
-        batch: u64,
-        latest: u64,
-        previous: u64,
-        wanted: u64,
-        epoch: u64,
-    ) -> bool;
-    fn crystal_resource_prepare_request(
-        in_flight_current: bool,
-        in_flight_count: usize,
-        max_in_flight: usize,
-    ) -> bool;
+
 }
 
 /// Whether an image of `(w, h)` may be decoded (`MAX_IMAGE_PIXELS`).
@@ -673,12 +650,16 @@ type Key = (u32, bool);
 
 /// A finished preparation waiting for its request.
 struct Waiting {
+    #[cfg(not(feature = "blood"))]
     sequence: u64,
     /// The collection that brought it in; the latest one is never trimmed.
+    #[cfg(not(feature = "blood"))]
     batch: u64,
     /// When it arrived, or a frame last asked for it.
+    #[cfg(not(feature = "blood"))]
     since: std::time::Instant,
     /// The trim epoch a frame last asked for it in; such a result is kept.
+    #[cfg(not(feature = "blood"))]
     wanted: u64,
     done: Done,
 }
@@ -686,16 +667,22 @@ struct Waiting {
 /// The preparation queue a `RenderState` owns.
 pub(crate) struct RasterPrep {
     pool: pool::Pool,
-    /// The registration each asset's in-flight job prepares.
+    #[cfg(feature = "blood")]
+    scheduler: blood_queue::Queue,
+    /// Keep registration tokens alive until their slots are released.
     in_flight: HashMap<Key, Arc<AssetRegistration>>,
     done: HashMap<Key, Waiting>,
-    /// Registrations whose preparation failed: answered `Failed` until re-registered.
+    /// Keep failed registration tokens alive until they are forgotten.
     failed: HashMap<u32, Arc<AssetRegistration>>,
+    #[cfg(not(feature = "blood"))]
     sequence: u64,
+    #[cfg(not(feature = "blood"))]
     batch: u64,
     /// The latest batch at the last trim: one collected since is spared.
+    #[cfg(not(feature = "blood"))]
     trimmed_batch: u64,
     /// Advances at every trim; results wanted since the last one are kept.
+    #[cfg(not(feature = "blood"))]
     epoch: u64,
     /// The CPU decoded-raster budget finished results are held to.
     byte_limit: usize,
@@ -712,12 +699,18 @@ impl RasterPrep {
     pub(crate) fn new() -> Self {
         Self {
             pool: pool::Pool::new(),
+            #[cfg(feature = "blood")]
+            scheduler: blood_queue::Queue::new(),
             in_flight: HashMap::new(),
             done: HashMap::new(),
             failed: HashMap::new(),
+            #[cfg(not(feature = "blood"))]
             sequence: 0,
+            #[cfg(not(feature = "blood"))]
             batch: 0,
+            #[cfg(not(feature = "blood"))]
             trimmed_batch: 0,
+            #[cfg(not(feature = "blood"))]
             epoch: 0,
             byte_limit: crate::budget::VramBudget::default().cpu_decoded_limit_bytes(),
             unclaimed_ttl: UNCLAIMED_TTL,
@@ -733,13 +726,18 @@ impl RasterPrep {
     /// Drop whatever was prepared for `asset`: its registration changed or left.
     pub(super) fn forget(&mut self, asset: u32) {
         self.collect();
-        self.done.retain(|&(id, _), _| id != asset);
+        #[cfg(feature = "blood")]
+        self.scheduler.forget(asset);
+        self.done.remove(&(asset, false));
+        self.done.remove(&(asset, true));
         self.failed.remove(&asset);
     }
 
     /// Drop every finished result nobody has claimed yet.
     pub(super) fn clear_finished(&mut self) {
         self.collect();
+        #[cfg(feature = "blood")]
+        self.scheduler.clear();
         self.done.clear();
     }
 
@@ -783,42 +781,12 @@ impl RasterPrep {
 
     #[cfg(feature = "blood")]
     pub(super) fn trim(&mut self) {
-        use super::resources::blood_eviction::{self, Candidate};
-
         self.collect();
-        let epoch = self.epoch;
-        self.epoch += 1;
-        if self.done.is_empty() {
-            return;
-        }
-        let now = std::time::Instant::now();
-        let previous = std::mem::replace(&mut self.trimmed_batch, self.batch);
-        let mut keys = Vec::with_capacity(self.done.len());
-        let mut candidates = Vec::with_capacity(self.done.len());
-        let mut total_bytes = 0;
-        for (&key, waiting) in &self.done {
-            let eligible = crate::blood::checked(|| unsafe {
-                crystal_resource_evictable_preparation(
-                    waiting.batch,
-                    self.batch,
-                    previous,
-                    waiting.wanted,
-                    epoch,
-                )
-            });
-            let bytes = waiting.done.bytes();
-            total_bytes += bytes;
-            candidates.push(Candidate {
-                index: keys.len(),
-                order: waiting.sequence,
-                bytes,
-                eligible,
-                expired: now.duration_since(waiting.since) >= self.unclaimed_ttl,
-            });
-            keys.push(key);
-        }
-        for index in blood_eviction::trim(&candidates, total_bytes, self.byte_limit, MAX_DONE) {
-            self.done.remove(&keys[index]);
+        for key in self
+            .scheduler
+            .trim(self.done.len(), self.unclaimed_ttl, self.byte_limit)
+        {
+            self.done.remove(&key).expect("held raster");
         }
     }
 
@@ -832,44 +800,19 @@ impl RasterPrep {
         if finished.is_empty() {
             return;
         }
-        let since = std::time::Instant::now();
-        let mut plan: Vec<_> = finished
+        let mut batch: Vec<_> = finished
             .iter()
             .map(|(asset, done)| {
-                let key = (*asset, done.region.is_some());
-                DiscoveryCompletion {
-                    matches_in_flight: self
-                        .in_flight
-                        .get(&key)
-                        .is_some_and(|registration| Arc::ptr_eq(registration, &done.registration)),
-                    remove_in_flight: false,
-                    sequence: 0,
-                }
+                blood_queue::Completion::new((*asset, done.region.is_some()), done)
             })
             .collect();
-        crate::blood::checked(|| unsafe {
-            crystal_discovery_collect(
-                plan.as_mut_ptr(),
-                plan.len(),
-                &mut self.batch,
-                &mut self.sequence,
-            )
-        });
-        for ((asset, done), action) in finished.into_iter().zip(plan) {
+        self.scheduler.collect(&mut batch);
+        for ((asset, done), completion) in finished.into_iter().zip(batch) {
             let key = (asset, done.region.is_some());
-            if action.remove_in_flight {
-                self.in_flight.remove(&key);
+            if completion.release_job {
+                self.in_flight.remove(&key).expect("submitted raster");
             }
-            self.done.insert(
-                key,
-                Waiting {
-                    sequence: action.sequence,
-                    batch: self.batch,
-                    since,
-                    wanted: u64::MAX,
-                    done,
-                },
-            );
+            self.done.insert(key, Waiting { done });
         }
     }
 
@@ -903,6 +846,13 @@ impl RasterPrep {
 
     /// Whether a finished preparation for `asset`'s current registration
     /// waits. A result asked for is kept until the next trim's claim chance.
+    #[cfg(feature = "blood")]
+    pub(super) fn finished(&mut self, asset: u32, registration: &Arc<AssetRegistration>) -> bool {
+        self.collect();
+        self.scheduler.finished(asset, registration)
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(super) fn finished(&mut self, asset: u32, registration: &Arc<AssetRegistration>) -> bool {
         self.collect();
         if self.has_failed(asset, registration) {
@@ -918,6 +868,7 @@ impl RasterPrep {
         })
     }
 
+    #[cfg(not(feature = "blood"))]
     fn has_failed(&self, asset: u32, registration: &Arc<AssetRegistration>) -> bool {
         self.failed
             .get(&asset)
@@ -952,7 +903,7 @@ impl RasterPrep {
         target: Target,
     ) {
         let region = target.region();
-        self.sequence += 1;
+        let key = (asset, region.is_some());
         let done = Done {
             registration: registration.clone(),
             decoded: None,
@@ -963,14 +914,29 @@ impl RasterPrep {
             native: None,
             failed: false,
         };
-        let waiting = Waiting {
-            sequence: self.sequence,
-            batch: self.batch,
-            since: std::time::Instant::now(),
-            wanted: self.epoch,
-            done,
+        #[cfg(feature = "blood")]
+        let waiting = {
+            self.scheduler.keep(key, &done);
+            Waiting { done }
         };
-        self.done.insert((asset, region.is_some()), waiting);
+        #[cfg(not(feature = "blood"))]
+        let waiting = {
+            self.sequence += 1;
+            Waiting {
+                sequence: self.sequence,
+                batch: self.batch,
+                since: std::time::Instant::now(),
+                wanted: self.epoch,
+                done,
+            }
+        };
+        self.done.insert(key, waiting);
+    }
+
+    fn remember_failure(&mut self, asset: u32, registration: Arc<AssetRegistration>) {
+        #[cfg(feature = "blood")]
+        self.scheduler.failed(asset, &registration);
+        self.failed.insert(asset, registration);
     }
 
     /// The raster to upload for `asset` at `target`, from `source` (decoded
@@ -984,71 +950,82 @@ impl RasterPrep {
         target: Target,
     ) -> Prepared {
         self.collect();
-        if self.has_failed(asset, registration) {
+        let key = (asset, target.region().is_some());
+        #[cfg(feature = "blood")]
+        let plan = self.scheduler.request(key, registration);
+        #[cfg(feature = "blood")]
+        let failed = plan.failed;
+        #[cfg(not(feature = "blood"))]
+        let failed = self.has_failed(asset, registration);
+        if failed {
             return Prepared::Failed;
         }
-        let key = (asset, target.region().is_some());
-        if let Some(Waiting { done, .. }) = self.done.remove(&key) {
-            if Arc::ptr_eq(&done.registration, registration) {
-                if done.failed {
-                    self.failed.insert(asset, done.registration);
-                    return Prepared::Failed;
-                }
-                let native = source
-                    .or(done.decoded.as_ref())
-                    .map(|src| (src.width() as u32, src.height() as u32))
-                    .or(done.native);
-                // Only a footprint needs the native size to resolve.
-                let wanted = match target {
-                    Target::Footprint(_) => native.and_then(|(w, h)| target.resolve(w, h)),
-                    _ => target.resolve(0, 0),
-                };
-                #[cfg(feature = "blood")]
-                let admission = crate::blood::checked(|| unsafe {
-                    crystal_discovery_raster_admit(
-                        wanted.is_some(),
-                        wanted == done.upload,
-                        target.region() == done.region,
-                        done.decoded.is_some(),
-                        source.is_some(),
-                    )
-                });
-                #[cfg(not(feature = "blood"))]
-                let admission = if wanted.is_some()
-                    && wanted == done.upload
-                    && target.region() == done.region
-                {
+        #[cfg(feature = "blood")]
+        let done = plan
+            .remove_result
+            .then(|| self.done.remove(&key).expect("held raster").done)
+            .filter(|_| plan.current_result);
+        #[cfg(not(feature = "blood"))]
+        let done = self
+            .done
+            .remove(&key)
+            .map(|w| w.done)
+            .filter(|done| Arc::ptr_eq(&done.registration, registration));
+        if let Some(done) = done {
+            if done.failed {
+                self.remember_failure(asset, done.registration);
+                return Prepared::Failed;
+            }
+            let native = source
+                .or(done.decoded.as_ref())
+                .map(|src| (src.width() as u32, src.height() as u32))
+                .or(done.native);
+            // Only a footprint needs the native size to resolve.
+            let wanted = match target {
+                Target::Footprint(_) => native.and_then(|(w, h)| target.resolve(w, h)),
+                _ => target.resolve(0, 0),
+            };
+            #[cfg(feature = "blood")]
+            let admission = crate::blood::checked(|| unsafe {
+                crystal_discovery_raster_admit(
+                    wanted.is_some(),
+                    wanted == done.upload,
+                    target.region() == done.region,
+                    done.decoded.is_some(),
+                    source.is_some(),
+                )
+            });
+            #[cfg(not(feature = "blood"))]
+            let admission =
+                if wanted.is_some() && wanted == done.upload && target.region() == done.region {
                     2
                 } else if source.is_none() && done.decoded.is_some() {
                     3
                 } else {
                     0
                 };
-                match admission {
-                    2 => {
-                        return Prepared::Ready {
-                            decoded: done.decoded,
-                            raster: done.resized,
-                            levels: done.levels,
-                            native,
-                        }
+            match admission {
+                2 => {
+                    return Prepared::Ready {
+                        decoded: done.decoded,
+                        raster: done.resized,
+                        levels: done.levels,
+                        native,
                     }
-                    3 => return Prepared::Decoded(done.decoded.expect("admitted decoded raster")),
-                    0 => {}
-                    _ => unreachable!("invalid raster preparation admission"),
                 }
+                3 => return Prepared::Decoded(done.decoded.expect("admitted decoded raster")),
+                0 => {}
+                _ => unreachable!("invalid raster preparation admission"),
             }
         }
-        let in_flight = self
+        #[cfg(not(feature = "blood"))]
+        let admit = !self
             .in_flight
             .get(&key)
-            .is_some_and(|reg| Arc::ptr_eq(reg, registration));
-        #[cfg(not(feature = "blood"))]
-        let admit = !in_flight && self.in_flight.len() < MAX_IN_FLIGHT;
+            .is_some_and(|reg| Arc::ptr_eq(reg, registration))
+            && self.in_flight.len() < MAX_IN_FLIGHT;
         #[cfg(feature = "blood")]
-        let admit = crate::blood::checked(|| unsafe {
-            crystal_resource_prepare_request(in_flight, self.in_flight.len(), MAX_IN_FLIGHT)
-        });
+        let admit = plan.submit;
         if !admit {
             return Prepared::Pending;
         }
@@ -1061,6 +1038,8 @@ impl RasterPrep {
         };
         match self.pool.submit(job) {
             Ok(()) => {
+                #[cfg(feature = "blood")]
+                self.scheduler.submitted(key, registration);
                 self.in_flight.insert(key, registration.clone());
                 Prepared::Pending
             }
@@ -1068,7 +1047,7 @@ impl RasterPrep {
             Err(job) => {
                 let (_, done) = run_guarded(job);
                 if done.failed {
-                    self.failed.insert(asset, done.registration);
+                    self.remember_failure(asset, done.registration);
                     Prepared::Failed
                 } else {
                     Prepared::Ready {

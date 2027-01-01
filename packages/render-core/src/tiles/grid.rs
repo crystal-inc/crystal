@@ -266,7 +266,102 @@ pub fn bounds_overlap(a: &Bounds, b: &Bounds) -> bool {
 static NEXT_GRID_ORIGIN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Membership changes a grid remembers for consumers catching up (4 bytes each).
+#[cfg(any(not(feature = "blood"), test))]
 const MEMBERSHIP_LOG_LIMIT: usize = 1 << 16;
+
+#[cfg(feature = "blood")]
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct TileGridEdit {
+    id: u32,
+    kind: u8,
+    range: TileRange,
+    bounds: Bounds,
+}
+
+#[cfg(feature = "blood")]
+impl TileGridEdit {
+    fn range(id: u32, range: TileRange) -> Self {
+        Self {
+            id,
+            kind: 0,
+            range,
+            bounds: Bounds {
+                x: 0.0,
+                y: 0.0,
+                w: 0.0,
+                h: 0.0,
+            },
+        }
+    }
+
+    pub(crate) fn remove(id: u32) -> Self {
+        Self {
+            kind: 1,
+            ..Self::range(id, TileRange::empty())
+        }
+    }
+
+    pub(crate) fn projected(id: u32, bounds: Bounds) -> Self {
+        Self {
+            kind: 2,
+            bounds,
+            ..Self::range(id, TileRange::empty())
+        }
+    }
+}
+
+#[cfg(feature = "blood")]
+#[derive(Clone, Copy)]
+#[repr(C)]
+struct TileGridChange {
+    range: TileRange,
+    kind: u8,
+    reset_log: bool,
+}
+
+#[cfg(feature = "blood")]
+impl Default for TileGridChange {
+    fn default() -> Self {
+        Self {
+            range: TileRange::empty(),
+            kind: 0,
+            reset_log: false,
+        }
+    }
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct TileGridCellEdit {
+    tile: BloodTile,
+    id: u32,
+    insert: bool,
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct TileGridSummary {
+    revision: u64,
+    log_base: u64,
+    dirty: usize,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_tile_grid_new(origin: u64) -> u64;
+    fn crystal_tile_grid_drop(handle: u64);
+    fn crystal_tile_grid_apply(
+        handle: u64,
+        host: usize,
+        edits: *const TileGridEdit,
+        edits_len: usize,
+        changes: *mut TileGridChange,
+        changes_len: usize,
+    ) -> TileGridSummary;
+    fn crystal_tile_grid_mark_dirty(handle: u64, tile: &BloodTile) -> usize;
+    fn crystal_tile_grid_drain(handle: u64, tiles: *mut BloodTile, len: usize);
+}
 
 /// Bidirectional tile↔shape grid. Two maps are kept consistent on every op:
 ///
@@ -286,7 +381,12 @@ pub struct TileGrid {
     // Ordered occupied columns/cells let every range query skip empty space.
     tile_to_ids: BTreeMap<i32, BTreeMap<i32, HashSet<u32>>>,
     id_to_tiles: HashMap<u32, TileRange>,
+    #[cfg(not(feature = "blood"))]
     dirty: HashSet<Tile>,
+    #[cfg(feature = "blood")]
+    handle: u64,
+    #[cfg(feature = "blood")]
+    dirty_count: usize,
 }
 
 impl TileGrid {
@@ -301,13 +401,25 @@ impl TileGrid {
             // Ordered occupied columns/cells let every range query skip empty space.
             tile_to_ids: BTreeMap::new(),
             id_to_tiles: HashMap::new(),
+            #[cfg(not(feature = "blood"))]
             dirty: HashSet::new(),
+            #[cfg(feature = "blood")]
+            handle: crate::blood::checked(|| unsafe { crystal_tile_grid_new(origin) }),
+            #[cfg(feature = "blood")]
+            dirty_count: 0,
         }
     }
 
     /// Read-only readiness witness; scheduling remains the only dirty drain.
     pub(crate) fn has_dirty(&self) -> bool {
-        !self.dirty.is_empty()
+        #[cfg(not(feature = "blood"))]
+        {
+            !self.dirty.is_empty()
+        }
+        #[cfg(feature = "blood")]
+        {
+            self.dirty_count != 0
+        }
     }
 
     pub(crate) fn membership_revision(&self) -> u64 {
@@ -321,6 +433,7 @@ impl TileGrid {
         self.membership_log.get(offset..)
     }
 
+    #[cfg(not(feature = "blood"))]
     fn note_membership(&mut self, id: u32) {
         if self.membership_log.len() >= MEMBERSHIP_LOG_LIMIT {
             self.membership_log.clear();
@@ -332,6 +445,12 @@ impl TileGrid {
 
     /// Record a shape's tiles in both maps and mark them dirty. If the id already
     /// exists, this behaves like `update` (old∪new dirtied).
+    #[cfg(feature = "blood")]
+    pub fn insert(&mut self, id: u32, range: TileRange) {
+        self.apply_edits(&[TileGridEdit::range(id, range)]);
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub fn insert(&mut self, id: u32, range: TileRange) {
         if self.id_to_tiles.contains_key(&id) {
             self.update(id, range);
@@ -347,6 +466,12 @@ impl TileGrid {
     /// dirtied: both the vacated and the newly-covered tiles need
     /// re-rasterization. No-op-equivalent if the range is unchanged (the union
     /// is still dirtied, which is correct: the shape itself changed).
+    #[cfg(feature = "blood")]
+    pub fn update(&mut self, id: u32, range: TileRange) {
+        self.apply_edits(&[TileGridEdit::range(id, range)]);
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub fn update(&mut self, id: u32, range: TileRange) {
         if let Some(&old) = self.id_to_tiles.get(&id) {
             // Common hot case: a shape whose appearance changed (recolor / opacity
@@ -368,6 +493,12 @@ impl TileGrid {
     }
 
     /// Drop a shape; its OLD tiles become dirty. No-op if the id is unknown.
+    #[cfg(feature = "blood")]
+    pub fn remove(&mut self, id: u32) {
+        self.apply_edits(&[TileGridEdit::remove(id)]);
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub fn remove(&mut self, id: u32) {
         if let Some(old) = self.id_to_tiles.remove(&id) {
             self.note_membership(id);
@@ -378,6 +509,20 @@ impl TileGrid {
 
     /// Drain the accumulated dirty tiles since the last drain. Order is
     /// unspecified (HashSet): callers that need determinism sort the result.
+    #[cfg(feature = "blood")]
+    pub fn take_dirty(&mut self) -> Vec<Tile> {
+        if self.dirty_count == 0 {
+            return Vec::new();
+        }
+        let mut tiles = vec![BloodTile::default(); self.dirty_count];
+        crate::blood::checked(|| unsafe {
+            crystal_tile_grid_drain(self.handle, tiles.as_mut_ptr(), tiles.len())
+        });
+        self.dirty_count = 0;
+        tiles.into_iter().map(Tile::from).collect()
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub fn take_dirty(&mut self) -> Vec<Tile> {
         self.dirty.drain().collect()
     }
@@ -387,8 +532,64 @@ impl TileGrid {
     /// screen cached tile to re-bake IN PLACE: its texture is kept (drawn stale)
     /// until the re-bake overwrites it, never dropped to a blank. Distinct from the
     /// range-based `mark_dirty` (which dirties a whole shape's tile span).
+    #[cfg(feature = "blood")]
+    pub fn mark_tile_dirty(&mut self, tile: Tile) {
+        self.dirty_count = crate::blood::checked(|| unsafe {
+            crystal_tile_grid_mark_dirty(self.handle, &tile.into())
+        });
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub fn mark_tile_dirty(&mut self, tile: Tile) {
         self.dirty.insert(tile);
+    }
+
+    #[cfg(feature = "blood")]
+    pub(crate) fn apply_edits(&mut self, edits: &[TileGridEdit]) {
+        if edits.is_empty() {
+            return;
+        }
+        // Keep single edits on the stack, with the same ABI as a forest batch.
+        let mut single = [TileGridChange::default()];
+        let mut batch;
+        let changes = if edits.len() == 1 {
+            &mut single[..]
+        } else {
+            batch = vec![TileGridChange::default(); edits.len()];
+            batch.as_mut_slice()
+        };
+        let mut host = crate::blood::CallbackHost::new(&mut self.tile_to_ids);
+        let summary = crate::blood::checked(|| unsafe {
+            crystal_tile_grid_apply(
+                self.handle,
+                std::ptr::from_mut(&mut host) as usize,
+                edits.as_ptr(),
+                edits.len(),
+                changes.as_mut_ptr(),
+                changes.len(),
+            )
+        });
+        host.finish();
+
+        for (edit, change) in edits.iter().zip(changes) {
+            match change.kind {
+                0 => continue,
+                1 => {
+                    self.id_to_tiles.insert(edit.id, change.range);
+                }
+                2 => {
+                    self.id_to_tiles.remove(&edit.id);
+                }
+                _ => unreachable!("invalid tile membership transition"),
+            }
+            if change.reset_log {
+                self.membership_log.clear();
+            }
+            self.membership_log.push(edit.id);
+        }
+        self.membership_revision = summary.revision;
+        self.log_base = summary.log_base;
+        self.dirty_count = summary.dirty;
     }
 
     /// Shape ids occupying `tile`. Empty set if none.
@@ -442,6 +643,7 @@ impl TileGrid {
         self.id_to_tiles.get(&id).copied()
     }
 
+    #[cfg(not(feature = "blood"))]
     fn add_to_tiles(&mut self, id: u32, range: TileRange) {
         for tile in range.tiles() {
             self.tile_to_ids
@@ -453,6 +655,7 @@ impl TileGrid {
         }
     }
 
+    #[cfg(not(feature = "blood"))]
     fn remove_from_tiles(&mut self, id: u32, range: TileRange) {
         for tile in range.tiles() {
             if let Some(column) = self.tile_to_ids.get_mut(&tile.0) {
@@ -469,11 +672,59 @@ impl TileGrid {
         }
     }
 
+    #[cfg(not(feature = "blood"))]
     fn mark_dirty(&mut self, range: TileRange) {
         for tile in range.tiles() {
             self.dirty.insert(tile);
         }
     }
+}
+
+#[cfg(feature = "blood")]
+impl Drop for TileGrid {
+    fn drop(&mut self) {
+        crate::blood::checked(|| unsafe { crystal_tile_grid_drop(self.handle) });
+    }
+}
+
+#[cfg(feature = "blood")]
+type TileCellView = BTreeMap<i32, BTreeMap<i32, HashSet<u32>>>;
+
+#[cfg(feature = "blood")]
+#[no_mangle]
+extern "C" fn crystal_tile_grid_apply_cells(
+    host: usize,
+    edits: *const TileGridCellEdit,
+    len: usize,
+) -> bool {
+    // SAFETY: apply_edits lends this host for the call and Blood owns the
+    // immutable cell stream until this callback returns.
+    let host = unsafe { &mut *(host as *mut crate::blood::CallbackHost<&mut TileCellView>) };
+    let edits = unsafe { std::slice::from_raw_parts(edits, len) };
+    host.invoke(|cells| {
+        for edit in edits {
+            let BloodTile { col, row } = edit.tile;
+            if edit.insert {
+                cells
+                    .entry(col)
+                    .or_default()
+                    .entry(row)
+                    .or_default()
+                    .insert(edit.id);
+            } else if let Some(column) = cells.get_mut(&col) {
+                if let Some(ids) = column.get_mut(&row) {
+                    ids.remove(&edit.id);
+                    if ids.is_empty() {
+                        column.remove(&row);
+                    }
+                }
+                if column.is_empty() {
+                    cells.remove(&col);
+                }
+            }
+        }
+        true
+    })
 }
 
 impl Default for TileGrid {

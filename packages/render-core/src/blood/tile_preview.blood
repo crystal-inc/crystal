@@ -1,0 +1,64 @@
+namespace crystal
+
+@repr(C) @derive(Copy)
+pub struct TilePreviewLive {
+    tile: TilesCoord,
+    factor: f32,
+    cached: bool,
+    fast: bool
+}
+
+@repr(C) @derive(Copy)
+pub struct TilePreviewCandidate { tile: TilesCoord, distance: u32 }
+
+@repr(C) @derive(Copy)
+pub struct TilePreviewPrepare {
+    count: u64,
+    action: u8,
+    draw: bool
+}
+
+@export("crystal_tile_preview_prepare")
+pub fn tile_preview_prepare(
+    live: [TilePreviewLive], visible: TilesRange, interest: TilesRange, view: TilesView,
+    bake_factor: f32, ready: bool, settled: bool, has_preview: bool,
+    same_capture: bool, mut candidates: [TilePreviewCandidate]
+) -> TilePreviewPrepare {
+    let capture = ready && settled && view.scale * view.dpr == bake_factor
+    let rebuild = capture && !same_capture
+    let center = if rebuild { tiles_center(view) } else { TilesCoord { col: 0, row: 0 } }
+    let count: u64 = 0
+    let covering: u64 = 0
+    for entry in live {
+        if entry.cached && entry.factor == bake_factor {
+            if tiles_range_has(visible, entry.tile) { covering += 1 }
+            if rebuild && !entry.fast && tiles_range_has(interest, entry.tile) {
+                candidates[count] = TilePreviewCandidate {
+                    tile: entry.tile,
+                    distance: tiles_preview_rank(entry.tile, center)
+                }
+                count += 1
+            }
+        }
+    }
+    let draw = has_preview && covering < tiles_range_size(visible)
+    let action: u8 = if rebuild { 2 } else if capture { 1 } else { 0 }
+    TilePreviewPrepare { count, action, draw }
+}
+
+@export("crystal_tile_preview_trim")
+pub fn tile_preview_trim(
+    entries: [TilesPreviewCell], free_bytes: u64, tile_bytes: u64, limit: u64, mut keep: [bool]
+) -> u64 {
+    let capacity = std.num.min(free_bytes / tile_bytes, limit)
+    if entries.len() <= capacity { return capacity }
+    let ranked = Vec.with_capacity<u64>(entries.len())
+    for i in 0..entries.len() { ranked.push(i) }
+    ranked.sort_by { a, b =>
+        if tiles_preview_less(entries[a].rank, entries[b].rank) { .Less }
+        else if tiles_preview_less(entries[b].rank, entries[a].rank) { .Greater }
+        else { std.Ord.cmp(a, b) }
+    }
+    for i in 0..(entries.len() - capacity) { keep[ranked[i]] = false }
+    capacity
+}

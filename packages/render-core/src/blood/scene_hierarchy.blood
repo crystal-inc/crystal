@@ -1,118 +1,61 @@
 namespace crystal
 
-extern service SceneAncestorHost {
-    fn is_variant(pool: u64, id: u32) -> bool = "crystal_scene_is_variant"
-    fn append_ancestor(sink: u64, id: u32) = "crystal_scene_append_ancestor"
-    fn append_variant(sink: u64, id: u32) = "crystal_scene_append_variant"
-}
-
-@export("crystal_scene_capture_ancestors")
-pub fn scene_capture_ancestors(pool: u64, first: u32, root: u32, size: u64, capture_variants: bool, sink: u64) {
-    provide { SceneTopology, SceneAncestorHost } {
-        let current = first
-        for _ in 0..size + 1 {
-            if current == root {
-                break
-            }
-            SceneAncestorHost.append_ancestor(sink, current)
-            if capture_variants && SceneAncestorHost.is_variant(pool, current) {
-                SceneAncestorHost.append_variant(sink, current)
-            }
-            let link = SceneTopology.parent(pool, current)
-            if link == 0 {
-                break
-            }
-            current = (link & 0xFFFFFFFF).to_u32()
-        }
-    }
-}
-
-@export("crystal_scene_owning_variants")
-pub fn scene_owning_variants(pool: u64, id: u32, root: u32, size: u64, sink: u64) {
-    provide { SceneTopology, SceneAncestorHost } {
-        let current = id
-        for _ in 0..size + 1 {
-            // An instance can reference a variant whose source is still absent.
-            if SceneAncestorHost.is_variant(pool, current) {
-                SceneAncestorHost.append_variant(sink, current)
-            }
-            let link = SceneTopology.parent(pool, current)
-            if link == 0 {
-                break
-            }
-            current = (link & 0xFFFFFFFF).to_u32()
-            if current == root {
-                break
-            }
-        }
-    }
+@repr(C)
+pub struct SceneDependencyIds {
+    address: u64
+    count: u64
 }
 
 extern service SceneDependencyHost {
-    fn next_seed(state: u64) -> u64 = "crystal_scene_dependency_next"
-    fn is_candidate(state: u64, node: u32) -> bool = "crystal_scene_dependency_candidate"
-    fn mark_stale(state: u64, node: u32) = "crystal_scene_dependency_mark_stale"
-    fn has_witness(state: u64, node: u32) -> bool = "crystal_scene_dependency_has_witness"
-    fn visit_parent(state: u64, node: u32) = "crystal_scene_dependency_visit_parent"
-    fn settle_path(state: u64, complete: bool) = "crystal_scene_dependency_settle_path"
+    fn candidate(state: u64, node: u32) -> u8 = "crystal_scene_dependency_candidate"
+    fn reverse_uses(state: u64, node: u32, mut out: SceneDependencyIds) -> bool = "crystal_scene_dependency_reverse_uses"
+    fn finish(state: u64, roots: [u32]) = "crystal_scene_dependency_finish"
+}
+
+priv fn scene_dependency_extend(state: u64, root: u32, mut pending: Vec<u32>) -> bool needs { SceneDependencyHost, std.Unsafe } {
+    let span = SceneDependencyIds { address: 0, count: 0 }
+    if !SceneDependencyHost.reverse_uses(state, root, mut span) { return false }
+    if span.count != 0 {
+        let ids = std.ffi.Ptr.from_raw<u32>(span.address)
+        for i in 0..span.count { pending.push(ids.read_at(i)) }
+    }
+    true
 }
 
 @export("crystal_scene_dependent_variant_roots")
-pub fn scene_dependent_variant_roots(pool: u64, state: u64, size: u64, root_parent: u32) {
-    provide { SceneTopology, SceneDependencyHost } {
-        loop {
-            let seed = SceneDependencyHost.next_seed(state)
-            if seed == 0 {
-                break
-            }
-            let current = (seed & 0xFFFFFFFF).to_u32()
+pub fn scene_dependent_variant_roots(buckets: [SceneTopologyEntry], changed: [u32], known: [u32], state: u64, size: u64, root_parent: u32) {
+    provide { SceneDependencyHost, std.Unsafe } {
+        let pending = changed.to_vec()
+        let stale = Set.new<u32>()
+        let completed = Set.new<u32>()
+        let path = Vec.new<u32>()
+        for root in known {
+            if stale.insert(root) && !scene_dependency_extend(state, root, mut pending) { return }
+        }
+        while !pending.is_empty() {
+            let current = pending.pop() ?? 0
             let complete = false
             // A depth cutoff must not mark the remaining chain complete:
             // a later seed still has its own full hop allowance.
             for _ in 0..size + 1 {
-                if SceneDependencyHost.is_candidate(state, current) {
-                    SceneDependencyHost.mark_stale(state, current)
-                }
-                let link = SceneTopology.parent(pool, current)
-                if link == 0 {
-                    complete = true
-                    break
-                }
-                let parent = (link & 0xFFFFFFFF).to_u32()
-                if parent == root_parent || SceneDependencyHost.has_witness(state, parent) {
+                let kind = SceneDependencyHost.candidate(state, current)
+                if kind == 0 { return }
+                if kind == 2 && stale.insert(current) && !scene_dependency_extend(state, current, mut pending) { return }
+                let node = scene_topology_lookup(buckets, current)
+                if node.order == std.u64.MAX || node.parent == root_parent || completed.contains(node.parent) {
                     complete = true
                     break
                 }
                 // Independent leaves need no witness. Only shared ancestors
                 // can let a later seed stop earlier than its own depth cap.
-                current = parent
-                SceneDependencyHost.visit_parent(state, current)
+                current = node.parent
+                path.push(current)
             }
-            SceneDependencyHost.settle_path(state, complete)
+            if complete {
+                for node in path { let _ = completed.insert(node) }
+            }
+            path.clear()
         }
-    }
-}
-
-extern service SceneRemovalHost {
-    fn next(state: u64) -> u64 = "crystal_scene_removal_next"
-    fn record_new(state: u64, id: u32) -> bool = "crystal_scene_removal_record_new"
-    fn queue_children(state: u64, id: u32) = "crystal_scene_removal_queue_children"
-}
-
-@export("crystal_scene_collect_removal")
-pub fn scene_collect_removal(state: u64) {
-    provide { SceneRemovalHost } {
-        loop {
-            let item = SceneRemovalHost.next(state)
-            if item == 0 {
-                break
-            }
-            let id = (item & 0xFFFFFFFF).to_u32()
-            // Reject repeated identities before scheduling their children;
-            // this keeps cascade removal bounded even for a malformed pool.
-            if SceneRemovalHost.record_new(state, id) {
-                SceneRemovalHost.queue_children(state, id)
-            }
-        }
+        SceneDependencyHost.finish(state, stale.items_view())
     }
 }

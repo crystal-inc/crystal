@@ -1,0 +1,42 @@
+namespace crystal
+
+@repr(C) @derive(Copy)
+pub struct TileRasterSize { width: u32, height: u32 }
+
+@repr(C) @derive(Copy)
+pub struct TileRasterUpload { plain_bytes: f64, mip_bytes: f64, kind: u8 }
+
+@export("crystal_tile_raster_decode_target")
+pub fn tile_raster_decode_target(
+    header: TileRasterSize, target: TileRasterSize, native: TileRasterSize, mut sized: TileRasterSize
+) -> bool {
+    if native.width == header.width && native.height == header.height {
+        sized = target
+        return true
+    }
+    if native.width == header.height && native.height == header.width {
+        sized = TileRasterSize { width: target.height, height: target.width }
+        return true
+    }
+    let dw = native.width.to_f32() * target.width.to_f32() / std.num.max(header.width, 1).to_f32()
+    let dh = native.height.to_f32() * target.height.to_f32() / std.num.max(header.height, 1).to_f32()
+    let out = ResourcePixelSize { width: 0, height: 0 }
+    let valid = resource_export_target(dw, dh, native.width, native.height, mut out)
+    sized = TileRasterSize { width: out.width, height: out.height }
+    valid
+}
+
+@export("crystal_tile_raster_upload")
+pub fn tile_raster_upload(
+    target: TileRasterSize, native: TileRasterSize, resident: TileRasterSize,
+    has_texture: bool, resident_mips: bool, wants_mips: bool, prepared: bool, native_source: bool
+) -> TileRasterUpload {
+    let kind = discovery_upload_plan(
+        has_texture,
+        resident.width == target.width && resident.height == target.height,
+        resident_mips, wants_mips, prepared, native_source,
+        native.width == target.width && native.height == target.height
+    )
+    let plain_bytes = target.width.to_f64() * target.height.to_f64() * 4.0
+    TileRasterUpload { plain_bytes, mip_bytes: plain_bytes * 4.0 / 3.0, kind }
+}

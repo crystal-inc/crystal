@@ -1,0 +1,96 @@
+namespace crystal
+
+// Four channels share one timestamp. The scale with drift tolerance tracks
+// zoom settling, the exact scale controls sharpening after a slow pinch.
+@repr(C)
+pub struct CameraHistory {
+    presence: TilesMotion, viewport: TilesMotion, zoom: TilesMotion, exact: TilesMotion,
+    zoom_speed: TilesPace, travel_x: TilesPace, travel_y: TilesPace,
+    stable_scale: f32, drawn_scale: f32, streak: u32,
+    has_drawn: bool, zoom_settled: bool, scale_rests: bool
+}
+
+@repr(C)
+pub struct CameraSample {
+    now: f64, quiet_ms: f64, lead_ms: f64, interest_ms: f64,
+    scale: f32, dpr: f32, bake_scale: f32, middle_x: f32, middle_y: f32,
+    idle_ticks: u32, settle_ticks: u32,
+    presence: bool, ended: bool, moving: bool, override_set: bool, override_value: bool,
+    changing: bool, painted_ahead: bool
+}
+
+@repr(C) @derive(Copy)
+pub struct CameraPlan {
+    target: f32, reached: f32, travel_x: f32, travel_y: f32,
+    interacting: bool, retile: bool, rest_camera: bool
+}
+
+@export("crystal_camera_advance")
+pub fn camera_advance(mut history: CameraHistory, s: CameraSample) -> CameraPlan needs { TilesLibm } {
+    let quiet = s.quiet_ms > 0.0
+    let engaged = tiles_fast_streak(mut history.streak, s.moving)
+    tiles_motion_observe(mut history.presence, s.presence && !s.ended, s.now)
+    tiles_motion_observe(mut history.viewport, engaged, s.now)
+    let interacting = if s.override_set { s.override_value } else {
+        tiles_motion_active(history.presence, quiet, s.quiet_ms, s.idle_ticks, s.now) ||
+            tiles_motion_active(history.viewport, quiet, s.quiet_ms, s.idle_ticks, s.now)
+    }
+
+    let moved = !tiles_scale_stable(history.stable_scale, s.scale)
+    if moved { history.stable_scale = s.scale }
+    tiles_motion_observe(mut history.zoom, moved, s.now)
+    if history.zoom_settled {
+        history.zoom_speed = TilesPace { last_value: 0.0, last_ms: 0.0, per_ms: 0.0, observed: false }
+    }
+    tiles_pace_observe(mut history.zoom_speed, s.scale.to_f64(), true, s.now, 50)
+    tiles_pace_observe(mut history.travel_x, s.middle_x.to_f64(), false, s.now, 16)
+    tiles_pace_observe(mut history.travel_y, s.middle_y.to_f64(), false, s.now, 16)
+    history.zoom_settled = !tiles_motion_active(history.zoom, quiet, s.quiet_ms, s.settle_ticks, s.now)
+    let changed = history.has_drawn && history.drawn_scale != s.scale
+    history.drawn_scale = s.scale
+    history.has_drawn = true
+    tiles_motion_observe(mut history.exact, changed, s.now)
+    history.scale_rests = !tiles_motion_active(history.exact, quiet, s.quiet_ms, s.settle_ticks, s.now)
+
+    let lead = if history.zoom_settled || s.changing { 1.0 } else {
+        tiles_pace_project(history.zoom_speed, s.lead_ms, true)
+    }
+    let target: f32 = 0.0
+    let retile = tiles_retile_target(s.scale, s.dpr, s.bake_scale, history.scale_rests,
+        history.zoom_settled, s.changing, s.painted_ahead, lead, mut target)
+    let plan = CameraPlan { target, reached: 1.0, travel_x: 0.0, travel_y: 0.0,
+        interacting, retile, rest_camera: !interacting && history.scale_rests }
+    if !history.scale_rests {
+        plan.reached = tiles_pace_project(history.zoom_speed, s.interest_ms, true)
+        plan.travel_x = tiles_pace_project(history.travel_x, s.interest_ms, false)
+        plan.travel_y = tiles_pace_project(history.travel_y, s.interest_ms, false)
+    }
+    plan
+}
+
+// Presence and viewport must both rest. Zoom and exact-scale restoration
+// independently request the earliest wake. Ignore non-finite sentinels.
+@export("crystal_camera_deadline")
+pub fn camera_deadline(presence: TilesMotion, viewport: TilesMotion, zoom: TilesMotion, exact: TilesMotion,
+    quiet_ms: f64, automatic: bool, zoom_settled: bool, scale_rests: bool, mut due: f64) -> bool {
+    if quiet_ms <= 0.0 { return false }
+    let found = false
+    if automatic {
+        found = tiles_motion_until(presence, quiet_ms, mut due)
+        let other: f64 = 0.0
+        if tiles_motion_until(viewport, quiet_ms, mut other) && (!found || other > due) {
+            due = other
+            found = true
+        }
+    }
+    let next: f64 = 0.0
+    if !zoom_settled && tiles_motion_until(zoom, quiet_ms, mut next) && (!found || next < due) {
+        due = next
+        found = true
+    }
+    if !scale_rests && tiles_motion_until(exact, quiet_ms, mut next) && (!found || next < due) {
+        due = next
+        found = true
+    }
+    found
+}

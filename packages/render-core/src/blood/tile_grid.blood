@@ -1,0 +1,159 @@
+namespace crystal
+
+@repr(C) @derive(Copy)
+pub struct TileGridEdit {
+    id: u32,
+    kind: u8,
+    range: TilesRange,
+    bounds: TilesBounds
+}
+
+@repr(C) @derive(Copy)
+pub struct TileGridChange {
+    range: TilesRange,
+    kind: u8,
+    reset_log: bool
+}
+
+@repr(C) @derive(Copy)
+pub struct TileGridCellEdit { tile: TilesCoord, id: u32, insert: bool }
+
+@repr(C) @derive(Copy)
+pub struct TileGridSummary { revision: u64, log_base: u64, dirty: u64 }
+
+priv struct TileGridState {
+    ranges: Map<u32, TilesRange>,
+    dirty: Set<u64>,
+    revision: u64,
+    log_base: u64,
+    log_len: u64
+}
+
+extern service TileGridHost {
+    fn apply_cells(host: u64, edits: [TileGridCellEdit]) -> bool = "crystal_tile_grid_apply_cells"
+}
+
+priv const TILE_GRID_LOG_LIMIT: u64 = 65536
+priv const TILE_GRID_CELL_BATCH: u64 = 1024
+priv const TILE_GRID_COORD_BIAS: i64 = 2147483648
+
+priv fn tile_grid_key(tile: TilesCoord) -> u64 {
+    let col = (tile.col.to_i64() + TILE_GRID_COORD_BIAS).to_u64()
+    let row = (tile.row.to_i64() + TILE_GRID_COORD_BIAS).to_u64()
+    (col << 32) | row
+}
+
+priv fn tile_grid_coord(key: u64) -> TilesCoord {
+    TilesCoord {
+        col: ((key >> 32).to_i64() - TILE_GRID_COORD_BIAS).to_i32(),
+        row: ((key & 0xffffffff).to_i64() - TILE_GRID_COORD_BIAS).to_i32()
+    }
+}
+
+priv fn tile_grid_same_range(a: TilesRange, b: TilesRange) -> bool {
+    a.min_col == b.min_col && a.min_row == b.min_row &&
+        a.max_col == b.max_col && a.max_row == b.max_row
+}
+
+@export("crystal_tile_grid_new")
+pub fn tile_grid_new(origin: u64) -> u64 {
+    std.hot.box_new_shared(TileGridState {
+        ranges: Map.new(), dirty: Set.new(), revision: origin, log_base: origin, log_len: 0
+    })
+}
+
+@export("crystal_tile_grid_drop")
+pub fn tile_grid_drop(handle: u64) {
+    std.hot.box_drop<TileGridState>(handle)
+}
+
+@overflow(wrap)
+priv fn tile_grid_record(mut grid: TileGridState) -> bool {
+    let reset = grid.log_len == TILE_GRID_LOG_LIMIT
+    if reset {
+        grid.log_len = 0
+        grid.log_base = grid.revision
+    }
+    grid.revision += 1
+    grid.log_len += 1
+    reset
+}
+
+// A cell command updates the Rust view lent to public borrowers; the grid's
+// ranges, revisions, dirty set and batch traversal live with the scheduler.
+priv fn tile_grid_cells(
+    mut grid: TileGridState, host: u64, mut cells: Vec<TileGridCellEdit>,
+    id: u32, range: TilesRange, membership: u8
+) -> bool needs { TileGridHost } {
+    if range.max_col < range.min_col || range.max_row < range.min_row { return true }
+    for col in range.min_col.to_i64()..=range.max_col.to_i64() {
+        for row in range.min_row.to_i64()..=range.max_row.to_i64() {
+            let tile = TilesCoord { col: col.to_i32(), row: row.to_i32() }
+            let _ = grid.dirty.insert(tile_grid_key(tile))
+            if membership != 0 {
+                cells.push(TileGridCellEdit { tile, id, insert: membership == 1 })
+                if cells.len() == TILE_GRID_CELL_BATCH {
+                    if !TileGridHost.apply_cells(host, cells) { return false }
+                    cells.clear()
+                }
+            }
+        }
+    }
+    true
+}
+
+@export("crystal_tile_grid_apply")
+pub fn tile_grid_apply(
+    handle: u64, host: u64, edits: [TileGridEdit], mut changes: [TileGridChange]
+) -> TileGridSummary needs { TileGridHost } {
+    let grid = std.hot.box_take<TileGridState>(handle)
+    let cells = Vec.with_capacity<TileGridCellEdit>(TILE_GRID_CELL_BATCH)
+    for index in 0..edits.len() {
+        let edit = edits[index]
+        let previous = grid.ranges.lookup(edit.id)
+        if edit.kind == 1 {
+            if previous is .Some(old) {
+                let _ = grid.ranges.remove(edit.id)
+                changes[index] = TileGridChange { range: old, kind: 2, reset_log: tile_grid_record(mut grid) }
+                if !tile_grid_cells(mut grid, host, mut cells, edit.id, old, 2) { break }
+            }
+            continue
+        }
+        let range = if edit.kind == 2 { tiles_world_range(edit.bounds, 1.0, 1.0) } else { edit.range }
+        if previous is .Some(old) {
+            if tile_grid_same_range(old, range) {
+                if !tile_grid_cells(mut grid, host, mut cells, edit.id, range, 0) { break }
+                continue
+            }
+            if !tile_grid_cells(mut grid, host, mut cells, edit.id, old, 2) { break }
+        }
+        grid.ranges.insert(edit.id, range)
+        changes[index] = TileGridChange { range, kind: 1, reset_log: tile_grid_record(mut grid) }
+        if !tile_grid_cells(mut grid, host, mut cells, edit.id, range, 1) { break }
+    }
+    if !cells.is_empty() {
+        let _ = TileGridHost.apply_cells(host, cells)
+    }
+    let summary = TileGridSummary { revision: grid.revision, log_base: grid.log_base, dirty: grid.dirty.len() }
+    std.hot.box_put(handle, move grid)
+    summary
+}
+
+@export("crystal_tile_grid_mark_dirty")
+pub fn tile_grid_mark_dirty(handle: u64, tile: TilesCoord) -> u64 {
+    std.hot.with_box_mut<TileGridState, u64>(handle) { mut grid =>
+        let _ = grid.dirty.insert(tile_grid_key(tile))
+        grid.dirty.len()
+    }
+}
+
+@export("crystal_tile_grid_drain")
+pub fn tile_grid_drain(handle: u64, mut tiles: [TilesCoord]) {
+    std.hot.with_box_mut<TileGridState, ()>(handle) { mut grid =>
+        let keys = grid.dirty.items_view()
+        for i in 0..keys.len() {
+            tiles[i] = tile_grid_coord(keys[i])
+        }
+        grid.dirty.clear()
+    }
+}

@@ -1,9 +1,14 @@
-use super::tile_space::{tile_on_screen, viewport_center_tile, visible_interest_rects};
-use super::tiles::drop_tile;
+use super::tile_space::{viewport_center_tile, visible_interest_rects};
 use super::RenderState;
+#[cfg(not(feature = "blood"))]
+use super::{tile_space::tile_on_screen, tiles::drop_tile};
+#[cfg(feature = "blood")]
+use super::{tile_space::BloodView, tiles::drop_tiles};
 use crate::render::eviction::{EvictPool, EvictionReport, WarmSet};
 use crate::render::snapshot_cache::SnapshotKey;
 use crate::tiles::grid::Tile;
+#[cfg(feature = "blood")]
+use crate::tiles::grid::TileRange;
 use skia_safe::gpu;
 
 #[cfg(feature = "blood")]
@@ -58,6 +63,21 @@ fn pressure_assets(
 }
 
 #[cfg(feature = "blood")]
+#[repr(C)]
+struct TilePressureRetained {
+    tile: BloodTile,
+    factor: f32,
+    bytes: usize,
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct TilePressureSelection {
+    count: usize,
+    bytes: usize,
+}
+
+#[cfg(feature = "blood")]
 unsafe extern "C" {
     fn crystal_pressure_assets(
         assets: *mut PressureAsset,
@@ -66,7 +86,22 @@ unsafe extern "C" {
         cap: u32,
         detail_only: bool,
     ) -> usize;
-    fn crystal_pressure_order_tiles(tiles: *mut BloodTile, len: usize, center: &BloodTile);
+    fn crystal_tile_pressure_retained(
+        entries: *const TilePressureRetained,
+        len: usize,
+        view: &BloodView,
+        needed: usize,
+        evicted: *mut usize,
+        evicted_len: usize,
+    ) -> TilePressureSelection;
+    fn crystal_tile_pressure_cold(
+        cached: *mut BloodTile,
+        len: usize,
+        warm: &TileRange,
+        center: &BloodTile,
+        needed: usize,
+        tile_bytes: usize,
+    ) -> usize;
     fn crystal_pressure_step(
         previous: u8,
         cap: usize,
@@ -349,6 +384,47 @@ fn run_priority_eviction(state: &mut RenderState, warm: &WarmSet, need: usize) -
 /// (dropping it frees ~nothing until the re-bake lands), so this can
 /// over-estimate: same estimate-then-correct contract as the rest of the pass
 /// (the next frame's ground-truth read corrects any drift).
+#[cfg(feature = "blood")]
+fn evict_retained_prev(state: &mut RenderState, need: usize, report: &mut EvictionReport) -> usize {
+    if state.retained_prev.is_empty() {
+        return 0;
+    }
+    let entries: Vec<_> = state
+        .retained_prev
+        .entries()
+        .filter_map(|(factor, tile, image)| {
+            let image = image.as_ref()?;
+            Some(TilePressureRetained {
+                tile: tile.into(),
+                factor,
+                bytes: (image.width() as usize) * (image.height() as usize) * 4,
+            })
+        })
+        .collect();
+    let mut evicted = vec![0; entries.len()];
+    let selection = crate::blood::checked(|| unsafe {
+        crystal_tile_pressure_retained(
+            entries.as_ptr(),
+            entries.len(),
+            &(&state.content_viewport()).into(),
+            need,
+            evicted.as_mut_ptr(),
+            evicted.len(),
+        )
+    });
+    let keys = evicted[..selection.count].iter().map(|&index| {
+        let entry = &entries[index];
+        (entry.factor, entry.tile.into())
+    });
+    state.retained_prev.remove_tiles(keys);
+    report.retained += selection.count as u32;
+    for _ in 0..selection.count {
+        crate::metrics::bump_evictions();
+    }
+    selection.bytes
+}
+
+#[cfg(not(feature = "blood"))]
 fn evict_retained_prev(state: &mut RenderState, need: usize, report: &mut EvictionReport) -> usize {
     if state.retained_prev.is_empty() {
         return 0;
@@ -387,6 +463,46 @@ fn evict_retained_prev(state: &mut RenderState, need: usize, report: &mut Evicti
 /// maps to a tile fully outside the visible range) farthest-from-view first
 /// (Chebyshev, the SAME metric the tile pool's own eviction uses), until `need`
 /// bytes are freed or no cold tile remains. VISIBLE tiles are never candidates.
+#[cfg(feature = "blood")]
+fn evict_cold_tiles(
+    state: &mut RenderState,
+    warm: &WarmSet,
+    need: usize,
+    report: &mut EvictionReport,
+) -> usize {
+    use crate::tiles::pool::TILE_BYTES;
+    let center = viewport_center_tile(&state.bake_viewport());
+    let mut candidates: Vec<_> = state
+        .bake_factors
+        .keys()
+        .copied()
+        .filter(|&tile| state.textures.get(tile).is_some())
+        .map(BloodTile::from)
+        .collect();
+    let count = crate::blood::checked(|| unsafe {
+        crystal_tile_pressure_cold(
+            candidates.as_mut_ptr(),
+            candidates.len(),
+            &warm.visible,
+            &center.into(),
+            need,
+            TILE_BYTES,
+        )
+    });
+    let victims: Vec<_> = candidates[..count]
+        .iter()
+        .copied()
+        .map(Tile::from)
+        .collect();
+    let dropped = drop_tiles(state, &victims).into_iter().flatten().count();
+    report.tiles += dropped as u32;
+    for _ in 0..dropped {
+        crate::metrics::bump_evictions();
+    }
+    dropped * TILE_BYTES
+}
+
+#[cfg(not(feature = "blood"))]
 fn evict_cold_tiles(
     state: &mut RenderState,
     warm: &WarmSet,
@@ -404,16 +520,6 @@ fn evict_cold_tiles(
         .keys()
         .copied()
         .filter(|t| !warm.tile_is_visible(*t) && state.textures.get(*t).is_some());
-    #[cfg(feature = "blood")]
-    let cold = {
-        let mut tiles: Vec<BloodTile> = cold.map(Into::into).collect();
-        // SAFETY: the isolated list is sorted in place, no borrowed cache entries escape.
-        crate::blood::checked(|| unsafe {
-            crystal_pressure_order_tiles(tiles.as_mut_ptr(), tiles.len(), &center.into())
-        });
-        tiles.into_iter().map(Tile::from)
-    };
-    #[cfg(not(feature = "blood"))]
     let cold = {
         let mut tiles: Vec<Tile> = cold.collect();
         tiles.sort_by_key(|t| std::cmp::Reverse(crate::tiles::pending::chebyshev(*t, center)));

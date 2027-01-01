@@ -95,13 +95,7 @@ pub fn tiles_preview_quota(pool: u64, tile_bytes: u64, limit: u64, interest: Til
     std.u64.saturating_sub(std.num.min(tiles_preview_budget(pool, tile_bytes, limit), spare), pictures)
 }
 
-@export("crystal_tiles_preview_capacity")
-pub fn tiles_preview_capacity(free: u64, tile_bytes: u64, limit: u64) -> u64 {
-    std.num.min(free / tile_bytes, limit)
-}
-
-@export("crystal_tiles_preview_rank")
-pub fn tiles_preview_rank(tile: TilesCoord, center: TilesCoord) -> u32 {
+priv fn tiles_preview_rank(tile: TilesCoord, center: TilesCoord) -> u32 {
     let x = tile.col.to_i64() - center.col.to_i64()
     let y = tile.row.to_i64() - center.row.to_i64()
     let dx = if x < 0 { -x } else { x }
@@ -122,11 +116,6 @@ priv fn tiles_preview_victim(entries: [TilesPreviewCell]) -> u64 {
         if tiles_preview_less(entries[i].rank, entries[victim].rank) { victim = i }
     }
     victim
-}
-
-@export("crystal_tiles_preview_victim")
-pub fn tiles_preview_victim_export(entries: [TilesPreviewCell]) -> i64 {
-    if entries.is_empty() { -1 } else { tiles_preview_victim(entries).to_i64() }
 }
 
 @export("crystal_tiles_preview_admit")

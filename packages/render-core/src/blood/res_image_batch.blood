@@ -1,0 +1,76 @@
+namespace crystal
+
+@repr(C) @derive(Copy)
+pub struct ResImageNeed {
+    asset: u32,
+    native_width: u32,
+    native_height: u32,
+    width: f32,
+    height: f32,
+    fit: u8,
+    native_known: bool,
+    visible: bool,
+    atlas: bool
+}
+
+@repr(C) @derive(Copy)
+pub struct ResImageAggregate {
+    asset: u32,
+    max_width: f32,
+    max_height: f32,
+    min_width: f32,
+    min_height: f32,
+    visible: bool,
+    scene: bool,
+    atlas: bool
+}
+
+priv fn res_image_dimensions(need: ResImageNeed, factor: f32) -> ResourceFloatSize {
+    if need.atlas {
+        return ResourceFloatSize { width: need.width, height: need.height }
+    }
+    if !need.native_known {
+        return ResourceFloatSize { width: need.width * factor, height: need.height * factor }
+    }
+    let rect = resource_fit(
+        need.fit, need.width, need.height, need.native_width.to_f32(), need.native_height.to_f32(),
+    )
+    ResourceFloatSize {
+        width: (rect.edges[2] - rect.edges[0]) * factor,
+        height: (rect.edges[3] - rect.edges[1]) * factor,
+    }
+}
+
+// One footprint per asset, including the minimum footprint used by the mip
+// gate. Atlas rows coexist with scene consumers and demand full-source pixels.
+@export("crystal_res_image_plan")
+pub fn res_image_plan(needs: [ResImageNeed], factor: f32, mut out: [ResImageAggregate]) -> u64 {
+    let offsets: Map<u32, u64> = Map.new()
+    let count: u64 = 0
+    for need in needs {
+        let row = count
+        if offsets.lookup(need.asset) is .Some(index) {
+            row = index
+        } else {
+            offsets.insert(need.asset, row)
+            out[row] = ResImageAggregate {
+                asset: need.asset, max_width: 0.0, max_height: 0.0,
+                min_width: std.f32.INFINITY, min_height: std.f32.INFINITY,
+                visible: false, scene: false, atlas: false,
+            }
+            count += 1
+        }
+        let size = res_image_dimensions(need, factor)
+        let entry = out[row]
+        entry.max_width = std.f32.max(entry.max_width, size.width)
+        entry.max_height = std.f32.max(entry.max_height, size.height)
+        entry.min_width = std.f32.min(entry.min_width, size.width)
+        entry.min_height = std.f32.min(entry.min_height, size.height)
+        entry.visible = entry.visible || need.visible
+        entry.scene = entry.scene || !need.atlas
+        entry.atlas = entry.atlas || need.atlas
+        out[row] = entry
+    }
+    std.slice.sort_by_key(mut out[0..count]) { entry => (if entry.visible { 0u8 } else { 1u8 }, entry.asset) }
+    count
+}

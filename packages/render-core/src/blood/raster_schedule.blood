@@ -1,0 +1,43 @@
+namespace crystal
+
+// Raster work stays private to this frame, including the cost estimate used to
+// admit the next batch. Only a native Skia batch and clock cross back to Rust.
+@repr(C) @derive(Copy)
+pub struct RasterQueue {
+    cost: TilesWorkCost, budget_ms: f64, remaining: u64,
+    limit: u64, layer_limit: u32, force_first: bool, painted: u64
+}
+
+@repr(C) @derive(Copy)
+pub struct RasterReceipt {
+    duration_ms: f64, layers: u32
+}
+
+extern service RasterHost {
+    fn now(host: u64) -> f64 = "crystal_raster_clock"
+    fn draw(host: u64, mut receipt: RasterReceipt) -> u64 = "crystal_raster_draw"
+}
+
+@export("crystal_raster_drain")
+pub fn raster_drain(host: u64, mut queue: RasterQueue) -> bool needs { RasterHost } {
+    let start = RasterHost.now(host)
+    let tiles: u64 = 0
+    let receipt = RasterReceipt { duration_ms: 0.0, layers: 0 }
+    while queue.remaining > 0 {
+        let elapsed = RasterHost.now(host) - start
+        if !tiles_admit_paint(queue.cost, queue.painted, elapsed, queue.budget_ms, queue.force_first) {
+            return false
+        }
+        let count = RasterHost.draw(host, mut receipt)
+        if count == 0 { return true }
+        tiles_observe_cost(mut queue.cost, receipt.duration_ms, 1.0)
+        queue.painted += 1
+        tiles += count
+        queue.remaining = std.u64.saturating_sub(queue.remaining, count)
+        // The last batch can itself exhaust the budget. Its completion and
+        // publication are accounted for before the next schedule is observed.
+        if tiles >= queue.limit || receipt.layers >= queue.layer_limit { return false }
+        if RasterHost.now(host) - start >= queue.budget_ms { return false }
+    }
+    true
+}

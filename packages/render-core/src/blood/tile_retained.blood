@@ -1,0 +1,34 @@
+namespace crystal
+
+// New cover at a revisited factor supersedes just those cells. Capacity
+// retires whole oldest generations after empty generations are forgotten.
+@export("crystal_tile_retain_generation")
+pub fn tile_retain_generation(
+    factor: f32, incoming: [TilesCoord], factors: [f32], cells: [TilesRetainedCell],
+    limit: u64, mut keep: [bool]
+) {
+    let keys = Set.with_capacity<u64>(incoming.len())
+    for tile in incoming { let _ = keys.insert(tile_grid_key(tile)) }
+    let counts = Vec.filled<u64>(factors.len(), 0)
+    for i in 0..cells.len() {
+        let cell = cells[i]
+        let kept = factors[cell.generation] != factor || !keys.contains(tile_grid_key(cell.tile))
+        keep[i] = kept
+        if kept { counts[cell.generation] += 1 }
+    }
+    let generations: u64 = 1
+    for count in counts {
+        if count > 0 { generations += 1 }
+    }
+    let excess = std.u64.saturating_sub(generations, limit)
+    if excess == 0 { return }
+    let oldest: u64 = 0
+    let drop_count: u64 = 0
+    while oldest < counts.len() && drop_count < excess {
+        if counts[oldest] > 0 { drop_count += 1 }
+        oldest += 1
+    }
+    for i in 0..cells.len() {
+        if cells[i].generation < oldest { keep[i] = false }
+    }
+}

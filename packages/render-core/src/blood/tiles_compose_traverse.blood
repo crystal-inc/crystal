@@ -21,30 +21,44 @@ pub struct TilesComposeFrame {
 }
 
 @repr(C) @derive(Copy)
-pub struct TilesDrawPart { dest: TilesRect, source: TilesRect, cropped: bool }
+pub struct TilesDrawPart {
+    dest: TilesRect,
+    source: TilesRect,
+    index: u64,
+    cropped: bool,
+    nearest: bool
+}
 
 @repr(C) @derive(Copy)
 pub struct TilesBlitted { all: u32, stale: u32 }
 
 extern service TilesComposeHost {
-    fn draw(host: u64, index: u64, parts: [TilesDrawPart], nearest: bool) -> bool = "crystal_tiles_host_draw_parts"
+    fn draw(host: u64, parts: [TilesDrawPart]) -> bool = "crystal_tiles_host_draw_parts"
 }
 
+priv const TILES_COMPOSE_DRAW_CHUNK: u64 = 512
 priv const TILES_IMAGE_NONE: u8 = 0
 priv const TILES_IMAGE_PINNED: u8 = 1
 
+priv fn tiles_flush_draws(host: u64, mut draws: Vec<TilesDrawPart>) -> bool needs { TilesComposeHost } {
+    if draws.is_empty() { return true }
+    let complete = TilesComposeHost.draw(host, draws.view_of())
+    draws.clear()
+    complete
+}
+
 priv fn tiles_render_parts(
-    host: u64, index: u64, entry: TilesComposeEntry, dest: TilesRect, parts: Vec<TilesRect>, nearest: bool
+    host: u64, mut draws: Vec<TilesDrawPart>, index: u64, entry: TilesComposeEntry,
+    dest: TilesRect, parts: Vec<TilesRect>, nearest: bool
 ) -> bool needs { TilesComposeHost } {
-    if parts.is_empty() { return true }
-    let draws = Vec.with_capacity<TilesDrawPart>(parts.len())
     for part in parts.view_of() {
         let cropped = part.left != dest.left || part.top != dest.top ||
             part.right != dest.right || part.bottom != dest.bottom
         let source = if cropped { tiles_source_rect(part, dest, entry.width, entry.height) } else { dest }
-        draws.push(TilesDrawPart { dest: part, source, cropped })
+        draws.push(TilesDrawPart { dest: part, source, index, cropped, nearest })
     }
-    TilesComposeHost.draw(host, index, draws.view_of(), nearest)
+    // Flush between tiles, so Rust pins each image just once for all its parts.
+    draws.len() < TILES_COMPOSE_DRAW_CHUNK || tiles_flush_draws(host, mut draws)
 }
 
 priv fn tiles_take_parts(mut held: Vec<TilesRect>, newer: u64, dest: TilesRect) -> Vec<TilesRect> {
@@ -76,7 +90,7 @@ priv fn tiles_project_live(
 }
 
 priv fn tiles_visit_held(
-    host: u64, entries: [TilesComposeEntry], end: u64, frame: TilesComposeFrame,
+    host: u64, mut draws: Vec<TilesDrawPart>, entries: [TilesComposeEntry], end: u64, frame: TilesComposeFrame,
     factor: f32, aligned: bool, mut held: Vec<TilesRect>
 ) -> bool needs { TilesComposeHost } {
     for index in 0..end {
@@ -84,7 +98,7 @@ priv fn tiles_visit_held(
         if entry.blocked { continue }
         let .Some(dest) = tiles_visible_destination(entry.tile, entry.factor, frame.view, frame.dx, frame.dy) else { continue }
         let parts = tiles_take_parts(mut held, 0, dest)
-        if !tiles_render_parts(host, index, entry, dest, parts, aligned && entry.factor == factor) {
+        if !tiles_render_parts(host, mut draws, index, entry, dest, parts, aligned && entry.factor == factor) {
             return false
         }
     }
@@ -93,7 +107,7 @@ priv fn tiles_visit_held(
 
 @overflow(wrap)
 priv fn tiles_visit_live(
-    host: u64, entries: [TilesComposeEntry], live: Vec<TilesProjectedEntry>,
+    host: u64, mut draws: Vec<TilesDrawPart>, entries: [TilesComposeEntry], live: Vec<TilesProjectedEntry>,
     frame: TilesComposeFrame, factor: f32, aligned: bool, standing: bool,
     waiting: Set<u64>, mut held: Vec<TilesRect>, mut counts: TilesBlitted
 ) -> bool needs { TilesComposeHost } {
@@ -114,7 +128,7 @@ priv fn tiles_visit_live(
                 }
                 let parts = tiles_take_parts(mut held, newer, item.dest)
                 if parts.is_empty() && entry.source != TILES_IMAGE_PINNED { continue }
-                if !tiles_render_parts(host, item.index, entry, item.dest, parts, aligned && baked == factor) {
+                if !tiles_render_parts(host, mut draws, item.index, entry, item.dest, parts, aligned && baked == factor) {
                     return false
                 }
                 counts.all += 1
@@ -127,7 +141,7 @@ priv fn tiles_visit_live(
 }
 
 priv fn tiles_visit_retained(
-    host: u64, entries: [TilesComposeEntry], start: u64, frame: TilesComposeFrame,
+    host: u64, mut draws: Vec<TilesDrawPart>, entries: [TilesComposeEntry], start: u64, frame: TilesComposeFrame,
     factor: f32, aligned: bool, standing: bool, mut held: Vec<TilesRect>
 ) -> bool needs { TilesComposeHost } {
     let end = entries.len()
@@ -145,7 +159,7 @@ priv fn tiles_visit_retained(
                     continue
                 }
                 let parts = tiles_take_parts(mut held, newer, dest)
-                if !tiles_render_parts(host, i, entry, dest, parts, aligned && entry.factor == factor) {
+                if !tiles_render_parts(host, mut draws, i, entry, dest, parts, aligned && entry.factor == factor) {
                     return false
                 }
             }
@@ -167,16 +181,18 @@ pub fn tiles_traverse_compose(
     let factor = frame.view.scale * frame.view.dpr
     let aligned = tiles_sampling_aligned(frame.view, frame.dx, frame.dy)
     let held = Vec.with_capacity<TilesRect>(entries.len())
+    let draws = Vec.with_capacity<TilesDrawPart>(TILES_COMPOSE_DRAW_CHUNK)
     let counts = TilesBlitted { all: 0, stale: 0 }
-    if !tiles_visit_held(host, entries, held_end, frame, factor, aligned, mut held) { return counts }
+    if !tiles_visit_held(host, mut draws, entries, held_end, frame, factor, aligned, mut held) { return counts }
     let live = tiles_project_live(entries, held_end, live_end, frame)
     for standing in [false, true] {
-        if !tiles_visit_live(host, entries, live, frame, factor, aligned, standing, keys, mut held, mut counts) {
+        if !tiles_visit_live(host, mut draws, entries, live, frame, factor, aligned, standing, keys, mut held, mut counts) {
             return counts
         }
-        if !tiles_visit_retained(host, entries, live_end, frame, factor, aligned, standing, mut held) {
+        if !tiles_visit_retained(host, mut draws, entries, live_end, frame, factor, aligned, standing, mut held) {
             return counts
         }
     }
+    let _ = tiles_flush_draws(host, mut draws)
     counts
 }

@@ -1914,7 +1914,9 @@ struct BloodComposeFrame {
 struct BloodDrawPart {
     dest: Rect,
     source: Rect,
+    index: usize,
     cropped: bool,
+    nearest: bool,
 }
 
 #[cfg(feature = "blood")]
@@ -1965,33 +1967,23 @@ impl<'a> ComposeInputs<'a> {
 }
 
 #[cfg(feature = "blood")]
-struct ComposeDrawHost<'a> {
-    draw: &'a mut dyn FnMut(usize, &[BloodDrawPart], bool),
-    panic: Option<Box<dyn std::any::Any + Send>>,
-}
+type ComposeDraw<'a> = crate::blood::CallbackHost<&'a mut dyn FnMut(&[BloodDrawPart])>;
 
 #[cfg(feature = "blood")]
 #[no_mangle]
 extern "C" fn crystal_tiles_host_draw_parts(
     host: usize,
-    index: u64,
     parts: *const BloodDrawPart,
     parts_len: usize,
-    nearest: bool,
 ) -> bool {
-    // SAFETY: the synchronous compose export retains neither the host nor the
-    // slice. Each command borrows a nonempty Blood-owned slice for one draw.
-    let host = unsafe { &mut *(host as *mut ComposeDrawHost<'_>) };
+    // SAFETY: the synchronous export lends one immutable command span and
+    // returns the same Rust host pointer for each chunk.
+    let host = unsafe { &mut *(host as *mut ComposeDraw<'_>) };
     let parts = unsafe { std::slice::from_raw_parts(parts, parts_len) };
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        (host.draw)(index as usize, parts, nearest);
-    })) {
-        Ok(()) => true,
-        Err(payload) => {
-            host.panic = Some(payload);
-            false
-        }
-    }
+    host.invoke(|draw| {
+        draw(parts);
+        true
+    })
 }
 
 #[cfg(feature = "blood")]
@@ -2069,40 +2061,47 @@ pub(super) fn blit_tiles(
     }
 
     let paint = Paint::default();
-    let mut draw = |index: usize, parts: &[BloodDrawPart], nearest: bool| {
-        let snapshot;
-        let image = match inputs.sources[index] {
-            ComposeSource::Pinned(image) => image,
-            ComposeSource::Texture(tile, _, _) => {
-                // A live image stays pinned just for this draw, never into the next frame.
-                snapshot = textures
-                    .get_mut(tile)
-                    .expect("planned live texture")
-                    .image_snapshot();
-                &snapshot
+    let mut draw = |mut remaining: &[BloodDrawPart]| {
+        while let Some(first) = remaining.first() {
+            let count = remaining
+                .iter()
+                .take_while(|part| part.index == first.index)
+                .count();
+            let (parts, rest) = remaining.split_at(count);
+            let snapshot;
+            let image = match inputs.sources[first.index] {
+                ComposeSource::Pinned(image) => image,
+                ComposeSource::Texture(tile, _, _) => {
+                    // A live image stays pinned just for this draw, never into the next frame.
+                    snapshot = textures
+                        .get_mut(tile)
+                        .expect("planned live texture")
+                        .image_snapshot();
+                    &snapshot
+                }
+                ComposeSource::Empty => {
+                    unreachable!("a transparent tile only contributes coverage")
+                }
+            };
+            let sampling = if first.nearest {
+                SamplingOptions::from(FilterMode::Nearest)
+            } else {
+                stretched
+            };
+            for part in parts {
+                canvas.draw_image_rect_with_sampling_options(
+                    image,
+                    part.cropped
+                        .then_some((&part.source, SrcRectConstraint::Fast)),
+                    part.dest,
+                    sampling,
+                    &paint,
+                );
             }
-            ComposeSource::Empty => unreachable!("a transparent tile only contributes coverage"),
-        };
-        let sampling = if nearest {
-            SamplingOptions::from(FilterMode::Nearest)
-        } else {
-            stretched
-        };
-        for part in parts {
-            canvas.draw_image_rect_with_sampling_options(
-                image,
-                part.cropped
-                    .then_some((&part.source, SrcRectConstraint::Fast)),
-                part.dest,
-                sampling,
-                &paint,
-            );
+            remaining = rest;
         }
     };
-    let mut host = ComposeDrawHost {
-        draw: &mut draw,
-        panic: None,
-    };
+    let mut host = ComposeDraw::new(&mut draw);
     // SAFETY: the metadata and host are lent exclusively for the synchronous export.
     let blitted = crate::blood::checked(|| unsafe {
         crystal_tiles_traverse_compose(
@@ -2116,9 +2115,7 @@ pub(super) fn blit_tiles(
             waiting.len(),
         )
     });
-    if let Some(payload) = host.panic {
-        std::panic::resume_unwind(payload);
-    }
+    host.finish();
     blitted
 }
 

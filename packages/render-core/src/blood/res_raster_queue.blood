@@ -1,0 +1,202 @@
+namespace crystal
+
+@derive(Copy)
+struct ResRasterWaiting {
+    registration: u64,
+    sequence: u64,
+    batch: u64,
+    since: u64,
+    wanted: u64,
+    bytes: u64
+}
+
+// The keys encode (asset, detail). Registration tokens name Rust-owned Arcs
+// that stay alive while a job, result, or recorded failure holds them.
+struct ResRasterQueue {
+    running: Map<u64, u64>,
+    waiting: Map<u64, ResRasterWaiting>,
+    failed: Map<u32, u64>,
+    sequence: u64,
+    batch: u64,
+    trimmed_batch: u64,
+    epoch: u64
+}
+
+@repr(C) @derive(Copy)
+pub struct ResRasterCompletion {
+    key: u64,
+    registration: u64,
+    bytes: u64,
+    release_job: bool
+}
+
+@repr(C) @derive(Copy)
+pub struct ResRasterRequest {
+    failed: bool,
+    remove_result: bool,
+    current_result: bool,
+    submit: bool
+}
+
+@export("crystal_res_raster_new")
+pub fn res_raster_new() -> u64 {
+    std.hot.box_new_shared(ResRasterQueue {
+        running: Map.new(), waiting: Map.new(), failed: Map.new(),
+        sequence: 0, batch: 0, trimmed_batch: 0, epoch: 0,
+    })
+}
+
+@export("crystal_res_raster_drop")
+pub fn res_raster_drop(handle: u64) {
+    std.hot.box_drop<ResRasterQueue>(handle)
+}
+
+@export("crystal_res_raster_forget")
+pub fn res_raster_forget(handle: u64, asset: u32) {
+    std.hot.with_box_mut<ResRasterQueue, ()>(handle) { mut queue =>
+        let key = asset.to_u64() << 1
+        let _ = queue.waiting.remove(key)
+        let _ = queue.waiting.remove(key | 1)
+        let _ = queue.failed.remove(asset)
+    }
+}
+
+@export("crystal_res_raster_clear")
+pub fn res_raster_clear(handle: u64) {
+    std.hot.with_box_mut<ResRasterQueue, ()>(handle) { mut queue =>
+        queue.waiting = Map.new()
+    }
+}
+
+// One collection preserves channel order. Even a result from a replaced
+// registration takes the waiting slot, but does not release a newer job.
+@export("crystal_res_raster_collect")
+@overflow(wrap)
+pub fn res_raster_collect(handle: u64, now: u64, mut results: [ResRasterCompletion]) {
+    if results.is_empty() { return }
+    std.hot.with_box_mut<ResRasterQueue, ()>(handle) { mut queue =>
+        queue.batch += 1
+        for i in 0..results.len() {
+            let item = results[i]
+            let release = queue.running.lookup(item.key) == .Some(item.registration)
+            if release {
+                let _ = queue.running.remove(item.key)
+            }
+            results[i].release_job = release
+            queue.sequence += 1
+            queue.waiting.insert(item.key, ResRasterWaiting {
+                registration: item.registration, sequence: queue.sequence,
+                batch: queue.batch, since: now, wanted: std.u64.MAX, bytes: item.bytes,
+            })
+        }
+    }
+}
+
+@export("crystal_res_raster_keep")
+@overflow(wrap)
+pub fn res_raster_keep(handle: u64, key: u64, registration: u64, bytes: u64, now: u64) {
+    std.hot.with_box_mut<ResRasterQueue, ()>(handle) { mut queue =>
+        queue.sequence += 1
+        queue.waiting.insert(key, ResRasterWaiting {
+            registration, sequence: queue.sequence, batch: queue.batch,
+            since: now, wanted: queue.epoch, bytes,
+        })
+    }
+}
+
+@export("crystal_res_raster_finished")
+pub fn res_raster_finished(handle: u64, asset: u32, registration: u64, now: u64) -> bool {
+    std.hot.with_box_mut<ResRasterQueue, bool>(handle) { mut queue =>
+        if queue.failed.lookup(asset) == .Some(registration) { return true }
+        let key = asset.to_u64() << 1
+        let .Some(waiting) = queue.waiting.lookup(key) else { return false }
+        if waiting.registration != registration { return false }
+        waiting.wanted = queue.epoch
+        waiting.since = now
+        queue.waiting.insert(key, waiting)
+        true
+    }
+}
+
+@export("crystal_res_raster_request")
+pub fn res_raster_request(handle: u64, key: u64, registration: u64, limit: u64, mut out: ResRasterRequest) {
+    out = std.hot.with_box_mut<ResRasterQueue, ResRasterRequest>(handle) { mut queue =>
+        let failed = queue.failed.lookup((key >> 1).to_u32()) == .Some(registration)
+        if failed {
+            return ResRasterRequest { failed: true, remove_result: false, current_result: false, submit: false }
+        }
+        let result = queue.waiting.remove(key)
+        let current = match result {
+            .Some(waiting) => waiting.registration == registration,
+            .None => false,
+        }
+        let running = queue.running.lookup(key) == .Some(registration)
+        ResRasterRequest {
+            failed: false, remove_result: result.is_some(), current_result: current,
+            submit: !running && queue.running.len() < limit,
+        }
+    }
+}
+
+@export("crystal_res_raster_submitted")
+pub fn res_raster_submitted(handle: u64, key: u64, registration: u64) {
+    std.hot.with_box_mut<ResRasterQueue, ()>(handle) { mut queue =>
+        queue.running.insert(key, registration)
+    }
+}
+
+@export("crystal_res_raster_failed")
+pub fn res_raster_failed(handle: u64, asset: u32, registration: u64) {
+    std.hot.with_box_mut<ResRasterQueue, ()>(handle) { mut queue =>
+        queue.failed.insert(asset, registration)
+    }
+}
+
+@derive(Copy)
+struct ResRasterVictim { key: u64, sequence: u64, bytes: u64 }
+
+@export("crystal_res_raster_trim")
+@overflow(wrap)
+pub fn res_raster_trim(
+    handle: u64, now: u64, ttl: u64, byte_limit: u64, count_limit: u64, mut keys: [u64]
+) -> u64 {
+    std.hot.with_box_mut<ResRasterQueue, u64>(handle) { mut queue =>
+        let epoch = queue.epoch
+        queue.epoch += 1
+        if queue.waiting.len() == 0 { return 0 }
+        let latest = queue.batch
+        let previous = queue.trimmed_batch
+        queue.trimmed_batch = latest
+        let oldest: Vec<ResRasterVictim> = []
+        let dropped: u64 = 0
+        let bytes: u64 = 0
+        for key in queue.waiting.keys_view() {
+            let .Some(waiting) = queue.waiting.lookup(key) else { continue }
+            let kept = (waiting.batch == latest && waiting.batch > previous) || waiting.wanted == epoch
+            if !kept && std.u64.saturating_sub(now, waiting.since) >= ttl {
+                keys[dropped] = key
+                dropped += 1
+            } else {
+                bytes += waiting.bytes
+                if !kept {
+                    oldest.push(ResRasterVictim { key, sequence: waiting.sequence, bytes: waiting.bytes })
+                }
+            }
+        }
+        let count = queue.waiting.len() - dropped
+        if bytes > byte_limit || count > count_limit {
+            oldest.sort_by_key() { item => (item.sequence, item.key) }
+            for item in oldest {
+                if bytes <= byte_limit && count <= count_limit { break }
+                keys[dropped] = item.key
+                dropped += 1
+                bytes -= item.bytes
+                count -= 1
+            }
+        }
+        for i in 0..dropped {
+            let _ = queue.waiting.remove(keys[i])
+        }
+        dropped
+    }
+}

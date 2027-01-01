@@ -2,10 +2,13 @@ use super::raster::{ensure_asset_uploaded, UploadOutcome};
 use super::resource_needs::ResourceChange;
 use super::resources::pinned_assets::AssetRegistration;
 use super::{image_upload_fits, RenderState};
-use crate::render::images::{fit_device_footprint, AssetFootprint};
+use crate::render::images::AssetFootprint;
 use crate::render::Clock;
 use skia_safe::{AlphaType, ColorType, Data, Image, ImageInfo};
 use std::sync::Arc;
+
+#[path = "resources/image_plan.rs"]
+mod image_plan;
 
 /// One registered image asset. THREE layers, finest-to-coarsest cost to rebuild:
 ///   * `registration`: the immutable logical source. Encoded registrations
@@ -150,12 +153,6 @@ impl AssetEntry {
         self.registration.is_encoded()
     }
 }
-
-/// The per-asset device footprint accumulated across this frame's referencing
-/// visible nodes (8e.1 gated mipmaps + 8e.2 footprint-downscale). See
-/// `AssetFootprint`'s doc for why this carries BOTH a MAX (upload sizing) and a
-/// MIN (mipmap gate: FIX #6) rollup, not a single `(w, h)` pair.
-type AssetFootprints = std::collections::HashMap<u32, AssetFootprint>;
 
 /// Estimated CPU bytes a resident `cpu_source` holds: `w × h × 4`. For the RGBA
 /// path this is exact (a real raster); for the encoded path `cpu_source` is a
@@ -328,52 +325,17 @@ pub(super) fn decode_referenced_assets(
         state.lod_flags.show_labels,
         state.animation_frame_ms,
     );
-    let factor = state.bake_viewport().factor();
-    let mut footprints = AssetFootprints::new();
-    let mut visible_assets = std::collections::HashSet::new();
     #[cfg(debug_assertions)]
     let footprint_scope = crate::diagnostics::functions::Scope::enter(
         crate::diagnostics::functions::Function::Footprints,
     );
-    for need in &state.resource_needs.images {
-        if need.visible {
-            visible_assets.insert(need.asset);
-        }
-        // The native size: the decoded one once known (oriented, as drawn;
-        // the canvas may hold no source), else the encoded header's, so a
-        // first decode is prepared for the fit-aware footprint too.
-        let native = state.assets.get(&need.asset).and_then(|entry| {
-            entry
-                .native()
-                .or_else(|| entry.registration.pixel_dimensions())
-                .map(|(w, h)| (w as f32, h as f32))
-        });
-        let (dw, dh) = if let Some((native_w, native_h)) = native {
-            fit_device_footprint(
-                need.fit,
-                need.width,
-                need.height,
-                native_w,
-                native_h,
-                factor,
-            )
-        } else {
-            (need.width * factor, need.height * factor)
-        };
-        footprints.entry(need.asset).or_default().accumulate(dw, dh);
-    }
-
-    let scene_assets: std::collections::HashSet<_> = footprints.keys().copied().collect();
-    for (&id, &(w, h)) in &state.resource_needs.animation_images {
-        visible_assets.insert(id);
-        let footprint = footprints.entry(id).or_default();
-        footprint.accumulate(w as f32, h as f32);
-        footprint.atlas = true;
-    }
+    let ordered = image_plan::collect(state);
     // Protect the whole visible set before the upload deadline can stop its tail.
-    for id in &visible_assets {
-        if let Some(entry) = state.assets.get_mut(id) {
-            entry.last_used = state.frame_counter;
+    for candidate in &ordered {
+        if candidate.visible {
+            if let Some(entry) = state.assets.get_mut(&candidate.id) {
+                entry.last_used = state.frame_counter;
+            }
         }
     }
     #[cfg(debug_assertions)]
@@ -414,18 +376,13 @@ pub(super) fn decode_referenced_assets(
                     0
                 }
             };
-        // UPLOAD ORDER: VISIBLE FIRST, then DETERMINISTIC (asset id). The
-        // footprints map iterates in arbitrary HashMap order, so under the
-        // per-frame upload budget (`MAX_IMAGE_UPLOAD_BYTES_PER_FRAME`) an ON-SCREEN
-        // asset could lose its slot to an interest-ring PREFETCH: the user
-        // watches a placeholder while the budget warms an off-screen neighbor
-        // (and the same nondeterminism made the forced-eviction re-upload probe
-        // flaky). Visible assets take the budget + the decode deadline first;
-        // the ring fills with whatever remains, and equal-class order is by id
-        // so a re-run reproduces.
-        let ordered: Vec<(u32, AssetFootprint)> = footprints.into_iter().collect();
-        let mut upload = |(asset_id, footprint): (u32, AssetFootprint)| {
-            let animation_only = !scene_assets.contains(&asset_id);
+        let mut upload = |candidate: image_plan::Candidate| {
+            let image_plan::Candidate {
+                id: asset_id,
+                footprint,
+                animation_only,
+                ..
+            } = candidate;
             // S1 DEADLINE: once the decode pass has spent its slice of the frame
             // budget, STOP; the remaining footprints are retried next frame (they
             // re-derive every call, so decode is naturally resumable). Checked
@@ -521,33 +478,8 @@ pub(super) fn decode_referenced_assets(
                 animation_only,
             });
         };
-        #[cfg(feature = "blood")]
-        {
-            let mut priorities: Vec<_> = ordered
-                .iter()
-                .enumerate()
-                .map(|(index, &(id, _))| DiscoveryAssetPriority {
-                    id,
-                    visible: visible_assets.contains(&id),
-                    index,
-                })
-                .collect();
-            super::resources::discovery_host::index_queue(
-                |index| upload(ordered[index]),
-                |handle| {
-                    crate::blood::checked(|| unsafe {
-                        crystal_discovery_uploads(handle, priorities.as_mut_ptr(), priorities.len())
-                    });
-                },
-            );
-        }
-        #[cfg(not(feature = "blood"))]
-        {
-            let mut ordered = ordered;
-            ordered.sort_by_key(|&(id, _)| (!visible_assets.contains(&id), id));
-            for candidate in ordered {
-                upload(candidate);
-            }
+        for candidate in ordered {
+            upload(candidate);
         }
     }
 
@@ -555,19 +487,6 @@ pub(super) fn decode_referenced_assets(
         super::resource_needs::invalidate_resource_users(state, asset_id, change);
     }
     deferred
-}
-
-#[cfg(feature = "blood")]
-#[repr(C)]
-struct DiscoveryAssetPriority {
-    id: u32,
-    visible: bool,
-    index: usize,
-}
-
-#[cfg(feature = "blood")]
-unsafe extern "C" {
-    fn crystal_discovery_uploads(host: usize, priorities: *mut DiscoveryAssetPriority, len: usize);
 }
 
 /// What an upload into `entry` changes for its users: a resident texture is

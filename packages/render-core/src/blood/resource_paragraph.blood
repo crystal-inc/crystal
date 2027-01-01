@@ -91,55 +91,57 @@ pub fn resource_layout_paragraph(
     }
 }
 
-extern service ResourceTruncation {
-    fn gap(handle: u64, paragraph: u64) -> f32 = "crystal_resource_truncation_gap"
-    fn lines(handle: u64, paragraph: u64, need_heights: bool) -> u64 = "crystal_resource_truncation_lines"
-    fn height(handle: u64, line: u64) -> f32 = "crystal_resource_truncation_line_height"
+
+@repr(C) @derive(Copy)
+pub struct ResourceTruncationParagraph {
+    end: u64,
+    gap: f32
 }
 
 @repr(C) @derive(Copy)
 pub struct ResourceTruncationPlan {
-    keep: u64
+    keep: u64,
     last_lines: u64
 }
 
-priv fn resource_fit_height(handle: u64, paragraphs: u64, box_h: f32) -> u64 needs { ResourceTruncation } {
+priv fn resource_fit_height(paragraphs: [ResourceTruncationParagraph], heights: [f32], box_h: f32) -> u64 {
     let fitted: u64 = 0
     let accumulated: f32 = 0.0
-    for paragraph in 0..paragraphs {
-        accumulated += ResourceTruncation.gap(handle, paragraph)
-        let lines = ResourceTruncation.lines(handle, paragraph, true)
-        for line in 0..lines {
-            let height = ResourceTruncation.height(handle, line)
-            if accumulated + height > box_h {
-                return fitted
-            }
+    let start: u64 = 0
+    for paragraph in paragraphs {
+        accumulated += paragraph.gap
+        for line in start..paragraph.end {
+            let height = heights[line]
+            if accumulated + height > box_h { return fitted }
             accumulated += height
             fitted += 1
         }
+        start = paragraph.end
     }
     fitted
 }
 
-// Count the lines with their real, possibly fractional heights, then spend
-// the shared budget in source order. Only the last kept paragraph can refit.
+// The host supplies each laid-out line once. Both the box fit and the shared
+// paragraph cutoff consume the same measurements, including fractional lines.
 @export("crystal_resource_truncation_plan")
-pub fn resource_truncation_plan(handle: u64, paragraphs: u64, box_h: f32, max_lines: u64, mut out: ResourceTruncationPlan) {
-    provide { ResourceTruncation } {
-        let fitted = resource_fit_height(handle, paragraphs, box_h)
-        let allowed = if fitted < max_lines { fitted } else { max_lines }
-        let remaining = if allowed > 0 { allowed } else { 1 }
-        for paragraph in 0..paragraphs {
-            if remaining == 0 {
-                return
-            }
-            let lines = ResourceTruncation.lines(handle, paragraph, false)
-            out.keep = paragraph + 1
-            if lines > remaining {
-                out.last_lines = remaining
-                return
-            }
-            remaining -= lines
+pub fn resource_truncation_plan(
+    paragraphs: [ResourceTruncationParagraph], heights: [f32], box_h: f32, max_lines: u64,
+    mut out: ResourceTruncationPlan,
+) {
+    let fitted = resource_fit_height(paragraphs, heights, box_h)
+    let remaining = std.num.max(std.num.min(fitted, max_lines), 1)
+    let start: u64 = 0
+    out = ResourceTruncationPlan { keep: 0, last_lines: 0 }
+    for i in 0..paragraphs.len() {
+        if remaining == 0 { return }
+        let end = paragraphs[i].end
+        let lines = end - start
+        out.keep = i + 1
+        if lines > remaining {
+            out.last_lines = remaining
+            return
         }
+        remaining -= lines
+        start = end
     }
 }

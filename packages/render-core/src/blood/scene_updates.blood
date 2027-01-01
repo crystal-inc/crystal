@@ -52,40 +52,6 @@ pub fn scene_viewport_change(previous: SceneViewport, next: SceneViewport, limit
     if pan || zoom { 2 } else { 1 }
 }
 
-extern service SceneTopology {
-    fn parent(context: u64, id: u32) -> u64 = "crystal_scene_read_parent"
-}
-
-@export("crystal_scene_parent_cycle")
-pub fn scene_parent_cycle(context: u64, child: u32, parent: u32, root: u32, size: u64, has_children: bool, old_link: u64, mut steps: u64) -> bool {
-    if child == parent {
-        return true
-    }
-    // A childless node cannot already occur on the parent's chain. An
-    // unchanged parent link needs no additional walk either.
-    if !has_children || old_link == ((1u64 << 32) | parent.to_u64()) {
-        return false
-    }
-    provide { SceneTopology } {
-        let current = parent
-        while current != root {
-            if current == child {
-                return true
-            }
-            let link = SceneTopology.parent(context, current)
-            if link == 0 {
-                return false
-            }
-            if steps >= size {
-                return true
-            }
-            current = (link & 0xFFFFFFFF).to_u32()
-            steps += 1
-        }
-        false
-    }
-}
-
 @repr(C)
 pub struct SceneShapeEditCore {
     parent: u32

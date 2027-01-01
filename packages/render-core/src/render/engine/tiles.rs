@@ -4,14 +4,14 @@ use super::RenderState;
 use crate::render::instances::subtree_painted_outset_per_side;
 use crate::render::paint_extent::body_paint_extent;
 #[cfg(not(feature = "blood"))]
-use crate::tiles::grid::{bounds_overlap, tile_baked_world_rect};
-use crate::tiles::grid::{world_to_tiles, Bounds, Tile, TileRange};
+use crate::tiles::grid::{bounds_overlap, tile_baked_world_rect, world_to_tiles};
+use crate::tiles::grid::{Bounds, Tile, TileRange};
 use skia_safe::Surface;
 
 #[cfg(feature = "blood")]
 use super::tile_space::{BloodStampedTile, BloodView};
 #[cfg(feature = "blood")]
-use crate::tiles::grid::BloodTile;
+use crate::tiles::grid::{BloodTile, TileGridEdit};
 
 #[cfg(feature = "blood")]
 #[repr(C)]
@@ -46,11 +46,23 @@ unsafe extern "C" {
 /// Drop the cached texture and its companion bake metadata. VRAM eviction
 /// uses the returned surface to account for the freed bytes.
 pub(super) fn drop_tile(state: &mut RenderState, tile: Tile) -> Option<Surface> {
+    forget_tile_bake(state, tile);
+    state.textures.remove(tile)
+}
+
+#[cfg(feature = "blood")]
+pub(super) fn drop_tiles(state: &mut RenderState, tiles: &[Tile]) -> Vec<Option<Surface>> {
+    for &tile in tiles {
+        forget_tile_bake(state, tile);
+    }
+    state.textures.remove_tiles(tiles)
+}
+
+fn forget_tile_bake(state: &mut RenderState, tile: Tile) {
     state.bake_factors.remove(&tile);
     state.fast_baked_tiles.remove(&tile);
     state.tile_content_versions.remove(&tile);
     state.content_hash_cache.remove(tile);
-    state.textures.remove(tile)
 }
 
 /// Nothing moves: repaint in place the visible tiles that were painted while
@@ -134,7 +146,13 @@ pub(super) fn reindex_grid(state: &mut RenderState) {
         .copied()
         .filter(|id| !live.contains(id))
         .collect();
+    #[cfg(feature = "blood")]
+    {
+        let edits: Vec<_> = removed.iter().copied().map(TileGridEdit::remove).collect();
+        state.grid.apply_edits(&edits);
+    }
     for id in removed {
+        #[cfg(not(feature = "blood"))]
         state.grid.remove(id);
         state.tracked_ids.remove(&id);
     }
@@ -191,17 +209,17 @@ fn invalidate_projected_textures(state: &mut RenderState, regions: &[Bounds]) {
             actions.len(),
         )
     });
+    let mut stale = Vec::new();
     for (entry, action) in cached.into_iter().zip(actions) {
         let tile = entry.tile.into();
         match action {
             0 => {}
             1 => mark_bake_tile_dirty(&mut state.rebake_tiles, tile, entry.factor),
-            2 => {
-                drop_tile(state, tile);
-            }
+            2 => stale.push(tile),
             _ => unreachable!("invalid tile invalidation action"),
         }
     }
+    drop(drop_tiles(state, &stale));
 }
 
 #[cfg(not(feature = "blood"))]
@@ -367,6 +385,7 @@ fn project_subtrees_tiles(
     // at the canonical factor each node spans few cells, so even the BULK/settle
     // re-derivation is cheap (it was O(scene × tiles-per-node), exploding at zoom).
     let scale = crate::tiles::grid::CANONICAL_INDEX_FACTOR;
+    #[cfg(not(feature = "blood"))]
     let dpr = 1.0;
 
     // Screen-only translations never enter cached tile pixels. Keep scene
@@ -389,6 +408,8 @@ fn project_subtrees_tiles(
         std::borrow::Cow::Owned(roots.iter().copied().chain(effect_ancestors).collect())
     };
     let mut projected_hosts = Vec::new();
+    #[cfg(feature = "blood")]
+    let mut membership = Vec::new();
     let mut walk = PaintBoundsWalk::new(&state.pool, raster_modifiers, &seeds);
     while let Some((node, hidden)) = walk.next_with_visibility() {
         if hidden {
@@ -402,6 +423,9 @@ fn project_subtrees_tiles(
                         regions.push(super::resource_needs::range_world(range, scale));
                     }
                 }
+                #[cfg(feature = "blood")]
+                membership.push(TileGridEdit::remove(node.id));
+                #[cfg(not(feature = "blood"))]
                 state.grid.remove(node.id);
             }
             if stage_hidden_text
@@ -416,6 +440,9 @@ fn project_subtrees_tiles(
             continue;
         }
         let bounds = projected_paint_bounds(state, &node, raster_modifiers);
+        #[cfg(feature = "blood")]
+        membership.push(TileGridEdit::projected(node.id, bounds));
+        #[cfg(not(feature = "blood"))]
         state
             .grid
             .update(node.id, world_to_tiles(&bounds, scale, dpr));
@@ -427,6 +454,8 @@ fn project_subtrees_tiles(
             projected_hosts.push(node.id);
         }
     }
+    #[cfg(feature = "blood")]
+    state.grid.apply_edits(&membership);
     for id in projected_hosts {
         super::program_effects::note_projected(state, id);
     }

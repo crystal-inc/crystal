@@ -1,12 +1,5 @@
 namespace crystal
 
-// Keep equal-distance tiles in the input order, including at the cutoff.
-// The ascending key reverses signed distance without negating i32.MIN.
-@export("crystal_pressure_order_tiles")
-pub fn pressure_order_tiles(mut tiles: [TilesCoord], center: TilesCoord) {
-    std.sort.sort_by_key(mut tiles, { tile => -1i64 - tiles_distance(tile, center).to_i64() })
-}
-
 @repr(C) @derive(Copy)
 pub struct PressureAsset {
     last_use: u64

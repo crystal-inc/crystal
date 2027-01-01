@@ -1,0 +1,214 @@
+namespace crystal
+
+const PAINT_NO_VALUE: u64 = 18446744073709551615
+
+@repr(C)
+pub struct PaintOccurrenceProgress {
+    binding: u64
+    value: u64
+    text_index: u64
+    payload_layer: u64
+    swap: u32
+    phase: u8
+    stage: u8
+    property_visible: u8
+    source_payload_started: bool
+}
+
+@repr(u8)
+pub enum PaintOccurrenceCoreStep {
+    ResolveReferences
+    Inspect
+    Normalized
+    Body
+    Appearance
+}
+
+// Each call advances one budgeted inspection. Inherited records, the body
+// inherited from the parent lens, appearance and current records run in that order.
+@export("crystal_paint_occurrence_core_step")
+pub fn paint_occurrence_core_step(
+    mut cursor: PaintOccurrenceProgress, scope_depth: u32, binding_depth: u32,
+    has_binding: bool, appearance: bool,
+) -> PaintOccurrenceCoreStep {
+    if cursor.phase >= 4 {
+        cursor.stage = 1
+        return .ResolveReferences
+    }
+    if cursor.phase == 2 {
+        cursor.phase += 1
+        return if appearance { .Appearance } else { .Inspect }
+    }
+    if !has_binding {
+        cursor.phase += 1
+        cursor.binding = 0
+        return .Inspect
+    }
+
+    cursor.binding += 1
+    if cursor.phase == 1 && binding_depth < scope_depth {
+        return .Body
+    }
+    if (cursor.phase == 0 && binding_depth < scope_depth)
+        || (cursor.phase == 3 && binding_depth == scope_depth) {
+        return .Normalized
+    }
+    .Inspect
+}
+
+@repr(C)
+pub struct PaintOccurrenceRef {
+    id: u32
+    present: bool
+}
+
+@repr(C)
+pub struct PaintOccurrenceProperty {
+    definition: u32
+    target: u32
+    kind: u8
+    boolean: bool
+    present: bool
+}
+
+@repr(u8)
+pub enum PaintOccurrenceReferenceStep {
+    Inspect
+    Hidden
+    EnterPayload
+}
+
+@export("crystal_paint_occurrence_reference_step")
+pub fn paint_occurrence_reference_step(
+    mut cursor: PaintOccurrenceProgress, property: PaintOccurrenceProperty,
+    visibility: PaintOccurrenceRef, text: PaintOccurrenceRef, swap: PaintOccurrenceRef,
+    normalized_text: bool, core_visible: bool,
+) -> PaintOccurrenceReferenceStep {
+    if !property.present {
+        let visible = if cursor.property_visible == 0 { core_visible } else { cursor.property_visible == 2 }
+        if !visible {
+            return .Hidden
+        }
+        cursor.stage = 2
+        return .EnterPayload
+    }
+    // Keep the first matching value of the right type. Zero is not a swap.
+    if cursor.property_visible == 0 && visibility.present && property.definition == visibility.id && property.kind == 1 {
+        cursor.property_visible = if property.boolean { 2u8 } else { 1u8 }
+    }
+    if cursor.swap == 0 && swap.present && property.definition == swap.id && property.kind == 2 && property.target != 0 {
+        cursor.swap = property.target
+    }
+    if !normalized_text && cursor.text_index == PAINT_NO_VALUE
+        && text.present && property.definition == text.id && property.kind == 3 {
+        cursor.text_index = cursor.value
+    }
+    cursor.value += 1
+    .Inspect
+}
+
+@repr(u8)
+pub enum PaintOccurrencePayloadStep {
+    Complete
+    Override
+    Source
+}
+
+@export("crystal_paint_occurrence_payload_step")
+pub fn paint_occurrence_payload_step(mut cursor: PaintOccurrenceProgress, layer_count: u64) -> PaintOccurrencePayloadStep {
+    if cursor.payload_layer < layer_count {
+        cursor.payload_layer += 1
+        return .Override
+    }
+    if !cursor.source_payload_started && layer_count != 0 {
+        cursor.source_payload_started = true
+        return .Source
+    }
+    .Complete
+}
+
+@repr(C)
+@derive(Copy)
+pub struct PaintOccurrenceLocator {
+    owner: u32
+    index: u64
+    record: bool
+}
+
+@repr(C)
+pub struct PaintOccurrenceFields {
+    image: PaintOccurrenceLocator
+    fills: PaintOccurrenceLocator
+    strokes: PaintOccurrenceLocator
+    effects: PaintOccurrenceLocator
+    points: PaintOccurrenceLocator
+    path: PaintOccurrenceLocator
+    text: PaintOccurrenceLocator
+    x: f32
+    y: f32
+    width: f32
+    height: f32
+    variant: u32
+    has_variant: bool
+    visible: bool
+    clips: bool
+}
+
+@repr(C)
+pub struct PaintOccurrencePatch {
+    source: PaintOccurrenceLocator
+    x: f32
+    y: f32
+    width: f32
+    height: f32
+    variant: u32
+    layer: u8
+    has_variant: bool
+    visible: bool
+    clips: bool
+    set_x: bool
+    set_y: bool
+    set_width: bool
+    set_height: bool
+    set_variant: bool
+    set_visible: bool
+    set_clip: bool
+    set_image: bool
+    set_fills: bool
+    set_strokes: bool
+    set_effects: bool
+    set_points: bool
+    set_path: bool
+    set_text: bool
+    normalized_text: bool
+    set_values: bool
+}
+
+@export("crystal_paint_occurrence_apply")
+pub fn paint_occurrence_apply(mut fields: PaintOccurrenceFields, patch: PaintOccurrencePatch) -> u8 {
+    if patch.set_fills { fields.fills = patch.source }
+    if patch.set_strokes { fields.strokes = patch.source }
+    if patch.set_effects { fields.effects = patch.source }
+    // Appearance carries materials only; an inherited body can also set clip.
+    if patch.layer != 2 && patch.set_clip { fields.clips = patch.clips }
+    if patch.layer != 0 {
+        return 0
+    }
+    if patch.set_x { fields.x = patch.x }
+    if patch.set_y { fields.y = patch.y }
+    if patch.set_width { fields.width = patch.width }
+    if patch.set_height { fields.height = patch.height }
+    if patch.set_visible { fields.visible = patch.visible }
+    if patch.set_variant {
+        fields.variant = patch.variant
+        fields.has_variant = patch.has_variant
+    }
+    if patch.set_image { fields.image = patch.source }
+    if patch.set_points { fields.points = patch.source }
+    if patch.set_path { fields.path = patch.source }
+    if patch.set_text { fields.text = patch.source }
+    // A later absent text payload replaces its locator but does not publish
+    // a normalized layout identity. Both identities still belong to Rust.
+    (if patch.set_text && patch.normalized_text { 1u8 } else { 0u8 })
+        | (if patch.set_values { 2u8 } else { 0u8 })
+}

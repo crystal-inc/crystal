@@ -10,32 +10,6 @@ pub fn tiles_range_contains(range: TilesRange, col: i32, row: i32) -> bool {
     tiles_range_has(range, TilesCoord { col, row })
 }
 
-// The front of the returned list is exactly the eviction order. Only
-// the first removed cell may lend its surface back to the caller.
-@export("crystal_tiles_reclaim_slot")
-pub fn tiles_reclaim_slot(window: TilesWindow, capacity: u64, mut keys: [TilesCoord]) -> u64 {
-    let cap = std.num.max(capacity, 1)
-    if keys.len() < cap { return 0 }
-    let count = keys.len() - cap + 1
-    if count == 1 {
-        let victim: u64 = 0
-        let farthest = tiles_rank(window, keys[0])
-        for i in 1..keys.len() {
-            let rank = tiles_rank(window, keys[i])
-            if tiles_rank_order(rank, farthest) == .Greater {
-                farthest = rank
-                victim = i
-            }
-        }
-        let first = keys[0]
-        keys[0] = keys[victim]
-        keys[victim] = first
-    } else {
-        std.slice.sort_by(mut keys) { a, b => tiles_rank_order(tiles_rank(window, b), tiles_rank(window, a)) }
-    }
-    count
-}
-
 @export("crystal_tiles_invalidation")
 pub fn tiles_invalidation(cached: [TilesStamped], regions: [TilesBounds], view: TilesView, mut actions: [u8]) {
     for index in 0..cached.len() {
@@ -84,11 +58,23 @@ pub fn tiles_restore_edges(
 pub struct TilesFrameFinish {
     quiet_clock: bool,
     retile_owed: bool,
-    fidelity_restore_owed: bool,
+    interacting: bool,
+    automatic: bool,
     scale_rests: bool,
     raster_is_partial: bool,
-    scene_work_owed: bool,
-    held_work_owed: bool,
+    handoff: bool,
+    pending: bool,
+    deferred_effect: bool,
+    deferred_bakes: bool,
+    upgraded_assets: bool,
+    image_details: bool,
+    details_pending: bool,
+    uploads_pending: bool,
+    text_pending: bool,
+    discovery_complete: bool,
+    discovery_failed: bool,
+    reveal_hold: bool,
+    image_hold: bool,
     viewport_motion: bool,
     effects_complete: bool,
     metatile_complete: bool,
@@ -100,10 +86,13 @@ pub fn tiles_frame_finish(facts: TilesFrameFinish, mut partial: bool, mut progra
     let settle_owed = if facts.quiet_clock {
         facts.retile_owed && facts.scale_rests
     } else {
-        facts.retile_owed || facts.fidelity_restore_owed || !facts.scale_rests
+        facts.retile_owed || (facts.interacting && facts.automatic) || !facts.scale_rests
     }
-    partial = facts.scene_work_owed || settle_owed || facts.held_work_owed || facts.raster_is_partial
+    let scene_work_owed = (facts.handoff && facts.pending) || facts.deferred_effect ||
+        facts.deferred_bakes || facts.upgraded_assets || facts.image_details || facts.details_pending ||
+        facts.uploads_pending || facts.text_pending || (!facts.discovery_complete && !facts.discovery_failed)
+    partial = scene_work_owed || settle_owed || facts.reveal_hold || facts.image_hold || facts.raster_is_partial
     let camera_pixels_complete = (facts.viewport_motion || settle_owed) &&
         facts.effects_complete && facts.metatile_complete && !facts.visible_work_owed
-    program_frame_open = facts.scene_work_owed || (facts.raster_is_partial && !camera_pixels_complete)
+    program_frame_open = scene_work_owed || (facts.raster_is_partial && !camera_pixels_complete)
 }

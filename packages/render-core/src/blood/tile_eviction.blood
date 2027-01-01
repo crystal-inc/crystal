@@ -1,0 +1,55 @@
+namespace crystal
+
+@repr(C) @derive(Copy)
+pub struct TilePressureRetained {
+    tile: TilesCoord,
+    factor: f32,
+    bytes: u64
+}
+
+@repr(C) @derive(Copy)
+pub struct TilePressureSelection { count: u64, bytes: u64 }
+
+// Stable within visibility class: the supplied order is oldest generation
+// first. Select only as many images as the pressure target asks to release.
+@export("crystal_tile_pressure_retained")
+@overflow(wrap)
+pub fn tile_pressure_retained(
+    entries: [TilePressureRetained], view: TilesView, needed: u64, mut evicted: [u64]
+) -> TilePressureSelection {
+    let count: u64 = 0
+    let bytes: u64 = 0
+    let on_screen = Vec.with_capacity<u8>(entries.len())
+    for entry in entries {
+        on_screen.push(if tiles_is_on_screen(entry.tile.col, entry.tile.row, entry.factor, view) { 1 } else { 0 })
+    }
+    let visibility: [u8; 2] = [0, 1]
+    for visible in visibility {
+        for i in 0..entries.len() {
+            if bytes >= needed { return TilePressureSelection { count, bytes } }
+            if on_screen[i] == visible {
+                evicted[count] = i
+                count += 1
+                bytes += entries[i].bytes
+            }
+        }
+    }
+    TilePressureSelection { count, bytes }
+}
+
+@export("crystal_tile_pressure_cold")
+pub fn tile_pressure_cold(
+    mut cached: [TilesCoord], warm: TilesRange, center: TilesCoord, needed: u64, tile_bytes: u64
+) -> u64 {
+    if needed == 0 { return 0 }
+    let count: u64 = 0
+    for i in 0..cached.len() {
+        let tile = cached[i]
+        if !tiles_range_has(warm, tile) {
+            cached[count] = tile
+            count += 1
+        }
+    }
+    std.sort.sort_by_key(mut cached[0..count], { tile => -1i64 - tiles_distance(tile, center).to_i64() })
+    std.num.min(count, (needed - 1) / tile_bytes + 1)
+}

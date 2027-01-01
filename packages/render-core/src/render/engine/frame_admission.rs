@@ -50,6 +50,7 @@ unsafe extern "C" {
         prior_ms: f64,
         budget_ms: f64,
     ) -> bool;
+    #[cfg(test)]
     fn crystal_tiles_admit_paint(
         cost: &WorkCost,
         painted: u64,
@@ -239,7 +240,7 @@ impl FrameAdmission {
 
     /// Whether tile paint starts its next item, `painted` items and
     /// `elapsed_ms` into a paint budget of `budget_ms`.
-    #[cfg(feature = "blood")]
+    #[cfg(all(feature = "blood", test))]
     pub(crate) fn admit_tile(
         &self,
         painted: usize,

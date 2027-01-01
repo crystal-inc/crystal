@@ -58,6 +58,7 @@ pub(super) fn list_prefix(para: &TextParagraph, item_index: u32) -> Option<Strin
 ///
 /// Returned `Vec` is 1:1 with `paragraphs`; entries for non-list paragraphs
 /// are unused placeholders (`list_prefix` returns `None` for them regardless).
+#[cfg(not(feature = "blood"))]
 pub(super) fn compute_list_item_indices(paragraphs: &[TextParagraph]) -> Vec<u32> {
     struct OpenRun {
         level: u16,
@@ -102,6 +103,44 @@ pub(super) fn compute_list_item_indices(paragraphs: &[TextParagraph]) -> Vec<u32
         out.push(item_index);
     }
     out
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct ListParagraph {
+    level: u16,
+    style: u8,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_res_list_ordinals(
+        paragraphs: *const ListParagraph,
+        paragraphs_len: usize,
+        ordinals: *mut u32,
+        ordinals_len: usize,
+    );
+}
+
+#[cfg(feature = "blood")]
+pub(super) fn compute_list_item_indices(paragraphs: &[TextParagraph]) -> Vec<u32> {
+    let inputs: Vec<_> = paragraphs
+        .iter()
+        .map(|para| ListParagraph {
+            level: para.list_level,
+            style: para.list_style.to_byte(),
+        })
+        .collect();
+    let mut ordinals = vec![0; inputs.len()];
+    crate::blood::checked(|| unsafe {
+        crystal_res_list_ordinals(
+            inputs.as_ptr(),
+            inputs.len(),
+            ordinals.as_mut_ptr(),
+            ordinals.len(),
+        )
+    });
+    ordinals
 }
 
 /// Spreadsheet-style alphabetic ordinal: 0→"a", 25→"z", 26→"aa", 27→"ab", …;

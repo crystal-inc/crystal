@@ -5,11 +5,25 @@ same pan and zoom changes from PR #1005. The default build uses Rust. The
 `blood` Cargo feature links a Blood 0.0.30 static library into the same renderer.
 There is no runtime switch or silent fallback after a Blood trap.
 
-The experiment is a hybrid. Blood drives scene decoding and traversal, frame
-and tile scheduling, paint traversal, composition, resource and export policy,
-and native presentation decisions. Rust still owns scene and resource storage,
-threads, some traversal and preparation, the native callbacks and bindings to
-Skia, Metal and krilla. The editor and Tauri shell are shared.
+## What runs where
+
+| Area | Blood | Rust and native libraries |
+| --- | --- | --- |
+| Scene | V2 decoding, persistent hierarchy, child order, batch insertion, cascade removal and traversal cursors | Rich shape payloads, pins, reverse resource indexes and borrowed hierarchy views |
+| Frame | Camera settling and prediction, admission, raster queue deadlines and completion | Frame orchestration, scene queries, measurements and native paint calls |
+| Tiles | Grid membership and dirtiness, batch planning, texture residency and eviction, retained coverage and composition plans | Surface and snapshot ownership, some zoom restoration and cross-pool pressure handling |
+| Paint and resources | Region clipping, draw order, occurrence precedence, program and animation policy, raster queue state, text and image scheduling | Some occurrence and cache preparation, Skia shaping, filters, rasterization, uploads and object lifetimes |
+| Presentation and export | Render demand, event transitions, ticket admission, submission order and export scheduling | Typed messages, threads, synchronization, Metal and Skia bindings, readback, image encoding and krilla PDF emission |
+
+The editor, Tauri shell and native graphics stack are shared. This is still a
+hybrid renderer. Blood owns persistent data as well as policy, and Rust has
+work beyond the native bindings. The feature compiles in the corresponding
+implementation for each ported path. There is no second renderer running in
+the background to supply the result.
+
+The earlier hybrid is available at `f6e5dab598`. Use the same release profile,
+fixtures and hardware when comparing it with this branch. The Rust reference
+is available from either revision with the `metal` feature alone.
 
 ## Run from the repository root
 

@@ -55,7 +55,7 @@ pub struct DiscoveryPriority {
     index: u64
 }
 
-priv fn discovery_priority_bits(value: f32) -> u32 {
+pub fn discovery_priority_bits(value: f32) -> u32 {
     let bits = std.f32.to_bits(value)
     if bits & 0x80000000 != 0 { bits ^ 0xffffffff } else { bits ^ 0x80000000 }
 }
@@ -68,51 +68,9 @@ priv fn discovery_snapshot_order(a: DiscoveryPriority, b: DiscoveryPriority) -> 
     std.Ord.cmp(a.props, b.props)
 }
 
-extern service DiscoveryIndexHost {
-    fn step(host: u64, index: u64) -> bool = "crystal_discovery_index_step"
-}
-
 @export("crystal_discovery_snapshots")
-pub fn discovery_snapshots(host: u64, mut priorities: [DiscoveryPriority]) needs { DiscoveryIndexHost } {
+pub fn discovery_snapshots(mut priorities: [DiscoveryPriority]) {
     std.slice.sort_unstable_by(mut priorities, discovery_snapshot_order)
-    for entry in priorities {
-        if !DiscoveryIndexHost.step(host, entry.index) { return }
-    }
-}
-
-@repr(C) @derive(Copy)
-pub struct DiscoveryAssetPriority { id: u32, visible: bool, index: u64 }
-
-priv fn discovery_asset_order(a: DiscoveryAssetPriority, b: DiscoveryAssetPriority) -> Ordering {
-    if a.visible != b.visible { return if a.visible { .Less } else { .Greater } }
-    std.Ord.cmp(a.id, b.id)
-}
-
-@export("crystal_discovery_uploads")
-pub fn discovery_uploads(host: u64, mut priorities: [DiscoveryAssetPriority]) needs { DiscoveryIndexHost } {
-    std.slice.sort_by(mut priorities, discovery_asset_order)
-    for entry in priorities {
-        if !DiscoveryIndexHost.step(host, entry.index) { return }
-    }
-}
-
-@repr(C) @derive(Copy)
-pub struct DiscoveryCompletion {
-    matches_in_flight: bool,
-    remove_in_flight: bool,
-    sequence: u64
-}
-
-@export("crystal_discovery_collect")
-@overflow(wrap)
-pub fn discovery_collect(mut finished: [DiscoveryCompletion], mut batch: u64, mut sequence: u64) {
-    if finished.is_empty() { return }
-    batch += 1
-    for i in 0..finished.len() {
-        sequence += 1
-        finished[i].remove_in_flight = finished[i].matches_in_flight
-        finished[i].sequence = sequence
-    }
 }
 
 @export("crystal_discovery_raster_admit")

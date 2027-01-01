@@ -1,8 +1,10 @@
 //! Renderer-owned ordered intrinsic commands. Static scene interpretation is
 //! retained; live local placement and closed-edge culling preserve the ordinary
 //! paint walk. No raster snapshots or selection regrouping are introduced.
+#[cfg(not(feature = "blood"))]
+use super::cull::rects_touch;
 use super::{
-    cull::{gradient_below_perceptible, is_subpixel_leaf, rects_touch},
+    cull::{gradient_below_perceptible, is_subpixel_leaf},
     telemetry::{self, bump_save_layer_count},
     tree::PaintTree,
     walk::{self, ActivePath, NodeScope, ScopeLayers},
@@ -260,6 +262,26 @@ enum Body {
     Live,
     Empty,
 }
+#[derive(Clone, Copy)]
+enum ReplayBody {
+    None,
+    Empty,
+    Fills,
+    Picture,
+    Live,
+}
+
+impl Body {
+    fn replay_body(&self) -> ReplayBody {
+        match self {
+            Self::Empty => ReplayBody::Empty,
+            Self::Fills(_) => ReplayBody::Fills,
+            Self::Picture(_, _) => ReplayBody::Picture,
+            Self::Live => ReplayBody::Live,
+        }
+    }
+}
+
 struct Node {
     id: u32,
     kind: Kind,
@@ -825,6 +847,7 @@ impl Program {
         );
     }
 
+    #[cfg(not(feature = "blood"))]
     fn enter_node(
         &mut self,
         canvas: &Canvas,
@@ -884,50 +907,70 @@ impl Program {
             saved,
             eff: Some(eff),
         };
-        if intersects {
-            match (&node.body, clip != 1.) {
-                (Body::Fills(fills), false) => {
-                    telemetry::bump_paint_kind(&node.kind);
-                    for fill in fills {
-                        canvas.draw_path(&fill.path, &fill.paint);
-                        crate::metrics::with_paint(|p| {
-                            if fill.gradient {
-                                p.gradient_fills = p.gradient_fills.saturating_add(1)
-                            } else {
-                                p.solid_fills = p.solid_fills.saturating_add(1)
-                            }
-                        });
-                    }
-                    bump_save_layer_count(0);
-                }
-                (Body::Empty, false) => {
-                    telemetry::bump_paint_kind(&node.kind);
-                    bump_save_layer_count(0);
-                }
-                (Body::Picture(picture, counts), false) => {
-                    canvas.draw_picture(picture, None, None);
-                    replay_counts(&self.picture_metrics[*counts]);
-                }
-                (Body::Live, _) | (_, true) => {
-                    let s = pass.pool.get(node.id).expect("retained scene epoch");
-                    walk::paint_body(
-                        canvas,
-                        pass,
-                        s,
-                        eff,
-                        scope.body_opacity,
-                        scope.shadows_visible,
-                        scope.fused_blur,
-                        world,
-                        None,
-                    );
-                }
-            }
-        }
+        let body = if !intersects {
+            ReplayBody::None
+        } else if clip != 1. {
+            ReplayBody::Live
+        } else {
+            node.body.replay_body()
+        };
+        self.draw_replay_body(canvas, pass, index, body);
         scope.clip_children(canvas);
         true
     }
 
+    fn draw_replay_body(&self, canvas: &Canvas, pass: &PaintPass, index: usize, body: ReplayBody) {
+        let node = &self.nodes[index];
+        match body {
+            ReplayBody::None => {}
+            ReplayBody::Fills => {
+                let Body::Fills(fills) = &node.body else {
+                    unreachable!("recorded fill body")
+                };
+                telemetry::bump_paint_kind(&node.kind);
+                for fill in fills {
+                    canvas.draw_path(&fill.path, &fill.paint);
+                    crate::metrics::with_paint(|p| {
+                        if fill.gradient {
+                            p.gradient_fills = p.gradient_fills.saturating_add(1)
+                        } else {
+                            p.solid_fills = p.solid_fills.saturating_add(1)
+                        }
+                    });
+                }
+                bump_save_layer_count(0);
+            }
+            ReplayBody::Empty => {
+                telemetry::bump_paint_kind(&node.kind);
+                bump_save_layer_count(0);
+            }
+            ReplayBody::Picture => {
+                let Body::Picture(picture, counts) = &node.body else {
+                    unreachable!("recorded picture body")
+                };
+                canvas.draw_picture(picture, None, None);
+                replay_counts(&self.picture_metrics[*counts]);
+            }
+            ReplayBody::Live => {
+                let shape = pass.pool.get(node.id).expect("retained scene epoch");
+                let scope = node.scope.as_ref().expect("compiled scope");
+                let runtime = &self.runtime[index];
+                walk::paint_body(
+                    canvas,
+                    pass,
+                    shape,
+                    runtime.eff.expect("live effective local"),
+                    scope.body_opacity,
+                    scope.shadows_visible,
+                    scope.fused_blur,
+                    runtime.world,
+                    None,
+                );
+            }
+        }
+    }
+
+    #[cfg(not(feature = "blood"))]
     fn exit_node(&self, canvas: &Canvas, pass: &PaintPass, index: usize) {
         let node = &self.nodes[index];
         let runtime = &self.runtime[index];

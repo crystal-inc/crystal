@@ -16,37 +16,6 @@ thread_local! {
     pub(crate) static CYCLE_WALK_HOPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-#[cfg(feature = "blood")]
-unsafe extern "C" {
-    fn crystal_scene_parent_cycle(
-        context: u64,
-        child: u32,
-        parent: u32,
-        root: u32,
-        size: u64,
-        has_children: bool,
-        old_link: u64,
-        steps: *mut u64,
-    ) -> bool;
-}
-
-#[cfg(feature = "blood")]
-fn encode_parent(pool: &ShapesPool, id: u32) -> u64 {
-    // The presence bit distinguishes a live node whose parent is the
-    // root sentinel from an unresolved forward parent reference.
-    pool.get(id)
-        .map_or(0, |shape| (1 << 32) | u64::from(shape.parent))
-}
-
-#[cfg(feature = "blood")]
-#[no_mangle]
-unsafe extern "C" fn crystal_scene_read_parent(context: u64, id: u32) -> u64 {
-    // SAFETY: the synchronous Blood topology call keeps the pool immutably
-    // borrowed until it returns, and never stores the opaque address.
-    let pool = unsafe { &*(context as *const ShapesPool) };
-    encode_parent(pool, id)
-}
-
 /// Close changed subtrees over reverse instance uses. A retained fact root is
 /// still a dependency even after its last external instance has been detached.
 /// Scene edits, resource invalidation and screen-only reveals use the same closure.
@@ -223,21 +192,21 @@ impl ShapesPool {
     /// treated as a root. A valid parent chain cannot contain more shapes than the pool.
     #[cfg(feature = "blood")]
     pub fn would_create_parent_cycle(&self, child_id: u32, new_parent_id: u32) -> bool {
+        if new_parent_id == child_id {
+            return true;
+        }
+        if self.children_of(child_id).is_empty()
+            || self
+                .topology
+                .child_order(child_id)
+                .is_some_and(|(parent, _)| parent == new_parent_id)
+        {
+            return false;
+        }
         let mut steps = 0;
-        // SAFETY: the pool stays immutably borrowed throughout the call and
-        // steps is an initialized, separate output.
-        let cycle = crate::blood::checked(|| unsafe {
-            crystal_scene_parent_cycle(
-                self as *const Self as u64,
-                child_id,
-                new_parent_id,
-                ROOT_PARENT,
-                self.len() as u64,
-                !self.children_of(child_id).is_empty(),
-                encode_parent(self, child_id),
-                &mut steps,
-            )
-        });
+        let cycle = self
+            .topology
+            .parent_cycle(child_id, new_parent_id, self.len(), &mut steps);
         #[cfg(test)]
         CYCLE_WALK_HOPS.with(|count| count.set(count.get() + steps));
         cycle

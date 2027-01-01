@@ -29,7 +29,9 @@ extern "C" fn crystal_tiles_host_exp_f64(value: f64) -> f64 {
 #[cfg(feature = "blood")]
 unsafe extern "C" {
     fn crystal_tiles_quiet_clock(ms: f64) -> bool;
+    #[cfg(test)]
     fn crystal_tiles_motion_observe(state: &mut MotionSettle, motion: bool, now_ms: f64);
+    #[cfg(test)]
     fn crystal_tiles_motion_active(
         state: &MotionSettle,
         quiet: bool,
@@ -37,11 +39,13 @@ unsafe extern "C" {
         ticks: u32,
         now_ms: f64,
     ) -> bool;
+    #[cfg(test)]
     fn crystal_tiles_motion_until(
         state: &MotionSettle,
         window_ms: f64,
         deadline_ms: &mut f64,
     ) -> bool;
+    #[cfg(test)]
     fn crystal_tiles_pace_observe(
         state: &mut BloodPace,
         sample: f64,
@@ -49,6 +53,7 @@ unsafe extern "C" {
         now_ms: f64,
         smoothed_ms: u32,
     );
+    #[cfg(test)]
     fn crystal_tiles_pace_project(state: &BloodPace, ms: f64, logarithmic: bool) -> f32;
 }
 
@@ -101,7 +106,7 @@ impl MotionSettle {
     }
 
     /// Record one render tick's motion sample at `now_ms`.
-    #[cfg(feature = "blood")]
+    #[cfg(all(feature = "blood", test))]
     pub(crate) fn observe(&mut self, motion: bool, now_ms: f64) {
         crate::blood::checked(|| unsafe { crystal_tiles_motion_observe(self, motion, now_ms) });
     }
@@ -127,7 +132,7 @@ impl MotionSettle {
     }
 
     /// Whether the channel is still within its settle window.
-    #[cfg(feature = "blood")]
+    #[cfg(all(feature = "blood", test))]
     pub(crate) fn active(&self, clock: SettleClock, ticks: u32, now_ms: f64) -> bool {
         let (quiet, window_ms) = match clock {
             SettleClock::Ticks => (false, 0.0),
@@ -149,7 +154,7 @@ impl MotionSettle {
     /// When the window after the last motion closes under a `Quiet` clock.
     /// `None` under `Ticks`, whose window closes only by rendering, or for a
     /// channel that never moved.
-    #[cfg(feature = "blood")]
+    #[cfg(all(feature = "blood", test))]
     pub(crate) fn quiet_until(&self, clock: SettleClock) -> Option<f64> {
         let SettleClock::Quiet(ms) = clock else {
             return None;
@@ -180,9 +185,10 @@ struct BloodPace {
 
 #[cfg(feature = "blood")]
 #[derive(Debug, Clone, Copy, Default)]
+#[repr(transparent)]
 struct Pace<const SMOOTHED_MS: u32>(BloodPace);
 
-#[cfg(feature = "blood")]
+#[cfg(all(feature = "blood", test))]
 impl<const SMOOTHED_MS: u32> Pace<SMOOTHED_MS> {
     fn observe(&mut self, value: f64, now_ms: f64, logarithmic: bool) {
         crate::blood::checked(|| unsafe {
@@ -222,10 +228,11 @@ impl<const SMOOTHED_MS: u32> Pace<SMOOTHED_MS> {
 /// How fast the scale changes. Smoothed over a few refreshes, so that a wheel that
 /// turns in steps counts by its pace and not by one step.
 #[derive(Debug, Clone, Copy, Default)]
+#[cfg_attr(feature = "blood", repr(C))]
 pub(crate) struct ZoomSpeed(Pace<50>);
 
 impl ZoomSpeed {
-    #[cfg(feature = "blood")]
+    #[cfg(all(feature = "blood", test))]
     pub(crate) fn observe(&mut self, scale: f32, now_ms: f64) {
         self.0.observe(f64::from(scale), now_ms, true);
     }
@@ -236,7 +243,7 @@ impl ZoomSpeed {
     }
 
     /// The scale this zoom reaches in that time, as a multiple of the present one.
-    #[cfg(feature = "blood")]
+    #[cfg(all(feature = "blood", test))]
     pub(crate) fn factor_in(&self, ms: f64) -> f32 {
         self.0.project(ms, true)
     }
@@ -250,10 +257,11 @@ impl ZoomSpeed {
 /// How fast the middle of the view travels over the design. Hardly smoothed: a
 /// move the editor makes by itself starts at full speed and is over in 200 ms.
 #[derive(Debug, Clone, Copy, Default)]
+#[cfg_attr(feature = "blood", repr(C))]
 pub(crate) struct TravelSpeed(Pace<16>, Pace<16>);
 
 impl TravelSpeed {
-    #[cfg(feature = "blood")]
+    #[cfg(all(feature = "blood", test))]
     pub(crate) fn observe(&mut self, (x, y): (f32, f32), now_ms: f64) {
         self.0.observe(f64::from(x), now_ms, false);
         self.1.observe(f64::from(y), now_ms, false);
@@ -266,7 +274,7 @@ impl TravelSpeed {
     }
 
     /// The way it goes in that time, in units of the design.
-    #[cfg(feature = "blood")]
+    #[cfg(all(feature = "blood", test))]
     pub(crate) fn way_in(&self, ms: f64) -> (f32, f32) {
         (self.0.project(ms, false), self.1.project(ms, false))
     }

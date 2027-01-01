@@ -143,10 +143,34 @@ pub(super) fn export_raster(
     }
     let decoded = super::raster_prep::decode(registration)?;
     let native = (decoded.width() as u32, decoded.height() as u32);
-    let target = if native == header {
-        target
+    let target = decode_target(header, target, native)?;
+    if native == target {
+        return Some((decoded, native));
+    }
+    let raster = super::raster_prep::downsample(&decoded, target)?;
+    Some((raster, native))
+}
+
+#[cfg(feature = "blood")]
+fn decode_target(header: (u32, u32), target: (u32, u32), native: (u32, u32)) -> Option<(u32, u32)> {
+    let mut sized = TileRasterSize::default();
+    let valid = crate::blood::checked(|| unsafe {
+        crystal_tile_raster_decode_target(
+            &header.into(),
+            &target.into(),
+            &native.into(),
+            &mut sized,
+        )
+    });
+    valid.then_some((sized.width, sized.height))
+}
+
+#[cfg(not(feature = "blood"))]
+fn decode_target(header: (u32, u32), target: (u32, u32), native: (u32, u32)) -> Option<(u32, u32)> {
+    if native == header {
+        Some(target)
     } else if native == (header.1, header.0) {
-        (target.1, target.0)
+        Some((target.1, target.0))
     } else {
         crate::render::images::export_raster_target(
             (
@@ -154,13 +178,8 @@ pub(super) fn export_raster(
                 native.1 as f32 * target.1 as f32 / header.1.max(1) as f32,
             ),
             native,
-        )?
-    };
-    if native == target {
-        return Some((decoded, native));
+        )
     }
-    let raster = super::raster_prep::downsample(&decoded, target)?;
-    Some((raster, native))
 }
 
 /// Bytes a texture of `size` pixels occupies, its mip chain included.
@@ -173,26 +192,74 @@ pub(super) fn texture_bytes((w, h): (u32, u32), mipmapped: bool) -> f64 {
     }
 }
 
-enum UploadPlan {
+#[derive(Clone, Copy)]
+enum UploadSource {
     Retain,
     Prepared,
     Native,
     Resample,
 }
 
+struct UploadPlan {
+    source: UploadSource,
+    plain_bytes: f64,
+    mip_bytes: f64,
+}
+
+impl UploadPlan {
+    fn bytes(&self, mips: bool) -> f64 {
+        if mips {
+            self.mip_bytes
+        } else {
+            self.plain_bytes
+        }
+    }
+}
+
+#[cfg(feature = "blood")]
+#[derive(Default)]
+#[repr(C)]
+struct TileRasterSize {
+    width: u32,
+    height: u32,
+}
+
+#[cfg(feature = "blood")]
+impl From<(u32, u32)> for TileRasterSize {
+    fn from((width, height): (u32, u32)) -> Self {
+        Self { width, height }
+    }
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct TileRasterUpload {
+    plain_bytes: f64,
+    mip_bytes: f64,
+    kind: u8,
+}
+
 #[cfg(feature = "blood")]
 unsafe extern "C" {
-    fn crystal_discovery_upload_plan(
-        resident: bool,
-        resident_size_matches: bool,
+    fn crystal_tile_raster_decode_target(
+        header: &TileRasterSize,
+        target: &TileRasterSize,
+        native: &TileRasterSize,
+        sized: &mut TileRasterSize,
+    ) -> bool;
+    fn crystal_tile_raster_upload(
+        target: &TileRasterSize,
+        native: &TileRasterSize,
+        resident: &TileRasterSize,
+        has_texture: bool,
         resident_mips: bool,
         wants_mips: bool,
         prepared: bool,
         native_source: bool,
-        native_size_matches: bool,
-    ) -> u8;
+    ) -> TileRasterUpload;
 }
 
+#[cfg(feature = "blood")]
 fn upload_plan(
     entry: &AssetEntry,
     target: (u32, u32),
@@ -200,8 +267,45 @@ fn upload_plan(
     prepared: bool,
     native: (u32, u32),
 ) -> UploadPlan {
-    let resident = entry.gpu_texture.is_some();
-    let size_matches = resident
+    let resident = (
+        entry.upload_px.0.max(0) as u32,
+        entry.upload_px.1.max(0) as u32,
+    );
+    let planned = crate::blood::checked(|| unsafe {
+        crystal_tile_raster_upload(
+            &target.into(),
+            &native.into(),
+            &resident.into(),
+            entry.gpu_texture.is_some(),
+            entry.mipmapped,
+            want_mip,
+            prepared,
+            entry.cpu_source.is_some(),
+        )
+    });
+    let source = match planned.kind {
+        0 => UploadSource::Retain,
+        1 => UploadSource::Prepared,
+        2 => UploadSource::Native,
+        3 => UploadSource::Resample,
+        _ => unreachable!("invalid image upload plan"),
+    };
+    UploadPlan {
+        source,
+        plain_bytes: planned.plain_bytes,
+        mip_bytes: planned.mip_bytes,
+    }
+}
+
+#[cfg(not(feature = "blood"))]
+fn upload_plan(
+    entry: &AssetEntry,
+    target: (u32, u32),
+    want_mip: bool,
+    prepared: bool,
+    native: (u32, u32),
+) -> UploadPlan {
+    let size_matches = entry.gpu_texture.is_some()
         && crate::render::images::resident_texture_serves(
             (
                 entry.upload_px.0.max(0) as u32,
@@ -209,38 +313,19 @@ fn upload_plan(
             ),
             target,
         );
-    let native_source = entry.cpu_source.is_some();
-    #[cfg(feature = "blood")]
-    {
-        match crate::blood::checked(|| unsafe {
-            crystal_discovery_upload_plan(
-                resident,
-                size_matches,
-                entry.mipmapped,
-                want_mip,
-                prepared,
-                native_source,
-                native == target,
-            )
-        }) {
-            0 => UploadPlan::Retain,
-            1 => UploadPlan::Prepared,
-            2 => UploadPlan::Native,
-            3 => UploadPlan::Resample,
-            _ => unreachable!("invalid image upload plan"),
-        }
-    }
-    #[cfg(not(feature = "blood"))]
-    {
-        if size_matches && (entry.mipmapped || !want_mip) {
-            UploadPlan::Retain
-        } else if prepared {
-            UploadPlan::Prepared
-        } else if native_source && native == target {
-            UploadPlan::Native
-        } else {
-            UploadPlan::Resample
-        }
+    let source = if size_matches && (entry.mipmapped || !want_mip) {
+        UploadSource::Retain
+    } else if prepared {
+        UploadSource::Prepared
+    } else if entry.cpu_source.is_some() && native == target {
+        UploadSource::Native
+    } else {
+        UploadSource::Resample
+    };
+    UploadPlan {
+        source,
+        plain_bytes: texture_bytes(target, false),
+        mip_bytes: texture_bytes(target, true),
     }
 }
 
@@ -329,11 +414,11 @@ pub(super) fn ensure_asset_uploaded(
     // resamples here. It is asked for before the upload budget, so the pool
     // prepares it while earlier uploads take this frame's budget. A raster
     // prepared with the decode above is already at this target.
-    let raster = match plan {
-        UploadPlan::Retain => return UploadOutcome::Skipped,
-        UploadPlan::Prepared => prepared.expect("prepared upload raster"),
-        UploadPlan::Native => None,
-        UploadPlan::Resample => {
+    let raster = match plan.source {
+        UploadSource::Retain => return UploadOutcome::Skipped,
+        UploadSource::Prepared => prepared.expect("prepared upload raster"),
+        UploadSource::Native => None,
+        UploadSource::Resample => {
             let src = entry.cpu_source.clone();
             let registration = entry.registration.clone();
             let target = Target::Exact {
@@ -376,7 +461,7 @@ pub(super) fn ensure_asset_uploaded(
     // raster waits for the next frame. The budget is asked with the bytes
     // this upload copies, so the caller can predict what it costs
     // (`frame_admission`).
-    if budget_remaining(texture_bytes((target_w, target_h), want_mip)) == 0 {
+    if budget_remaining(plan.bytes(want_mip)) == 0 {
         if let Some(raster) = raster {
             prep.keep(
                 asset_id,
@@ -397,7 +482,7 @@ pub(super) fn ensure_asset_uploaded(
     entry.upload_px = (upload_src.width(), upload_src.height());
     entry.gpu_texture = Some(texture);
     entry.mipmapped = mipped;
-    crate::metrics::bump_image_uploads(texture_bytes((target_w, target_h), mipped) as u64);
+    crate::metrics::bump_image_uploads(plan.bytes(mipped) as u64);
     UploadOutcome::Uploaded
 }
 

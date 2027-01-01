@@ -5,6 +5,9 @@ use super::compose::{
 };
 use super::evict::run_priority_eviction_if_over_target;
 use super::live_drawers::{live_drawers, ProgramInput};
+#[cfg(feature = "blood")]
+use super::live_programs::live_variant_closure;
+#[cfg(not(feature = "blood"))]
 use super::paint_bounds::{ContextMemo, ProjectedNode};
 use super::providers::{DecodedAssets, RenderedInstances, TextLayouts};
 use super::resource_needs::layout_resource_text;
@@ -13,11 +16,11 @@ use super::staleness::{count_content_staleness, count_phantom_pixels};
 use super::text_nodes::{layout_text_nodes, prelayout_staged_text};
 use super::tile_space::{
     bake_space_viewport, bake_tiles_for_canonical_dirty, mark_bake_tile_dirty, retile_needed,
-    screen_world_rect, tile_on_screen, view_middle, viewport_center_tile, visible_interest_rects,
+    screen_world_rect, tile_on_screen, viewport_center_tile, visible_interest_rects,
     zoom_interest_rect,
 };
 #[cfg(not(feature = "blood"))]
-use super::tile_space::{blank_visible, retile_due_in_motion, tile_at_world};
+use super::tile_space::{blank_visible, retile_due_in_motion, tile_at_world, view_middle};
 #[cfg(feature = "blood")]
 use super::tile_space::{blank_visible_from_sources, BloodStampedTile};
 
@@ -26,11 +29,23 @@ use super::tile_space::{blank_visible_from_sources, BloodStampedTile};
 struct BloodFrameFinish {
     quiet_clock: bool,
     retile_owed: bool,
-    fidelity_restore_owed: bool,
+    interacting: bool,
+    automatic: bool,
     scale_rests: bool,
     raster_is_partial: bool,
-    scene_work_owed: bool,
-    held_work_owed: bool,
+    handoff: bool,
+    pending: bool,
+    deferred_effect: bool,
+    deferred_bakes: bool,
+    upgraded_assets: bool,
+    image_details: bool,
+    details_pending: bool,
+    uploads_pending: bool,
+    text_pending: bool,
+    discovery_complete: bool,
+    discovery_failed: bool,
+    reveal_hold: bool,
+    image_hold: bool,
     viewport_motion: bool,
     effects_complete: bool,
     metatile_complete: bool,
@@ -78,33 +93,26 @@ unsafe extern "C" {
     fn crystal_raster_admission(input: &RasterInput, defer: &mut bool, resumable: &mut bool);
     fn crystal_present_raster(input: &PresentationInput, snapshot: &mut bool) -> u8;
     fn crystal_tiles_remaining_budget(budget_ms: f64, start_ms: f64, now_ms: f64) -> f64;
-    fn crystal_tiles_fast_streak(streak: &mut u32, moving: bool) -> bool;
-    fn crystal_tiles_scale_stable(previous: f32, scale: f32) -> bool;
     fn crystal_tiles_frame_finish(
         facts: &BloodFrameFinish,
         partial: &mut bool,
         program_frame_open: &mut bool,
     );
-    fn crystal_tiles_retile_target(
-        scale: f32,
-        dpr: f32,
-        bake_scale: f32,
-        scale_rests: bool,
-        zoom_settled: bool,
-        changing: bool,
-        painted_ahead: bool,
-        reached: f32,
-        target: &mut f32,
-    ) -> bool;
+
 }
-use super::tiles::{drop_tile, projected_paint_bounds, restore_edges, start_retile};
-use super::{
-    RenderState, FAST_MODE_IDLE_FRAMES, MAX_SAVE_LAYERS_PER_FRAME, MAX_TILE_BAKES_PER_FRAME,
-    SETTLE_FRAMES,
-};
+#[cfg(not(feature = "blood"))]
+use super::tiles::projected_paint_bounds;
+use super::tiles::{drop_tile, restore_edges, start_retile};
+use super::RenderState;
+#[cfg(not(feature = "blood"))]
+use super::{FAST_MODE_IDLE_FRAMES, SETTLE_FRAMES};
+#[cfg(not(feature = "blood"))]
+use super::{MAX_SAVE_LAYERS_PER_FRAME, MAX_TILE_BAKES_PER_FRAME};
 use crate::render::paint::reset_save_layer_count;
 use crate::render::programs::LivePrograms;
-use crate::render::{next_lod_flags, run_frame_admitted, Clock, FrameType, Viewport};
+#[cfg(not(feature = "blood"))]
+use crate::render::run_frame_admitted;
+use crate::render::{next_lod_flags, Clock, FrameType, Viewport};
 use crate::tiles::grid::{Tile, TileRange};
 use crate::tiles::pending::{PendingTiles, TileBatch, TileWindow};
 
@@ -421,63 +429,77 @@ fn repaint_drawers(
         Some(ids) => plan.ids.intersection(ids).copied().collect(),
         None => plan.ids.iter().copied().collect(),
     };
-    // The geometry the tiles were baked from: a composited translation is
-    // applied on top of canonical tiles, as in `project_subtrees_tiles`.
-    let committed = crate::scene::modifiers::Modifiers::default();
-    let modifiers = if state.compositor_translation.is_some() {
-        &committed
-    } else {
-        &state.modifiers
-    };
-    let device_factor = state.viewport.factor();
     let bake_factor = bake_vp.factor();
-    let mut memo = ContextMemo::new(&state.pool, modifiers);
-    let mut tiles = Vec::new();
-    let mut shown = 0usize;
-    let mut variants = std::collections::HashSet::new();
-    for id in drawers {
-        if !shown_with_ancestors(&state.pool, id) {
-            continue;
-        }
-        let Some(shape) = state.pool.get(id) else {
-            continue;
+    #[cfg(feature = "blood")]
+    let (shown, tiles, variants) = super::live_programs::project(
+        state,
+        &plan,
+        drawers,
+        visible,
+        bake_vp,
+        repaint,
+        PROGRAM_LIVE_MIN_DEVICE_PX,
+    );
+    #[cfg(not(feature = "blood"))]
+    let (shown, tiles, variants) = {
+        // The geometry the tiles were baked from: a composited translation is
+        // applied on top of canonical tiles, as in `project_subtrees_tiles`.
+        let committed = crate::scene::modifiers::Modifiers::default();
+        let modifiers = if state.compositor_translation.is_some() {
+            &committed
+        } else {
+            &state.modifiers
         };
-        let Some(context) = memo.context(id) else {
-            continue;
-        };
-        let local = modifiers.effective_local(shape);
-        let (xx, xy) = context.world.map_vector(1.0, 0.0);
-        let (yx, yy) = context.world.map_vector(0.0, 1.0);
-        let world_scale = (xx * yy - xy * yx).abs().sqrt();
-        let short_side_px = local.w.min(local.h) * world_scale * device_factor;
-        if short_side_px.is_nan() || short_side_px < PROGRAM_LIVE_MIN_DEVICE_PX {
-            continue;
+        let device_factor = state.viewport.factor();
+        let mut memo = ContextMemo::new(&state.pool, modifiers);
+        let mut tiles = Vec::new();
+        let mut shown = 0usize;
+        let mut variants = std::collections::HashSet::new();
+        for id in drawers {
+            if !shown_with_ancestors(&state.pool, id) {
+                continue;
+            }
+            let Some(shape) = state.pool.get(id) else {
+                continue;
+            };
+            let Some(context) = memo.context(id) else {
+                continue;
+            };
+            let local = modifiers.effective_local(shape);
+            let (xx, xy) = context.world.map_vector(1.0, 0.0);
+            let (yx, yy) = context.world.map_vector(0.0, 1.0);
+            let world_scale = (xx * yy - xy * yx).abs().sqrt();
+            let short_side_px = local.w.min(local.h) * world_scale * device_factor;
+            if short_side_px.is_nan() || short_side_px < PROGRAM_LIVE_MIN_DEVICE_PX {
+                continue;
+            }
+            let node = ProjectedNode {
+                id,
+                local,
+                world: context.world,
+                ancestor_filter_support: context.parent_bounds_support,
+            };
+            let bounds = projected_paint_bounds(state, &node, modifiers);
+            let range = crate::tiles::grid::world_to_tiles(&bounds, bake_vp.scale, bake_vp.dpr)
+                .intersection(visible);
+            if range.is_empty() {
+                continue;
+            }
+            if let Some(variant) = shape.instance_variant {
+                variants.insert(variant);
+            }
+            shown += 1;
+            // Only a live effect node actually repainted this frame is baked
+            // again for it; one off screen or too small keeps its last bake.
+            if repaint && plan.content.contains(&id) {
+                state.program_live_hosts.insert(id);
+            }
+            if repaint {
+                tiles.extend(range.tiles());
+            }
         }
-        let node = ProjectedNode {
-            id,
-            local,
-            world: context.world,
-            ancestor_filter_support: context.parent_bounds_support,
-        };
-        let bounds = projected_paint_bounds(state, &node, modifiers);
-        let range = crate::tiles::grid::world_to_tiles(&bounds, bake_vp.scale, bake_vp.dpr)
-            .intersection(visible);
-        if range.is_empty() {
-            continue;
-        }
-        if let Some(variant) = shape.instance_variant {
-            variants.insert(variant);
-        }
-        shown += 1;
-        // Only a live effect node actually repainted this frame is baked
-        // again for it; one off screen or too small keeps its last bake.
-        if repaint && plan.content.contains(&id) {
-            state.program_live_hosts.insert(id);
-        }
-        if repaint {
-            tiles.extend(range.tiles());
-        }
-    }
+        (shown, tiles, variants)
+    };
     // A visible drawer renders its variant AND every variant nested in it: an
     // inline-drawn variant reaches a nested instance's own cached snapshot, so
     // that one must follow `time` too, even when no instance of it is itself a
@@ -504,6 +526,7 @@ fn repaint_drawers(
 /// root's instances name the variants that contain them, so the walk visits
 /// live roots and their instances only, however many other nodes a variant
 /// holds, and the visited set bounds it.
+#[cfg(not(feature = "blood"))]
 fn live_variant_closure(
     pool: &crate::scene::shapes_pool::ShapesPool,
     seeds: std::collections::HashSet<u32>,
@@ -825,39 +848,43 @@ impl RenderState {
         // so moving content never changes its authored appearance. False at rest
         // keeps goldens byte-identical (a golden frame moves nothing + sets no
         // override).
-        let presence_motion =
-            state.fast_presence_this_frame && !state.fast_presence_ended_this_frame;
         let viewport_motion = state.fast_viewport_motion_this_frame;
-        state.fast_presence_this_frame = false;
-        state.fast_presence_ended_this_frame = false;
-        state.fast_viewport_motion_this_frame = false;
-        #[cfg(feature = "blood")]
-        let viewport_engaged = crate::blood::checked(|| unsafe {
-            crystal_tiles_fast_streak(&mut state.fast_viewport_motion_frames, viewport_motion)
-        });
-        #[cfg(not(feature = "blood"))]
-        let viewport_engaged = {
-            // Sustain / hysteresis on the VIEWPORT channel only.
-            if viewport_motion {
-                state.fast_viewport_motion_frames =
-                    state.fast_viewport_motion_frames.saturating_add(1);
-            } else {
-                state.fast_viewport_motion_frames = 0;
-            }
-            state.fast_viewport_motion_frames >= FAST_MODE_VIEWPORT_SUSTAIN_FRAMES
-        };
-        let now_ms = clock.now_ms();
         let settle_clock = state.settle_clock;
-        state.presence_motion.observe(presence_motion, now_ms);
-        state.viewport_motion.observe(viewport_engaged, now_ms);
-        let interacting = state.fast_mode_override.unwrap_or(
-            state
-                .presence_motion
-                .active(settle_clock, FAST_MODE_IDLE_FRAMES, now_ms)
-                || state
-                    .viewport_motion
-                    .active(settle_clock, FAST_MODE_IDLE_FRAMES, now_ms),
-        );
+        #[cfg(feature = "blood")]
+        let camera =
+            super::camera_frame::advance(state, clock.now_ms(), ZOOM_OUT_LEAD_MS, ZOOM_INTEREST_MS);
+        #[cfg(feature = "blood")]
+        let interacting = camera.interacting;
+        #[cfg(not(feature = "blood"))]
+        let (interacting, now_ms) = {
+            let presence_motion =
+                state.fast_presence_this_frame && !state.fast_presence_ended_this_frame;
+            state.fast_presence_this_frame = false;
+            state.fast_presence_ended_this_frame = false;
+            state.fast_viewport_motion_this_frame = false;
+            let viewport_engaged = {
+                // Sustain / hysteresis on the VIEWPORT channel only.
+                if viewport_motion {
+                    state.fast_viewport_motion_frames =
+                        state.fast_viewport_motion_frames.saturating_add(1);
+                } else {
+                    state.fast_viewport_motion_frames = 0;
+                }
+                state.fast_viewport_motion_frames >= FAST_MODE_VIEWPORT_SUSTAIN_FRAMES
+            };
+            let now_ms = clock.now_ms();
+            state.presence_motion.observe(presence_motion, now_ms);
+            state.viewport_motion.observe(viewport_engaged, now_ms);
+            let interacting = state.fast_mode_override.unwrap_or(
+                state
+                    .presence_motion
+                    .active(settle_clock, FAST_MODE_IDLE_FRAMES, now_ms)
+                    || state
+                        .viewport_motion
+                        .active(settle_clock, FAST_MODE_IDLE_FRAMES, now_ms),
+            );
+            (interacting, now_ms)
+        };
         // TEST-ONLY mirror of the fast-mode decision (see the field doc).
         state.last_interacting_for_test = interacting;
 
@@ -896,43 +923,40 @@ impl RenderState {
         // `settle_due_ms` instead.
         // Only two samples of the same scene can show motion. Treat the
         // first one as the baseline even on a renderer reused for a new page.
-        let previous = state.last_render_scale.get_or_insert(state.viewport.scale);
-        #[cfg(feature = "blood")]
-        let scale_stable_vs_render = crate::blood::checked(|| unsafe {
-            crystal_tiles_scale_stable(*previous, state.viewport.scale)
-        });
         #[cfg(not(feature = "blood"))]
-        let scale_stable_vs_render = if *previous > 0.0 && state.viewport.scale > 0.0 {
-            (state.viewport.scale / *previous).ln().abs() < SCALE_STABLE_EPS
-        } else {
-            (state.viewport.scale - *previous).abs() < SCALE_STABLE_EPS
-        };
-        if !scale_stable_vs_render {
-            *previous = state.viewport.scale;
+        {
+            let previous = state.last_render_scale.get_or_insert(state.viewport.scale);
+            let scale_stable_vs_render = if *previous > 0.0 && state.viewport.scale > 0.0 {
+                (state.viewport.scale / *previous).ln().abs() < SCALE_STABLE_EPS
+            } else {
+                (state.viewport.scale - *previous).abs() < SCALE_STABLE_EPS
+            };
+            if !scale_stable_vs_render {
+                *previous = state.viewport.scale;
+            }
+            state.zoom_motion.observe(!scale_stable_vs_render, now_ms);
+            // The first step after a rest has no pace yet. It may well be the only one,
+            // and then what is painted for a scale beyond it is thrown away.
+            if state.zoom_settled {
+                state.zoom_speed = Default::default();
+                state.retained_prev.zoom_rests();
+            }
+            state.zoom_speed.observe(state.viewport.scale, now_ms);
+            state
+                .travel_speed
+                .observe(view_middle(&state.viewport), now_ms);
+            state.zoom_settled = !state
+                .zoom_motion
+                .active(settle_clock, SETTLE_FRAMES, now_ms);
+            let scale_changed = state
+                .drawn_scale
+                .replace(state.viewport.scale)
+                .is_some_and(|previous| previous != state.viewport.scale);
+            state.scale_motion.observe(scale_changed, now_ms);
+            state.scale_rests = !state
+                .scale_motion
+                .active(settle_clock, SETTLE_FRAMES, now_ms);
         }
-        state.zoom_motion.observe(!scale_stable_vs_render, now_ms);
-        // The first step after a rest has no pace yet. It may well be the only one,
-        // and then what is painted for a scale beyond it is thrown away.
-        if state.zoom_settled {
-            state.zoom_speed = Default::default();
-            state.retained_prev.zoom_rests();
-        }
-        state.zoom_speed.observe(state.viewport.scale, now_ms);
-        state
-            .travel_speed
-            .observe(view_middle(&state.viewport), now_ms);
-        state.zoom_settled = !state
-            .zoom_motion
-            .active(settle_clock, SETTLE_FRAMES, now_ms);
-        let scale_changed = state
-            .drawn_scale
-            .replace(state.viewport.scale)
-            .is_some_and(|previous| previous != state.viewport.scale);
-        state.scale_motion.observe(scale_changed, now_ms);
-        state.scale_rests = !state
-            .scale_motion
-            .active(settle_clock, SETTLE_FRAMES, now_ms);
-
         // EAGER ZOOM RE-TILING. The MOMENT the zoom settles
         // AND the baked tiles are at another scale than the live one
         // (`retile_needed`, however small the zoom), the grid is re-tiled at the EXACT
@@ -959,30 +983,8 @@ impl RenderState {
         // new ones are for the scale the zoom is about to reach: made for the
         // present one, they would shrink away from the rim while they are painted.
         #[cfg(feature = "blood")]
-        {
-            let changing = state.retained_prev.is_outdated();
-            let reached = if state.zoom_settled || changing {
-                1.0
-            } else {
-                state.zoom_speed.factor_in(ZOOM_OUT_LEAD_MS)
-            };
-            let mut target = 0.0;
-            let retile = crate::blood::checked(|| unsafe {
-                crystal_tiles_retile_target(
-                    state.viewport.scale,
-                    state.viewport.dpr,
-                    state.bake_scale,
-                    state.scale_rests,
-                    state.zoom_settled,
-                    changing,
-                    state.painted_ahead,
-                    reached,
-                    &mut target,
-                )
-            });
-            if retile {
-                start_retile(state, target);
-            }
+        if camera.retile {
+            start_retile(state, camera.target);
         }
         #[cfg(not(feature = "blood"))]
         {
@@ -1016,7 +1018,11 @@ impl RenderState {
         }
         // Before anything of this frame is placed on screen, and after the bake scale it
         // is compared with is final.
-        if !interacting && state.scale_rests {
+        #[cfg(not(feature = "blood"))]
+        let rest_camera = !interacting && state.scale_rests;
+        #[cfg(feature = "blood")]
+        let rest_camera = camera.rest_camera;
+        if rest_camera {
             state.rest_camera();
         }
 
@@ -1133,11 +1139,14 @@ impl RenderState {
         let ahead = if state.scale_rests {
             interest
         } else {
-            zoom_interest_rect(
-                &bake_vp,
+            #[cfg(feature = "blood")]
+            let prediction = (camera.reached, (camera.travel_x, camera.travel_y));
+            #[cfg(not(feature = "blood"))]
+            let prediction = (
                 state.zoom_speed.factor_in(ZOOM_INTEREST_MS),
                 state.travel_speed.way_in(ZOOM_INTEREST_MS),
-            )
+            );
+            zoom_interest_rect(&bake_vp, prediction.0, prediction.1)
         };
         let tiles = TileWindow {
             visible,
@@ -1489,6 +1498,7 @@ impl RenderState {
             budget_ms,
         );
         let tile_cost = std::cell::Cell::new(admission.tile);
+        #[cfg(not(feature = "blood"))]
         let tiles_left = std::cell::Cell::new(pending.len());
         let items_painted = std::cell::Cell::new(0usize);
         let ran_tile_schedule = std::cell::Cell::new(false);
@@ -1611,89 +1621,109 @@ impl RenderState {
                 FrameType::Partial
             } else {
                 ran_tile_schedule.set(!pending.is_empty());
-                let mut batches = pending.batches();
-                let started_continuation = std::cell::Cell::new(false);
-                run_frame_admitted(
-                    &mut batches,
-                    paint_budget_ms,
-                    clock,
-                    MAX_TILE_BAKES_PER_FRAME,
-                    MAX_SAVE_LAYERS_PER_FRAME,
-                    || {
-                        if started_continuation.get() {
-                            u32::MAX
-                        } else {
-                            crate::render::paint::save_layer_count()
-                        }
-                    },
-                    |items, start_ms| {
-                        let mut predicted = admission;
-                        predicted.tile = tile_cost.get();
-                        tiles_left.get() == 0
-                            || predicted.admit_tile(
-                                items,
-                                clock.now_ms() - start_ms,
-                                paint_budget_ms,
-                                first_tile_forced,
-                            )
-                    },
-                    |batch| {
-                        let item_start_ms = clock.now_ms();
-                        tiles_left.set(tiles_left.get().saturating_sub(batch.len()));
-                        items_painted.set(items_painted.get() + 1);
-                        #[cfg(debug_assertions)]
-                        let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
-                            crate::diagnostics::functions::Function::TileWork,
-                        );
+                let paint = |batch: TileBatch| {
+                    #[cfg(debug_assertions)]
+                    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
+                        crate::diagnostics::functions::Function::TileWork,
+                    );
 
-                        let result = paint_tile_batch_with_effects(
-                            ctx,
-                            textures,
-                            pool,
-                            grid,
-                            modifiers,
-                            viewport,
-                            &images,
-                            &instances,
-                            &text_layouts,
-                            &programs,
-                            bleed_scratches,
-                            lod,
-                            fast_mode,
+                    let result = paint_tile_batch_with_effects(
+                        ctx,
+                        textures,
+                        pool,
+                        grid,
+                        modifiers,
+                        viewport,
+                        &images,
+                        &instances,
+                        &text_layouts,
+                        &programs,
+                        bleed_scratches,
+                        lod,
+                        fast_mode,
+                        batch,
+                        metatile_key,
+                        allow_resumable_metatile,
+                        effect_executor,
+                    );
+                    let partial = matches!(&result, TileBatchPaint::Partial(_));
+                    match result {
+                        TileBatchPaint::Complete => stamp_completed_batch(
                             batch,
-                            metatile_key,
-                            allow_resumable_metatile,
-                            effect_executor,
-                        );
-                        match result {
-                            TileBatchPaint::Complete => stamp_completed_batch(
-                                batch,
-                                bake_factor,
-                                fast_mode,
-                                content_epoch,
-                                bake_factors,
-                                fast_baked_tiles,
-                                tile_content_versions,
-                                content_hash_cache,
-                                grid,
-                                pool,
-                                modifiers,
-                            ),
-                            TileBatchPaint::Partial(job) => {
-                                debug_assert!(inflight_metatile.is_none());
-                                *inflight_metatile = Some(job);
-                                started_continuation.set(true);
-                            }
+                            bake_factor,
+                            fast_mode,
+                            content_epoch,
+                            bake_factors,
+                            fast_baked_tiles,
+                            tile_content_versions,
+                            content_hash_cache,
+                            grid,
+                            pool,
+                            modifiers,
+                        ),
+                        TileBatchPaint::Partial(job) => {
+                            debug_assert!(inflight_metatile.is_none());
+                            *inflight_metatile = Some(job);
                         }
-                        // Execute deferred Skia preparation before run_frame checks its
-                        // deadline. Backend flushes may submit internally; final compose
-                        // still performs the existing flush-and-submit.
-                        flush_tile_batch(ctx, batch, false);
-                        let mut cost = tile_cost.get();
-                        cost.observe(clock.now_ms() - item_start_ms, 1.0);
-                        tile_cost.set(cost);
-                    },
-                )
+                    }
+                    // Execute deferred Skia preparation before run_frame checks its
+                    // deadline. Backend flushes may submit internally; final compose
+                    // still performs the existing flush-and-submit.
+                    flush_tile_batch(ctx, batch, false);
+                    partial
+                };
+                #[cfg(feature = "blood")]
+                {
+                    super::raster_schedule::drain(
+                        &mut pending,
+                        paint_budget_ms,
+                        clock,
+                        &tile_cost,
+                        first_tile_forced,
+                        &items_painted,
+                        paint,
+                    )
+                }
+                #[cfg(not(feature = "blood"))]
+                {
+                    let mut paint = paint;
+                    let mut batches = pending.batches();
+                    let started_continuation = std::cell::Cell::new(false);
+                    run_frame_admitted(
+                        &mut batches,
+                        paint_budget_ms,
+                        clock,
+                        MAX_TILE_BAKES_PER_FRAME,
+                        MAX_SAVE_LAYERS_PER_FRAME,
+                        || {
+                            if started_continuation.get() {
+                                u32::MAX
+                            } else {
+                                crate::render::paint::save_layer_count()
+                            }
+                        },
+                        |items, start_ms| {
+                            let mut predicted = admission;
+                            predicted.tile = tile_cost.get();
+                            tiles_left.get() == 0
+                                || predicted.admit_tile(
+                                    items,
+                                    clock.now_ms() - start_ms,
+                                    paint_budget_ms,
+                                    first_tile_forced,
+                                )
+                        },
+                        |batch| {
+                            let item_start_ms = clock.now_ms();
+                            tiles_left.set(tiles_left.get().saturating_sub(batch.len()));
+                            items_painted.set(items_painted.get() + 1);
+                            started_continuation.set(paint(batch));
+                            let mut cost = tile_cost.get();
+                            cost.observe(clock.now_ms() - item_start_ms, 1.0);
+                            tile_cost.set(cost);
+                        },
+                    )
+                }
             };
             #[cfg(debug_assertions)]
             drop(_tile_phase_scope);
@@ -2059,6 +2089,7 @@ impl RenderState {
         // lets both hosts sleep, so keep them awake until the falling edge above
         // has scheduled full-fidelity tiles. An explicit override is owned by
         // its caller and must not create an endless render loop.
+        #[cfg(not(feature = "blood"))]
         let fidelity_restore_owed = interacting && state.fast_mode_override.is_none();
         // Under a quiet-time clock rest is reached by time, not by rendering: the
         // host waits for `settle_due_ms` instead of presenting frames to count.
@@ -2069,7 +2100,9 @@ impl RenderState {
             }
             super::settle::SettleClock::Quiet(_) => retile_owed && state.scale_rests,
         };
+        #[cfg(not(feature = "blood"))]
         let handoff_bake_owed = state.scene_presentation.is_pending() && pending_remaining > 0;
+        #[cfg(not(feature = "blood"))]
         let scene_work_owed = handoff_bake_owed
             || state.program_effect_compose_deferred
             || deferred_bakes
@@ -2080,17 +2113,30 @@ impl RenderState {
             || state.resource_needs.text.pending()
             || (!state.resource_needs.complete && !state.resource_needs.failed);
         // A held reveal keeps the loop awake without raster work: live programs keep their clock.
+        #[cfg(not(feature = "blood"))]
         let held_work_owed = state.reveal_hold.is_active() || state.image_hold.is_holding();
         #[cfg(feature = "blood")]
         let effective_type = {
             let facts = BloodFrameFinish {
                 quiet_clock: matches!(settle_clock, super::settle::SettleClock::Quiet(_)),
                 retile_owed,
-                fidelity_restore_owed,
+                interacting,
+                automatic: state.fast_mode_override.is_none(),
                 scale_rests: state.scale_rests,
                 raster_is_partial: frame_type == FrameType::Partial,
-                scene_work_owed,
-                held_work_owed,
+                handoff: state.scene_presentation.is_pending(),
+                pending: pending_remaining > 0,
+                deferred_effect: state.program_effect_compose_deferred,
+                deferred_bakes,
+                upgraded_assets,
+                image_details,
+                details_pending: state.image_detail_wants.is_pending(),
+                uploads_pending: state.resource_needs.uploads_pending,
+                text_pending: state.resource_needs.text.pending(),
+                discovery_complete: state.resource_needs.complete,
+                discovery_failed: state.resource_needs.failed,
+                reveal_hold: state.reveal_hold.is_active(),
+                image_hold: state.image_hold.is_holding(),
                 viewport_motion,
                 effects_complete,
                 metatile_complete: state.inflight_metatile.is_none(),

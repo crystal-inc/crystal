@@ -46,13 +46,32 @@ use crate::tiles::grid::BloodTile;
 use crate::tiles::pending::BloodWindow;
 
 #[cfg(feature = "blood")]
+#[repr(C)]
+struct TilePoolEdit {
+    tile: BloodTile,
+    kind: u8,
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct TilePoolReclaimed {
+    count: usize,
+    resident: usize,
+}
+
+#[cfg(feature = "blood")]
 unsafe extern "C" {
-    fn crystal_tiles_reclaim_slot(
+    fn crystal_tile_pool_new() -> u64;
+    fn crystal_tile_pool_drop(handle: u64);
+    fn crystal_tile_pool_clear(handle: u64);
+    fn crystal_tile_pool_edit(handle: u64, edits: *const TilePoolEdit, len: usize) -> usize;
+    fn crystal_tile_pool_reclaim(
+        handle: u64,
         window: &BloodWindow,
-        capacity: u64,
-        keys: *mut BloodTile,
-        keys_len: usize,
-    ) -> u64;
+        capacity: usize,
+        evicted: *mut BloodTile,
+        len: usize,
+    ) -> TilePoolReclaimed;
 }
 
 /// Bytes one cached tile texture occupies in VRAM: 512×512 RGBA8 = 1 MiB.
@@ -75,6 +94,8 @@ pub const TILE_POOL_BYTES: usize = 256 * 1024 * 1024;
 pub struct TexturePool<T> {
     /// Cached tile → its texture handle. Size is bounded by `capacity`.
     textures: HashMap<Tile, Option<T>>,
+    #[cfg(feature = "blood")]
+    handle: u64,
     /// Allocated texture handles. Transparent coverage has no backing surface.
     resident_textures: usize,
     /// VRAM budget in BYTES. The derived slot capacity is `budget_bytes / TILE_BYTES`.
@@ -90,6 +111,8 @@ impl<T> TexturePool<T> {
     pub fn with_budget_bytes(budget_bytes: usize) -> Self {
         Self {
             textures: HashMap::new(),
+            #[cfg(feature = "blood")]
+            handle: crate::blood::checked(|| unsafe { crystal_tile_pool_new() }),
             resident_textures: 0,
             budget_bytes,
             window: TileWindow {
@@ -136,6 +159,19 @@ impl<T> TexturePool<T> {
     /// scheduler's order is evicted FIRST, so the byte usage never
     /// exceeds the budget. Returns a reference to the (existing or freshly inserted)
     /// handle.
+    #[cfg(feature = "blood")]
+    pub fn acquire(&mut self, tile: Tile, make: impl FnOnce() -> T) -> &T {
+        if self.get(tile).is_none() {
+            if !self.contains(tile) {
+                self.mark_transparent(tile);
+            }
+            let surface = make();
+            self.insert_directly(tile, surface);
+        }
+        self.get(tile).expect("acquired tile texture")
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub fn acquire(&mut self, tile: Tile, make: impl FnOnce() -> T) -> &T {
         if !self.contains(tile) {
             self.reclaim_slot();
@@ -161,6 +197,15 @@ impl<T> TexturePool<T> {
         if !self.contains(tile) {
             self.reclaim_slot();
         }
+        #[cfg(feature = "blood")]
+        {
+            self.edit(&[TilePoolEdit {
+                tile: tile.into(),
+                kind: 1,
+            }]);
+            self.textures.insert(tile, None);
+        }
+        #[cfg(not(feature = "blood"))]
         if self.textures.insert(tile, None).flatten().is_some() {
             self.resident_textures -= 1;
         }
@@ -172,11 +217,51 @@ impl<T> TexturePool<T> {
     /// stale-factor texture showing outdated content is dropped immediately, not
     /// just LRU-aged. No-op (returns `None`) for an untracked tile.
     pub fn remove(&mut self, tile: Tile) -> Option<T> {
-        let texture = self.textures.remove(&tile).flatten();
-        if texture.is_some() {
-            self.resident_textures -= 1;
+        #[cfg(feature = "blood")]
+        {
+            if self.contains(tile) {
+                self.edit(&[TilePoolEdit {
+                    tile: tile.into(),
+                    kind: 0,
+                }]);
+            }
+            self.textures.remove(&tile).flatten()
         }
-        texture
+        #[cfg(not(feature = "blood"))]
+        {
+            let texture = self.textures.remove(&tile).flatten();
+            if texture.is_some() {
+                self.resident_textures -= 1;
+            }
+            texture
+        }
+    }
+
+    #[cfg(feature = "blood")]
+    fn edit(&mut self, edits: &[TilePoolEdit]) {
+        self.resident_textures = crate::blood::checked(|| unsafe {
+            crystal_tile_pool_edit(self.handle, edits.as_ptr(), edits.len())
+        });
+    }
+
+    /// Remove a batch of selected cells and surrender their native handles.
+    #[cfg(feature = "blood")]
+    pub(crate) fn remove_tiles(&mut self, tiles: &[Tile]) -> Vec<Option<T>> {
+        if tiles.is_empty() {
+            return Vec::new();
+        }
+        let edits: Vec<_> = tiles
+            .iter()
+            .map(|&tile| TilePoolEdit {
+                tile: tile.into(),
+                kind: 0,
+            })
+            .collect();
+        self.edit(&edits);
+        tiles
+            .iter()
+            .map(|tile| self.textures.remove(tile).flatten())
+            .collect()
     }
 
     /// Drop EVERY cached texture handle. The handles are owned (a GPU `Surface` in
@@ -185,6 +270,8 @@ impl<T> TexturePool<T> {
     /// never be valid for the new one, keeping them would ghost the previous page
     /// (same `(col,row)` + bake factor → the factor-only ghost-prune can't drop them).
     pub fn clear(&mut self) {
+        #[cfg(feature = "blood")]
+        crate::blood::checked(|| unsafe { crystal_tile_pool_clear(self.handle) });
         self.textures.clear();
         self.resident_textures = 0;
     }
@@ -247,21 +334,38 @@ impl<T> TexturePool<T> {
     /// subsequent `insert_directly` lands the new tile within budget.
     #[cfg(feature = "blood")]
     pub fn reclaim_slot(&mut self) -> Option<T> {
-        let mut keys: Vec<_> = self.textures.keys().copied().map(BloodTile::from).collect();
-        let count = crate::blood::checked(|| unsafe {
-            crystal_tiles_reclaim_slot(
+        let capacity = self.capacity().max(1);
+        let count = self.len().saturating_sub(capacity - 1);
+        if count == 0 {
+            return None;
+        }
+        let mut single = [BloodTile::default()];
+        let mut batch;
+        let evicted = if count == 1 {
+            &mut single[..]
+        } else {
+            batch = vec![BloodTile::default(); count];
+            batch.as_mut_slice()
+        };
+        let reclaimed = crate::blood::checked(|| unsafe {
+            crystal_tile_pool_reclaim(
+                self.handle,
                 &self.window.into(),
-                self.capacity() as u64,
-                keys.as_mut_ptr(),
-                keys.len(),
+                capacity,
+                evicted.as_mut_ptr(),
+                evicted.len(),
             )
         });
-        let (first, rest) = keys[..count as usize].split_first()?;
-        crate::metrics::bump_evictions();
-        let reused = self.remove((*first).into());
-        for &tile in rest {
+        self.resident_textures = reclaimed.resident;
+        let mut handles = evicted[..reclaimed.count].iter().map(|&coord| {
             crate::metrics::bump_evictions();
-            self.remove(tile.into());
+            self.textures
+                .remove(&coord.into())
+                .expect("evicted tile slot")
+        });
+        let reused = handles.next().flatten();
+        if handles.len() > 0 {
+            drop(handles.collect::<Vec<_>>());
         }
         reused
     }
@@ -283,6 +387,15 @@ impl<T> TexturePool<T> {
     /// made room via [`reclaim_slot`]. Pairs with the recycle path so a reused
     /// surface re-enters the map under its new tile key.
     pub fn insert_directly(&mut self, tile: Tile, surface: T) {
+        #[cfg(feature = "blood")]
+        {
+            self.edit(&[TilePoolEdit {
+                tile: tile.into(),
+                kind: 2,
+            }]);
+            self.textures.insert(tile, Some(surface));
+        }
+        #[cfg(not(feature = "blood"))]
         if self
             .textures
             .insert(tile, Some(surface))
@@ -291,6 +404,13 @@ impl<T> TexturePool<T> {
         {
             self.resident_textures += 1;
         }
+    }
+}
+
+#[cfg(feature = "blood")]
+impl<T> Drop for TexturePool<T> {
+    fn drop(&mut self) {
+        crate::blood::checked(|| unsafe { crystal_tile_pool_drop(self.handle) });
     }
 }
 

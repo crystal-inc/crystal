@@ -51,8 +51,7 @@ pub struct SceneDeltaRecord {
     op: u8
 }
 
-@export("crystal_scene_delta_record")
-pub fn scene_delta_record(bytes: [u8], bulk: bool, mut out: SceneDeltaRecord) -> u32 {
+priv fn scene_delta_record(bytes: [u8], bulk: bool, mut out: SceneDeltaRecord) -> u32 {
     if bytes.len() < 8 {
         return scene_wire_error(5, 0)
     }
@@ -137,8 +136,7 @@ pub struct SceneUpsertCore {
     component_variant: bool
 }
 
-@export("crystal_scene_upsert_core")
-pub fn scene_upsert_core(bytes: [u8], mut out: SceneUpsertCore) -> u32 {
+priv fn scene_upsert_core(bytes: [u8], mut out: SceneUpsertCore) -> u32 {
     if bytes.len() < 68 {
         return scene_wire_error(5, 0)
     }
@@ -177,6 +175,42 @@ pub fn scene_upsert_core(bytes: [u8], mut out: SceneUpsertCore) -> u32 {
     out.instance_variant = if kind == 11 { scene_read_u32(bytes, 64) } else { 0 }
     out.instance_appearance_overrides = if kind == 11 { mask & 7 } else { 0 }
     0
+}
+
+@repr(C)
+pub struct ScenePreparedRecord {
+    record: SceneDeltaRecord
+    core: SceneUpsertCore
+}
+
+@repr(C)
+pub struct SceneDecodedBatch {
+    consumed: u64
+    records: u64
+    status: u32
+}
+
+// Return the valid prefix and its deferred error. The caller applies each
+// payload in wire order, so an earlier payload error still takes precedence.
+@export("crystal_scene_delta_scan_batch")
+pub fn scene_delta_scan_batch(bytes: [u8], bulk: bool, mut records: [ScenePreparedRecord]) -> SceneDecodedBatch {
+    let cursor: u64 = 0
+    for index in 0..records.len() {
+        let status = scene_delta_record(bytes[cursor..bytes.len()], bulk, mut records[index].record)
+        if status != 0 {
+            return SceneDecodedBatch { consumed: cursor, records: index, status }
+        }
+        let body_start = cursor + 8
+        let body_end = body_start + records[index].record.body_len.to_u64()
+        if records[index].record.op == 1 {
+            let core_status = scene_upsert_core(bytes[body_start..body_end], mut records[index].core)
+            if core_status != 0 {
+                return SceneDecodedBatch { consumed: cursor, records: index, status: core_status }
+            }
+        }
+        cursor = body_end
+    }
+    SceneDecodedBatch { consumed: cursor, records: records.len(), status: 0 }
 }
 
 @export("crystal_scene_radial_matches_kind")

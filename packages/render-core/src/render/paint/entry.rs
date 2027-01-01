@@ -17,18 +17,26 @@ use crate::render::viewport::Viewport;
 use crate::scene::component_set::has_wrapper;
 use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::{BlendMode, Paint};
-use crate::scene::shape::{Kind, Shape};
+use crate::scene::shape::Kind;
+#[cfg(not(feature = "blood"))]
+use crate::scene::shape::Shape;
 use crate::scene::shapes_pool::{ShapeSource, ShapesPool, ROOT_PARENT};
 use crate::scratch::{scratch_pool, Recycled, Reusable};
 use crate::tiles::grid::{Tile, TILE_SIZE};
 
-use super::cull::{is_subpixel_leaf, rects_touch};
+use super::cull::is_subpixel_leaf;
+#[cfg(not(feature = "blood"))]
+use super::cull::rects_touch;
 use super::walk::{paint_subtree, ActivePath, PaintWalkError, RootPaintScope};
 use super::PaintPass;
 
 #[cfg(feature = "blood")]
 #[path = "entry_blood.rs"]
 mod blood;
+
+#[cfg(feature = "blood")]
+#[path = "region_blood.rs"]
+mod region_blood;
 
 pub(crate) struct ViewportPaintPlan {
     tree: Recycled<super::tree::PaintTree>,
@@ -117,8 +125,10 @@ impl Reusable for RegionPlanBuffers {
 }
 
 scratch_pool!(REGION_PLANS: RegionPlanBuffers);
+#[cfg(not(feature = "blood"))]
 scratch_pool!(REGION_PENDING: Vec<RegionPlanStep>);
 
+#[cfg(not(feature = "blood"))]
 enum RegionPlanStep {
     Visit(u32, Option<usize>),
     Paint(RegionPaintUnit),
@@ -134,8 +144,11 @@ struct RegionPaintUnit {
 struct RegionAncestor {
     id: u32,
     parent: Option<usize>,
+    #[cfg(not(feature = "blood"))]
     native_filters: bool,
+    #[cfg(not(feature = "blood"))]
     depth: usize,
+    #[cfg(not(feature = "blood"))]
     world: Matrix,
 }
 
@@ -170,12 +183,26 @@ impl RegionPaintPlan {
         clipping: Option<(Rect, &Modifiers)>,
     ) -> Self {
         let mut buffers = REGION_PLANS.acquire();
+        buffers.tree.rebuild(relevant, pool);
+        #[cfg(feature = "blood")]
+        region_blood::build(&mut buffers, pool, split_solid_frames, clipping);
+        #[cfg(not(feature = "blood"))]
+        Self::build_reference(&mut buffers, pool, split_solid_frames, clipping);
+        Self { buffers }
+    }
+
+    #[cfg(not(feature = "blood"))]
+    fn build_reference(
+        buffers: &mut RegionPlanBuffers,
+        pool: &ShapesPool,
+        split_solid_frames: bool,
+        clipping: Option<(Rect, &Modifiers)>,
+    ) {
         let RegionPlanBuffers {
             tree,
             ancestors,
             units,
-        } = &mut *buffers;
-        tree.rebuild(relevant, pool);
+        } = buffers;
         let mut pending = REGION_PENDING.acquire();
         pending.extend(
             tree.children_of(ROOT_PARENT)
@@ -262,7 +289,6 @@ impl RegionPaintPlan {
                     .map(|&child| RegionPlanStep::Visit(child, Some(next_ancestor))),
             );
         }
-        Self { buffers }
     }
 
     pub(crate) fn unit_count(&self) -> usize {
@@ -283,6 +309,7 @@ impl RegionPaintPlan {
 /// A pass-through scope can restore after its own static background and resume
 /// later with its children under the same transform and clip. Composited scopes
 /// still own an uninterrupted subtree.
+#[cfg(not(feature = "blood"))]
 fn sliceable_container(shape: &Shape, children: &[u32], split_solid_frames: bool) -> bool {
     shape.visible
         && !children.is_empty()

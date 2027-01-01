@@ -109,6 +109,7 @@ impl<'scene> Body<'_, 'scene> {
             shadows,
             matches!(self.shape.kind, Kind::Image),
             matches!(self.shape.kind, Kind::Text),
+            self.pass.backdrop_capture.is_some() && self.active.is_some(),
             |command| {
                 match command {
                     DrawCommand::SliceGuide => self.draw_slice(),

@@ -1,0 +1,129 @@
+namespace crystal
+
+@derive(Copy)
+struct ResWalkFrame {
+    id: u32,
+    next_child: u64,
+    children: u64,
+    variant: Option<u32>,
+    entered: bool,
+    virtual_root: bool
+}
+
+struct ResWalk {
+    frames: Vec<ResWalkFrame>,
+    active: Set<u32>,
+    next_root: u64,
+    indexed: bool
+}
+
+@repr(C) @derive(Copy)
+pub struct ResWalkEnter {
+    children: u64,
+    variant: u32,
+    has_variant: bool
+}
+
+extern service ResWalkHost {
+    fn root(host: u64, root: u32, restart: bool, released: u64) -> bool = "crystal_res_walk_root"
+    fn enter(host: u64, root: u32, virtual_root: bool, mut out: ResWalkEnter) -> u8 = "crystal_res_walk_enter"
+    fn child(host: u64, index: u64, released: u64, mut id: u32) -> bool = "crystal_res_walk_child"
+    fn variant(host: u64, id: u32, released: u64) -> u8 = "crystal_res_walk_variant"
+    fn release(host: u64, released: u64) = "crystal_res_walk_release"
+}
+
+priv fn res_walk_frame(id: u32, virtual_root: bool) -> ResWalkFrame {
+    ResWalkFrame { id, next_child: 0, children: 0, variant: .None, entered: false, virtual_root }
+}
+
+@export("crystal_res_walk_new")
+pub fn res_walk_new(indexed: bool) -> u64 {
+    std.hot.box_new_shared(ResWalk { frames: [], active: Set.new(), next_root: 0, indexed })
+}
+
+@export("crystal_res_walk_drop")
+pub fn res_walk_drop(cursor: u64) {
+    std.hot.box_drop<ResWalk>(cursor)
+}
+
+@export("crystal_res_walk_seed")
+pub fn res_walk_seed(cursor: u64, owner: u32, variant: u32) {
+    std.hot.with_box_mut<ResWalk, ()>(cursor) { mut walk =>
+        let entry = res_walk_frame(owner, false)
+        entry.entered = true
+        entry.variant = .Some(variant)
+        walk.frames.push(entry)
+        let _ = walk.active.insert(owner)
+        walk.next_root = 1
+    }
+}
+
+// Blood owns pre-order traversal, physical child positions, active-path
+// cycle detection and the virtual edges. A native frame only holds the
+// borrowed appearance resolution and the inherited transform/scope.
+priv fn res_walk_advance(mut walk: ResWalk, host: u64, roots: [u32]) -> u8 needs { ResWalkHost } {
+    let released: u64 = 0
+    loop {
+        if walk.frames.is_empty() {
+            if walk.next_root >= roots.len() {
+                if released != 0 { ResWalkHost.release(host, released) }
+                return 0
+            }
+            let root = roots[walk.next_root]
+            if !ResWalkHost.root(host, root, walk.indexed && walk.next_root > 0, released) { return 1 }
+            released = 0
+            walk.frames.push(res_walk_frame(root, false))
+            walk.next_root += 1
+        }
+        let top = walk.frames.len() - 1
+        let frame = walk.frames[top]
+        if !frame.entered {
+            let facts = ResWalkEnter { children: 0, variant: 0, has_variant: false }
+            let status = ResWalkHost.enter(host, roots[walk.next_root - 1], frame.virtual_root, mut facts)
+            if status == 2 {
+                walk.frames.truncate(top)
+            } else if status == 3 {
+                if !walk.active.insert(frame.id) {
+                    return 2
+                }
+                frame.entered = true
+                frame.children = facts.children
+                frame.variant = if facts.has_variant { .Some(facts.variant) } else { .None }
+                walk.frames[top] = frame
+            }
+            return 1
+        }
+
+        if frame.next_child < frame.children {
+            let child: u32 = 0
+            if ResWalkHost.child(host, frame.next_child, released, mut child) {
+                released = 0
+                walk.frames[top].next_child += 1
+                walk.frames.push(res_walk_frame(child, false))
+                continue
+            }
+            released = 0
+            walk.frames[top].next_child = frame.children
+        }
+        if frame.variant is .Some(variant) {
+            let picked = ResWalkHost.variant(host, variant, released)
+            if picked == 0 { return 1 }
+            released = 0
+            walk.frames[top].variant = .None
+            if picked == 1 {
+                walk.frames.push(res_walk_frame(variant, true))
+                continue
+            }
+        }
+        let _ = walk.active.remove(frame.id)
+        walk.frames.truncate(top)
+        released += 1
+    }
+}
+
+@export("crystal_res_walk_advance")
+pub fn res_walk_advance_export(cursor: u64, host: u64, roots: [u32]) -> u8 needs { ResWalkHost } {
+    std.hot.with_box_mut<ResWalk, u8>(cursor) { mut walk =>
+        res_walk_advance(mut walk, host, roots)
+    }
+}

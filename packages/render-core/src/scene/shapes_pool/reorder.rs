@@ -4,9 +4,8 @@
 // that actually crossed a sibling (O(1) for a front-bump, not O(children)).
 // A sibling `impl ShapesPool` block + the pure LIS helper it uses.
 
-use std::collections::HashMap;
 #[cfg(not(feature = "blood"))]
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::ShapesPool;
 
@@ -31,62 +30,41 @@ impl ShapesPool {
     /// single id and the caller re-tiles O(1), not O(roots) (the 9b.2 fix for the
     /// 67 ms full-root-reorder blocker).
     pub fn reorder_children(&mut self, parent: u32, ids: &[u32]) -> Option<Vec<u32>> {
-        let current = self.children_of(parent);
-        if current.len() != ids.len() {
-            return None;
-        }
-        // Map each id to its OLD index; a missing id (or a duplicate, which would
-        // make two `ids` entries claim one old slot) means the sets aren't equal:
-        // fail fast without mutating, matching BadReorder.
-        let old_index: HashMap<u32, usize> =
-            current.iter().enumerate().map(|(i, id)| (*id, i)).collect();
-        let moved = reordered_moved(&old_index, ids)?;
+        #[cfg(feature = "blood")]
+        let moved = {
+            if self.children_of(parent).len() != ids.len() {
+                return None;
+            }
+            self.topology.plan_reorder(parent, ids)?
+        };
+        #[cfg(not(feature = "blood"))]
+        let moved = {
+            let current = self.children_of(parent);
+            if current.len() != ids.len() {
+                return None;
+            }
+            // Map each id to its OLD index; a missing id (or a duplicate, which would
+            // make two `ids` entries claim one old slot) means the sets aren't equal:
+            // fail fast without mutating, matching BadReorder.
+            let old_index: HashMap<u32, usize> =
+                current.iter().enumerate().map(|(i, id)| (*id, i)).collect();
+            reordered_moved(&old_index, ids)?
+        };
         let change_revision = self.begin_change();
         self.capture_children_before(change_revision, parent);
         if !ids.is_empty() {
-            self.by_parent.insert(parent, ids.to_vec());
-            for (position, &id) in ids.iter().enumerate() {
-                self.child_orders.insert(id, (parent, position));
+            #[cfg(feature = "blood")]
+            self.topology.commit_reorder(parent, ids);
+            #[cfg(not(feature = "blood"))]
+            {
+                self.by_parent.insert(parent, ids.to_vec());
+                for (position, &id) in ids.iter().enumerate() {
+                    self.child_orders.insert(id, (parent, position));
+                }
             }
         }
         Some(moved)
     }
-}
-
-#[cfg(feature = "blood")]
-unsafe extern "C" {
-    fn crystal_scene_reorder_moved(
-        old_positions: *const u64,
-        len: usize,
-        ordered_ids: *const u32,
-        ordered_len: usize,
-        moved: *mut u32,
-        moved_len: usize,
-    ) -> i64;
-}
-
-#[cfg(feature = "blood")]
-fn reordered_moved(old_index: &HashMap<u32, usize>, ids: &[u32]) -> Option<Vec<u32>> {
-    let old_positions: Vec<u64> = ids
-        .iter()
-        .map(|id| old_index.get(id).map_or(u64::MAX, |&index| index as u64))
-        .collect();
-    let mut moved = vec![0; ids.len()];
-    // SAFETY: the three buffers are disjoint, equally sized slices. Blood
-    // writes at most one moved ID per input position.
-    let count = crate::blood::checked(|| unsafe {
-        crystal_scene_reorder_moved(
-            old_positions.as_ptr(),
-            old_positions.len(),
-            ids.as_ptr(),
-            ids.len(),
-            moved.as_mut_ptr(),
-            moved.len(),
-        )
-    });
-    let count = usize::try_from(count).ok()?;
-    moved.truncate(count);
-    Some(moved)
 }
 
 #[cfg(not(feature = "blood"))]

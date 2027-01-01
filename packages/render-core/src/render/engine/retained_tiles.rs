@@ -43,6 +43,18 @@ struct BloodRetainedCell {
 unsafe extern "C" {
     #[cfg(test)]
     fn crystal_tiles_stands_in(factor: f32, view: f32, outdated: bool) -> bool;
+    fn crystal_tile_retain_generation(
+        factor: f32,
+        incoming: *const BloodTile,
+        incoming_len: usize,
+        factors: *const f32,
+        factors_len: usize,
+        cells: *const BloodRetainedCell,
+        cells_len: usize,
+        limit: usize,
+        keep: *mut bool,
+        keep_len: usize,
+    );
     fn crystal_tiles_drain_retained(
         view: &BloodView,
         bake_scale: f32,
@@ -71,6 +83,7 @@ pub(super) struct RetainedGeneration<I> {
 
 impl<I> RetainedGeneration<I> {
     /// Empty tiles still cover older generations, but only images consume VRAM.
+    #[cfg(any(not(feature = "blood"), test))]
     fn retain(&mut self, mut keep: impl FnMut(Tile) -> bool) {
         self.tiles.retain(|&tile, image| {
             let keep = keep(tile);
@@ -184,18 +197,44 @@ impl<I> RetainedTiles<I> {
         if tiles.is_empty() {
             return;
         }
-        for older in &mut self.generations {
-            if older.factor == factor {
-                older.retain(|tile| !tiles.contains_key(&tile));
-            }
+        #[cfg(feature = "blood")]
+        if !self.generations.is_empty() {
+            let incoming: Vec<_> = tiles.keys().copied().map(BloodTile::from).collect();
+            let factors: Vec<_> = self.generations.iter().map(|g| g.factor).collect();
+            let cells = self.cell_snapshot();
+            let mut keep = vec![false; cells.len()];
+            crate::blood::checked(|| unsafe {
+                crystal_tile_retain_generation(
+                    factor,
+                    incoming.as_ptr(),
+                    incoming.len(),
+                    factors.as_ptr(),
+                    factors.len(),
+                    cells.as_ptr(),
+                    cells.len(),
+                    MAX_RETAINED_GENERATIONS,
+                    keep.as_mut_ptr(),
+                    keep.len(),
+                )
+            });
+            self.apply_coverage(cells, keep);
         }
-        self.forget_empty();
+        #[cfg(not(feature = "blood"))]
+        {
+            for older in &mut self.generations {
+                if older.factor == factor {
+                    older.retain(|tile| !tiles.contains_key(&tile));
+                }
+            }
+            self.forget_empty();
+        }
         let snapshots = tiles.values().flatten().count();
         self.generations.push(RetainedGeneration {
             factor,
             tiles,
             snapshots,
         });
+        #[cfg(not(feature = "blood"))]
         while self.generations.len() > MAX_RETAINED_GENERATIONS {
             self.generations.remove(0);
         }
@@ -222,17 +261,7 @@ impl<I> RetainedTiles<I> {
         }
         let current: Vec<_> = current.map(BloodTile::from).collect();
         let factors: Vec<_> = self.generations.iter().map(|g| g.factor).collect();
-        let cells: Vec<_> = self
-            .generations
-            .iter()
-            .enumerate()
-            .flat_map(|(index, generation)| {
-                generation.tiles.keys().map(move |&tile| BloodRetainedCell {
-                    tile: tile.into(),
-                    generation: index as u64,
-                })
-            })
-            .collect();
+        let cells = self.cell_snapshot();
         let mut keep = vec![false; cells.len()];
         crate::blood::checked(|| unsafe {
             crystal_tiles_drain_retained(
@@ -249,6 +278,25 @@ impl<I> RetainedTiles<I> {
                 keep.len(),
             )
         });
+        self.apply_coverage(cells, keep);
+    }
+
+    #[cfg(feature = "blood")]
+    fn cell_snapshot(&self) -> Vec<BloodRetainedCell> {
+        self.generations
+            .iter()
+            .enumerate()
+            .flat_map(|(index, generation)| {
+                generation.tiles.keys().map(move |&tile| BloodRetainedCell {
+                    tile: tile.into(),
+                    generation: index as u64,
+                })
+            })
+            .collect()
+    }
+
+    #[cfg(feature = "blood")]
+    fn apply_coverage(&mut self, cells: Vec<BloodRetainedCell>, keep: Vec<bool>) {
         for (cell, keep) in cells.into_iter().zip(keep) {
             if !keep {
                 let generation = &mut self.generations[cell.generation as usize];
@@ -296,10 +344,18 @@ impl<I> RetainedTiles<I> {
     }
 
     /// Remove one retained tile (VRAM eviction).
+    #[cfg(any(not(feature = "blood"), test))]
     pub(super) fn remove(&mut self, factor: f32, tile: Tile) {
-        for generation in &mut self.generations {
-            if generation.factor == factor && generation.tiles.remove(&tile).flatten().is_some() {
-                generation.snapshots -= 1;
+        self.remove_tiles([(factor, tile)]);
+    }
+
+    pub(super) fn remove_tiles(&mut self, keys: impl IntoIterator<Item = (f32, Tile)>) {
+        for (factor, tile) in keys {
+            for generation in &mut self.generations {
+                if generation.factor == factor && generation.tiles.remove(&tile).flatten().is_some()
+                {
+                    generation.snapshots -= 1;
+                }
             }
         }
         self.forget_empty();

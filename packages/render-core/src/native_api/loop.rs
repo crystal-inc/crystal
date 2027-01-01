@@ -150,6 +150,64 @@ unsafe extern "C" {
 
 }
 
+#[repr(C)]
+struct DriveState {
+    dirty: bool,
+    fresh: bool,
+    resource_active: bool,
+    window_seen: bool,
+}
+
+#[cfg(feature = "blood")]
+#[repr(u8)]
+enum DriveEvent {
+    Discard,
+    Purge,
+    Activity,
+    Visibility,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_native_drive_event(state: &mut DriveState, event: u8, value: bool) -> u8;
+    fn crystal_native_drive_edit(
+        state: &mut DriveState,
+        changed: bool,
+        prepared: bool,
+        claims_input: bool,
+    ) -> u8;
+    fn crystal_native_drive_read(
+        state: &mut DriveState,
+        background: bool,
+        scene: u64,
+        displayed: u64,
+        covered: bool,
+    ) -> bool;
+    fn crystal_native_accept_ticket(
+        contained: &mut u64,
+        input: u64,
+        complete: bool,
+        visual: bool,
+    ) -> u8;
+    fn crystal_native_frame_id(next: &mut u64, progress: &mut bool, limit: u64) -> u64;
+}
+
+#[cfg(feature = "blood")]
+impl DriveState {
+    fn event(&mut self, kind: DriveEvent, value: bool, retry: &mut Option<Instant>) {
+        match crate::blood::checked(|| unsafe {
+            crystal_native_drive_event(self, kind as u8, value)
+        }) {
+            0 => {}
+            1 => {
+                retry.get_or_insert_with(|| Instant::now() + DRAWABLE_RETRY_INTERVAL);
+            }
+            2 => *retry = None,
+            _ => unreachable!("invalid drawable retry action"),
+        }
+    }
+}
+
 struct PendingPresentation {
     reply: Reply<FrameCommitReply>,
     status: i32,
@@ -214,6 +272,49 @@ impl PendingPresentations {
                 .is_some_and(|deadline| Instant::now() < deadline)
     }
 
+    #[cfg(feature = "blood")]
+    fn accept(
+        &mut self,
+        reply: Reply<FrameCommitReply>,
+        status: i32,
+        context: Option<&CompactFrameContextV2>,
+        has_visual_work: bool,
+    ) {
+        let input = context.and_then(|c| c.input_seq);
+        let identity =
+            context.and_then(|c| Some((c.input_seq?, c.scene_revision?, c.viewport_revision?)));
+        let action = crate::blood::checked(|| unsafe {
+            crystal_native_accept_ticket(
+                &mut self.contained_input_seq,
+                input.unwrap_or(0),
+                identity.is_some(),
+                has_visual_work,
+            )
+        });
+        if action != 0 {
+            self.supersede();
+        }
+        let outcome = match action {
+            0 => FrameCommitOutcome::Unpainted,
+            1 => FrameCommitOutcome::Unsupported,
+            2 => {
+                let (input_seq, scene_revision, viewport_revision) =
+                    identity.expect("accepted ticket has a complete identity");
+                self.pending = Some(PendingPresentation {
+                    reply,
+                    status,
+                    input_seq,
+                    scene_revision,
+                    viewport_revision,
+                });
+                return;
+            }
+            _ => unreachable!("invalid presentation ticket action"),
+        };
+        let _ = reply.send(FrameCommitReply::terminal(status, outcome));
+    }
+
+    #[cfg(not(feature = "blood"))]
     fn accept(
         &mut self,
         reply: Reply<FrameCommitReply>,
@@ -268,6 +369,18 @@ impl PendingPresentations {
         }
     }
 
+    #[cfg(feature = "blood")]
+    fn next_successful_frame_id(&mut self) -> u64 {
+        crate::blood::checked(|| unsafe {
+            crystal_native_frame_id(
+                &mut self.next_frame_id,
+                &mut self.private_progress,
+                MAX_SAFE_FRAME_ID,
+            )
+        })
+    }
+
+    #[cfg(not(feature = "blood"))]
     fn next_successful_frame_id(&mut self) -> u64 {
         self.private_progress = false;
         let frame_id = self.next_frame_id;
@@ -1375,12 +1488,13 @@ pub(crate) fn run_thread(
     let mut gpu = GpuRecorder::new();
     // Capability belongs to the target, even before its first render cycle.
     gpu.set_supported(target.supports_gpu_timing());
-    let mut dirty = false;
-    // State applied since the last presented frame: it starts at once, ahead of
-    // owed work, which waits for display credit (`FrameDemand`).
-    let mut fresh = false;
-    let mut resource_active = true;
-    let mut window_seen = true;
+    // Fresh state starts ahead of work waiting for display credit.
+    let mut drive = DriveState {
+        dirty: false,
+        fresh: false,
+        resource_active: true,
+        window_seen: true,
+    };
     let mut retry_at: Option<Instant> = None;
     let mut export_replies = ExportReplies::new();
     let mut surface_reads = SurfaceReads::default();
@@ -1411,13 +1525,18 @@ pub(crate) fn run_thread(
             // A skipped drawable uses the same interruptible wait as failed acquisition.
             // The terminal pose may have no further animation of its own.
             // A window nobody sees drops every drawable, and its return draws anew.
-            dirty |= window_seen;
-            if window_seen {
-                retry_at.get_or_insert_with(|| Instant::now() + DRAWABLE_RETRY_INTERVAL);
+            #[cfg(feature = "blood")]
+            drive.event(DriveEvent::Discard, false, &mut retry_at);
+            #[cfg(not(feature = "blood"))]
+            {
+                drive.dirty |= drive.window_seen;
+                if drive.window_seen {
+                    retry_at.get_or_insert_with(|| Instant::now() + DRAWABLE_RETRY_INTERVAL);
+                }
             }
         }
         if surface_reads.has_parked() {
-            let rest = !resource_active || at_rest(dirty, &state);
+            let rest = !drive.resource_active || at_rest(drive.dirty, &state);
             for read in surface_reads.take_due(rest, clock.now_ms()) {
                 handle(
                     read,
@@ -1439,11 +1558,15 @@ pub(crate) fn run_thread(
         // An animation nobody sees asks for no frame. Its time is the clock's,
         // so it goes on without one.
         let animates =
-            |now_ms, state: &RenderState| window_seen && state.needs_animation_frame(now_ms);
+            |now_ms, state: &RenderState| drive.window_seen && state.needs_animation_frame(now_ms);
         // The demand of the frame the loop may start now, if any.
         let due_demand = |now_ms, state: &RenderState| {
             let settle_owed = settle_due.is_some_and(|due| now_ms >= due);
-            let demand = frame_demand(fresh, || animates(now_ms, state), dirty || settle_owed);
+            let demand = frame_demand(
+                drive.fresh,
+                || animates(now_ms, state),
+                drive.dirty || settle_owed,
+            );
             autonomous_frame(
                 demand,
                 |demand| {
@@ -1451,7 +1574,7 @@ pub(crate) fn run_thread(
                         p.admission(demand, covered)
                     })
                 },
-                resource_active,
+                drive.resource_active,
                 render_drive,
             )
         };
@@ -1464,7 +1587,8 @@ pub(crate) fn run_thread(
             _ => None,
         };
         let wake_in = next_wake_in(
-            settle_due.filter(|_| resource_active && render_drive == RenderDrivePolicy::Autonomous),
+            settle_due
+                .filter(|_| drive.resource_active && render_drive == RenderDrivePolicy::Autonomous),
             surface_reads.next_deadline_ms(),
             stale_drawable_in,
             demand_checked_ms,
@@ -1482,15 +1606,15 @@ pub(crate) fn run_thread(
         if let Some(gate) = &warmup {
             let now_ms = clock.now_ms();
             let demand = frame_demand(
-                fresh,
+                drive.fresh,
                 || animates(now_ms, &state),
-                dirty || settle_due.is_some_and(|due| now_ms >= due),
+                drive.dirty || settle_due.is_some_and(|due| now_ms >= due),
             );
             gate.set_idle(warmup_may_run(
                 demand,
                 export_replies.has_pending(),
                 surface_reads.has_parked(),
-                resource_active,
+                drive.resource_active,
             ));
         }
         #[cfg(feature = "blood")]
@@ -1503,10 +1627,10 @@ pub(crate) fn run_thread(
             &mut retirement,
             &mut presentations,
             &mut presentation,
-            dirty,
-            fresh,
-            window_seen,
-            resource_active,
+            drive.dirty,
+            drive.fresh,
+            drive.window_seen,
+            drive.resource_active,
             render_drive == RenderDrivePolicy::Autonomous,
             admission.ready().is_some(),
             export_replies.has_pending(),
@@ -1537,9 +1661,9 @@ pub(crate) fn run_thread(
                 Err(RecvTimeoutError::Disconnected) => break,
             },
             ReceiveStrategy::Block
-                if resource_active
-                    && !fresh
-                    && at_rest(dirty, &state)
+                if drive.resource_active
+                    && !drive.fresh
+                    && at_rest(drive.dirty, &state)
                     && render_drive == RenderDrivePolicy::Autonomous
                     && !surface_reads.has_parked()
                     && !animates(demand_checked_ms, &state) =>
@@ -1556,7 +1680,7 @@ pub(crate) fn run_thread(
                 Some(message)
             }
             ReceiveStrategy::Block
-                if !resource_active
+                if !drive.resource_active
                     && retirement.due.is_some()
                     && !export_replies.has_pending()
                     && !surface_reads.has_parked() =>
@@ -1655,15 +1779,20 @@ pub(crate) fn run_thread(
                 // A queued hidden-cache request may arrive AFTER a visible return.
                 // Validate ownership in either case, but never clear a visible
                 // working set or override its actual render admission.
-                let result = if resource_active {
+                let result = if drive.resource_active {
                     state.read_resource_budget(generation)
                 } else {
                     state.discard_derived_resources(generation)
                 };
-                if result.is_ok() && !resource_active {
+                if result.is_ok() && !drive.resource_active {
                     target.discard_derived_resources();
-                    retry_at = None;
-                    dirty = true;
+                    #[cfg(feature = "blood")]
+                    drive.event(DriveEvent::Purge, false, &mut retry_at);
+                    #[cfg(not(feature = "blood"))]
+                    {
+                        retry_at = None;
+                        drive.dirty = true;
+                    }
                 }
                 let _ = reply.send(host_resource_budget(
                     result,
@@ -1674,11 +1803,16 @@ pub(crate) fn run_thread(
             Some(Msg::CancelSceneRetirement) => retirement.replace(0),
             Some(Msg::SetResourceActive { active, retired }) => {
                 retirement.activity(active, retired);
-                resource_active = active;
-                retry_at = None;
-                if active {
-                    dirty = true;
-                    fresh = true;
+                #[cfg(feature = "blood")]
+                drive.event(DriveEvent::Activity, active, &mut retry_at);
+                #[cfg(not(feature = "blood"))]
+                {
+                    drive.resource_active = active;
+                    retry_at = None;
+                    if active {
+                        drive.dirty = true;
+                        drive.fresh = true;
+                    }
                 }
             }
             Some(Msg::ReadPresentationState {
@@ -1694,26 +1828,49 @@ pub(crate) fn run_thread(
                     presentations.covered_generation = Some(snapshot.scene_generation);
                     presentations.covered_until = Some(deadline);
                     // A pass nobody sees needs no drawable: do not wait for one.
-                    retry_at = retry_at.filter(|_| !presentations.covered(&snapshot));
+                    #[cfg(not(feature = "blood"))]
+                    {
+                        retry_at = retry_at.filter(|_| !presentations.covered(&snapshot));
+                    }
                 }
                 // A drawable/command buffer may have been unavailable at the
                 // previous attempt. Re-arm painting; the read is never itself proof.
+                #[cfg(feature = "blood")]
+                if crate::blood::checked(|| unsafe {
+                    crystal_native_drive_read(
+                        &mut drive,
+                        state.has_background(),
+                        snapshot.scene_generation,
+                        snapshot.presented_scene_generation.unwrap_or(0),
+                        covered_until.is_some()
+                            && retry_at.is_some()
+                            && presentations.covered(&snapshot),
+                    )
+                }) {
+                    retry_at = None;
+                }
+                #[cfg(not(feature = "blood"))]
                 if state.has_background()
                     && snapshot.scene_generation > 0
                     && snapshot.presented_scene_generation != Some(snapshot.scene_generation)
                 {
-                    dirty = true;
+                    drive.dirty = true;
                 }
                 let _ = reply.send(snapshot);
             }
             Some(Msg::SetWindowSeen { seen }) => {
-                if seen && !window_seen {
-                    // The picture in the window is the one it was left with.
-                    dirty = true;
-                    fresh = true;
-                    retry_at = None;
+                #[cfg(feature = "blood")]
+                drive.event(DriveEvent::Visibility, seen, &mut retry_at);
+                #[cfg(not(feature = "blood"))]
+                {
+                    if seen && !drive.window_seen {
+                        // The picture in the window is the one it was left with.
+                        drive.dirty = true;
+                        drive.fresh = true;
+                        retry_at = None;
+                    }
+                    drive.window_seen = seen;
                 }
-                window_seen = seen;
             }
             Some(Msg::WaitUntilFull {
                 max_frames,
@@ -1724,7 +1881,7 @@ pub(crate) fn run_thread(
                     drop(reply);
                     continue;
                 };
-                if !resource_active {
+                if !drive.resource_active {
                     let _ = reply.send(Err(super::RenderSettleError::Cancelled));
                     continue;
                 }
@@ -1732,7 +1889,7 @@ pub(crate) fn run_thread(
                     &mut *target,
                     &mut ctx,
                     &mut state,
-                    &mut dirty,
+                    &mut drive.dirty,
                     budget_ms,
                     max_frames,
                     max_wall_time_ms,
@@ -1768,10 +1925,10 @@ pub(crate) fn run_thread(
                 };
                 // Settled pixels are owed: park the read and keep serving
                 // messages; the loop's own frames reach rest (or its deadline).
-                if resource_active
+                if drive.resource_active
                     && render_drive == RenderDrivePolicy::Autonomous
                     && dependency == ReadDependency::Surface
-                    && !at_rest(dirty, &state)
+                    && !at_rest(drive.dirty, &state)
                 {
                     surface_reads.park(message, clock.now_ms());
                     continue;
@@ -1800,13 +1957,28 @@ pub(crate) fn run_thread(
                     #[cfg(debug_assertions)]
                     trace.as_mut(),
                 );
-                if changed || prepared {
-                    if changed && !claims_input {
+                #[cfg(feature = "blood")]
+                {
+                    let edit = crate::blood::checked(|| unsafe {
+                        crystal_native_drive_edit(&mut drive, changed, prepared, claims_input)
+                    });
+                    if edit == 2 {
                         presentations.supersede();
                     }
-                    presentation.advance();
-                    dirty = true;
-                    fresh = true;
+                    if edit != 0 {
+                        presentation.advance();
+                    }
+                }
+                #[cfg(not(feature = "blood"))]
+                {
+                    if changed || prepared {
+                        if changed && !claims_input {
+                            presentations.supersede();
+                        }
+                        presentation.advance();
+                        drive.dirty = true;
+                        drive.fresh = true;
+                    }
                 }
                 export_replies.publish_ready(&mut state);
             }
@@ -1838,13 +2010,13 @@ pub(crate) fn run_thread(
                         gate.mark_presented();
                     }
                     let owed = OwedWork {
-                        dirty,
-                        fresh,
+                        dirty: drive.dirty,
+                        fresh: drive.fresh,
                         retry_at,
                     }
                     .after(attempt);
-                    dirty = owed.dirty;
-                    fresh = owed.fresh;
+                    drive.dirty = owed.dirty;
+                    drive.fresh = owed.fresh;
                     retry_at = owed.retry_at;
                 }
                 if export_replies.has_pending() {

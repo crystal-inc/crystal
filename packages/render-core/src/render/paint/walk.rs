@@ -810,14 +810,14 @@ pub(super) fn begin_reveal_opacity(canvas: &Canvas, opacity: f32) {
 pub(super) struct NodeScope {
     pub body_opacity: f32,
     pub body_rect: Rect,
-    group_paint: Option<Paint>,
+    pub(super) group_paint: Option<Paint>,
     pub clips: bool,
     pub clip_path: Option<skia_safe::Path>,
     pub shadows_visible: bool,
     pub fused_blur: Option<f32>,
     blur_bounds: Option<Rect>,
-    captures_source: bool,
-    component_set_outline: bool,
+    pub(super) captures_source: bool,
+    pub(super) component_set_outline: bool,
     anti_alias: bool,
 }
 
@@ -825,10 +825,21 @@ pub(super) struct NodeScope {
 /// matrix placement and the enclosing save, including the compiled leaf shortcut.
 #[derive(Clone, Copy, Default)]
 pub(super) struct ScopeLayers {
-    blur_layers: usize,
+    pub(super) blur_layers: usize,
+}
+
+impl ScopeLayers {
+    pub(super) fn record_blurs(blur_layers: usize) -> Self {
+        bump_save_layer_count(blur_layers as u32);
+        crate::metrics::with_paint(|p| {
+            p.blur_layers = p.blur_layers.saturating_add(blur_layers as u32)
+        });
+        Self { blur_layers }
+    }
 }
 
 impl NodeScope {
+    #[cfg(not(feature = "blood"))]
     pub(super) fn needs_canvas_scope(&self) -> bool {
         self.clips || (!self.captures_source && self.group_paint.is_some())
     }
@@ -865,14 +876,10 @@ impl NodeScope {
         };
         #[cfg(feature = "blood")]
         let blur_layers = blood::begin_layers(self, canvas, pass, effect_shape, eff);
-        bump_save_layer_count(blur_layers as u32);
-        crate::metrics::with_paint(|p| {
-            p.blur_layers = p.blur_layers.saturating_add(blur_layers as u32)
-        });
-        ScopeLayers { blur_layers }
+        ScopeLayers::record_blurs(blur_layers)
     }
 
-    fn push_scope_blur(
+    pub(super) fn push_scope_blur(
         &self,
         canvas: &Canvas,
         pass: &PaintPass,
@@ -889,7 +896,7 @@ impl NodeScope {
         )
     }
 
-    fn draw_scope_shadows(
+    pub(super) fn draw_scope_shadows(
         &self,
         canvas: &Canvas,
         shape: &Shape,
@@ -904,7 +911,11 @@ impl NodeScope {
         );
     }
 
-    fn draw_scope_outline(&self, canvas: &Canvas, eff: &crate::scene::modifiers::EffectiveLocal) {
+    pub(super) fn draw_scope_outline(
+        &self,
+        canvas: &Canvas,
+        eff: &crate::scene::modifiers::EffectiveLocal,
+    ) {
         draw_component_set_outline(canvas, eff, self.body_opacity, self.anti_alias);
     }
 

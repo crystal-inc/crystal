@@ -11,6 +11,8 @@ use super::shape::{Kind, NodeChange, Shape};
 use super::versioned::{PinRegistry, ScenePin, VersionHistory};
 
 mod affine;
+#[cfg(feature = "blood")]
+mod blood_index;
 mod indexes;
 mod pinned;
 mod reorder;
@@ -20,6 +22,8 @@ mod walk;
 
 pub(crate) use affine::instance_source_pose_base;
 pub use affine::{local_affine, Aabb, Affine};
+#[cfg(feature = "blood")]
+pub(crate) use blood_index::BulkTopologyLinks;
 pub(crate) use indexes::dependent_variant_roots;
 pub use pinned::PinnedShapes;
 #[cfg(desktop_zoom_preview)]
@@ -177,11 +181,16 @@ pub struct ShapesPool {
     // contribution. Bounded to live shapes, swap-removed with them, released on
     // clear/drop. This also preserves complete-upsert semantics for NaN data.
     position_reflexive: Vec<bool>,
+    #[cfg(feature = "blood")]
+    topology: blood_index::Topology,
     // parent id (0 = root) → ordered child ids. A parent's entry can exist
     // before the parent shape itself is inserted (forward references).
+    #[cfg(not(feature = "blood"))]
     by_parent: HashMap<u32, Vec<u32>>,
+    #[cfg(not(feature = "blood"))]
     child_membership_revision: u64,
     // Parent and position in the authoritative sibling list, for sparse traversal.
+    #[cfg(not(feature = "blood"))]
     child_orders: HashMap<u32, (u32, usize)>,
     // Revisions of authored text inputs (base style, property values and normalized
     // overrides), stamped on the shared monotonic scene clock. Placement and
@@ -325,8 +334,13 @@ impl ShapesPool {
             shapes: Vec::new(),
             id_to_idx: HashMap::new(),
             position_reflexive: Vec::new(),
+            #[cfg(feature = "blood")]
+            topology: blood_index::Topology::new(),
+            #[cfg(not(feature = "blood"))]
             by_parent: HashMap::new(),
+            #[cfg(not(feature = "blood"))]
             child_membership_revision: 0,
+            #[cfg(not(feature = "blood"))]
             child_orders: HashMap::new(),
             text_versions: HashMap::new(),
             text_readback_revisions: HashMap::new(),
@@ -352,13 +366,23 @@ impl ShapesPool {
 
     pub fn clear(&mut self) {
         let change_revision = self.begin_change();
-        self.child_membership_revision = self.child_membership_revision.wrapping_add(1);
+        #[cfg(not(feature = "blood"))]
+        {
+            self.child_membership_revision = self.child_membership_revision.wrapping_add(1);
+        }
         if let Some(revision) = change_revision {
             let shapes: Vec<(u32, Shape)> = self
                 .shapes
                 .iter()
                 .map(|shape| (shape.id, shape.clone()))
                 .collect();
+            #[cfg(feature = "blood")]
+            let children: Vec<(u32, Vec<u32>)> = self
+                .topology
+                .child_lists()
+                .map(|(parent, ids)| (parent, ids.to_vec()))
+                .collect();
+            #[cfg(not(feature = "blood"))]
             let children: Vec<(u32, Vec<u32>)> = self
                 .by_parent
                 .iter()
@@ -376,8 +400,13 @@ impl ShapesPool {
         self.position_reflexive = Vec::new();
         self.shapes.clear();
         self.id_to_idx.clear();
-        self.by_parent.clear();
-        self.child_orders.clear();
+        #[cfg(feature = "blood")]
+        self.topology.clear();
+        #[cfg(not(feature = "blood"))]
+        {
+            self.by_parent.clear();
+            self.child_orders.clear();
+        }
         self.text_versions.clear();
         self.text_readback_revisions.clear();
         self.paint_stamps = Vec::new();
@@ -445,6 +474,12 @@ impl ShapesPool {
     }
 
     /// Ordered child ids of `parent` (0 = root). Empty slice if none.
+    #[cfg(feature = "blood")]
+    pub fn children_of(&self, parent: u32) -> &[u32] {
+        self.topology.children_of(parent)
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub fn children_of(&self, parent: u32) -> &[u32] {
         self.by_parent
             .get(&parent)
@@ -453,15 +488,28 @@ impl ShapesPool {
     }
 
     /// Current parent and sibling order key for a live node.
+    #[cfg(feature = "blood")]
+    pub(crate) fn child_order(&self, id: u32) -> Option<(u32, usize)> {
+        self.topology.child_order(id)
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn child_order(&self, id: u32) -> Option<(u32, usize)> {
         self.child_orders.get(&id).copied()
     }
 
     /// The last insertion, removal, reparent or clear. Sibling order is immaterial to membership.
+    #[cfg(feature = "blood")]
+    pub(crate) fn child_membership_revision(&self) -> u64 {
+        self.topology.membership_revision()
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn child_membership_revision(&self) -> u64 {
         self.child_membership_revision
     }
 
+    #[cfg(not(feature = "blood"))]
     fn append_child(&mut self, parent: u32, id: u32) {
         self.child_membership_revision = self.child_membership_revision.wrapping_add(1);
         let children = self.by_parent.entry(parent).or_default();
@@ -568,10 +616,63 @@ impl ShapesPool {
     /// `upsert`, answering what the replacement changed (an insertion is
     /// `HIERARCHY`). The classification is the shape's own; the pool stamps it.
     pub(crate) fn replace_shape(&mut self, shape: Shape) -> NodeChange {
+        self.replace_shape_inner(
+            shape,
+            #[cfg(feature = "blood")]
+            None,
+        )
+    }
+
+    #[cfg(feature = "blood")]
+    pub(crate) fn can_append_bulk_shape(&self, shape: &Shape, links: &BulkTopologyLinks) -> bool {
+        let id = shape.id;
+        // An identity with no physical children cannot yet occur in a parent
+        // chain. Deferred forward references are included in this proof.
+        id != ROOT_PARENT
+            && shape.parent != id
+            && self.slot_of(id).is_none()
+            && !links.contains_parent(id)
+            && self.children_of(id).is_empty()
+    }
+
+    #[cfg(feature = "blood")]
+    pub(crate) fn append_bulk_shape(&mut self, shape: Shape, links: &mut BulkTopologyLinks) {
+        self.acknowledge_text_upsert(shape.id, matches!(shape.kind, Kind::Text));
+        self.replace_shape_inner(shape, Some(links));
+        if links.full() {
+            self.flush_bulk_topology(links);
+        }
+    }
+
+    #[cfg(feature = "blood")]
+    pub(crate) fn keep_shown(&self, changed: &mut Vec<u32>) {
+        self.topology.keep_shown(changed, self.len());
+    }
+
+    #[cfg(feature = "blood")]
+    pub(crate) fn flush_bulk_topology(&mut self, links: &mut BulkTopologyLinks) {
+        self.topology.append_batch(links);
+    }
+
+    fn replace_shape_inner(
+        &mut self,
+        shape: Shape,
+        #[cfg(feature = "blood")] mut bulk: Option<&mut BulkTopologyLinks>,
+    ) -> NodeChange {
         let id = shape.id;
         let new_parent = shape.parent;
+        #[cfg(feature = "blood")]
+        let visible = shape.visible;
         let position_reflexive = shape.eq(&shape);
         let change_revision = self.begin_change();
+        #[cfg(feature = "blood")]
+        if change_revision.is_some() {
+            if let Some(links) = bulk.as_deref_mut() {
+                // A pin may arrive while decoding. Publish earlier children
+                // before capturing the lists at this mutation's old revision.
+                self.flush_bulk_topology(links);
+            }
+        }
         self.capture_shape_before(change_revision, id);
 
         let old_parent = self.get(id).map(|old| old.parent);
@@ -615,6 +716,11 @@ impl ShapesPool {
                 self.paint_stamps[idx] = stamp;
             }
             let old_parent = self.shapes[idx].parent;
+            #[cfg(feature = "blood")]
+            if old_parent != new_parent || self.shapes[idx].visible != visible {
+                self.topology.upsert(id, new_parent, visible);
+            }
+            #[cfg(not(feature = "blood"))]
             if old_parent != new_parent {
                 self.unlink_from_parent(old_parent, id);
                 self.append_child(new_parent, id);
@@ -630,6 +736,13 @@ impl ShapesPool {
             self.paint_stamps.push(stamp);
             self.shapes.push(shape);
             self.id_to_idx.insert(id, idx);
+            #[cfg(feature = "blood")]
+            if let Some(links) = bulk {
+                links.push(id, new_parent, visible);
+            } else {
+                self.topology.upsert(id, new_parent, visible);
+            }
+            #[cfg(not(feature = "blood"))]
             self.append_child(new_parent, id);
         }
         change
@@ -659,7 +772,7 @@ impl ShapesPool {
         // Collect the full subtree (the node + every descendant) first, so we
         // can drop them in one pass without invalidating indices mid-walk.
         #[cfg(feature = "blood")]
-        let to_remove = self.removal_order(id);
+        let to_remove = self.topology.plan_remove(id);
         #[cfg(not(feature = "blood"))]
         let to_remove = {
             let mut to_remove: Vec<u32> = Vec::new();
@@ -688,7 +801,11 @@ impl ShapesPool {
             self.capture_children_before(change_revision, victim);
         }
 
-        // Unlink the subtree root from its parent's child list.
+        // Unlink the root and drop the hierarchy buckets before destroying the
+        // Rust shape payloads. Pinned readers already retained their old lists.
+        #[cfg(feature = "blood")]
+        self.topology.commit_remove();
+        #[cfg(not(feature = "blood"))]
         if let Some(&idx) = self.id_to_idx.get(&id) {
             let parent = self.shapes[idx].parent;
             self.unlink_from_parent(parent, id);
@@ -696,6 +813,7 @@ impl ShapesPool {
 
         // Drop each subtree node from storage + its own child-list bucket.
         for &victim in &to_remove {
+            #[cfg(not(feature = "blood"))]
             self.by_parent.remove(&victim);
             self.remove_one_from_storage(victim);
         }
@@ -708,6 +826,7 @@ impl ShapesPool {
         // The next insertion receives a new clock stamp, never this old identity.
         self.text_versions.remove(&id);
         self.text_readback_revisions.remove(&id);
+        #[cfg(not(feature = "blood"))]
         self.child_orders.remove(&id);
         let Some(idx) = self.id_to_idx.remove(&id) else {
             return;
@@ -727,6 +846,7 @@ impl ShapesPool {
     }
 
     /// Remove `id` from `parent`'s ordered child list, preserving order.
+    #[cfg(not(feature = "blood"))]
     fn unlink_from_parent(&mut self, parent: u32, id: u32) {
         self.child_membership_revision = self.child_membership_revision.wrapping_add(1);
         if let Some(children) = self.by_parent.get_mut(&parent) {

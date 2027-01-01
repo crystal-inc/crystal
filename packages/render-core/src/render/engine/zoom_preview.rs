@@ -1,5 +1,7 @@
 //! Use retired, fully painted regions of the document to fill gaps during zoom.
-use super::tile_space::{tile_device_rect, tile_on_screen, viewport_center_tile};
+#[cfg(not(feature = "blood"))]
+use super::tile_space::viewport_center_tile;
+use super::tile_space::{tile_device_rect, tile_on_screen};
 use super::RenderState;
 use crate::native_api::CameraPose;
 #[cfg(target_os = "macos")]
@@ -57,6 +59,31 @@ impl BloodPreviewCell {
 }
 
 #[cfg(feature = "blood")]
+#[repr(C)]
+struct TilePreviewLive {
+    tile: BloodTile,
+    factor: f32,
+    cached: bool,
+    fast: bool,
+}
+
+#[cfg(feature = "blood")]
+#[derive(Clone, Copy, Default)]
+#[repr(C)]
+struct TilePreviewCandidate {
+    tile: BloodTile,
+    distance: u32,
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct TilePreviewPrepare {
+    count: usize,
+    action: u8,
+    draw: bool,
+}
+
+#[cfg(feature = "blood")]
 unsafe extern "C" {
     fn crystal_tiles_overview_rect(view: &BloodView, scale: f32, x: f32, y: f32) -> Rect;
     fn crystal_tiles_keep_overview(view: &BloodView, rect: &Rect) -> bool;
@@ -69,9 +96,29 @@ unsafe extern "C" {
         interest: &TileRange,
         pictures: u64,
     ) -> u64;
-    fn crystal_tiles_preview_capacity(free: u64, tile_bytes: u64, limit: u64) -> u64;
-    fn crystal_tiles_preview_rank(tile: &BloodTile, center: &BloodTile) -> u32;
-    fn crystal_tiles_preview_victim(entries: *const BloodPreviewCell, entries_len: usize) -> i64;
+    fn crystal_tile_preview_trim(
+        entries: *const BloodPreviewCell,
+        entries_len: usize,
+        free_bytes: usize,
+        tile_bytes: usize,
+        limit: usize,
+        keep: *mut bool,
+        keep_len: usize,
+    ) -> usize;
+    fn crystal_tile_preview_prepare(
+        live: *const TilePreviewLive,
+        live_len: usize,
+        visible: &TileRange,
+        interest: &TileRange,
+        view: &BloodView,
+        bake_factor: f32,
+        ready: bool,
+        settled: bool,
+        has_preview: bool,
+        same_capture: bool,
+        candidates: *mut TilePreviewCandidate,
+        candidates_len: usize,
+    ) -> TilePreviewPrepare;
     fn crystal_tiles_preview_admit(
         entries: *const BloodPreviewCell,
         entries_len: usize,
@@ -245,15 +292,6 @@ impl ZoomPreview {
         self.tiles.iter().filter(|t| t.surface.is_some()).count() * TILE_BYTES
     }
 
-    #[cfg(feature = "blood")]
-    fn least_valuable(&self) -> Option<usize> {
-        let entries = self.preview_cells();
-        let victim = crate::blood::checked(|| unsafe {
-            crystal_tiles_preview_victim(entries.as_ptr(), entries.len())
-        });
-        (victim >= 0).then_some(victim as usize)
-    }
-
     #[cfg(not(feature = "blood"))]
     fn least_valuable(&self) -> Option<usize> {
         (0..self.tiles.len()).min_by_key(|&i| self.tiles[i].priority)
@@ -267,14 +305,29 @@ impl ZoomPreview {
             .collect()
     }
 
+    #[cfg(feature = "blood")]
     fn set_tile_capacity(&mut self, free_bytes: usize) {
-        #[cfg(not(feature = "blood"))]
-        let capacity = (free_bytes / TILE_BYTES).min(MAX_TILES);
-        #[cfg(feature = "blood")]
-        let capacity = crate::blood::checked(|| unsafe {
-            crystal_tiles_preview_capacity(free_bytes as u64, TILE_BYTES as u64, MAX_TILES as u64)
-        }) as usize;
-        self.capacity = capacity;
+        let entries = self.preview_cells();
+        let mut keep = vec![true; entries.len()];
+        self.capacity = crate::blood::checked(|| unsafe {
+            crystal_tile_preview_trim(
+                entries.as_ptr(),
+                entries.len(),
+                free_bytes,
+                TILE_BYTES,
+                MAX_TILES,
+                keep.as_mut_ptr(),
+                keep.len(),
+            )
+        });
+        let mut keep = keep.into_iter();
+        self.tiles
+            .retain(|_| keep.next().expect("preview trim selection"));
+    }
+
+    #[cfg(not(feature = "blood"))]
+    fn set_tile_capacity(&mut self, free_bytes: usize) {
+        self.capacity = (free_bytes / TILE_BYTES).min(MAX_TILES);
         while self.tiles.len() > self.capacity {
             self.tiles.remove(self.least_valuable().unwrap());
         }
@@ -414,22 +467,73 @@ pub(super) fn prepare(
         // Dropped preview pixels return their share to the live tile pool.
         state.sync_tile_pool_target();
     }
+    #[cfg(feature = "blood")]
+    let (plan, mut selected) = {
+        let live: Vec<_> = state
+            .bake_factors
+            .iter()
+            .map(|(&tile, &factor)| TilePreviewLive {
+                tile: tile.into(),
+                factor,
+                cached: state.textures.contains(tile),
+                fast: state.fast_baked_tiles.contains(&tile),
+            })
+            .collect();
+        let mut selected = vec![TilePreviewCandidate::default(); live.len()];
+        let preview = &state.zoom_preview;
+        let plan = crate::blood::checked(|| unsafe {
+            crystal_tile_preview_prepare(
+                live.as_ptr(),
+                live.len(),
+                &visible,
+                &interest,
+                &(&state.viewport).into(),
+                factor,
+                ready,
+                state.zoom_settled,
+                !preview.tiles.is_empty() || preview.wide.is_some(),
+                preview.capture == Some((factor, interest)),
+                selected.as_mut_ptr(),
+                selected.len(),
+            )
+        });
+        (plan, selected)
+    };
+
     let preview = &mut state.zoom_preview;
     preview.idle_capture = false;
-    // The sample-based diagnostics can miss a newly exposed strip. A complete
-    // set at the bake factor covers the viewport even during a camera stretch.
-    preview.draw = (!preview.tiles.is_empty() || preview.wide.is_some())
-        && !visible.tiles().all(|tile| {
-            state.textures.contains(tile) && state.bake_factors.get(&tile) == Some(&factor)
-        });
-    if !ready || !state.zoom_settled || state.viewport.factor() != factor {
-        preview.capture = None;
-        return;
+    #[cfg(feature = "blood")]
+    {
+        preview.draw = plan.draw;
+        if plan.action == 0 {
+            preview.capture = None;
+            return;
+        }
+    }
+    #[cfg(not(feature = "blood"))]
+    {
+        // Sample-based diagnostics can miss a newly exposed strip. A complete
+        // bake-factor set covers the viewport even during a camera stretch.
+        preview.draw = (!preview.tiles.is_empty() || preview.wide.is_some())
+            && !visible.tiles().all(|tile| {
+                state.textures.contains(tile) && state.bake_factors.get(&tile) == Some(&factor)
+            });
+        if !ready || !state.zoom_settled || state.viewport.factor() != factor {
+            preview.capture = None;
+            return;
+        }
     }
     preview.idle_capture = !preview
         .wide
         .as_ref()
         .is_some_and(|wide| wide.keep_for(&state.viewport));
+    #[cfg(feature = "blood")]
+    match plan.action {
+        1 => return,
+        2 => selected.truncate(plan.count),
+        _ => unreachable!("invalid zoom preview capture action"),
+    }
+    #[cfg(not(feature = "blood"))]
     if preview.capture == Some((factor, interest)) {
         return;
     }
@@ -440,6 +544,7 @@ pub(super) fn prepare(
     preview.candidates.retain(|tile, candidate| {
         state.bake_factors.get(tile) == Some(&candidate.factor) && state.textures.contains(*tile)
     });
+    #[cfg(not(feature = "blood"))]
     let center = viewport_center_tile(&state.viewport);
     // Programs can resume offscreen, even when no animation is live here.
     // Fonts and text layout changes already invalidate the entire preview.
@@ -452,20 +557,28 @@ pub(super) fn prepare(
         && state.deferred_bake_ids.is_empty()
         && !state.resource_needs.text.pending()
         && !state.image_hold.is_holding();
-    for (&tile, &bake_factor) in &state.bake_factors {
-        if factor != bake_factor
-            || !interest.contains(tile)
-            || state.fast_baked_tiles.contains(&tile)
-            || !state.textures.contains(tile)
-        {
-            continue;
-        }
+    #[cfg(feature = "blood")]
+    let candidates = selected;
+    #[cfg(not(feature = "blood"))]
+    let candidates = &state.bake_factors;
+    for candidate in candidates {
         #[cfg(feature = "blood")]
-        let distance = crate::blood::checked(|| unsafe {
-            crystal_tiles_preview_rank(&tile.into(), &center.into())
-        });
+        let (tile, distance) = (Tile::from(candidate.tile), candidate.distance);
         #[cfg(not(feature = "blood"))]
-        let distance = tile.0.abs_diff(center.0).max(tile.1.abs_diff(center.1));
+        let (tile, distance) = {
+            let (&tile, &bake_factor) = candidate;
+            if factor != bake_factor
+                || !interest.contains(tile)
+                || state.fast_baked_tiles.contains(&tile)
+                || !state.textures.contains(tile)
+            {
+                continue;
+            }
+            (
+                tile,
+                tile.0.abs_diff(center.0).max(tile.1.abs_diff(center.1)),
+            )
+        };
         let exact = state
             .tile_content_versions
             .get(&tile)

@@ -1,0 +1,133 @@
+namespace crystal
+
+@derive(Copy)
+struct ResTextEntry {
+    previous: Option<u32>,
+    next: Option<u32>,
+    bytes: u64
+}
+
+struct ResRetainedText {
+    entries: Map<u32, ResTextEntry>,
+    oldest: Option<u32>,
+    newest: Option<u32>,
+    bytes: u64,
+    byte_limit: u64,
+    entry_limit: u64
+}
+
+priv fn res_text_remove(mut cache: ResRetainedText, id: u32) -> bool {
+    let .Some(entry) = cache.entries.remove(id) else { return false }
+    if entry.previous is .Some(previous) {
+        if cache.entries.lookup(previous) is .Some(found) {
+            let node = found
+            node.next = entry.next
+            cache.entries.insert(previous, node)
+        }
+    } else {
+        cache.oldest = entry.next
+    }
+    if entry.next is .Some(next) {
+        if cache.entries.lookup(next) is .Some(found) {
+            let node = found
+            node.previous = entry.previous
+            cache.entries.insert(next, node)
+        }
+    } else {
+        cache.newest = entry.previous
+    }
+    cache.bytes -= entry.bytes
+    true
+}
+
+priv fn res_text_append(mut cache: ResRetainedText, id: u32, bytes: u64) {
+    if cache.newest is .Some(newest) {
+        if cache.entries.lookup(newest) is .Some(found) {
+            let node = found
+            node.next = .Some(id)
+            cache.entries.insert(newest, node)
+        }
+    } else {
+        cache.oldest = .Some(id)
+    }
+    cache.entries.insert(id, ResTextEntry { previous: cache.newest, next: .None, bytes })
+    cache.newest = .Some(id)
+    cache.bytes += bytes
+}
+
+@export("crystal_res_retained_text_new")
+pub fn res_retained_text_new(entries: u64, bytes: u64) -> u64 {
+    std.hot.box_new_shared(ResRetainedText {
+        entries: Map.new(), oldest: .None, newest: .None,
+        bytes: 0, byte_limit: bytes, entry_limit: entries,
+    })
+}
+
+@export("crystal_res_retained_text_drop")
+pub fn res_retained_text_drop(handle: u64) {
+    std.hot.box_drop<ResRetainedText>(handle)
+}
+
+@export("crystal_res_retained_text_clear")
+pub fn res_retained_text_clear(handle: u64) {
+    std.hot.with_box_mut<ResRetainedText, ()>(handle) { mut cache =>
+        cache.entries = Map.new()
+        cache.oldest = .None
+        cache.newest = .None
+        cache.bytes = 0
+    }
+}
+
+@export("crystal_res_retained_text_take")
+pub fn res_retained_text_take(handle: u64, id: u32) -> bool {
+    std.hot.with_box_mut<ResRetainedText, bool>(handle) { mut cache =>
+        res_text_remove(mut cache, id)
+    }
+}
+
+@repr(C) @derive(Copy)
+pub struct ResRetainedTextDecision {
+    count: u64,
+    retained: bool
+}
+
+// A rejected oversize insertion still releases the previous version of that
+// same id. Victims are returned in retirement order for native handle drops.
+@export("crystal_res_retained_text_insert")
+pub fn res_retained_text_insert(
+    handle: u64, id: u32, bytes: u64, mut victims: [u32], mut decision: ResRetainedTextDecision,
+) {
+    decision = std.hot.with_box_mut<ResRetainedText, ResRetainedTextDecision>(handle) { mut cache =>
+        let count: u64 = 0
+        if res_text_remove(mut cache, id) {
+            victims[count] = id
+            count += 1
+        }
+        let retained = cache.entry_limit != 0 && bytes <= cache.byte_limit
+        if retained {
+            while cache.entries.len() >= cache.entry_limit || cache.bytes > cache.byte_limit - bytes {
+                let .Some(oldest) = cache.oldest else { break }
+                let _ = res_text_remove(mut cache, oldest)
+                victims[count] = oldest
+                count += 1
+            }
+            res_text_append(mut cache, id, bytes)
+        }
+        ResRetainedTextDecision { count, retained }
+    }
+}
+
+@export("crystal_res_retained_text_limit")
+pub fn res_retained_text_limit(handle: u64, bytes: u64, mut victims: [u32]) -> u64 {
+    std.hot.with_box_mut<ResRetainedText, u64>(handle) { mut cache =>
+        cache.byte_limit = bytes
+        let count: u64 = 0
+        while cache.bytes > bytes {
+            let .Some(oldest) = cache.oldest else { break }
+            let _ = res_text_remove(mut cache, oldest)
+            victims[count] = oldest
+            count += 1
+        }
+        count
+    }
+}

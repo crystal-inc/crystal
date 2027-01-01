@@ -55,6 +55,8 @@ use crate::delta::generated_layout_v2::{
 };
 use crate::scene::component_set::VariantMembershipChanges;
 use crate::scene::shape::NodeChange;
+#[cfg(feature = "blood")]
+use crate::scene::shapes_pool::BulkTopologyLinks;
 use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
 use std::collections::HashMap;
 
@@ -163,7 +165,7 @@ struct WireHeader {
     bulk: bool,
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 #[repr(C)]
 struct WireRecord {
     body_len: u32,
@@ -172,6 +174,23 @@ struct WireRecord {
     x: f32,
     y: f32,
     op: u8,
+}
+
+#[cfg(feature = "blood")]
+#[derive(Clone, Copy, Default)]
+#[repr(C)]
+struct PreparedRecord {
+    record: WireRecord,
+    core: upsert::UpsertCore,
+}
+
+#[cfg(feature = "blood")]
+#[derive(Default)]
+#[repr(C)]
+struct DecodedBatch {
+    consumed: u64,
+    records: u64,
+    status: u32,
 }
 
 #[cfg(feature = "blood")]
@@ -184,13 +203,13 @@ unsafe extern "C" {
         bulk_flag: u16,
         out: *mut WireHeader,
     ) -> u32;
-    fn crystal_scene_delta_record(
+    fn crystal_scene_delta_scan_batch(
         bytes: *const u8,
         len: usize,
         bulk: bool,
-        out: *mut WireRecord,
-    ) -> u32;
-
+        records: *mut PreparedRecord,
+        count: usize,
+    ) -> DecodedBatch;
 }
 
 #[cfg(feature = "blood")]
@@ -212,14 +231,55 @@ fn decode_header(buf: &[u8]) -> Result<(u32, bool), DeltaError> {
 }
 
 #[cfg(feature = "blood")]
-fn decode_record(bytes: &[u8], bulk: bool) -> Result<WireRecord, DeltaError> {
-    let mut record = WireRecord::default();
-    // SAFETY: the input borrows the entire call and output is initialized and disjoint.
-    let status = crate::blood::checked(|| unsafe {
-        crystal_scene_delta_record(bytes.as_ptr(), bytes.len(), bulk, &mut record)
-    });
-    DeltaError::from_blood_status(status)?;
-    Ok(record)
+struct WireScan<'a> {
+    bytes: &'a [u8],
+    bulk: bool,
+    remaining: usize,
+    records: [PreparedRecord; 64],
+    decoded: DecodedBatch,
+    next: usize,
+}
+
+#[cfg(feature = "blood")]
+impl<'a> WireScan<'a> {
+    fn new(bytes: &'a [u8], count: u32, bulk: bool) -> Self {
+        Self {
+            bytes,
+            bulk,
+            remaining: count as usize,
+            records: [PreparedRecord::default(); 64],
+            decoded: DecodedBatch::default(),
+            next: 0,
+        }
+    }
+
+    fn next_record(&mut self) -> Result<PreparedRecord, DeltaError> {
+        if self.next == self.decoded.records as usize {
+            // Apply the valid prefix before surfacing a framing/core error.
+            DeltaError::from_blood_status(self.decoded.status)?;
+            let capacity = self.remaining.min(self.records.len());
+            // SAFETY: the initialized record span is separate from the input.
+            self.decoded = crate::blood::checked(|| unsafe {
+                crystal_scene_delta_scan_batch(
+                    self.bytes.as_ptr(),
+                    self.bytes.len(),
+                    self.bulk,
+                    self.records.as_mut_ptr(),
+                    capacity,
+                )
+            });
+            self.bytes = &self.bytes[self.decoded.consumed as usize..];
+            self.remaining -= self.decoded.records as usize;
+            self.next = 0;
+            if self.decoded.records == 0 {
+                DeltaError::from_blood_status(self.decoded.status)?;
+                unreachable!("requested a non-empty delta batch");
+            }
+        }
+        let record = self.records[self.next];
+        self.next += 1;
+        Ok(record)
+    }
 }
 
 #[cfg(not(feature = "blood"))]
@@ -304,6 +364,35 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
         pool.clear();
     }
 
+    #[cfg(not(feature = "blood"))]
+    {
+        apply_records(pool, buf, count, bulk)
+    }
+    #[cfg(feature = "blood")]
+    {
+        let mut links = BulkTopologyLinks::default();
+        if !bulk {
+            return apply_records(pool, buf, count, bulk, &mut links);
+        }
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            apply_records(pool, buf, count, bulk, &mut links)
+        }));
+        // A framing or payload error leaves its successful prefix applied.
+        pool.flush_bulk_topology(&mut links);
+        match result {
+            Ok(applied) => applied,
+            Err(payload) => std::panic::resume_unwind(payload),
+        }
+    }
+}
+
+fn apply_records(
+    pool: &mut ShapesPool,
+    buf: &[u8],
+    count: u32,
+    bulk: bool,
+    #[cfg(feature = "blood")] links: &mut BulkTopologyLinks,
+) -> Result<AppliedDelta, DeltaError> {
     let mut applied = AppliedDelta {
         bulk,
         ..AppliedDelta::default()
@@ -311,14 +400,39 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
     let mut membership = VariantMembershipChanges::default();
 
     let mut cursor = HEADER_SIZE;
+    #[cfg(feature = "blood")]
+    let mut scan = WireScan::new(&buf[cursor..], count, bulk);
     for _ in 0..count {
+        #[cfg(feature = "blood")]
+        let PreparedRecord { record, core } = scan.next_record()?;
+        #[cfg(not(feature = "blood"))]
         let record = decode_record(&buf[cursor..], bulk)?;
         let body_off = cursor + RECORD_TAG_V2_SIZE;
         let body_end = body_off + record.body_len as usize;
 
+        #[cfg(feature = "blood")]
+        if bulk && record.op != OP_UPSERT {
+            pool.flush_bulk_topology(links);
+        }
         match record.op {
             OP_UPSERT => {
-                let shape = parse_upsert(buf, body_off, body_end)?;
+                let shape = parse_upsert(
+                    buf,
+                    body_off,
+                    body_end,
+                    #[cfg(feature = "blood")]
+                    core,
+                )?;
+                #[cfg(feature = "blood")]
+                if bulk {
+                    if pool.can_append_bulk_shape(&shape, links) {
+                        applied.upserted.push(shape.id);
+                        pool.append_bulk_shape(shape, links);
+                        cursor = body_end;
+                        continue;
+                    }
+                    pool.flush_bulk_topology(links);
+                }
                 // WIRE-BOUNDARY CYCLE GUARD (P0 #13, primary defense): reject a
                 // parent link that would close a cycle (self-parent, or a
                 // multi-hop loop) BEFORE it ever lands in the pool. Checked

@@ -576,6 +576,18 @@ impl RenderState {
 
 /// The nodes this edit made visible: own `visible` flag turned on and nothing
 /// above them hides them. A node inserted visible is no reveal.
+#[cfg(feature = "blood")]
+fn revealed_roots(pool: &ShapesPool, applied: &AppliedDelta) -> Vec<u32> {
+    let mut changed: Vec<u32> = applied
+        .changes
+        .iter()
+        .filter_map(|(&id, &change)| change.contains(NodeChange::VISIBILITY).then_some(id))
+        .collect();
+    pool.keep_shown(&mut changed);
+    changed
+}
+
+#[cfg(not(feature = "blood"))]
 fn revealed_roots(pool: &ShapesPool, applied: &AppliedDelta) -> Vec<u32> {
     applied
         .changes

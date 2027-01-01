@@ -87,8 +87,7 @@ pub struct ResourceSnapshotBox {
     data: [f32; 4]
 }
 
-@export("crystal_resource_snapshot_priority")
-pub fn resource_snapshot_priority(
+priv fn resource_snapshot_priority(
     rect: ResourceSnapshotBox,
     view: ResourceSnapshotBox,
     blit: ResourceSnapshotBox,
@@ -123,4 +122,58 @@ pub fn resource_snapshot_priority(
     let area = (right - l) * (b - t) * factor * factor
     score = area / (1.0 + (dx * dx + dy * dy) / (tile * tile))
     true
+}
+
+
+@repr(C) @derive(Copy)
+pub struct ResSnapshotOccurrence {
+    matrix: [f32; 6],
+    width: f32,
+    height: f32
+}
+
+priv fn res_snapshot_point(m: [f32; 6], x: f32, y: f32) -> [f32; 2] {
+    [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]
+}
+
+priv fn res_snapshot_body(m: [f32; 6], width: f32, height: f32) -> ResourceSnapshotBox {
+    let first = res_snapshot_point(m, 0.0, 0.0)
+    let rest = [
+        res_snapshot_point(m, width, 0.0),
+        res_snapshot_point(m, 0.0, height),
+        res_snapshot_point(m, width, height),
+    ]
+    let min_x = first[0]
+    let max_x = min_x
+    let min_y = first[1]
+    let max_y = min_y
+    for p in rest {
+        min_x = std.f32.min(min_x, p[0])
+        max_x = std.f32.max(max_x, p[0])
+        min_y = std.f32.min(min_y, p[1])
+        max_y = std.f32.max(max_y, p[1])
+    }
+    ResourceSnapshotBox { data: [min_x, min_y, max_x - min_x, max_y - min_y] }
+}
+
+@export("crystal_res_snapshot_priority")
+pub fn res_snapshot_priority(
+    occurrences: [ResSnapshotOccurrence], view: ResourceSnapshotBox, blit: ResourceSnapshotBox,
+    pointer_x: f32, pointer_y: f32, factor: f32, step: f32, tile: f32, mut best: f32,
+) -> bool {
+    let found = false
+    for occurrence in occurrences {
+        let m = occurrence.matrix
+        if m[0] != 1.0 || m[1] != 0.0 || m[2] != 0.0 || m[3] != 1.0 { continue }
+        let point = res_snapshot_point(m, blit.data[0], blit.data[1])
+        let copy = ResourceSnapshotBox { data: [point[0], point[1], blit.data[2], blit.data[3]] }
+        let rect = res_snapshot_body(m, occurrence.width, occurrence.height)
+        let score = 0.0
+        if resource_snapshot_priority(rect, view, copy, pointer_x, pointer_y, factor, step, tile, mut score)
+            && (!found || discovery_priority_bits(score) >= discovery_priority_bits(best)) {
+            found = true
+            best = score
+        }
+    }
+    found
 }
