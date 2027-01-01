@@ -7,6 +7,7 @@ import {
   useEditorTabsOwner,
 } from '@/features/editor/core/hooks/useEditorTabs';
 import { usePageActions } from '@/features/editor/core/hooks/usePage';
+import { settlePageChoice } from '@/features/editor/core/operations/pages/showPage';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import * as workspaceActions from '@/features/editor/core/workspace/workspaceActions';
 import { renderWithDoc } from '../../../_test-utils';
@@ -121,4 +122,23 @@ describe('page creation navigation intent', () => {
       }
     },
   );
+});
+
+it('drops a page choice whose file closes before the page is bound', async () => {
+  const harness = createRef<HarnessValue>();
+  const { doc, unmount } = await renderWithDoc(
+    <RouterProvider>
+      <EditorTabsProvider ownerId={crypto.randomUUID()}>
+        <Harness ref={harness} />
+      </EditorTabsProvider>
+    </RouterProvider>,
+  );
+  const { setActivePageId } = useActivePageStore.getState();
+  const shown = doc.getPages()[0]!.id;
+  setActivePageId(shown);
+  const chosen = doc.addPage('Chosen');
+  act(() => harness.current!.actions.showPage(chosen));
+  unmount();
+  settlePageChoice();
+  expect(useActivePageStore.getState().activePageId).toBe(shown);
 });

@@ -12,9 +12,10 @@
  * unrelated node change is cheap and strictly safe.
  */
 
-import { useCallback, useSyncExternalStore } from 'react';
+import { use, useCallback, useSyncExternalStore } from 'react';
 import type { WorkspacePage } from '@repo/workspace';
 import { useWorkspaceDoc } from '../workspace/WorkspaceDocContext';
+import { WorkspaceSurfaceContext } from '../workspace/workspaceSurfaceContext';
 import { runWorkspaceAction } from '../workspace/workspaceActions';
 import { nextPageName } from '../operations/pages/nextPageName';
 import { neighborPageId } from '../operations/pages/neighborPageId';
@@ -46,6 +47,7 @@ export function usePageActions() {
   const captureNavigation = useEditorNavigationIntent();
   const tabs = useOptionalEditorTabsOwner()?.controller;
   const doc = useWorkspaceDoc();
+  const surface = use(WorkspaceSurfaceContext);
   const setActivePageId = useCanvasPageStore((s) => s.setActivePageId);
 
   const addPage = useCallback(
@@ -145,10 +147,11 @@ export function usePageActions() {
   const showPage = useCallback(
     (id: string, onShown?: () => void) =>
       showPageOperation(ports, id, {
-        exists: () => doc.getPage(id) !== undefined,
+        // The file can close before the page is bound, and the next one uses the same ports.
+        exists: () => !surface?.signal.aborted && doc.getPage(id) !== undefined,
         onShown,
       }),
-    [doc, ports],
+    [doc, ports, surface],
   );
 
   const getPages = useCallback(
