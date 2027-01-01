@@ -413,6 +413,12 @@ const behaviorArb: fc.Arbitrary<readonly BehaviorEntry[]> = fc
       ),
   );
 
+/** The values an instance holds for its component's properties. */
+export const propertyValuesArb = fc.dictionary(
+  fc.constantFrom('label', 'icon', 'glyph'),
+  fc.oneof(fc.boolean(), fc.constantFrom('Save', 'Buy now', '')),
+);
+
 /** Attributes are derived from a real engine node so every generated value is one the engine accepts. */
 const attrsArb = (kind: NodeKind, name: string): fc.Arbitrary<CrystalAttrs> => {
   const type = KIND_TYPE[kind];
@@ -454,6 +460,7 @@ const attrsArb = (kind: NodeKind, name: string): fc.Arbitrary<CrystalAttrs> => {
       // Rarer than the other options (1 in 5): behavior entries carry the longest
       // strings in a node, and the diff / merge3 / applyPatch properties pay for them per run.
       behavior: fc.option(behaviorArb, { nil: undefined, freq: 4 }),
+      propertyValues: propertyValuesArb,
     })
     .map(
       ({
@@ -475,6 +482,7 @@ const attrsArb = (kind: NodeKind, name: string): fc.Arbitrary<CrystalAttrs> => {
         fillRule,
         ref,
         behavior,
+        propertyValues,
       }) => {
         const extra: Partial<NodeComponents> = {};
         if (fills !== undefined) extra.fills = { fills };
@@ -547,11 +555,14 @@ const attrsArb = (kind: NodeKind, name: string): fc.Arbitrary<CrystalAttrs> => {
         if (kind === 'image')
           extra.image = { src: `https://img.test/${ref}.png`, fit };
         if (kind === 'path') extra.path = { subPaths, fillRule };
-        if (kind === 'instance')
+        if (kind === 'instance') {
           extra.instance = {
             componentSetId: `set-${ref}`,
             variantId: `variant-${ref}`,
           };
+          if (Object.keys(propertyValues).length > 0)
+            extra.componentProperties = { values: propertyValues };
+        }
         if (kind === 'componentSet')
           extra.componentSet = {
             defaultVariantId: `variant-${ref}`,

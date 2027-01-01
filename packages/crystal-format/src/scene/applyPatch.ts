@@ -771,6 +771,15 @@ class Writer {
           NodeComponents['text']
         >;
         graph.updateComponent(op.id, 'text', container);
+      } else if (
+        key === 'componentProperties' &&
+        (next !== undefined || built.components.instance)
+      ) {
+        this.replacePropertyValues(
+          graph,
+          node,
+          built.components.componentProperties?.values ?? {},
+        );
       } else if (next === undefined) {
         graph.removeComponent(op.id, key as OptionalComponentKey);
       } else {
@@ -816,15 +825,7 @@ class Writer {
     const dropped = Object.keys(node.components[key] ?? {}).filter(
       (field) => !(field in next),
     );
-    if (key === 'componentProperties') {
-      // Its values merge one by one, so a value left out goes one by one too:
-      // one a peer sets meanwhile stays.
-      const { values } = next as ComponentPropertiesComponent;
-      graph.updateComponent(node.id, key, { values });
-      for (const id of Object.keys(node.components[key]?.values ?? {}))
-        if (!Object.hasOwn(values, id))
-          graph.removeComponentPropertyValue(node.id, id);
-    } else if (dropped.length === 0) {
+    if (dropped.length === 0) {
       graph.updateComponent(node.id, key, next as never);
     } else if (key === 'transform' || key === 'appearance') {
       // Required components: a field present as `undefined` is cleared.
@@ -837,6 +838,24 @@ class Writer {
       graph.removeComponent(node.id, key);
       graph.updateComponent(node.id, key, next as never);
     }
+  }
+
+  /**
+   * Writes an instance's property values whole. The graph merges them one by
+   * one, so a value left out goes one by one too: one a peer sets meanwhile
+   * stays.
+   */
+  private replacePropertyValues(
+    graph: SceneGraphLike,
+    node: BaseNode,
+    values: ComponentPropertiesComponent['values'],
+  ): void {
+    graph.updateComponent(node.id, 'componentProperties', { values });
+    for (const id of Object.keys(
+      node.components.componentProperties?.values ?? {},
+    ))
+      if (!Object.hasOwn(values, id))
+        graph.removeComponentPropertyValue(node.id, id);
   }
 
   /**

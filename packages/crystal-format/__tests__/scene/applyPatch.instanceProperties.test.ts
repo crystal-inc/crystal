@@ -96,25 +96,67 @@ describe.each(['yjs', 'compact'] as const)(
   },
 );
 
-it('keeps a value a peer sets on the copy at the same time', async () => {
-  const { doc, setValues, values } = await open('yjs');
-  await setValues({ icon: false });
+/** What a peer that has not seen the patch yet sends: Size set on the copy. */
+function peerSetsSize(doc: WorkspaceDoc): () => void {
+  const compact = doc.compactDocument;
+  if (compact) {
+    const seen = [...compact.pendingBatches];
+    seen.forEach(({ opId }, index) => compact.acknowledge(opId, index + 1));
+    return () =>
+      compact.applyRemote({
+        seq: seen.length + 1,
+        opId: 'peer',
+        actorId: 'peer',
+        ops: [
+          {
+            op: 'set',
+            kind: 'node',
+            id: 'buy',
+            key: 'componentProperties:entry:size',
+            value: 'Large',
+          },
+        ],
+      });
+  }
   const peer = new Y.Doc();
   Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc.ydoc));
   const seen = Y.encodeStateVector(peer);
-  const pageId = doc.getPages()[0]!.id;
-  const copy = peer.getMap<Y.Map<Y.Map<Y.Map<unknown>>>>('pages').get(pageId)!;
-  (
-    copy.get('nodes')!.get('buy')!.get('componentProperties') as Y.Map<unknown>
-  ).set('size', 'Large');
-
-  await applyPatch(
-    doc,
-    [{ op: 'set', id: 'buy', attrs: { props: { label: 'Buy' } }, unset: [] }],
-    { label: 'Undo turn', authority: { kind: 'user' } },
-  );
-  Y.applyUpdate(doc.ydoc, Y.encodeStateAsUpdate(peer, seen));
-
-  expect(values()).toEqual({ label: 'Buy', size: 'Large' });
+  const page = peer
+    .getMap<Y.Map<Y.Map<Y.Map<unknown>>>>('pages')
+    .get(doc.getPages()[0]!.id)!;
+  const values = page.get('nodes')!.get('buy')!.get('componentProperties');
+  (values as Y.Map<unknown>).set('size', 'Large');
+  const update = Y.encodeStateAsUpdate(peer, seen);
   peer.destroy();
-});
+  return () => Y.applyUpdate(doc.ydoc, update);
+}
+
+describe.each(['yjs', 'compact'] as const)(
+  'a value a peer sets on the copy at the same time (%s)',
+  (backend) => {
+    it.each([
+      [
+        'takes one value away',
+        { attrs: { props: { label: 'Buy' } }, unset: [] },
+        { label: 'Buy', size: 'Large' },
+      ],
+      [
+        'takes all values away',
+        { attrs: {}, unset: ['props'] },
+        { size: 'Large' },
+      ],
+    ])('stays when the patch %s', async (_, change, expected) => {
+      const { doc, setValues, values } = await open(backend);
+      await setValues({ icon: false });
+      const receive = peerSetsSize(doc);
+
+      await applyPatch(doc, [{ op: 'set', id: 'buy', ...change }], {
+        label: 'Undo turn',
+        authority: { kind: 'user' },
+      });
+      receive();
+
+      expect(values()).toEqual(expected);
+    });
+  },
+);
