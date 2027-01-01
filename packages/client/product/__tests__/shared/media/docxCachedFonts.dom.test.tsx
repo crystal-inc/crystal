@@ -52,7 +52,10 @@ it('loads embedded fonts in each mounted editor and releases them on close while
       const hook = renderHook(() => useDocxEditor({ document: parsed }));
       unmount = hook.unmount;
       await waitFor(() => expect(add).toHaveBeenCalledTimes(open));
-      expect(load).toHaveBeenLastCalledWith('PreviewEmbedded');
+      // A name of the document's own, so the file's font never replaces one of the app's.
+      expect(load).toHaveBeenLastCalledWith(
+        expect.stringMatching(/^PreviewEmbedded docx-/),
+      );
       expect(hook.result.current.model).toBeDefined();
       hook.unmount();
       unmount = undefined;
