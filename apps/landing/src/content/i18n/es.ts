@@ -346,6 +346,16 @@ export const es: Copy = {
     previous: 'Anterior',
     next: 'Siguiente',
     callouts: { note: 'Nota', tip: 'Consejo', warning: 'Atención' },
+    copyPage: {
+      copy: 'Copiar página',
+      copied: 'Copiada',
+      failed: 'No se pudo copiar',
+      menuLabel: 'Más formas de usar esta página',
+      viewMarkdown: 'Ver como Markdown',
+      openInClaude: 'Abrir en Claude',
+      openInChatGpt: 'Abrir en ChatGPT',
+      prompt: 'Lee {url} para que pueda hacerte preguntas sobre su contenido.',
+    },
   },
   docPages: {
     editor: {

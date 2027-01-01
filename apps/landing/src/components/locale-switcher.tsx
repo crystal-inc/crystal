@@ -4,6 +4,7 @@ import type { JSX } from 'react';
 import { useChooseLocale } from '../i18n/locale-choice';
 import { useCopy, useLocale } from '../i18n/locale-context';
 import { LOCALES, LOCALE_INFO, isLocale } from '../i18n/locales';
+import { Chevron } from './chevron';
 
 /**
  * The footer's language: each language by its own name. Choosing one opens
@@ -46,20 +47,7 @@ export function LocaleSwitcher(): JSX.Element {
           </option>
         ))}
       </select>
-      <svg
-        aria-hidden='true'
-        className='footer-language-chevron'
-        fill='none'
-        viewBox='0 0 12 12'
-      >
-        <path
-          d='M3 4.5 6 7.5l3-3'
-          stroke='currentColor'
-          strokeLinecap='round'
-          strokeLinejoin='round'
-          strokeWidth='1.25'
-        />
-      </svg>
+      <Chevron className='footer-language-chevron' />
     </label>
   );
 }

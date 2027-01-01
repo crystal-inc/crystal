@@ -345,10 +345,18 @@
   border-bottom: 1px solid var(--blog-line);
 }
 
+/* The trail back, and the page's copy button across from it. */
+.doc-topline {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
 .doc-breadcrumb {
   display: flex;
   gap: 8px;
-  margin-bottom: 16px;
   color: var(--blog-muted);
   font-size: 14px;
 }
@@ -361,6 +369,112 @@
 @media (hover: hover) and (pointer: fine) {
   .doc-breadcrumb a:hover {
     color: var(--blog-ink);
+  }
+}
+
+/* The copy button and its menu (copy-page.tsx): two buttons in one outline,
+   the header's menu rows under them. It is taller than the trail's line and
+   leaves the title where it would be without it. */
+.doc-copy {
+  position: relative;
+  display: flex;
+  height: 32px;
+  flex: none;
+  margin-block: -4px;
+  border: 1px solid var(--blog-line);
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--blog-ink);
+  font-size: 13px;
+  letter-spacing: -0.01em;
+  line-height: 1;
+}
+
+.doc-copy > button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-inline: 10px;
+  border-radius: 9px 0 0 9px;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.doc-copy > button + button {
+  padding-inline: 9px;
+  border-left: 1px solid var(--blog-line);
+  border-radius: 0 9px 9px 0;
+}
+
+.doc-copy[data-open] > button + button {
+  background: var(--editor-row-hover);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .doc-copy > button:hover {
+    background: var(--editor-row-hover);
+  }
+}
+
+.doc-copy svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--blog-muted);
+}
+
+.doc-copy > button + button svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* Every label in one cell, the unsaid ones unseen. */
+.doc-copy-label {
+  display: grid;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.doc-copy-label > span {
+  grid-area: 1 / 1;
+}
+
+.doc-copy-label > [aria-hidden] {
+  visibility: hidden;
+}
+
+.doc-copy-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 5;
+  min-width: 200px;
+  padding: 5px;
+  border: 1px solid var(--editor-edge);
+  border-radius: 14px;
+  background: var(--editor-surface);
+  box-shadow: var(--editor-panel-shadow);
+}
+
+.doc-copy-menu .nav-dropdown-link {
+  gap: 10px;
+}
+
+.doc-copy-menu svg {
+  width: 16px;
+  height: 16px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .doc-copy-menu:not([hidden]) {
+    animation: doc-copy-menu-in 160ms var(--motion-out);
+  }
+}
+
+@keyframes doc-copy-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
   }
 }
 
@@ -808,6 +922,24 @@
 
   .docs-home-pages {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* A phone keeps the button beside the trail, however long: the icons say
+     it. Only a copy that failed needs its words, under the trail if need be. */
+  .doc-topline:has([data-failed]) {
+    flex-wrap: wrap;
+  }
+
+  .doc-copy {
+    margin-left: auto;
+  }
+
+  .doc-copy-label:not([data-failed]) {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
   }
 
   .doc-header h1 {
