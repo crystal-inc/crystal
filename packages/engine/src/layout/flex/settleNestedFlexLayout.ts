@@ -82,8 +82,8 @@ export function* settleNestedFlexLayoutSteps<K>(
   };
   let allocationSweep = false;
   let completedAllocationSweep = false;
-  const previouslyUnsettled = new Set<K>();
-  let activeAllowance = 0;
+  // How many of these passes each container was still moving in.
+  const unsettledPasses = new Map<K, number>();
   let remaining = order.size * FLEX_SOLVES_PER_CONTAINER;
   while (pending.length) {
     if (remaining < pending.length) return settlement(false, pending);
@@ -152,19 +152,16 @@ export function* settleNestedFlexLayoutSteps<K>(
       completedAllocationSweep = true;
       allocationSweep = false;
     }
-    // A lone oscillating row cannot spend the allowance of unrelated layouts
-    // that already settled. A newly reached dependency brings its own budget.
+    // Each container brings its own allowance. A lone oscillating row cannot
+    // spend that of layouts that already settled, and a change that runs through
+    // one row finds that of the many columns below it untouched.
+    let allowance = 0;
     for (const id of next) {
-      if (previouslyUnsettled.has(id)) continue;
-      previouslyUnsettled.add(id);
-      activeAllowance += FLEX_SOLVES_PER_CONTAINER;
+      const spent = unsettledPasses.get(id) ?? 0;
+      unsettledPasses.set(id, spent + 1);
+      allowance += Math.max(0, FLEX_SOLVES_PER_CONTAINER - spent);
     }
-    activeAllowance = Math.min(
-      activeAllowance,
-      next.size * FLEX_SOLVES_PER_CONTAINER,
-    );
-    if (activeAllowance < next.size) return settlement(false, [...next]);
-    activeAllowance -= next.size;
+    if (allowance < next.size) return settlement(false, [...next]);
     pending = [...next].sort((a, b) => order.get(a)! - order.get(b)!);
   }
   return settlement(true, []);
