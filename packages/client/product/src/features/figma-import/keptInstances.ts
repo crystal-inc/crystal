@@ -4,6 +4,8 @@
  * An instance keeps its link to a component that is imported with it. It is
  * written out as plain layers when the engine could not draw the same thing:
  * - its component is not in the import, or ends up inside itself;
+ * - its component is mirrored or skewed itself, which the engine shows in every
+ *   instance and Figma in none;
  * - it fills a slot, which the engine has no notion of;
  * - it is more visible than its component, whose opacity and visibility the
  *   engine applies to every instance;
@@ -54,6 +56,8 @@ export class KeptInstances {
   readonly #components: FigmaComponents;
   /** Components that are imported, where they stand in the file. */
   readonly #placed = new Set<FigmaTreeNode>();
+  /** Components that are mirrored or skewed themselves. */
+  readonly #distorted = new Set<FigmaTreeNode>();
   /** Variants other than the one their set shows by default. */
   readonly #otherVariants = new Set<FigmaTreeNode>();
   /** Swap properties with a value the engine cannot hold. */
@@ -107,7 +111,11 @@ export class KeptInstances {
   }
 
   #canShow(component: FigmaTreeNode): boolean {
-    return this.#placed.has(component) && this.#inside.has(component);
+    return (
+      this.#placed.has(component) &&
+      this.#inside.has(component) &&
+      !this.#distorted.has(component)
+    );
   }
 
   /** Whether the engine can show everything the outermost level changes. The
@@ -270,7 +278,11 @@ export class KeptInstances {
     if (!type) return false;
     const box = convertTransform(layer.node.transform, layer.node.size);
     if (!parseTransformGeometry(box, 'complete').ok) return false;
-    if (isComponent(layer)) this.#placed.add(layer);
+    if (isComponent(layer)) {
+      this.#placed.add(layer);
+      if (box.flipHorizontal || Math.abs(box.skew ?? 0) > TURN_TOLERANCE)
+        this.#distorted.add(layer);
+    }
     const keys = [layerKey(layer), guidKey(layer.node.guid)];
     for (const key of keys) {
       if (!key) continue;

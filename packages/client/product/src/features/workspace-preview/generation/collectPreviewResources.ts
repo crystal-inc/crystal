@@ -15,7 +15,7 @@ import type {
   WorkspacePage,
 } from '@repo/workspace';
 import {
-  createInstanceTreeWorkBudget,
+  createPageInstanceTreeWorkBudget,
   resolveEffectiveInstanceBody,
   resolveInstanceTreeResult,
   type SceneGraphLike,
@@ -63,7 +63,8 @@ function occurrenceResourcePage(
   document: PreviewResourceDocument,
   page: Pick<WorkspacePage, 'sceneGraph'> & Partial<Pick<WorkspacePage, 'id'>>,
 ): PreviewResourcePage {
-  const instances = [...page.sceneGraph.getAllNodes().values()].filter(
+  const pageNodes = page.sceneGraph.getAllNodes();
+  const instances = [...pageNodes.values()].filter(
     (node) => node.components.instance,
   );
   if (instances.length === 0) return page;
@@ -71,8 +72,8 @@ function occurrenceResourcePage(
     throw new Error(
       'Workspace preview instances require their page and component context.',
     );
-  const nodes = new Map(page.sceneGraph.getAllNodes());
-  const workBudget = createInstanceTreeWorkBudget();
+  const nodes = new Map(pageNodes);
+  const workBudget = createPageInstanceTreeWorkBudget(() => pageNodes.size);
   for (const node of instances) {
     const result = resolveInstanceTreeResult({
       pageId: page.id,

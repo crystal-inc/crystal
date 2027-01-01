@@ -812,6 +812,40 @@ describe('an instance the engine could not draw', () => {
     expect(show('Moved').layer('Shape').components.transform.x).toBe(4);
   });
 
+  it.each([
+    ['mirrored', { m00: -1, m01: 0, m02: 100, m10: 0, m11: 1, m12: 0 }],
+    ['skewed', { m00: 1, m01: 0.5, m02: 0, m10: 0, m11: 1, m12: 0 }],
+  ])('is written out when its component is %s itself', async (_, turn) => {
+    const { show, writtenOut } = await importPages([
+      component(1, 'Arrow', [box(2, 'Head')], { transform: turn }),
+      component(3, 'Plain', [box(4, 'Shape')]),
+      component(5, 'Around', [use(6, 'Inside', 3)]),
+      use(50, 'Upright', 1, { transform: at(300, 0) }),
+      use(51, 'Same as its component', 1, { transform: turn }),
+      use(52, 'Swapped inside', 5, {}, [
+        change([6], { overriddenSymbolID: g(1) }),
+      ]),
+      use(53, 'Turned itself', 3, { transform: turn }),
+    ]);
+    const { root, layer } = writtenOut('Upright');
+    expect(root.components.transform).toMatchObject({ x: 300, rotation: 0 });
+    expect(root.components.transform.flipHorizontal ?? false).toBe(false);
+    expect(root.components.transform.skew ?? 0).toBe(0);
+    expect(layer('Head').components.transform.x).toBe(0);
+    writtenOut('Same as its component');
+    expect(writtenOut('Swapped inside').layer('Head')).toBeDefined();
+    show('Turned itself');
+  });
+
+  it('stays an instance of a component that is only rotated', async () => {
+    const quarter = { m00: 0, m01: -1, m02: 100, m10: 1, m11: 0, m12: 0 };
+    const { show } = await importPages([
+      component(1, 'Arrow', [box(2, 'Head')], { transform: quarter }),
+      use(50, 'Upright', 1, { transform: at(300, 0) }),
+    ]);
+    expect(show('Upright').root.components.transform.rotation).toBe(0);
+  });
+
   it('is written out when it shows a contour its component lacks', async () => {
     const contour = [{ commandsBlob: 0 }];
     const line = (fields: Partial<FigmaNodeChange> = {}) =>

@@ -169,11 +169,24 @@ describe('a vector that only has a stroke', () => {
     ['corners cut off elsewhere', { miterLimit: 10 }],
     ['rounded corners', { cornerRadius: 3 }],
     ['the part of a mask', { mask: true }],
+    ['a width that changes along it', { variableWidthPoints: [{ width: 1 }] }],
+    ['a brush', { strokeBrushGuid: { sessionID: 1, localID: 2 } }],
+    ['a wiggle', { dynamicStrokeSettings: { frequency: 1, wiggle: 2 } }],
+    ['scattered marks', { scatterStrokeSettings: { gap: 2 } }],
+    ['a stretched mark', { stretchStrokeSettings: { orientation: 'AUTO' } }],
   ])('is the area of its stroke with %s', (_name, fields) => {
     expect(sourceOf(vector(CORNER, TWO_SIDES))).toBe('line');
     expect(
       sourceOf(vector(CORNER, TWO_SIDES, fields as Partial<FigmaNodeChange>)),
     ).toBe('outline');
+  });
+
+  it('stays a line with settings that say nothing', () => {
+    const nothing = {
+      variableWidthPoints: [],
+      dynamicStrokeSettings: {},
+    } as Partial<FigmaNodeChange>;
+    expect(sourceOf(vector(CORNER, TWO_SIDES, nothing))).toBe('line');
   });
 
   it('does not mind a join between two sides in one line', () => {

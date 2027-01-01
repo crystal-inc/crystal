@@ -372,6 +372,13 @@ export interface FigmaNodeChange {
   strokeCap?: string;
   strokeJoin?: string;
   miterLimit?: number;
+  /** The width of a stroke at points along it, where it is not the same. */
+  variableWidthPoints?: object[];
+  // Strokes drawn with a brush, or by hand ("dynamic").
+  strokeBrushGuid?: FigmaGUID;
+  dynamicStrokeSettings?: object;
+  scatterStrokeSettings?: object;
+  stretchStrokeSettings?: object;
   effects?: FigmaEffect[];
   cornerRadius?: number;
   rectangleTopLeftCornerRadius?: number;

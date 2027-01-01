@@ -21,6 +21,14 @@ const STRAIGHT = -0.995;
 /** Where a pointed corner is cut off; the engine has no setting for it. */
 const MITER_LIMIT = 4;
 const LINE_CAPS = new Set(['NONE', 'ROUND', 'SQUARE']);
+/** What gives a stroke another width, or another shape, along its way. */
+const UNEVEN_STROKE_FIELDS = [
+  'variableWidthPoints',
+  'strokeBrushGuid',
+  'dynamicStrokeSettings',
+  'scatterStrokeSettings',
+  'stretchStrokeSettings',
+] as const;
 
 /** Null where the engine would not draw what Figma shows. */
 export function strokedLine(
@@ -54,6 +62,7 @@ function isPlainStroke(nc: FigmaNodeChange): boolean {
     LINE_CAPS.has(nc.strokeCap ?? 'NONE') &&
     !nc.dashPattern?.length &&
     nc.mask !== true &&
+    UNEVEN_STROKE_FIELDS.every((field) => isEmpty(nc[field])) &&
     (nc.strokePaints ?? []).every(({ type }) => type === 'SOLID')
   );
 }
@@ -98,6 +107,8 @@ function isPlainLine(
 
 const scaleTo = (size: number | undefined, from: number | undefined) =>
   size !== undefined && from ? size / from : 1;
+const isEmpty = (settings: object | undefined) =>
+  Object.keys(settings ?? {}).length === 0;
 const isZero = ({ x, y }: Point) => x === 0 && y === 0;
 const plus = (a: Point, b: Point) => ({ x: a.x + b.x, y: a.y + b.y });
 const minus = (a: Point, b: Point) => ({ x: a.x - b.x, y: a.y - b.y });
