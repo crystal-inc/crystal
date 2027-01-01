@@ -107,7 +107,7 @@ const ASYNC_ACTIONS = new Set([
 ]);
 const MODEL = {
   id: 'device:claude-code-cli:opus',
-  displayName: 'Claude Opus 5.5',
+  displayName: 'Claude Opus 5.6',
   executionLocation: 'device',
   availability: 'available',
   vision: true,
