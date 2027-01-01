@@ -47,6 +47,7 @@ The new file takes the `.fig` file's name and opens at once.
 | Frames, groups and sections                                       | Frames, groups and sections                                                                             |
 | Horizontal and vertical auto layout, constraints and layout grids | The same settings on the same frames; see [Frames and auto layout](/docs/editor/frames-and-auto-layout) |
 | Components and component sets                                     | Components and component sets; see [Components](/docs/editor/components)                                |
+| Component instances                                               | Instances of the same components, with the text, styles and swaps you changed                           |
 | Library components the file uses                                  | Kept with the file, so you can insert them from the components panel                                    |
 | Rectangles, ellipses, lines and arrows                            | The same shapes                                                                                         |
 | Stars and polygons                                                | Editable stars and polygons, when their point count is in Crystal's range                               |
@@ -54,6 +55,7 @@ The new file takes the `.fig` file's name and opens at once.
 | Text, including mixed styles within one layer                     | Text with the same runs of style                                                                        |
 | Fills and strokes with solid colors or gradients                  | The same fills and strokes                                                                              |
 | Shapes filled with an image                                       | Image layers                                                                                            |
+| Image backgrounds on frames and sections                          | Image fills                                                                                             |
 | Drop shadow, inner shadow, layer blur, background blur            | The same effects                                                                                        |
 | Scale-based export settings                                       | Export settings in the **Export** section; see [Export](/docs/files/export)                             |
 
@@ -62,8 +64,7 @@ The new file takes the `.fig` file's name and opens at once.
 | In Figma                                                       | What happens                                                                    |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | Grid auto layout                                               | Becomes a regular frame. Resizing it no longer reflows the layers.              |
-| Component instances                                            | Can become editable layers. Check text overrides and component swaps.           |
-| Image backgrounds on frames and sections                       | Crystal drops the image and keeps the container and its children.               |
+| Component instances with a filled slot                         | Become editable layers that no longer follow their component.                   |
 | Exports with a fixed width or height                           | Crystal sets the scale to 1×. Check pixel dimensions before exporting.          |
 | Boolean groups (union, subtract, intersect, exclude)           | Become one path with the combined shape. The operands are not kept.             |
 | Arcs and rings drawn with an ellipse                           | Become paths.                                                                   |
