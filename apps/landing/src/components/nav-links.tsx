@@ -5,33 +5,14 @@ import {
   useId,
   useRef,
   useState,
-  type FocusEvent,
   type JSX,
   type ReactNode,
 } from 'react';
 import { docHref, docSections } from '../content/docs/pages';
 import { useCopy } from '../i18n/locale-context';
+import { Chevron } from './chevron';
 import { NavAnchor } from './nav-anchor';
-
-function Chevron(): JSX.Element {
-  return (
-    <svg
-      aria-hidden='true'
-      className='nav-chevron'
-      fill='none'
-      focusable='false'
-      viewBox='0 0 12 12'
-    >
-      <path
-        d='M3 4.5 6 7.5l3-3'
-        stroke='currentColor'
-        strokeLinecap='round'
-        strokeLinejoin='round'
-        strokeWidth='1.25'
-      />
-    </svg>
-  );
-}
+import { useDismiss } from './use-dismiss';
 
 /**
  * How long a menu waits after the pointer leaves it before it closes: the
@@ -112,33 +93,7 @@ function NavDropdown({
   const id = useId();
   // The click that lands after a hover opened the menu keeps it open.
   const openedByHover = useRef(false);
-  const close = onClose;
-
-  const connect = useCallback(
-    (root: HTMLDivElement | null) => {
-      if (!root) return;
-      const onPointerDown = (event: PointerEvent) => {
-        if (!root.contains(event.target as Node) && root.dataset.open) close();
-      };
-      const onKeyDown = (event: KeyboardEvent) => {
-        if (event.key !== 'Escape' || !root.contains(document.activeElement))
-          return;
-        close();
-        root.querySelector('button')?.focus();
-      };
-      document.addEventListener('pointerdown', onPointerDown);
-      document.addEventListener('keydown', onKeyDown);
-      return () => {
-        document.removeEventListener('pointerdown', onPointerDown);
-        document.removeEventListener('keydown', onKeyDown);
-      };
-    },
-    [close],
-  );
-
-  const onBlur = (event: FocusEvent<HTMLDivElement>) => {
-    if (open && !event.currentTarget.contains(event.relatedTarget)) close();
-  };
+  const { connect, onBlur } = useDismiss(onClose);
 
   return (
     <div
@@ -163,20 +118,20 @@ function NavDropdown({
         className='nav-item'
         onClick={() => {
           if (openedByHover.current) openedByHover.current = false;
-          else if (open) close();
+          else if (open) onClose();
           else onOpen(label);
         }}
         type='button'
       >
         {label}
-        <Chevron />
+        <Chevron className='nav-chevron' />
       </button>
       <div
         className={['nav-dropdown-panel', className].filter(Boolean).join(' ')}
         hidden={!open}
         id={id}
       >
-        {children(close)}
+        {children(onClose)}
       </div>
     </div>
   );

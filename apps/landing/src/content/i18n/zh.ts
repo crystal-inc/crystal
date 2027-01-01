@@ -341,6 +341,16 @@ export const zh: Copy = {
     previous: '上一页',
     next: '下一页',
     callouts: { note: '注意', tip: '提示', warning: '留意' },
+    copyPage: {
+      copy: '复制页面',
+      copied: '已复制',
+      failed: '复制失败',
+      menuLabel: '更多使用方式',
+      viewMarkdown: '以 Markdown 查看',
+      openInClaude: '在 Claude 中打开',
+      openInChatGpt: '在 ChatGPT 中打开',
+      prompt: '请阅读 {url}，我想就其中的内容提问。',
+    },
   },
   docPages: {
     editor: {
