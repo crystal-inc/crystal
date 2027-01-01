@@ -1,4 +1,4 @@
-You can start a Crystal file from a Figma `.fig` file, from a `.crystal` file, or from a live web page. Every import makes a new file and fills it with real, editable layers: frames, text, vectors, images and components you keep working on as if you had drawn them in Crystal.
+You can start a Crystal file from a Figma `.fig` file, a Paper file, a `.crystal` file, an HTML file, or a live web page. Every import makes a new file and fills it with real, editable layers: frames, text, vectors, images and components you keep working on as if you had drawn them in Crystal.
 
 ## How import works
 
@@ -10,6 +10,8 @@ The new file opens straight away. While Crystal reads the source and writes it i
 | --------------- | ------------------- | ------------------------------------------ | ------------- |
 | Figma           | **Import .fig**     | A Figma file saved as `.fig`               | 256 MB        |
 | Crystal         | **Import .crystal** | A file exported from Crystal as `.crystal` | 256 MB        |
+| An HTML file    | **Import HTML**     | An `.html` or `.htm` file                  | 500 MB        |
+| Paper           | **Import Paper**    | A file of your Paper account               | —             |
 | A live web page | **Import from web** | A page at a web address                    | —             |
 
 Design tokens are imported separately, into a file you already have, with **Import tokens** in the Tokens panel; see [Design tokens](/docs/editor/design-tokens).
@@ -80,6 +82,25 @@ The new file takes the `.fig` file's name and opens at once.
   unusual effects, and compare them with Figma.
 </Callout>
 
+## Import from Paper
+
+<Steps>
+
+1. Click **Import** and choose **Import Paper**. The first time, Paper opens in your browser so you can sign in.
+2. Choose one or more files and click **Import**.
+
+</Steps>
+
+Each Paper file becomes a new Crystal file with its pages, layers and tokens. Crystal can read only the files you can edit in Paper.
+
+An import uses Paper MCP calls, about one for each frame, and your Paper plan limits how many you have. If they run out, Crystal keeps the frames it already read. Bring over the rest by copying and pasting.
+
+## Copy and paste from Figma or Paper
+
+To bring over a few frames instead of a whole file, select them in Figma or Paper and press <Kbd keys='⌘ C' />. Then press <Kbd keys='⌘ V' /> on the canvas in Crystal. They arrive as editable layers in the file you have open.
+
+Pasting needs no connected account and uses no Paper MCP calls.
+
 ## Import a .crystal file
 
 <Steps>
@@ -144,7 +165,7 @@ The message in the **Import from website** window says what went wrong:
 
 ### I want to import a Penpot file or code
 
-Crystal imports `.fig`, `.crystal` and live web pages. There is no import for Penpot files or for source code.
+Crystal imports `.fig`, Paper, `.crystal` and HTML files, and live web pages. There is no import for Penpot files or for other source code.
 
 ## Where next?
 

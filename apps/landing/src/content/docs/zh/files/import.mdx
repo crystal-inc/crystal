@@ -1,4 +1,4 @@
-你可以从 Figma 的 `.fig` 文件、`.crystal` 文件或在线网页开始新建 Crystal 文件。每次导入都会创建一个新文件，并填入真实、可编辑的图层：画框、文字、矢量、图片和组件，你可以像在 Crystal 中亲手绘制的一样继续编辑它们。
+你可以从 Figma 的 `.fig` 文件、Paper 文件、`.crystal` 文件、HTML 文件或在线网页开始新建 Crystal 文件。每次导入都会创建一个新文件，并填入真实、可编辑的图层：画框、文字、矢量、图片和组件，你可以像在 Crystal 中亲手绘制的一样继续编辑它们。
 
 ## 导入如何运作
 
@@ -6,11 +6,13 @@
 
 新文件会立即打开。在 Crystal 读取源文件并写入内容期间，文件显示加载状态；完成后画布出现，导入的页面以标签形式排列。读取在后台进行，所以即使是很大的 `.fig` 文件也不会卡住编辑器。
 
-| 来源     | 菜单项              | 读取内容                          | 最大输入 |
-| -------- | ------------------- | --------------------------------- | -------- |
-| Figma    | **Import .fig**     | 保存为 `.fig` 的 Figma 文件       | 256 MB   |
-| Crystal  | **Import .crystal** | 从 Crystal 导出的 `.crystal` 文件 | 256 MB   |
-| 在线网页 | **Import from web** | 某个网址上的页面                  | —        |
+| 来源      | 菜单项              | 读取内容                          | 最大输入 |
+| --------- | ------------------- | --------------------------------- | -------- |
+| Figma     | **Import .fig**     | 保存为 `.fig` 的 Figma 文件       | 256 MB   |
+| Crystal   | **Import .crystal** | 从 Crystal 导出的 `.crystal` 文件 | 256 MB   |
+| HTML 文件 | **Import HTML**     | `.html` 或 `.htm` 文件            | 500 MB   |
+| Paper     | **Import Paper**    | 你的 Paper 账户中的文件           | —        |
+| 在线网页  | **Import from web** | 某个网址上的页面                  | —        |
 
 设计令牌需要单独导入，导入到你已有的文件中，使用 Tokens 面板中的 **Import tokens**；参见[设计令牌](/docs/editor/design-tokens)。
 
@@ -79,6 +81,25 @@
   使用了自定义字体、布尔形状或特殊效果的页面，并与 Figma 进行对比。
 </Callout>
 
+## 从 Paper 导入
+
+<Steps>
+
+1. 点击 **Import**，选择 **Import Paper**。第一次使用时，Paper 会在浏览器中打开，让你登录。
+2. 选择一个或多个文件，点击 **Import**。
+
+</Steps>
+
+每个 Paper 文件都会变成一个新的 Crystal 文件，包含其中的页面、图层和令牌。Crystal 只能读取你在 Paper 中可以编辑的文件。
+
+导入会使用 Paper 的 MCP 调用，大约每个画框一次，可用次数取决于你的 Paper 方案。如果次数用完，Crystal 会保留已经读取的画框，其余的可以通过复制粘贴带过来。
+
+## 从 Figma 或 Paper 复制粘贴
+
+如果只想带过来几个画框，而不是整个文件，在 Figma 或 Paper 中选中它们并按 <Kbd keys='⌘ C' />，然后在 Crystal 的画布上按 <Kbd keys='⌘ V' />。它们会以可编辑图层的形式进入你当前打开的文件。
+
+粘贴不需要连接账户，也不使用 Paper 的 MCP 调用。
+
 ## 导入 .crystal 文件
 
 <Steps>
@@ -143,7 +164,7 @@ Crystal 会在一个 1,440 像素宽的浏览器窗口中加载页面的最新�
 
 ### 我想导入 Penpot 文件或代码
 
-Crystal 可以导入 `.fig`、`.crystal` 和在线网页。没有针对 Penpot 文件或源代码的导入功能。
+Crystal 可以导入 `.fig`、Paper、`.crystal` 和 HTML 文件，以及在线网页。没有针对 Penpot 文件或其他源代码的导入功能。
 
 ## 接下来看什么？
 

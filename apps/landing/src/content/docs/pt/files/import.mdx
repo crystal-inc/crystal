@@ -1,4 +1,4 @@
-Você pode começar um arquivo do Crystal a partir de um arquivo `.fig` do Figma, de um arquivo `.crystal` ou de uma página web publicada. Cada importação cria um arquivo novo e o preenche com camadas reais e editáveis: frames, textos, vetores, imagens e componentes com os quais você continua trabalhando como se os tivesse desenhado no Crystal.
+Você pode começar um arquivo do Crystal a partir de um arquivo `.fig` do Figma, de um arquivo do Paper, de um arquivo `.crystal`, de um arquivo HTML ou de uma página web publicada. Cada importação cria um arquivo novo e o preenche com camadas reais e editáveis: frames, textos, vetores, imagens e componentes com os quais você continua trabalhando como se os tivesse desenhado no Crystal.
 
 ## Como a importação funciona
 
@@ -10,6 +10,8 @@ O arquivo novo abre na hora. Enquanto o Crystal lê a origem e grava o conteúdo
 | ------------------------ | ------------------- | ----------------------------------------------- | -------------- |
 | Figma                    | **Import .fig**     | Um arquivo do Figma salvo como `.fig`           | 256 MB         |
 | Crystal                  | **Import .crystal** | Um arquivo exportado do Crystal como `.crystal` | 256 MB         |
+| Um arquivo HTML          | **Import HTML**     | Um arquivo `.html` ou `.htm`                    | 500 MB         |
+| Paper                    | **Import Paper**    | Um arquivo da sua conta do Paper                | —              |
 | Uma página web publicada | **Import from web** | Uma página em um endereço web                   | —              |
 
 Design tokens são importados separadamente, para um arquivo que você já tem, com **Import tokens** no painel Tokens; veja [Design tokens](/docs/editor/design-tokens).
@@ -80,6 +82,25 @@ O arquivo novo recebe o nome do arquivo `.fig` e abre na hora.
   booleanas ou efeitos incomuns e compare com o Figma.
 </Callout>
 
+## Importe do Paper
+
+<Steps>
+
+1. Clique em **Import** e escolha **Import Paper**. Na primeira vez, o Paper abre no seu navegador para você entrar na sua conta.
+2. Escolha um ou mais arquivos e clique em **Import**.
+
+</Steps>
+
+Cada arquivo do Paper vira um arquivo novo do Crystal com suas páginas, camadas e tokens. O Crystal só consegue ler os arquivos que você pode editar no Paper.
+
+Uma importação usa chamadas MCP do Paper, cerca de uma por frame, e o seu plano do Paper limita quantas você tem. Se elas acabarem, o Crystal mantém os frames que já leu. Traga o restante copiando e colando.
+
+## Copie e cole do Figma ou do Paper
+
+Para trazer alguns frames em vez de um arquivo inteiro, selecione-os no Figma ou no Paper e pressione <Kbd keys='⌘ C' />. Depois pressione <Kbd keys='⌘ V' /> no canvas do Crystal. Eles chegam como camadas editáveis no arquivo que você tem aberto.
+
+Colar não exige conectar uma conta e não usa chamadas MCP do Paper.
+
 ## Importe um arquivo .crystal
 
 <Steps>
@@ -144,7 +165,7 @@ A mensagem na janela **Import from website** diz o que deu errado:
 
 ### Quero importar um arquivo do Penpot ou código
 
-O Crystal importa `.fig`, `.crystal` e páginas web publicadas. Não há importação para arquivos do Penpot nem para código-fonte.
+O Crystal importa arquivos `.fig`, do Paper, `.crystal` e HTML, e páginas web publicadas. Não há importação para arquivos do Penpot nem para outro código-fonte.
 
 ## E agora?
 
