@@ -4,10 +4,13 @@
 use std::collections::VecDeque;
 
 use super::camera_presentation::CameraPose;
+#[cfg(feature = "blood")]
+use super::present_clock::ClockTime;
 
 // Unacknowledged motions replay exactly onto each editor receipt. A trackpad
 // sends about 120 per second, so this keeps a pan continuous through ~30 s of
 // a blocked editor (24 B each). Past it the projection holds until a receipt.
+#[cfg(any(test, not(feature = "blood")))]
 const MAX_PENDING_MOTIONS: usize = 4096;
 
 /// WebKit editor events round to whole milliseconds. Use this uncertainty to
@@ -15,10 +18,12 @@ const MAX_PENDING_MOTIONS: usize = 4096;
 pub const CAMERA_EVENT_CLOCK_MARGIN_MS: f64 = 2.;
 
 #[derive(Clone, Copy, Debug)]
+#[repr(C)]
 pub struct CameraMotion {
     pub delta: [f32; 2],
 }
 
+#[cfg(not(feature = "blood"))]
 impl CameraMotion {
     pub(super) fn project(self, pose: CameraPose) -> Option<CameraPose> {
         let [tx, ty, scale, width, height, dpr] = pose.values();
@@ -27,15 +32,47 @@ impl CameraMotion {
     }
 }
 
+#[repr(C)]
 struct MotionSample {
     at: f64,
     motion: CameraMotion,
 }
 
+#[derive(Clone, Copy)]
+#[repr(C)]
 struct CameraAnchor {
     acknowledged_through: f64,
     exact: CameraPose,
     projected: CameraPose,
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct CameraReceipt {
+    anchor: CameraAnchor,
+    discarded: ClockTime,
+    consumed: usize,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_metal_camera_acknowledge(
+        initialized: bool,
+        through: f64,
+        exact: *const CameraPose,
+        first: *const MotionSample,
+        first_len: usize,
+        second: *const MotionSample,
+        second_len: usize,
+        receipt: *mut CameraReceipt,
+    ) -> bool;
+    fn crystal_metal_camera_push(
+        anchor: *mut CameraAnchor,
+        motion: *const MotionSample,
+        last: *const ClockTime,
+        pending_count: usize,
+        discarded: *mut ClockTime,
+    ) -> u8;
 }
 
 /// A receipt establishes the exact editor camera through its reconciled event
@@ -48,6 +85,7 @@ pub(super) struct CameraGesture {
 }
 
 impl CameraGesture {
+    #[cfg(not(feature = "blood"))]
     pub(super) fn acknowledge(&mut self, through: f64, exact: CameraPose) -> Option<CameraPose> {
         if !through.is_finite()
             || self
@@ -97,6 +135,40 @@ impl CameraGesture {
         Some(projected)
     }
 
+    #[cfg(feature = "blood")]
+    pub(super) fn acknowledge(&mut self, through: f64, exact: CameraPose) -> Option<CameraPose> {
+        let mut receipt = CameraReceipt {
+            anchor: self.anchor.unwrap_or(CameraAnchor {
+                acknowledged_through: 0.,
+                exact,
+                projected: exact,
+            }),
+            discarded: self.discarded_through.into(),
+            consumed: 0,
+        };
+        let (first, second) = self.pending.as_slices();
+        let accepted = crate::blood::checked(|| unsafe {
+            crystal_metal_camera_acknowledge(
+                self.anchor.is_some(),
+                through,
+                &exact,
+                first.as_ptr(),
+                first.len(),
+                second.as_ptr(),
+                second.len(),
+                &mut receipt,
+            )
+        });
+        if !accepted {
+            return None;
+        }
+        self.pending.drain(..receipt.consumed);
+        self.anchor = Some(receipt.anchor);
+        self.discarded_through = receipt.discarded.option();
+        Some(receipt.anchor.projected)
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(super) fn push(&mut self, at: f64, motion: CameraMotion) -> Option<CameraPose> {
         let anchor = self.anchor.as_mut()?;
         if !at.is_finite()
@@ -123,6 +195,30 @@ impl CameraGesture {
         }
         anchor.projected = projected;
         Some(projected)
+    }
+
+    #[cfg(feature = "blood")]
+    pub(super) fn push(&mut self, at: f64, motion: CameraMotion) -> Option<CameraPose> {
+        let anchor = self.anchor.as_mut()?;
+        let last = self.pending.back().map(|sample| sample.at).into();
+        let sample = MotionSample { at, motion };
+        let mut discarded = self.discarded_through.into();
+        let action = crate::blood::checked(|| unsafe {
+            crystal_metal_camera_push(anchor, &sample, &last, self.pending.len(), &mut discarded)
+        });
+        self.discarded_through = discarded.option();
+        match action {
+            0 => None,
+            1 => {
+                self.pending.clear();
+                None
+            }
+            2 | 3 => {
+                self.pending.push_back(sample);
+                (action == 3).then_some(anchor.projected)
+            }
+            _ => unreachable!("invalid camera motion action {action}"),
+        }
     }
 
     pub(super) fn is_projecting(&self) -> bool {

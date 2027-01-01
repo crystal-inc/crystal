@@ -1,0 +1,168 @@
+namespace crystal
+
+@repr(C) @derive(Copy)
+pub struct TilesPreviewRank {
+    tile: TilesCoord,
+    visit: u64,
+    distance: u32
+}
+
+@repr(C) @derive(Copy)
+pub struct TilesPreviewCell {
+    rank: TilesPreviewRank,
+    factor: f32
+}
+
+@repr(C) @derive(Copy)
+pub struct TilesRestoreFacts {
+    factor: f32,
+    dpr: f32,
+    lod_matches: bool,
+    in_interest: bool,
+    already_cached: bool,
+    for_tile_occupied: bool,
+    owns_surface: bool,
+    resident_slots: u64,
+    capacity: u64
+}
+
+priv const TILES_RIM_SPAN: f32 = 1.6
+priv const TILES_RIM_DENSITY: f32 = 1.0 / 3.0
+priv const TILES_RIM_MAX_PIXELS: f32 = 2000000.0
+
+priv fn tiles_wider_view(view: TilesView, span: f32) -> TilesView {
+    let offset = (span - 1.0) * 0.5 / (view.scale * view.dpr)
+    TilesView {
+        tx: view.tx + offset * view.w,
+        ty: view.ty + offset * view.h,
+        scale: view.scale / span,
+        dpr: view.dpr,
+        w: view.w,
+        h: view.h
+    }
+}
+
+@export("crystal_tiles_overview_view")
+pub fn tiles_overview_view(view: TilesView, expand: bool) -> TilesView {
+    if expand { tiles_wider_view(view, std.f32.clamp(view.scale * 16.0, 1.0, 16.0)) } else { view }
+}
+
+@export("crystal_tiles_rim_view")
+pub fn tiles_rim_view(view: TilesView) -> TilesView {
+    tiles_wider_view(view, TILES_RIM_SPAN)
+}
+
+priv fn tiles_rim_side(view: f32, density: f32) -> i32 {
+    std.f32.max(std.f32.round(view * TILES_RIM_SPAN * density), 1.0).to_i32_sat()
+}
+
+@export("crystal_tiles_rim_size")
+pub fn tiles_rim_size(w: f32, h: f32) -> TilesCoord {
+    let pixels = w * h * TILES_RIM_SPAN * TILES_RIM_SPAN
+    let density = std.f32.min(TILES_RIM_DENSITY, std.f32.sqrt(TILES_RIM_MAX_PIXELS / std.f32.max(pixels, 1.0)))
+    TilesCoord { col: tiles_rim_side(w, density), row: tiles_rim_side(h, density) }
+}
+
+@export("crystal_tiles_overview_rect")
+pub fn tiles_overview_rect(view: TilesView, scale: f32, x: f32, y: f32) -> TilesRect {
+    let left = -x / scale
+    let top = -y / scale
+    TilesRect { left, top, right: left + view.w / scale, bottom: top + view.h / scale }
+}
+
+@export("crystal_tiles_keep_overview")
+pub fn tiles_keep_overview(view: TilesView, rect: TilesRect) -> bool {
+    let x = view.w * 0.5
+    let y = view.h * 0.5
+    rect.right - rect.left >= view.w &&
+        rect.left <= x && x < rect.right && rect.top <= y && y < rect.bottom
+}
+
+priv fn tiles_preview_budget(pool: u64, tile_bytes: u64, limit: u64) -> u64 {
+    std.num.min(pool / 4, limit * tile_bytes)
+}
+
+@export("crystal_tiles_preview_budget")
+pub fn tiles_preview_budget_export(pool: u64, tile_bytes: u64, limit: u64) -> u64 {
+    tiles_preview_budget(pool, tile_bytes, limit)
+}
+
+@export("crystal_tiles_preview_quota")
+@overflow(wrap)
+pub fn tiles_preview_quota(pool: u64, tile_bytes: u64, limit: u64, interest: TilesRange, pictures: u64) -> u64 {
+    let tiles = tiles_range_size(interest) * tile_bytes
+    let spare = std.u64.saturating_sub(pool, tiles)
+    std.u64.saturating_sub(std.num.min(tiles_preview_budget(pool, tile_bytes, limit), spare), pictures)
+}
+
+@export("crystal_tiles_preview_capacity")
+pub fn tiles_preview_capacity(free: u64, tile_bytes: u64, limit: u64) -> u64 {
+    std.num.min(free / tile_bytes, limit)
+}
+
+@export("crystal_tiles_preview_rank")
+pub fn tiles_preview_rank(tile: TilesCoord, center: TilesCoord) -> u32 {
+    let x = tile.col.to_i64() - center.col.to_i64()
+    let y = tile.row.to_i64() - center.row.to_i64()
+    let dx = if x < 0 { -x } else { x }
+    let dy = if y < 0 { -y } else { y }
+    std.num.max(dx, dy).to_u32()
+}
+
+priv fn tiles_preview_less(a: TilesPreviewRank, b: TilesPreviewRank) -> bool {
+    if a.distance != b.distance { return a.distance > b.distance }
+    if a.visit != b.visit { return a.visit < b.visit }
+    if a.tile.col != b.tile.col { return a.tile.col < b.tile.col }
+    a.tile.row < b.tile.row
+}
+
+priv fn tiles_preview_victim(entries: [TilesPreviewCell]) -> u64 {
+    let victim: u64 = 0
+    for i in 1..entries.len() {
+        if tiles_preview_less(entries[i].rank, entries[victim].rank) { victim = i }
+    }
+    victim
+}
+
+@export("crystal_tiles_preview_victim")
+pub fn tiles_preview_victim_export(entries: [TilesPreviewCell]) -> i64 {
+    if entries.is_empty() { -1 } else { tiles_preview_victim(entries).to_i64() }
+}
+
+@export("crystal_tiles_preview_admit")
+pub fn tiles_preview_admit(
+    entries: [TilesPreviewCell], candidate: TilesPreviewCell, factor: f32, same_surface: bool, capacity: u64
+) -> i64 {
+    // -2 refuses, -1 inserts without retiring a cell, otherwise replace that index.
+    if capacity == 0 || candidate.factor != factor || !same_surface { return -2 }
+    for i in 0..entries.len() {
+        let entry = entries[i]
+        if tiles_same_coord(entry.rank.tile, candidate.rank.tile) && entry.factor == factor {
+            return i.to_i64()
+        }
+    }
+    if entries.len() == capacity {
+        let victim = tiles_preview_victim(entries)
+        if tiles_preview_less(candidate.rank, entries[victim].rank) { return -2 }
+        return victim.to_i64()
+    }
+    -1
+}
+
+@export("crystal_tiles_preview_restore")
+pub fn tiles_preview_restore(facts: TilesRestoreFacts, target: f32, dpr: f32) -> bool {
+    if facts.factor != target || facts.dpr != dpr || !facts.lod_matches ||
+        !facts.in_interest || facts.already_cached { return false }
+    let occupied = if facts.for_tile_occupied { facts.resident_slots - 1 } else { facts.resident_slots }
+    let capacity = if facts.owns_surface { facts.capacity + 1 } else { facts.capacity }
+    occupied < capacity
+}
+
+@export("crystal_tiles_overview_size")
+pub fn tiles_overview_size(w: f32, h: f32) -> TilesCoord {
+    let scale = std.f32.min(1024.0 / std.f32.max(w, h), 1.0)
+    TilesCoord {
+        col: std.f32.max(std.f32.round(w * scale), 1.0).to_i32_sat(),
+        row: std.f32.max(std.f32.round(h * scale), 1.0).to_i32_sat()
+    }
+}

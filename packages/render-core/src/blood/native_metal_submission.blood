@@ -1,0 +1,186 @@
+namespace crystal
+
+extern service NativeMetalLayer {
+    fn flush(host: u64) = "crystal_native_layer_flush"
+    fn uses_desktop(host: u64) -> bool = "crystal_native_layer_uses_desktop"
+    fn prepare_desktop(host: u64) -> bool = "crystal_native_layer_prepare_desktop"
+    fn acquire_direct(host: u64) -> bool = "crystal_native_layer_acquire_direct"
+    fn abort_acquisition(host: u64) = "crystal_native_layer_abort_acquisition"
+}
+
+@export("crystal_native_layer_acquire")
+pub fn native_layer_acquire(host: u64) -> bool {
+    provide { NativeMetalLayer } {
+        NativeMetalLayer.flush(host)
+        let ready = if NativeMetalLayer.uses_desktop(host) {
+            NativeMetalLayer.prepare_desktop(host)
+        } else {
+            NativeMetalLayer.acquire_direct(host)
+        }
+        if !ready {
+            NativeMetalLayer.abort_acquisition(host)
+        }
+        ready
+    }
+}
+
+extern service NativeMetalSubmission {
+    fn submit_desktop(host: u64) -> bool = "crystal_native_layer_submit_desktop"
+    fn submit_direct(host: u64) -> bool = "crystal_native_layer_submit_direct"
+    fn close(host: u64) = "crystal_native_layer_close_bracket"
+    fn abort(host: u64) = "crystal_native_layer_abort_bracket"
+}
+
+@export("crystal_native_layer_finish")
+pub fn native_layer_finish(host: u64) -> bool {
+    provide { NativeMetalSubmission } {
+        // The fall-through drawable copy is possible only if no desktop
+        // scene was handed off. Close the bracket after the final submission.
+        if NativeMetalSubmission.submit_desktop(host) || NativeMetalSubmission.submit_direct(host) {
+            NativeMetalSubmission.close(host)
+            true
+        } else {
+            NativeMetalSubmission.abort(host)
+            false
+        }
+    }
+}
+
+extern service NativeDirectDrawable {
+    fn command(host: u64) -> bool = "crystal_native_direct_command"
+    fn encode(host: u64) -> bool = "crystal_native_direct_encode"
+    fn present(host: u64) = "crystal_native_direct_present"
+}
+
+@export("crystal_native_direct_submit")
+pub fn native_direct_submit(host: u64) -> bool {
+    provide { NativeDirectDrawable } {
+        if !NativeDirectDrawable.command(host) || !NativeDirectDrawable.encode(host) {
+            return false
+        }
+        NativeDirectDrawable.present(host)
+        true
+    }
+}
+
+extern service NativePrivateRaster {
+    fn has_camera(host: u64) -> bool = "crystal_native_private_has_camera"
+    fn flush(host: u64) -> bool = "crystal_native_private_flush"
+    fn mark_completion(host: u64) -> bool = "crystal_native_private_mark_completion"
+    fn commit(host: u64) = "crystal_native_private_commit"
+    fn complete(host: u64) = "crystal_native_private_complete"
+}
+
+@export("crystal_native_layer_private_raster")
+pub fn native_layer_private_raster(host: u64) -> bool {
+    provide { NativePrivateRaster } {
+        if !NativePrivateRaster.has_camera(host) || !NativePrivateRaster.flush(host) || !NativePrivateRaster.mark_completion(host) {
+            return false
+        }
+        NativePrivateRaster.commit(host)
+        NativePrivateRaster.complete(host)
+        true
+    }
+}
+
+extern service NativeCameraPresenter {
+    fn running(host: u64) -> bool = "crystal_native_presenter_running"
+    fn offer(host: u64) -> bool = "crystal_native_presenter_offer"
+    fn restart(host: u64) = "crystal_native_presenter_restart"
+    fn park(host: u64) = "crystal_native_presenter_park"
+    fn park_mask(host: u64, stage: u8) -> bool = "crystal_native_presenter_park_mask"
+    fn trim_mask(host: u64, stage: u8) = "crystal_native_presenter_trim_mask"
+    fn wait_kind(host: u64) -> u8 = "crystal_native_presenter_wait_kind"
+    fn refresh_clock(host: u64) = "crystal_native_presenter_refresh_clock"
+    fn wait_candidate(host: u64) = "crystal_native_presenter_wait_candidate"
+    fn submit(host: u64) -> u8 = "crystal_native_presenter_submit"
+    fn wait_unavailable(host: u64) = "crystal_native_presenter_wait_unavailable"
+}
+
+@export("crystal_native_run_presenter")
+pub fn native_run_presenter(host: u64) {
+    provide { NativeCameraPresenter } {
+        // 0: asleep with no mask maintenance; 1: retain until the first idle
+        // stage; 2: retain a smaller mask until the final idle stage.
+        let mask_stage: u8 = 0
+        while NativeCameraPresenter.running(host) {
+            if !NativeCameraPresenter.offer(host) {
+                NativeCameraPresenter.restart(host)
+                if mask_stage == 0 {
+                    NativeCameraPresenter.park(host)
+                } else if NativeCameraPresenter.park_mask(host, mask_stage) {
+                    NativeCameraPresenter.trim_mask(host, mask_stage)
+                    mask_stage = if mask_stage == 1 { 2 } else { 0 }
+                }
+                continue
+            }
+            let wait_kind = NativeCameraPresenter.wait_kind(host)
+            if wait_kind == 0 {
+                NativeCameraPresenter.refresh_clock(host)
+                continue
+            }
+            if wait_kind == 2 {
+                NativeCameraPresenter.wait_candidate(host)
+                continue
+            }
+            let submission = NativeCameraPresenter.submit(host)
+            if submission == 0 {
+                NativeCameraPresenter.restart(host)
+                mask_stage = 1
+            } else if submission == 2 {
+                NativeCameraPresenter.wait_unavailable(host)
+            }
+        }
+    }
+}
+
+extern service NativeCameraPicture {
+    fn drawable(host: u64) -> bool = "crystal_native_picture_drawable"
+    fn select(host: u64) -> u8 = "crystal_native_picture_select"
+    fn running(host: u64) -> bool = "crystal_native_picture_running"
+    fn format(host: u64) -> bool = "crystal_native_picture_format"
+    fn command(host: u64) -> bool = "crystal_native_picture_command"
+    fn encode(host: u64) -> bool = "crystal_native_picture_encode"
+    fn retain_source(host: u64) = "crystal_native_picture_retain_source"
+    fn has_overlay(host: u64) -> bool = "crystal_native_picture_has_overlay"
+    fn commit_base(host: u64) = "crystal_native_picture_commit_base"
+    fn overlay(host: u64) -> u8 = "crystal_native_picture_overlay"
+    fn reserve(host: u64) -> bool = "crystal_native_picture_reserve"
+    fn present(host: u64) = "crystal_native_picture_present"
+}
+
+@export("crystal_native_submit_camera_picture")
+pub fn native_submit_camera_picture(host: u64, preview_admitted: bool) -> u8 {
+    provide { NativeCameraPicture } {
+        if !NativeCameraPicture.drawable(host) {
+            return 2
+        }
+        // nextDrawable can wait. Re-select only after it returns, and keep a
+        // projected candidate behind the admission for this display turn.
+        let candidate = NativeCameraPicture.select(host)
+        if candidate == 0 || !NativeCameraPicture.running(host) || (candidate == 2 && !preview_admitted) {
+            return 1
+        }
+        if !NativeCameraPicture.format(host) || !NativeCameraPicture.command(host) || !NativeCameraPicture.encode(host) {
+            return 2
+        }
+        NativeCameraPicture.retain_source(host)
+        if NativeCameraPicture.has_overlay(host) {
+            // Skia owns its overlay command buffers. Submit the base before
+            // those commands, and obtain a fresh buffer for the hand-off after.
+            NativeCameraPicture.commit_base(host)
+            let overlay = NativeCameraPicture.overlay(host)
+            if overlay != 0 {
+                return overlay
+            }
+            if !NativeCameraPicture.command(host) {
+                return 2
+            }
+        }
+        if !NativeCameraPicture.reserve(host) {
+            return 1
+        }
+        NativeCameraPicture.present(host)
+        0
+    }
+}

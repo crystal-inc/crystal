@@ -26,6 +26,17 @@ use skia_safe::{
 
 use crate::native_api::{GpuFrameSpan, GpuTimingDrain};
 
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_metal_gpu_sample(
+        started: f64,
+        ended: f64,
+        ended_frames: u64,
+        ordinal: u64,
+        out: *mut GpuFrameSpan,
+    ) -> bool;
+}
+
 #[cfg(target_os = "macos")]
 mod camera_presentation;
 #[cfg(target_os = "macos")]
@@ -34,6 +45,9 @@ mod output_pace;
 mod overlay_painter;
 #[cfg(target_os = "macos")]
 pub(crate) mod zoom_overview;
+
+#[cfg(feature = "blood")]
+mod submission_blood;
 
 /// A live Metal GPU context: the system-default device, one command queue, and
 /// the Skia `DirectContext` wrapping them. The device/queue are retained here so
@@ -215,6 +229,18 @@ fn encode_copy(
     true
 }
 
+/// A Metal completion can run on a foreign thread after the submitting
+/// Rust stack has returned. The panic hook reports failures before they
+/// are caught here. The payload must not run a destructor on Metal's stack.
+#[cfg(feature = "blood")]
+fn run_metal_completion(callback: impl FnOnce()) {
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+
+    if let Err(payload) = catch_unwind(AssertUnwindSafe(callback)) {
+        std::mem::forget(payload);
+    }
+}
+
 /// Report a frame only when Metal confirms it reached the display.
 fn present_observed(
     command_buffer: &ProtocolObject<dyn MTLCommandBuffer>,
@@ -226,14 +252,20 @@ fn present_observed(
         let callback = std::sync::Mutex::new(Some(presented));
         let block = block2::RcBlock::new(
             move |drawable: std::ptr::NonNull<ProtocolObject<dyn MTLDrawable>>| {
-                // Metal supplies a live drawable for the callback; zero means skipped.
-                let display_time = unsafe { drawable.as_ref() }.presentedTime();
-                let callback = callback.lock().unwrap_or_else(|e| e.into_inner()).take();
-                if let Some(callback) = callback {
-                    if display_time.is_finite() && display_time > 0.0 {
-                        callback(display_time);
+                let observe = || {
+                    // Metal supplies a live drawable for the callback; zero means skipped.
+                    let display_time = unsafe { drawable.as_ref() }.presentedTime();
+                    let callback = callback.lock().unwrap_or_else(|e| e.into_inner()).take();
+                    if let Some(callback) = callback {
+                        if display_time.is_finite() && display_time > 0.0 {
+                            callback(display_time);
+                        }
                     }
-                }
+                };
+                #[cfg(feature = "blood")]
+                run_metal_completion(observe);
+                #[cfg(not(feature = "blood"))]
+                observe();
             },
         );
         // Metal copies the valid block before this retained local is released.
@@ -419,6 +451,22 @@ impl MetalGpuTimer {
             // Both accessors are documented to return zero before the GPU has
             // reported, and an empty command buffer the driver elided can come
             // back the same way. A zero or backwards pair is not a fast frame.
+            #[cfg(feature = "blood")]
+            {
+                let mut span = GpuFrameSpan {
+                    gpu_seconds: 0.,
+                    frames_ago: 0,
+                };
+                let valid = crate::blood::checked(|| unsafe {
+                    crystal_metal_gpu_sample(started, ended, self.ended_frames, ordinal, &mut span)
+                });
+                if valid {
+                    newest = Some(span);
+                } else {
+                    self.dropped = self.dropped.saturating_add(1);
+                }
+            }
+            #[cfg(not(feature = "blood"))]
             if started > 0.0 && ended > started && started.is_finite() && ended.is_finite() {
                 newest = Some(GpuFrameSpan {
                     gpu_seconds: ended - started,
@@ -843,7 +891,16 @@ impl crate::native_api::FrameTarget for LayerTarget {
         true
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(feature = "blood")]
+    fn finish_private_raster(
+        &mut self,
+        ctx: &mut gpu::DirectContext,
+        release: Box<dyn FnOnce() + Send>,
+    ) -> bool {
+        submission_blood::finish_private_raster(self, ctx, release)
+    }
+
+    #[cfg(all(target_os = "macos", not(feature = "blood")))]
     fn finish_private_raster(
         &mut self,
         ctx: &mut gpu::DirectContext,
@@ -874,6 +931,16 @@ impl crate::native_api::FrameTarget for LayerTarget {
         true
     }
 
+    #[cfg(feature = "blood")]
+    fn acquire_presentation(
+        &mut self,
+        ctx: &mut gpu::DirectContext,
+        state: &mut crate::render::RenderState,
+    ) -> bool {
+        submission_blood::acquire_presentation(self, ctx, state)
+    }
+
+    #[cfg(not(feature = "blood"))]
     fn acquire_presentation(
         &mut self,
         ctx: &mut gpu::DirectContext,
@@ -929,6 +996,15 @@ impl crate::native_api::FrameTarget for LayerTarget {
 
 impl LayerTarget {
     /// Finish the frame's submission and close or abort its GPU bracket.
+    #[cfg(feature = "blood")]
+    fn finish_frame(
+        &mut self,
+        observer: Option<crate::native_api::PresentedFrameCallback>,
+    ) -> crate::native_api::FramePresentOutcome {
+        submission_blood::finish_frame(self, observer)
+    }
+
+    #[cfg(not(feature = "blood"))]
     fn finish_frame(
         &mut self,
         observer: Option<crate::native_api::PresentedFrameCallback>,

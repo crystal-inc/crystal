@@ -1,0 +1,390 @@
+namespace crystal
+
+@repr(C) @derive(Copy)
+pub struct MetalCameraPose {
+    values: [f32; 6]
+}
+
+@repr(C) @derive(Copy)
+pub struct MetalProjection {
+    values: [f32; 3]
+}
+
+priv fn metal_pose_valid(pose: MetalCameraPose) -> bool {
+    for i in 0..6 {
+        if !std.f32.is_finite(pose.values[i]) {
+            return false
+        }
+    }
+    pose.values[2] > 0.0 && pose.values[3] > 0.0 && pose.values[4] > 0.0 && pose.values[5] > 0.0
+        && std.f32.is_finite(pose.values[2] * pose.values[5])
+}
+
+priv fn metal_pose_equal(a: MetalCameraPose, b: MetalCameraPose) -> bool {
+    for i in 0..6 {
+        if a.values[i] != b.values[i] {
+            return false
+        }
+    }
+    true
+}
+
+priv fn metal_same_surface(a: MetalCameraPose, b: MetalCameraPose) -> bool {
+    a.values[3] == b.values[3] && a.values[4] == b.values[4] && a.values[5] == b.values[5]
+}
+
+priv fn metal_lies_between(pose: MetalCameraPose, from: MetalCameraPose, to: MetalCameraPose) -> bool {
+    for i in 0..6 {
+        let value = pose.values[i]
+        if !(std.f32.min(from.values[i], to.values[i]) <= value && value <= std.f32.max(from.values[i], to.values[i])) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn metal_project(source: MetalCameraPose, destination: MetalCameraPose, identity: bool, zoom: bool, mut out: MetalProjection) -> bool {
+    if metal_pose_equal(source, destination) {
+        out.values = [1.0, 0.0, 0.0]
+        return identity
+    }
+    if !metal_same_surface(source, destination) || (!zoom && source.values[2] != destination.values[2]) {
+        return false
+    }
+    let source_factor = source.values[2] * source.values[5]
+    let scale = source_factor / (destination.values[2] * destination.values[5])
+    let tx = (source.values[0] - destination.values[0]) * source_factor
+    let ty = (source.values[1] - destination.values[1]) * source_factor
+    out.values = [scale, tx, ty]
+    std.f32.is_finite(scale) && std.f32.is_finite(tx) && std.f32.is_finite(ty)
+}
+
+@export("crystal_metal_pose_valid")
+pub fn metal_pose_is_valid(pose: MetalCameraPose) -> bool {
+    metal_pose_valid(pose)
+}
+
+@export("crystal_metal_camera_projection")
+pub fn metal_camera_projection(source: MetalCameraPose, destination: MetalCameraPose, identity: bool, zoom: bool, mut out: MetalProjection) -> bool {
+    metal_project(source, destination, identity, zoom, mut out)
+}
+
+// Put back the screen-space overlay at the camera implied by the scene's
+// destination-to-source transform. A handoff never scales the overlay itself.
+@export("crystal_metal_overlay_view")
+pub fn metal_overlay_view(source: MetalCameraPose, transform: MetalProjection, mut out: MetalCameraPose) {
+    let factor = source.values[2] * source.values[5]
+    out.values = source.values
+    out.values[0] = source.values[0] - transform.values[1] / factor
+    out.values[1] = source.values[1] - transform.values[2] / factor
+    out.values[2] = source.values[2] / transform.values[0]
+}
+
+@repr(C) @derive(Copy)
+pub struct MetalCameraMotion {
+    at: f64
+    delta: [f32; 2]
+}
+
+@repr(C) @derive(Copy)
+pub struct MetalCameraAnchor {
+    acknowledged_through: f64
+    exact: MetalCameraPose
+    projected: MetalCameraPose
+}
+
+// The host lends the ordered segments of its VecDeque. It applies the returned
+// consumption count, so replay neither copies nor reallocates the queue.
+@repr(C)
+pub struct MetalCameraReceipt {
+    anchor: MetalCameraAnchor
+    discarded: MetalClockTime
+    consumed: u64
+}
+
+priv fn metal_motion_pose(pose: MetalCameraPose, motion: MetalCameraMotion) -> MetalCameraPose {
+    let next = pose
+    next.values[0] += motion.delta[0] / pose.values[2]
+    next.values[1] += motion.delta[1] / pose.values[2]
+    next
+}
+
+@export("crystal_metal_camera_acknowledge")
+pub fn metal_camera_acknowledge(
+    initialized: bool,
+    through: f64,
+    exact: MetalCameraPose,
+    first: [MetalCameraMotion],
+    second: [MetalCameraMotion],
+    mut receipt: MetalCameraReceipt,
+) -> bool {
+    if !std.f64.is_finite(through) || (initialized && through < receipt.anchor.acknowledged_through) {
+        return false
+    }
+    let resized = initialized && !metal_same_surface(receipt.anchor.exact, exact)
+    if resized || (receipt.discarded.valid && through >= receipt.discarded.value) {
+        receipt.discarded.valid = false
+    }
+    let consumed: u64 = 0
+    let projected = exact
+    if resized {
+        consumed = first.len() + second.len()
+    } else {
+        for segment in 0..2 {
+            let samples = if segment == 0 { first } else { second }
+            for sample in samples {
+                if sample.at <= through {
+                    consumed += 1
+                } else if !receipt.discarded.valid {
+                    let next = metal_motion_pose(projected, sample)
+                    if metal_pose_valid(next) {
+                        projected = next
+                    }
+                }
+            }
+        }
+    }
+    if receipt.discarded.valid {
+        if !initialized {
+            return false
+        }
+        projected = receipt.anchor.projected
+    }
+    receipt.anchor = MetalCameraAnchor { acknowledged_through: through, exact: exact, projected: projected }
+    receipt.consumed = consumed
+    true
+}
+
+// Result codes tell the owner which lifecycle action to apply to its queue:
+// reject, clear on overflow, retain without publication, or publish.
+@export("crystal_metal_camera_push")
+pub fn metal_camera_push(
+    mut anchor: MetalCameraAnchor,
+    motion: MetalCameraMotion,
+    last: MetalClockTime,
+    pending_count: u64,
+    mut discarded: MetalClockTime,
+) -> u8 {
+    let at = motion.at
+    if !std.f64.is_finite(at) || at <= anchor.acknowledged_through || (last.valid && at < last.value) {
+        return 0
+    }
+    if discarded.valid {
+        discarded.value = std.f64.max(at, discarded.value)
+        return 0
+    }
+    if pending_count == 4096 {
+        discarded.value = at
+        discarded.valid = true
+        return 1
+    }
+    let projected = metal_motion_pose(anchor.projected, motion)
+    if !metal_pose_valid(projected) {
+        return 0
+    }
+    if metal_pose_equal(projected, anchor.projected) {
+        return 2
+    }
+    anchor.projected = projected
+    3
+}
+
+@repr(C) @derive(Copy)
+pub struct MetalCameraOrder {
+    intent: u64
+    native_tail: bool
+}
+
+@repr(C) @derive(Copy)
+pub struct MetalSceneIdentity {
+    ordinal: u64
+    pose: MetalCameraPose
+    order: MetalCameraOrder
+    event_ms: MetalClockTime
+}
+
+@repr(C)
+pub struct MetalCameraOutput {
+    scene: MetalSceneIdentity
+    pose: MetalCameraPose
+    order: MetalCameraOrder
+    frontier_ms: MetalClockTime
+    revision: u64
+    exact: bool
+}
+
+@repr(C)
+pub struct MetalCameraRequest {
+    pose: MetalCameraPose
+    order: MetalCameraOrder
+    frontier_ms: MetalClockTime
+    revision: u64
+    valid: bool
+}
+
+@repr(C)
+pub struct MetalOutputHistory {
+    visible: MetalCameraOutput
+    previous: MetalCameraOutput
+    last_exact_ordinal: u64
+    has_visible: bool
+    has_previous: bool
+    skipped: bool
+    retried: bool
+}
+
+priv fn metal_order_equal(a: MetalCameraOrder, b: MetalCameraOrder) -> bool {
+    a.intent == b.intent && a.native_tail == b.native_tail
+}
+
+priv fn metal_order_before(a: MetalCameraOrder, b: MetalCameraOrder) -> bool {
+    a.intent < b.intent || (a.intent == b.intent && !a.native_tail && b.native_tail)
+}
+
+priv fn metal_time_equal(a: MetalClockTime, b: MetalClockTime) -> bool {
+    a.valid == b.valid && (!a.valid || a.value == b.value)
+}
+
+priv fn metal_scene_equal(a: MetalSceneIdentity, b: MetalSceneIdentity) -> bool {
+    a.ordinal == b.ordinal && metal_pose_equal(a.pose, b.pose)
+        && metal_order_equal(a.order, b.order) && metal_time_equal(a.event_ms, b.event_ms)
+}
+
+priv fn metal_output_equal(a: MetalCameraOutput, b: MetalCameraOutput) -> bool {
+    a.exact == b.exact && (a.exact || (a.revision == b.revision && metal_time_equal(a.frontier_ms, b.frontier_ms)))
+        && metal_scene_equal(a.scene, b.scene) && metal_pose_equal(a.pose, b.pose)
+        && metal_order_equal(a.order, b.order)
+}
+
+priv fn metal_scene_before_native(scene: MetalSceneIdentity, pose: MetalCameraPose, frontier: MetalClockTime, clock_margin: f64) -> bool {
+    !metal_pose_equal(scene.pose, pose) && frontier.valid && scene.event_ms.valid
+        && frontier.value + clock_margin >= scene.event_ms.value
+}
+
+priv fn metal_mode_can_project(mode: u8, source: MetalCameraPose, destination: MetalCameraPose) -> bool {
+    if mode == 0 { return false }
+    let transform = MetalProjection { values: [0.0, 0.0, 0.0] }
+    metal_project(source, destination, true, mode == 2, mut transform)
+}
+
+@export("crystal_metal_output_permits")
+pub fn metal_output_permits(output: MetalCameraOutput, latest: MetalCameraRequest, history: MetalOutputHistory, mode: u8, clock_margin: f64) -> bool {
+    if history.last_exact_ordinal > output.scene.ordinal {
+        return false
+    }
+    let visible = history.visible
+    if history.has_visible {
+        let same_intent = visible.order.intent == output.order.intent
+        let cancels_tail = output.exact && visible.order.native_tail && same_intent
+            && (!latest.valid || !metal_order_before(output.order, latest.order))
+        let projections = !visible.exact && !output.exact
+        let advances = same_intent && projections && output.revision > visible.revision
+        let rewinds = projections && output.revision < visible.revision
+        if rewinds || (metal_order_before(output.order, visible.order) && !(cancels_tail || advances)) {
+            return false
+        }
+    }
+    let previous = history.previous
+    if history.has_previous {
+        // A terminal receipt for an exact scene already queued or shown
+        // does not submit that scene a second time.
+        if output.exact && previous.exact && !history.skipped && metal_scene_equal(previous.scene, output.scene) {
+            return false
+        }
+        if (!history.skipped || history.retried) && metal_output_equal(output, previous) {
+            return false
+        }
+    }
+    if !latest.valid {
+        return output.exact
+    }
+    let native_after = latest.order.native_tail
+        && metal_scene_before_native(output.scene, latest.pose, latest.frontier_ms, clock_margin)
+    if !output.exact {
+        // The overlay can finish while more samples of this same gesture
+        // arrive. Those samples belong to the next picture.
+        return latest.revision >= output.revision && metal_order_equal(latest.order, output.order)
+            && (!metal_order_before(output.order, output.scene.order) || native_after)
+            && metal_mode_can_project(mode, output.scene.pose, output.pose)
+    }
+    if metal_mode_can_project(mode, output.pose, latest.pose) {
+        return !metal_order_before(output.order, latest.order) && !native_after
+    }
+    if !latest.order.native_tail {
+        // A late exact picture must still move towards the requested pose.
+        return metal_order_before(latest.order, output.order) || !history.has_visible
+            || metal_lies_between(output.pose, visible.pose, latest.pose)
+    }
+    // Only a native position already shown or submitted can be rewound.
+    metal_pose_equal(latest.pose, output.pose) || !history.has_visible || visible.exact
+        || !metal_scene_before_native(output.scene, visible.pose, visible.frontier_ms, clock_margin)
+}
+
+@repr(C)
+pub struct MetalProjectionUniform {
+    vectors: [[f32; 4]; 7]
+}
+
+@repr(C) @derive(Copy)
+pub struct MetalProjectionGrid {
+    dots: [f32; 4]
+    opacity: f32
+}
+
+@repr(C) @derive(Copy)
+pub struct MetalTextureProjection {
+    values: [f32; 4]
+}
+
+priv fn metal_projection_rgba(rgb: u32) -> [f32; 4] {
+    [
+        ((rgb >> 16) & 255).to_f32() / 255.0,
+        ((rgb >> 8) & 255).to_f32() / 255.0,
+        (rgb & 255).to_f32() / 255.0,
+        1.0,
+    ]
+}
+
+// Same tightly packed seven float4s consumed by the Metal fragment shader.
+@export("crystal_metal_projection_uniform")
+pub fn metal_projection_uniform(
+    transform: MetalProjection,
+    background: u32,
+    dot: u32,
+    grid: MetalProjectionGrid,
+    rim: MetalTextureProjection,
+    overview: MetalTextureProjection,
+    mut out: MetalProjectionUniform,
+) {
+    let scale = transform.values[0]
+    let x = transform.values[1]
+    let y = transform.values[2]
+    out.vectors[0] = [scale, x, y, 0.0]
+    out.vectors[1] = metal_projection_rgba(background)
+    out.vectors[2] = metal_projection_rgba(dot)
+    out.vectors[3] = [grid.dots[0] / scale, (grid.dots[1] - x) / scale, (grid.dots[2] - y) / scale, grid.dots[3] / scale]
+    out.vectors[4] = [grid.opacity, 0.0, 0.0, 0.0]
+    out.vectors[5] = rim.values
+    out.vectors[6] = overview.values
+}
+
+@repr(C) @derive(Copy)
+pub struct MetalDrawableShape {
+    width: u64
+    height: u64
+    format: u64
+}
+
+// The texture and command resources never cross the ABI. Choose which encoder
+// is allowed to write the drawable once Core Animation supplies its shape.
+@export("crystal_metal_drawable_encoding")
+pub fn metal_drawable_encoding(target: MetalDrawableShape, scene: MetalDrawableShape, transform: MetalProjection, projected: bool) -> u8 {
+    if target.width != scene.width || target.height != scene.height || target.format != scene.format {
+        return 0
+    }
+    if projected && (transform.values[0] != 1.0 || transform.values[1] != 0.0 || transform.values[2] != 0.0) {
+        2
+    } else {
+        1
+    }
+}

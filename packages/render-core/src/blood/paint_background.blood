@@ -1,0 +1,69 @@
+namespace crystal
+
+@repr(C)
+pub struct PaintGridPair {
+    x: f32
+    y: f32
+}
+
+@export("crystal_paint_grid_ramp")
+pub fn paint_grid_ramp(scale: f32, low: f32, high: f32) -> f32 {
+    if scale <= low { 0.0 } else if scale >= high { 1.0 } else { (scale - low) / (high - low) }
+}
+
+@export("crystal_paint_grid_spacing")
+pub fn paint_grid_spacing(
+    scale: f32, dpr: f32, world_spacing: f32, lod_threshold: f32, min_spacing: f32,
+    mut result: PaintGridPair,
+) -> bool {
+    let css_spacing = world_spacing * scale
+    if css_spacing <= 0.0 {
+        return false
+    }
+    while css_spacing < lod_threshold {
+        css_spacing *= 2.0
+    }
+    if css_spacing < min_spacing {
+        return false
+    }
+    let alpha = std.f32.min((css_spacing - min_spacing) / (lod_threshold - min_spacing), 1.0)
+    result = PaintGridPair { x: css_spacing * dpr, y: alpha }
+    true
+}
+
+@export("crystal_paint_grid_origin")
+pub fn paint_grid_origin(tx: f32, ty: f32, factor: f32, step: f32) -> PaintGridPair {
+    PaintGridPair { x: ((tx * factor % step) + step) % step, y: ((ty * factor % step) + step) % step }
+}
+
+extern service PaintGridSink {
+    fn dot(context: u64, x: f32, y: f32, radius: f32) = "crystal_paint_grid_dot"
+    fn line(context: u64, x0: f32, y0: f32, x1: f32, y1: f32) = "crystal_paint_grid_line"
+}
+
+@export("crystal_paint_grid_pattern")
+pub fn paint_grid_pattern(
+    x0: f32, y0: f32, w: f32, h: f32, step: f32, radius: f32, dots: bool, context: u64,
+) needs { PaintGridSink } {
+    let x = x0
+    if dots {
+        while x < w {
+            let y = y0
+            while y < h {
+                PaintGridSink.dot(context, x, y, radius)
+                y += step
+            }
+            x += step
+        }
+    } else {
+        while x < w {
+            PaintGridSink.line(context, x, 0.0, x, h)
+            x += step
+        }
+        let y = y0
+        while y < h {
+            PaintGridSink.line(context, 0.0, y, w, y)
+            y += step
+        }
+    }
+}

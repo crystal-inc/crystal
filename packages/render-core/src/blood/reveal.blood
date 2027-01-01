@@ -1,0 +1,48 @@
+namespace crystal
+
+@repr(C) @derive(Copy)
+pub struct RevealCrop {
+    left: i32
+    top: i32
+    right: i32
+    bottom: i32
+}
+
+// Input edges are rounded physical ink bounds within ±2^23 pixels. The
+// previous camera and current one share the smaller area allowance.
+@export("crystal_reveal_crops")
+pub fn reveal_crops(mut crops: [RevealCrop], guard_px: i32, max_edge: i32, max_area: f32) -> u64 {
+    let count: u64 = 0
+    for source in 0..crops.len() {
+        let merged = crops[source]
+        let index: u64 = 0
+        while index < count {
+            let other = crops[index]
+            if merged.left <= other.right && merged.right >= other.left
+                && merged.top <= other.bottom && merged.bottom >= other.top {
+                if other.left < merged.left { merged.left = other.left }
+                if other.top < merged.top { merged.top = other.top }
+                if other.right > merged.right { merged.right = other.right }
+                if other.bottom > merged.bottom { merged.bottom = other.bottom }
+                count -= 1
+                crops[index] = crops[count]
+                // The union can touch a crop that neither source touched.
+                index = 0
+            } else {
+                index += 1
+            }
+        }
+        crops[count] = merged
+        count += 1
+    }
+    let area: f32 = 0.0
+    for i in 0..count {
+        let crop = crops[i]
+        let width = crop.right - crop.left + 2 * guard_px
+        let height = crop.bottom - crop.top + 2 * guard_px
+        if width <= 0 || height <= 0 || width > max_edge || height > max_edge { return std.u64.MAX }
+        area += (width * height).to_f32()
+        if area > max_area { return std.u64.MAX }
+    }
+    count
+}

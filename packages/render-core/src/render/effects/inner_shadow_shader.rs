@@ -6,7 +6,9 @@ use skia_safe::{
 };
 
 use crate::render::effects::{gaussian_cdf::GAUSSIAN_CDF_SKSL, shadow_sigma};
-use crate::render::paints::{apply_user_blend, unpack_color4f};
+use crate::render::paints::apply_user_blend;
+#[cfg(not(feature = "blood"))]
+use crate::render::paints::unpack_color4f;
 use crate::scene::modifiers::EffectiveLocal;
 use crate::scene::paint_data::EffectKind;
 use crate::scene::shape::{Kind, Shape};
@@ -122,32 +124,90 @@ fn inner_shadow_shader(
         return None;
     }
     let inverse = matrix.invert()?;
-    let pixel_x = inverse.scale_x().abs() + inverse.skew_x().abs();
-    let pixel_y = inverse.skew_y().abs() + inverse.scale_y().abs();
-    if !pixel_x.is_finite() || !pixel_y.is_finite() || pixel_x <= 0.0 || pixel_y <= 0.0 {
-        return None;
-    }
-    let mut color = unpack_color4f(effect.rgba);
-    color.a *= world_opacity;
-    let uniforms = [
-        size.0,
-        size.1,
-        effect.offset.0,
-        effect.offset.1,
-        color.r,
-        color.g,
-        color.b,
-        color.a,
-        shadow_sigma(effect.radius),
-        pixel_x,
-        pixel_y,
-        corner_radius,
-    ];
+    #[cfg(not(feature = "blood"))]
+    let uniforms = {
+        let pixel_x = inverse.scale_x().abs() + inverse.skew_x().abs();
+        let pixel_y = inverse.skew_y().abs() + inverse.scale_y().abs();
+        if !pixel_x.is_finite() || !pixel_y.is_finite() || pixel_x <= 0.0 || pixel_y <= 0.0 {
+            return None;
+        }
+        let mut color = unpack_color4f(effect.rgba);
+        color.a *= world_opacity;
+        [
+            size.0,
+            size.1,
+            effect.offset.0,
+            effect.offset.1,
+            color.r,
+            color.g,
+            color.b,
+            color.a,
+            shadow_sigma(effect.radius),
+            pixel_x,
+            pixel_y,
+            corner_radius,
+        ]
+    };
+    #[cfg(feature = "blood")]
+    let uniforms = inner_shadow_uniforms(&inverse, size, effect, world_opacity, corner_radius)?;
     let mut bytes = [0_u8; 48];
     for (slot, value) in bytes.chunks_exact_mut(4).zip(uniforms) {
         slot.copy_from_slice(&value.to_ne_bytes());
     }
     program.with(|runtime| runtime.make_shader(Data::new_copy(&bytes), &[] as &[ChildPtr], None))
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_paint_inner_shadow_uniforms(
+        w: f32,
+        h: f32,
+        x: f32,
+        y: f32,
+        rgba: u32,
+        opacity: f32,
+        radius: f32,
+        corner_radius: f32,
+        inverse: *const f32,
+        inverse_len: usize,
+        uniforms: *mut f32,
+        uniforms_len: usize,
+    ) -> bool;
+}
+
+#[cfg(feature = "blood")]
+fn inner_shadow_uniforms(
+    inverse: &skia_safe::Matrix,
+    (w, h): (f32, f32),
+    effect: &crate::scene::paint_data::Effect,
+    world_opacity: f32,
+    corner_radius: f32,
+) -> Option<[f32; 12]> {
+    let inverse = [
+        inverse.scale_x(),
+        inverse.skew_x(),
+        inverse.skew_y(),
+        inverse.scale_y(),
+    ];
+    let mut uniforms = [0.0; 12];
+    // SAFETY: both slices are initialized, disjoint and span their stated lengths.
+    let present = crate::blood::checked(|| unsafe {
+        crystal_paint_inner_shadow_uniforms(
+            w,
+            h,
+            effect.offset.0,
+            effect.offset.1,
+            effect.rgba,
+            world_opacity,
+            effect.radius,
+            corner_radius,
+            inverse.as_ptr(),
+            inverse.len(),
+            uniforms.as_mut_ptr(),
+            uniforms.len(),
+        )
+    });
+    present.then_some(uniforms)
 }
 
 fn rect_inner_shadow_shader(

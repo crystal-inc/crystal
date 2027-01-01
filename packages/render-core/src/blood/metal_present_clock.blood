@@ -1,0 +1,356 @@
+namespace crystal
+
+priv const METAL_MIN_GAPS: u64 = 3
+priv const METAL_SAME_INTERVAL: f64 = 0.12
+priv const METAL_MAX_INTERVAL_MS: f64 = 50.0
+priv const METAL_MAX_GAP_MS: f64 = 100.0
+priv const METAL_STALE_MS: f64 = 500.0
+priv const METAL_MAX_SAMPLES: u64 = 9
+priv const METAL_MAX_PENDING: u64 = 16
+
+@repr(C) @derive(Copy)
+pub struct MetalClockTime {
+    pub value: f64
+    pub valid: bool
+}
+
+@repr(C) @derive(Copy)
+pub struct MetalPendingPresent {
+    ordinal: u64
+    target: f64
+}
+
+// All offsets and lengths are owned by this module. The host initializes the
+// record to zero and holds its clock lock while the record is borrowed here.
+@repr(C)
+pub struct MetalPresentClock {
+    shown: [f64; 9]
+    pending: [MetalPendingPresent; 16]
+    shown_count: u64
+    pending_count: u64
+    last_target: MetalClockTime
+    started: MetalClockTime
+    rendering: MetalClockTime
+    render_ms: f64
+    margin_ms: f64
+}
+
+priv fn metal_clock_time(value: f64) -> MetalClockTime {
+    MetalClockTime { value: value, valid: true }
+}
+
+priv fn metal_clock_last(clock: MetalPresentClock) -> MetalClockTime {
+    if clock.shown_count == 0 {
+        MetalClockTime { value: 0.0, valid: false }
+    } else {
+        metal_clock_time(clock.shown[clock.shown_count - 1])
+    }
+}
+
+priv fn metal_clock_last_pending(clock: MetalPresentClock) -> MetalClockTime {
+    if clock.pending_count == 0 {
+        MetalClockTime { value: 0.0, valid: false }
+    } else {
+        metal_clock_time(clock.pending[clock.pending_count - 1].target)
+    }
+}
+
+priv fn metal_clock_agreement(gaps: [f64], candidate: f64) -> MetalClockTime {
+    let total: f64 = 0.0
+    let count: u64 = 0
+    for gap in gaps {
+        if std.f64.abs(gap - candidate) <= candidate * METAL_SAME_INTERVAL {
+            total += gap
+            count += 1
+        }
+    }
+    if count < 2 {
+        return MetalClockTime { value: 0.0, valid: false }
+    }
+    metal_clock_time(total / count.to_f64())
+}
+
+priv fn metal_clock_interval(clock: MetalPresentClock) -> MetalClockTime {
+    let unknown = MetalClockTime { value: 0.0, valid: false }
+    let gaps: [f64; 8] = [0.0; 8]
+    let sorted: [f64; 8] = [0.0; 8]
+    let count: u64 = 0
+    for i in 1..clock.shown_count {
+        let gap = clock.shown[i] - clock.shown[i - 1]
+        if gap >= 2.0 && gap <= METAL_MAX_GAP_MS {
+            gaps[count] = gap
+            // Insertion order matters for the later rate-change check, so
+            // keep a second copy sorted for finding the shortest agreement.
+            let j = count
+            while j > 0 && sorted[j - 1] > gap {
+                sorted[j] = sorted[j - 1]
+                j -= 1
+            }
+            sorted[j] = gap
+            count += 1
+        }
+    }
+    if count < METAL_MIN_GAPS {
+        return unknown
+    }
+    let estimate = unknown
+    for i in 0..count {
+        let candidate = sorted[i]
+        if candidate > METAL_MAX_INTERVAL_MS {
+            break
+        }
+        estimate = metal_clock_agreement(sorted[0..count], candidate)
+        if estimate.valid {
+            break
+        }
+    }
+    if !estimate.valid {
+        return unknown
+    }
+
+    // Four consecutive longer gaps establish a new, slower display rhythm.
+    let interval = estimate.value
+    if count > METAL_MIN_GAPS {
+        let start = count - (METAL_MIN_GAPS + 1)
+        let shortest = gaps[start]
+        for i in start..count {
+            if gaps[i] < shortest {
+                shortest = gaps[i]
+            }
+        }
+        if shortest > interval * (1.0 + METAL_SAME_INTERVAL) * 1.5 {
+            if shortest > METAL_MAX_INTERVAL_MS {
+                return unknown
+            }
+            let slower = metal_clock_agreement(gaps[start..count], shortest)
+            if !slower.valid {
+                return unknown
+            }
+            interval = slower.value
+        }
+    }
+
+    let regular: u64 = 0
+    for i in 0..count {
+        let multiple = std.f64.round(gaps[i] / interval)
+        if multiple >= 1.0 && multiple <= 6.0
+            && std.f64.abs(gaps[i] - multiple * interval) <= interval * METAL_SAME_INTERVAL {
+            regular += 1
+        }
+    }
+    if regular.to_f64() >= count.to_f64() * 0.5 {
+        metal_clock_time(interval)
+    } else {
+        unknown
+    }
+}
+
+priv fn metal_clock_observe(mut clock: MetalPresentClock, presented: f64) -> bool {
+    let last = metal_clock_last(clock)
+    if !std.f64.is_finite(presented) || (last.valid && presented <= last.value + 0.5) {
+        return false
+    }
+    if clock.shown_count == METAL_MAX_SAMPLES {
+        for i in 1..METAL_MAX_SAMPLES {
+            clock.shown[i - 1] = clock.shown[i]
+        }
+        clock.shown_count -= 1
+    }
+    clock.shown[clock.shown_count] = presented
+    clock.shown_count += 1
+    true
+}
+
+priv fn metal_clock_forget(mut clock: MetalPresentClock, ordinal: u64) -> MetalClockTime {
+    let target = MetalClockTime { value: 0.0, valid: false }
+    let kept: u64 = 0
+    for i in 0..clock.pending_count {
+        let entry = clock.pending[i]
+        if entry.ordinal == ordinal {
+            target = metal_clock_time(entry.target)
+        }
+        if entry.ordinal > ordinal {
+            clock.pending[kept] = entry
+            kept += 1
+        }
+    }
+    clock.pending_count = kept
+    target
+}
+
+@export("crystal_metal_clock_interval")
+pub fn metal_get_clock_interval(clock: MetalPresentClock, mut out: f64) -> bool {
+    let interval = metal_clock_interval(clock)
+    out = interval.value
+    interval.valid
+}
+
+@export("crystal_metal_clock_predict")
+pub fn metal_clock_predict(mut clock: MetalPresentClock, now: f64, mut out: f64) -> bool {
+    if clock.rendering.valid {
+        clock.rendering.valid = false
+        clock.last_target = metal_clock_last_pending(clock)
+    }
+    clock.started = metal_clock_time(now)
+    let last = metal_clock_last(clock)
+    if !last.valid || now - last.value > METAL_STALE_MS || now < last.value - METAL_MAX_GAP_MS {
+        return false
+    }
+    let estimate = metal_clock_interval(clock)
+    if !estimate.valid {
+        return false
+    }
+    let interval = estimate.value
+    let earliest = now + clock.render_ms + clock.margin_ms
+    let target = last.value + std.f64.max(std.f64.ceil((earliest - last.value) / interval), 1.0) * interval
+    if clock.last_target.valid {
+        let after = clock.last_target.value + interval * 0.5
+        if target < after {
+            target += std.f64.ceil((after - target) / interval) * interval
+        }
+    }
+    if target - now > interval * 6.0 {
+        return false
+    }
+    clock.last_target = metal_clock_time(target)
+    clock.rendering = metal_clock_time(target)
+    out = target
+    true
+}
+
+@export("crystal_metal_clock_submit")
+pub fn metal_clock_submit(mut clock: MetalPresentClock, ordinal: u64, now: f64) {
+    if clock.started.valid {
+        let took = std.f64.max(now - clock.started.value, 0.0)
+        clock.started.valid = false
+        clock.render_ms = if took > clock.render_ms {
+            clock.render_ms + (took - clock.render_ms) * 0.5
+        } else {
+            clock.render_ms * 0.85 + took * 0.15
+        }
+    }
+    if !clock.rendering.valid {
+        return
+    }
+    if clock.pending_count == METAL_MAX_PENDING {
+        for i in 1..METAL_MAX_PENDING {
+            clock.pending[i - 1] = clock.pending[i]
+        }
+        clock.pending_count -= 1
+    }
+    clock.pending[clock.pending_count] = MetalPendingPresent { ordinal: ordinal, target: clock.rendering.value }
+    clock.pending_count += 1
+    clock.rendering.valid = false
+}
+
+@export("crystal_metal_clock_shown")
+pub fn metal_clock_shown(mut clock: MetalPresentClock, ordinal: u64, presented: f64) {
+    if !std.f64.is_finite(presented) {
+        return
+    }
+    let observed = metal_clock_observe(mut clock, presented)
+    let target = metal_clock_forget(mut clock, ordinal)
+    if !observed || !target.valid {
+        return
+    }
+    let estimate = metal_clock_interval(clock)
+    if !estimate.valid {
+        return
+    }
+    let interval = estimate.value
+    let late = presented - target.value
+    if std.f64.abs(late) > interval * 0.5 {
+        let shift = std.f64.round(late / interval) * interval
+        for i in 0..clock.pending_count {
+            clock.pending[i].target += shift
+        }
+        if clock.last_target.valid {
+            clock.last_target.value += shift
+        }
+    }
+    if late > interval * 0.5 {
+        clock.margin_ms = std.f64.min(clock.margin_ms + std.f64.min(late, interval) * 0.5, interval * 2.0)
+    } else if late < -interval * 0.5 {
+        clock.margin_ms = std.f64.max(clock.margin_ms - interval * 0.5, 0.0)
+    } else {
+        clock.margin_ms *= 0.98
+    }
+}
+
+@export("crystal_metal_clock_dropped")
+pub fn metal_clock_dropped(mut clock: MetalPresentClock, ordinal: u64) {
+    let target = metal_clock_forget(mut clock, ordinal)
+    if target.valid && clock.last_target.valid && target.value == clock.last_target.value {
+        clock.last_target = metal_clock_last_pending(clock)
+    }
+}
+
+@export("crystal_metal_clock_observe")
+pub fn metal_clock_observe_display(mut clock: MetalPresentClock, presented: f64) -> bool {
+    metal_clock_observe(mut clock, presented)
+}
+
+priv fn metal_clock_refresh_from(clock: MetalPresentClock, at: f64, interval: f64) -> MetalClockTime {
+    let last = metal_clock_last(clock)
+    let delta = at - last.value
+    if last.valid && delta >= -METAL_MAX_GAP_MS && delta <= METAL_STALE_MS {
+        metal_clock_time(last.value + std.f64.ceil(delta / interval) * interval)
+    } else {
+        MetalClockTime { value: 0.0, valid: false }
+    }
+}
+
+@export("crystal_metal_output_due")
+pub fn metal_output_due(clock: MetalPresentClock, fastest: f64, handed_over: MetalClockTime, now: f64, patient: bool, mut out: f64) -> bool {
+    let estimate = metal_clock_interval(clock)
+    let seen = if estimate.valid { estimate.value } else { fastest }
+    let interval = seen / std.f64.max(std.f64.round(seen / fastest), 1.0)
+    let latest = std.f64.min(3.0, interval * 0.3)
+    let next = metal_clock_refresh_from(clock, now + latest, interval)
+    if !next.valid {
+        return false
+    }
+    let refresh = next.value
+    if handed_over.valid {
+        let taken = metal_clock_refresh_from(clock, handed_over.value + latest, interval)
+        if taken.valid {
+            refresh = std.f64.max(refresh, taken.value + interval)
+        }
+    }
+    let before = if patient { std.f64.min(6.0, interval * 0.6) } else { interval + latest }
+    out = std.f64.max(now, refresh - before)
+    true
+}
+
+@export("crystal_metal_output_answer")
+pub fn metal_output_answer(clock: MetalPresentClock, from: f64, at: f64, late: u32) -> u32 {
+    let interval = metal_clock_interval(clock)
+    if interval.valid && at - from >= 2.0 * interval.value {
+        if late == std.u32.MAX { late } else { late + 1 }
+    } else {
+        0
+    }
+}
+
+@export("crystal_metal_output_depth")
+pub fn metal_output_depth(late: u32) -> u64 {
+    if late < 16 { 2 } else { 3 }
+}
+
+// With no reliable display grid, one moved picture waits for both the
+// editor receipt and the fresh scene it could replace. The first call asks
+// the presenter to read the display's nominal rate before that wait.
+@export("crystal_metal_output_unknown_wait")
+pub fn metal_output_unknown_wait(first: bool, exact: bool, offer_age_ns: u64, scene_age_ns: u64, grace_ns: u64, mut wait_ns: u64) -> bool {
+    if exact {
+        wait_ns = 0
+        return true
+    }
+    if first {
+        return false
+    }
+    let receipt_left = std.u64.saturating_sub(9000000, offer_age_ns)
+    let scene_left = std.u64.saturating_sub(grace_ns, scene_age_ns)
+    wait_ns = if receipt_left > scene_left { receipt_left } else { scene_left }
+    true
+}

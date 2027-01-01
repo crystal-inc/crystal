@@ -20,7 +20,43 @@
 //! GPU context.
 
 use super::tile_space::tile_at_world as tile_at;
-use crate::tiles::grid::{tile_baked_world_rect, world_to_tiles, Bounds, Tile};
+#[cfg(feature = "blood")]
+use crate::tiles::grid::BloodTile;
+use crate::tiles::grid::Tile;
+#[cfg(any(not(feature = "blood"), test))]
+use crate::tiles::grid::{tile_baked_world_rect, world_to_tiles, Bounds};
+
+#[cfg(feature = "blood")]
+use super::tile_space::BloodView;
+#[cfg(feature = "blood")]
+use crate::render::Viewport;
+
+#[cfg(feature = "blood")]
+#[derive(Clone, Copy)]
+#[repr(C)]
+struct BloodRetainedCell {
+    tile: BloodTile,
+    generation: u64,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    #[cfg(test)]
+    fn crystal_tiles_stands_in(factor: f32, view: f32, outdated: bool) -> bool;
+    fn crystal_tiles_drain_retained(
+        view: &BloodView,
+        bake_scale: f32,
+        outdated: bool,
+        current: *const BloodTile,
+        current_len: usize,
+        factors: *const f32,
+        factors_len: usize,
+        cells: *const BloodRetainedCell,
+        cells_len: usize,
+        keep: *mut bool,
+        keep_len: usize,
+    );
+}
 use std::collections::HashMap;
 
 /// Most generations retained at once. A settle that would exceed it drops the
@@ -47,6 +83,7 @@ impl<I> RetainedGeneration<I> {
 
     /// Whether this generation holds a tile at every key `world` overlaps, i.e.
     /// it paints the whole region.
+    #[cfg(any(not(feature = "blood"), test))]
     fn covers_rect(&self, world: &Bounds) -> bool {
         world_to_tiles(world, self.factor, 1.0)
             .tiles()
@@ -107,6 +144,12 @@ impl<I> RetainedTiles<I> {
     /// A zoom-out paints its tiles for the scale it is about to reach. Until it is
     /// there they are coarser than the view, and only stand in where there is no
     /// tile that is not.
+    #[cfg(all(feature = "blood", test))]
+    pub(super) fn stands_in(&self, factor: f32, view: f32) -> bool {
+        crate::blood::checked(|| unsafe { crystal_tiles_stands_in(factor, view, self.outdated) })
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(super) fn stands_in(&self, factor: f32, view: f32) -> bool {
         factor < view && !self.outdated
     }
@@ -167,6 +210,62 @@ impl<I> RetainedTiles<I> {
     /// false (off screen), or its world region painted by the tiles at `current`
     /// (`current_covers`) or by any single NEWER generation, unless what covers it
     /// only stands in for it.
+    #[cfg(feature = "blood")]
+    pub(super) fn drain_for_view(
+        &mut self,
+        view: &Viewport,
+        bake_scale: f32,
+        current: impl Iterator<Item = Tile>,
+    ) {
+        if self.generations.is_empty() {
+            return;
+        }
+        let current: Vec<_> = current.map(BloodTile::from).collect();
+        let factors: Vec<_> = self.generations.iter().map(|g| g.factor).collect();
+        let cells: Vec<_> = self
+            .generations
+            .iter()
+            .enumerate()
+            .flat_map(|(index, generation)| {
+                generation.tiles.keys().map(move |&tile| BloodRetainedCell {
+                    tile: tile.into(),
+                    generation: index as u64,
+                })
+            })
+            .collect();
+        let mut keep = vec![false; cells.len()];
+        crate::blood::checked(|| unsafe {
+            crystal_tiles_drain_retained(
+                &view.into(),
+                bake_scale,
+                self.outdated,
+                current.as_ptr(),
+                current.len(),
+                factors.as_ptr(),
+                factors.len(),
+                cells.as_ptr(),
+                cells.len(),
+                keep.as_mut_ptr(),
+                keep.len(),
+            )
+        });
+        for (cell, keep) in cells.into_iter().zip(keep) {
+            if !keep {
+                let generation = &mut self.generations[cell.generation as usize];
+                if generation
+                    .tiles
+                    .remove(&cell.tile.into())
+                    .flatten()
+                    .is_some()
+                {
+                    generation.snapshots -= 1;
+                }
+            }
+        }
+        self.forget_empty();
+    }
+
+    #[cfg(any(not(feature = "blood"), test))]
     pub(super) fn drain(
         &mut self,
         view: f32,

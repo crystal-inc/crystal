@@ -11,6 +11,8 @@
 //! that cannot be built, a knob of the wrong size) is a [`ProgramDiagnostic`]
 //! and draws nothing; the canvas never stops.
 
+#[cfg(feature = "blood")]
+mod blood_runtime;
 mod codec;
 mod frozen;
 mod pointer;
@@ -123,9 +125,11 @@ pub(crate) const BUILTIN_NAMES: [&str; 7] = [
 ];
 
 /// The built-in that changes on every frame by itself.
+#[cfg(not(feature = "blood"))]
 const TIME_NAMES: [&str; 1] = ["time"];
 
 /// Built-ins that change when the pointer does.
+#[cfg(not(feature = "blood"))]
 const POINTER_NAMES: [&str; 4] = ["pointer", "prevPointer", "pointerInside", "pointerPressed"];
 
 // Each skeleton is ONE line with no trailing newline, so the author's first
@@ -168,17 +172,20 @@ impl Skeleton {
 }
 
 /// Whether `source` reads the clock, which changes on every frame.
+#[cfg(not(feature = "blood"))]
 pub(crate) fn reads_time_builtin(source: &str) -> bool {
     TIME_NAMES.iter().any(|name| reads_identifier(source, name))
 }
 
 /// Whether `source` reads the pointer, which changes when the pointer does.
+#[cfg(not(feature = "blood"))]
 pub(crate) fn reads_pointer_builtin(source: &str) -> bool {
     POINTER_NAMES
         .iter()
         .any(|name| reads_identifier(source, name))
 }
 
+#[cfg(not(feature = "blood"))]
 fn reads_identifier(source: &str, ident: &str) -> bool {
     let boundary = |c: Option<char>| c.is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
     source.match_indices(ident).any(|(i, _)| {

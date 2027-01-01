@@ -1,0 +1,94 @@
+namespace crystal
+
+@repr(C) @derive(Copy)
+pub struct TilesRetainedCell {
+    tile: TilesCoord,
+    generation: u64
+}
+
+@derive(Copy, Eq, Hash)
+priv struct TilesRetainedKey { tile: u64, generation: u64 }
+
+priv fn tiles_stands_in(factor: f32, view: f32, outdated: bool) -> bool {
+    factor < view && !outdated
+}
+
+@export("crystal_tiles_stands_in")
+pub fn tiles_stands_in_export(factor: f32, view: f32, outdated: bool) -> bool {
+    tiles_stands_in(factor, view, outdated)
+}
+
+priv fn tiles_coverage_replaces(newer: f32, older: f32, view: f32, outdated: bool) -> bool {
+    !tiles_stands_in(newer, view, outdated) || tiles_stands_in(older, view, outdated)
+}
+
+priv fn tiles_current_covers(world: TilesBounds, live: TilesView, scale: f32, current: Set<u64>) -> bool {
+    let factor = scale * live.dpr
+    let range = tiles_world_range(world, scale, live.dpr)
+    for col in range.min_col.to_i64()..=range.max_col.to_i64() {
+        for row in range.min_row.to_i64()..=range.max_row.to_i64() {
+            let tile = TilesCoord { col: col.to_i32(), row: row.to_i32() }
+            if tiles_is_on_screen(tile.col, tile.row, factor, live) && !current.contains(tiles_encode_coord(tile)) {
+                return false
+            }
+        }
+    }
+    true
+}
+
+priv fn tiles_generation_covers(world: TilesBounds, factor: f32, generation: u64, retained: Set<TilesRetainedKey>) -> bool {
+    let range = tiles_world_range(world, factor, 1.0)
+    for col in range.min_col.to_i64()..=range.max_col.to_i64() {
+        for row in range.min_row.to_i64()..=range.max_row.to_i64() {
+            let coord = TilesCoord { col: col.to_i32(), row: row.to_i32() }
+            if !retained.contains(TilesRetainedKey { tile: tiles_encode_coord(coord), generation }) {
+                return false
+            }
+        }
+    }
+    true
+}
+
+@export("crystal_tiles_drain_retained")
+pub fn tiles_drain_retained(
+    live: TilesView, bake_scale: f32, outdated: bool, current: [TilesCoord],
+    factors: [f32], cells: [TilesRetainedCell], mut keep: [bool]
+) {
+    let current_keys = Set.new<u64>()
+    for tile in current { current_keys.insert(tiles_encode_coord(tile)) }
+    let retained = Set.new<TilesRetainedKey>()
+    for cell in cells {
+        retained.insert(TilesRetainedKey { tile: tiles_encode_coord(cell.tile), generation: cell.generation })
+    }
+    let view_factor = live.scale * live.dpr
+    let current_factor = bake_scale * live.dpr
+    // Newer cells dropped here cannot then cover any older generation.
+    let index = cells.len()
+    while index > 0 {
+        index -= 1
+        let cell = cells[index]
+        let tile = cell.tile
+        let factor = factors[cell.generation]
+        let survives = tiles_is_on_screen(tile.col, tile.row, factor, live)
+        if survives {
+            let world = tiles_world_bounds(tile.col, tile.row, factor)
+            if tiles_coverage_replaces(current_factor, factor, view_factor, outdated) &&
+                tiles_current_covers(world, live, bake_scale, current_keys) {
+                survives = false
+            } else {
+                for generation in (cell.generation + 1)..factors.len() {
+                    let newer = factors[generation]
+                    if tiles_coverage_replaces(newer, factor, view_factor, outdated) &&
+                        tiles_generation_covers(world, newer, generation, retained) {
+                        survives = false
+                        break
+                    }
+                }
+            }
+        }
+        keep[index] = survives
+        if !survives {
+            retained.remove(TilesRetainedKey { tile: tiles_encode_coord(tile), generation: cell.generation })
+        }
+    }
+}

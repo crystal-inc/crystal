@@ -19,24 +19,82 @@
 //! uploads alternate instead of overrunning together, while cheap tiles leave
 //! uploads their time.
 
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_tiles_observe_cost(cost: &mut WorkCost, ms: f64, units: f64);
+    #[cfg(test)]
+    fn crystal_tiles_predict_cost(cost: &WorkCost, units: f64) -> f64;
+    #[cfg(test)]
+    fn crystal_tiles_cost_fits(
+        cost: &WorkCost,
+        elapsed_ms: f64,
+        budget_ms: f64,
+        units: f64,
+    ) -> bool;
+    fn crystal_tiles_upload_slice(
+        cost: &WorkCost,
+        owed: bool,
+        slice_ms: f64,
+        snapshot: bool,
+    ) -> f64;
+    fn crystal_tiles_admit_upload(
+        cost: &WorkCost,
+        started: u32,
+        elapsed_ms: f64,
+        slice_ms: f64,
+        bytes: f64,
+    ) -> bool;
+    fn crystal_tiles_force_first(
+        owed: bool,
+        blank_visible: bool,
+        prior_ms: f64,
+        budget_ms: f64,
+    ) -> bool;
+    fn crystal_tiles_admit_paint(
+        cost: &WorkCost,
+        painted: u64,
+        elapsed_ms: f64,
+        budget_ms: f64,
+        first_forced: bool,
+    ) -> bool;
+}
+
 /// Weight of a newest sample cheaper than the estimate.
+#[cfg(not(feature = "blood"))]
 const SMOOTHING_DOWN: f64 = 0.25;
 /// Weight of a rise, toward the cheaper of the two newest samples: one dear outlier is not believed.
+#[cfg(not(feature = "blood"))]
 const SMOOTHING_UP: f64 = 0.5;
 
 /// Share of the frame budget other work may take before the first tile is no
 /// longer forced on top of it.
+#[cfg(not(feature = "blood"))]
 const PRIOR_WORK_SHARE: f64 = 0.25;
 
 /// A running estimate of what work of some kind costs per unit (ms): per item
 /// for tiles, per byte for uploads, whose cost follows their size.
 #[derive(Debug, Default, Clone, Copy)]
+#[cfg_attr(feature = "blood", repr(C))]
 pub(crate) struct WorkCost {
+    #[cfg(feature = "blood")]
+    estimate: f64,
+    #[cfg(feature = "blood")]
+    last: f64,
+    #[cfg(feature = "blood")]
+    measured: bool,
+    #[cfg(not(feature = "blood"))]
     ms_per_unit: Option<f64>,
+    #[cfg(not(feature = "blood"))]
     last_sample: Option<f64>,
 }
 
 impl WorkCost {
+    #[cfg(feature = "blood")]
+    pub(crate) fn observe(&mut self, ms: f64, units: f64) {
+        crate::blood::checked(|| unsafe { crystal_tiles_observe_cost(self, ms, units) });
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn observe(&mut self, ms: f64, units: f64) {
         if !ms.is_finite() || ms < 0.0 || !units.is_finite() || units <= 0.0 {
             return;
@@ -55,12 +113,26 @@ impl WorkCost {
 
     /// The expected cost of `units`; `0` before anything was measured, so a
     /// first item is never refused on a guess.
+    #[cfg(all(feature = "blood", test))]
+    pub(crate) fn predict(&self, units: f64) -> f64 {
+        crate::blood::checked(|| unsafe { crystal_tiles_predict_cost(self, units) })
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn predict(&self, units: f64) -> f64 {
         self.ms_per_unit.unwrap_or(0.0) * units.max(0.0)
     }
 
     /// Whether `units` of work still end inside `budget_ms` when started
     /// `elapsed_ms` into it.
+    #[cfg(all(feature = "blood", test))]
+    pub(crate) fn fits(&self, elapsed_ms: f64, budget_ms: f64, units: f64) -> bool {
+        crate::blood::checked(|| unsafe {
+            crystal_tiles_cost_fits(self, elapsed_ms, budget_ms, units)
+        })
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn fits(&self, elapsed_ms: f64, budget_ms: f64, units: f64) -> bool {
         elapsed_ms + self.predict(units) <= budget_ms
     }
@@ -80,6 +152,14 @@ pub(crate) struct FrameAdmission {
 impl FrameAdmission {
     /// Optional component copies share the allowance for work before the
     /// first tile. Discovery and text have already used part of it.
+    #[cfg(feature = "blood")]
+    pub(crate) fn snapshot_slice_ms(&self, budget_ms: f64) -> f64 {
+        crate::blood::checked(|| unsafe {
+            crystal_tiles_upload_slice(&self.tile, self.tiles_owed, budget_ms, true)
+        })
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn snapshot_slice_ms(&self, budget_ms: f64) -> f64 {
         self.upload_slice_ms(budget_ms.max(0.) * PRIOR_WORK_SHARE)
     }
@@ -87,6 +167,14 @@ impl FrameAdmission {
     /// How much of its `slice_ms` the discovery and upload pass may use. While
     /// tiles are owed the frame belongs to them: the pass keeps only what is
     /// left of its slice once the owed tile's predicted cost is set aside.
+    #[cfg(feature = "blood")]
+    pub(crate) fn upload_slice_ms(&self, slice_ms: f64) -> f64 {
+        crate::blood::checked(|| unsafe {
+            crystal_tiles_upload_slice(&self.tile, self.tiles_owed, slice_ms, false)
+        })
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn upload_slice_ms(&self, slice_ms: f64) -> f64 {
         if self.tiles_owed {
             (slice_ms - self.tile.predict(1.0)).max(0.0)
@@ -99,6 +187,20 @@ impl FrameAdmission {
     /// its slice of `slice_ms`, `started` uploads into this frame. The first
     /// one starts while the slice lasts, whatever it is predicted to cost, so
     /// an upload dearer than the slice still lands.
+    #[cfg(feature = "blood")]
+    pub(crate) fn admit_upload(
+        &self,
+        started: u32,
+        elapsed_ms: f64,
+        slice_ms: f64,
+        bytes: f64,
+    ) -> bool {
+        crate::blood::checked(|| unsafe {
+            crystal_tiles_admit_upload(&self.upload, started, elapsed_ms, slice_ms, bytes)
+        })
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn admit_upload(
         &self,
         started: u32,
@@ -113,6 +215,19 @@ impl FrameAdmission {
     /// `prior_ms` the frame already spent before tile paint in a budget of
     /// `budget_ms`. Withheld only when other resumable work already took a real
     /// share of the frame: then it would stack on top of that work.
+    #[cfg(feature = "blood")]
+    pub(crate) fn first_tile_forced(
+        &self,
+        blank_visible: bool,
+        prior_ms: f64,
+        budget_ms: f64,
+    ) -> bool {
+        crate::blood::checked(|| unsafe {
+            crystal_tiles_force_first(self.tiles_owed, blank_visible, prior_ms, budget_ms)
+        })
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn first_tile_forced(
         &self,
         blank_visible: bool,
@@ -124,6 +239,26 @@ impl FrameAdmission {
 
     /// Whether tile paint starts its next item, `painted` items and
     /// `elapsed_ms` into a paint budget of `budget_ms`.
+    #[cfg(feature = "blood")]
+    pub(crate) fn admit_tile(
+        &self,
+        painted: usize,
+        elapsed_ms: f64,
+        budget_ms: f64,
+        first_forced: bool,
+    ) -> bool {
+        crate::blood::checked(|| unsafe {
+            crystal_tiles_admit_paint(
+                &self.tile,
+                painted as u64,
+                elapsed_ms,
+                budget_ms,
+                first_forced,
+            )
+        })
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn admit_tile(
         &self,
         painted: usize,

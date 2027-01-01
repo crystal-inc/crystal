@@ -291,6 +291,62 @@ pub struct Shape {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NodeChange(u8);
 
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct EditCore {
+    parent: u32,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    rotation: f32,
+    skew: f32,
+    opacity: f32,
+    corner_radius: [f32; 4],
+    corner_smoothing: f32,
+    blend: u8,
+    visible: bool,
+    clip_content: bool,
+    flip_horizontal: bool,
+    component_set: bool,
+    component_variant: bool,
+}
+
+#[cfg(feature = "blood")]
+impl From<&Shape> for EditCore {
+    fn from(shape: &Shape) -> Self {
+        Self {
+            parent: shape.parent,
+            x: shape.x,
+            y: shape.y,
+            w: shape.w,
+            h: shape.h,
+            rotation: shape.rotation,
+            skew: shape.skew,
+            opacity: shape.opacity,
+            corner_radius: shape.corner_radius,
+            corner_smoothing: shape.corner_smoothing,
+            blend: shape.blend_mode.to_byte(),
+            visible: shape.visible,
+            clip_content: shape.clip_content,
+            flip_horizontal: shape.flip_horizontal,
+            component_set: shape.component_set,
+            component_variant: shape.component_variant,
+        }
+    }
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_scene_classify_shape_update(
+        old: *const EditCore,
+        next: *const EditCore,
+        body_payload: bool,
+        effects: bool,
+        structure: bool,
+    ) -> u8;
+}
+
 impl NodeChange {
     pub const NONE: Self = Self(0);
     /// Fills, strokes, text, image, geometry payload, size: its own drawing.
@@ -307,6 +363,11 @@ impl NodeChange {
     /// Kind, effects and instance inputs: what the node is, not only what it
     /// draws. A retained traversal is rebuilt for these.
     pub const RESTRUCTURE: Self = Self(1 << 6);
+
+    #[cfg(feature = "blood")]
+    pub(crate) fn bits(self) -> u8 {
+        self.0
+    }
 
     pub fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0
@@ -338,6 +399,72 @@ impl std::ops::BitOrAssign for NodeChange {
 impl Shape {
     /// Classify `self` as the replacement of `old`. Both are destructured without
     /// `..`, so a new field cannot compile until it is given a class here.
+    #[cfg(feature = "blood")]
+    pub fn change_from(&self, old: &Shape) -> NodeChange {
+        // Primitive fields are compared in Blood. Complex payload equality
+        // borrows the renderer's existing owned scene representations.
+        let Shape {
+            id: _,
+            parent: _,
+            kind,
+            x: _,
+            y: _,
+            w: _,
+            h: _,
+            rotation: _,
+            skew: _,
+            opacity: _,
+            visible: _,
+            clip_content: _,
+            flip_horizontal: _,
+            component_set: _,
+            component_variant: _,
+            blend_mode: _,
+            corner_radius: _,
+            corner_smoothing: _,
+            fills,
+            strokes,
+            effects,
+            instance_appearance_overrides,
+            points,
+            path,
+            radial,
+            image,
+            text,
+            instance_variant,
+            component_prop_refs,
+            component_props,
+            instance_overrides,
+        } = self;
+        let body_payload = *fills != old.fills
+            || *strokes != old.strokes
+            || *text != old.text
+            || *points != old.points
+            || *path != old.path
+            || *radial != old.radial
+            || *image != old.image;
+        let structure = *kind != old.kind
+            || *instance_appearance_overrides != old.instance_appearance_overrides
+            || *instance_variant != old.instance_variant
+            || *component_prop_refs != old.component_prop_refs
+            || *component_props != old.component_props
+            || *instance_overrides != old.instance_overrides;
+        let previous = EditCore::from(old);
+        let next = EditCore::from(self);
+        // SAFETY: both C-layout records are immutable throughout the call.
+        let bits = crate::blood::checked(|| unsafe {
+            crystal_scene_classify_shape_update(
+                &previous,
+                &next,
+                body_payload,
+                *effects != old.effects,
+                structure,
+            )
+        });
+        NodeChange(bits)
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub fn change_from(&self, old: &Shape) -> NodeChange {
         let Shape {
             id: _,

@@ -39,6 +39,8 @@ use crate::scene::modifiers::EffectiveLocal;
 use crate::scene::paint_data::{BlendMode, ImageFit, ImageRef};
 
 mod adjust;
+#[cfg(feature = "blood")]
+pub(crate) mod blood_image;
 mod crop;
 mod detail;
 mod footprint;
@@ -123,6 +125,7 @@ const NEAR_ONE_TO_ONE: f32 = 1.1;
 /// `hard_edges` (`keeps_hard_edges`) replaces the first two with the nearest
 /// texel, so every pixel of the source is one solid block. Minified, it is
 /// drawn as any other image: dropping texels would tear pixel art apart.
+#[cfg(not(feature = "blood"))]
 fn image_sampling(mipmapped: bool, texels_per_px: f32, hard_edges: bool) -> SamplingOptions {
     if hard_edges && texels_per_px <= 1.0 + ONE_TO_ONE_SLACK {
         return SamplingOptions::new(FilterMode::Nearest, MipmapMode::None);
@@ -136,6 +139,18 @@ fn image_sampling(mipmapped: bool, texels_per_px: f32, hard_edges: bool) -> Samp
         MipmapMode::None
     };
     SamplingOptions::new(FilterMode::Linear, mip)
+}
+
+#[cfg(feature = "blood")]
+fn image_sampling(mipmapped: bool, texels_per_px: f32, hard_edges: bool) -> SamplingOptions {
+    let policy = blood_image::sampling(mipmapped, texels_per_px, hard_edges);
+    match policy {
+        0 => SamplingOptions::new(FilterMode::Nearest, MipmapMode::None),
+        1 => SamplingOptions::from(skia_safe::CubicResampler::catmull_rom()),
+        2 => SamplingOptions::new(FilterMode::Linear, MipmapMode::Linear),
+        3 => SamplingOptions::new(FilterMode::Linear, MipmapMode::None),
+        _ => unreachable!("invalid image sampling policy {policy}"),
+    }
 }
 
 /// Float slack around exactly one texel per device pixel.
@@ -186,6 +201,7 @@ pub fn canvas_context_options() -> skia_safe::gpu::ContextOptions {
 ///   * `Crop` / `Tile` → the whole box: crop maps a source sub-rect onto the
 ///     box, tile repeats across the box, so both paint the full box extent
 ///     (their own draw path handles the source selection / repetition).
+#[cfg(not(feature = "blood"))]
 fn fit_dst(fit: ImageFit, box_w: f32, box_h: f32, img_w: f32, img_h: f32) -> Rect {
     match fit {
         ImageFit::Fill | ImageFit::Crop | ImageFit::Tile => Rect::from_wh(box_w, box_h),
@@ -208,6 +224,11 @@ fn fit_dst(fit: ImageFit, box_w: f32, box_h: f32, img_w: f32, img_h: f32) -> Rec
             Rect::from_xywh(x, y, w, h)
         }
     }
+}
+
+#[cfg(feature = "blood")]
+fn fit_dst(fit: ImageFit, box_w: f32, box_h: f32, img_w: f32, img_h: f32) -> Rect {
+    blood_image::fit(fit, box_w, box_h, img_w, img_h)
 }
 
 /// The LOCAL rect the WHOLE source of `image` lands on in a `w × h` box, for a

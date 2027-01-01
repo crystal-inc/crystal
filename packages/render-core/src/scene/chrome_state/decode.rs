@@ -1,4 +1,6 @@
 use super::super::apply_delta_v2::{Cursor, DeltaError};
+#[cfg(feature = "blood")]
+use super::blood_decode::{decode_label, read_box, read_contour};
 use super::types::*;
 use crate::delta::generated_layout_v2::CHROME_SELECTION_OFFSET_CONTOURVERTEXCOUNT;
 use crate::delta::generated_layout_v2::*;
@@ -37,20 +39,7 @@ use crate::delta::generated_layout_v2::{
     CHROME_HEADER_OFFSET_PENGUIDECOUNT, CHROME_HEADER_OFFSET_REMOTESELECTIONCOUNT,
     CHROME_HEADER_OFFSET_SELECTIONCOLOR, CHROME_HEADER_OFFSET_SELECTIONCOUNT,
     CHROME_HEADER_OFFSET_SNAPLINECOUNT, CHROME_HEADER_OFFSET_THEME, CHROME_HEADER_SIZE,
-    CHROME_HOVER_VERTEX_FLAG_HAS_IN, CHROME_HOVER_VERTEX_FLAG_HAS_OUT,
-    CHROME_HOVER_VERTEX_FLAG_STARTS_SUB_PATH, CHROME_HOVER_VERTEX_OFFSET_AX,
-    CHROME_HOVER_VERTEX_OFFSET_AY, CHROME_HOVER_VERTEX_OFFSET_FLAGS,
-    CHROME_HOVER_VERTEX_OFFSET_INX, CHROME_HOVER_VERTEX_OFFSET_INY,
-    CHROME_HOVER_VERTEX_OFFSET_OUTX, CHROME_HOVER_VERTEX_OFFSET_OUTY,
-    CHROME_HOVER_VERTEX_RECORD_SIZE, CHROME_LABEL_ALIGN_CENTER, CHROME_LABEL_ALIGN_END,
-    CHROME_LABEL_OFFSET_ALIGN, CHROME_LABEL_OFFSET_ANCHORX, CHROME_LABEL_OFFSET_ANCHORY,
-    CHROME_LABEL_OFFSET_COLOR, CHROME_LABEL_OFFSET_FITBASEDVISIBILITY,
-    CHROME_LABEL_OFFSET_FONTSIZEPX, CHROME_LABEL_OFFSET_GAPPX, CHROME_LABEL_OFFSET_NORMALX,
-    CHROME_LABEL_OFFSET_NORMALY, CHROME_LABEL_OFFSET_PILLBACKGROUND,
-    CHROME_LABEL_OFFSET_PILLBORDER, CHROME_LABEL_OFFSET_PILLPADXPX, CHROME_LABEL_OFFSET_PILLPADYPX,
-    CHROME_LABEL_OFFSET_PILLRADIUSPX, CHROME_LABEL_OFFSET_STYLE, CHROME_LABEL_OFFSET_TANGENTX,
-    CHROME_LABEL_OFFSET_TANGENTY, CHROME_LABEL_OFFSET_TEXTBYTELEN, CHROME_LABEL_RECORD_SIZE,
-    CHROME_LABEL_STYLE_PILL, CHROME_LAYOUT_GRID_OFFSET_COLOR, CHROME_LAYOUT_GRID_OFFSET_H,
+    CHROME_LABEL_RECORD_SIZE, CHROME_LAYOUT_GRID_OFFSET_COLOR, CHROME_LAYOUT_GRID_OFFSET_H,
     CHROME_LAYOUT_GRID_OFFSET_W, CHROME_LAYOUT_GRID_OFFSET_X, CHROME_LAYOUT_GRID_OFFSET_Y,
     CHROME_LAYOUT_GRID_RECORD_SIZE, CHROME_MARQUEE_OFFSET_H, CHROME_MARQUEE_OFFSET_W,
     CHROME_MARQUEE_OFFSET_X, CHROME_MARQUEE_OFFSET_Y, CHROME_MARQUEE_RECT_SIZE,
@@ -90,6 +79,7 @@ use crate::render::animations::transition::{FadeCurve, TintFade, WorldPlacementT
 /// remote-selection record outlines no node of ours, so its box reads a shear
 /// of `0.0`, the exact identity.
 #[allow(clippy::too_many_arguments)]
+#[cfg(not(feature = "blood"))]
 fn read_box(
     buf: &[u8],
     base: usize,
@@ -97,7 +87,7 @@ fn read_box(
     off_y: usize,
     off_w: usize,
     off_h: usize,
-    off_rotation: usize,
+    off_rotation: Option<usize>,
     off_skew: Option<usize>,
 ) -> ChromeBox {
     ChromeBox {
@@ -121,7 +111,7 @@ fn read_box(
         // (already non-negative) box is untouched.
         w: f32_at(buf, base + off_w).max(0.0),
         h: f32_at(buf, base + off_h).max(0.0),
-        rotation: f32_at(buf, base + off_rotation),
+        rotation: off_rotation.map_or(0.0, |off| f32_at(buf, base + off)),
         skew: off_skew.map_or(0.0, |off| f32_at(buf, base + off)),
     }
 }
@@ -137,6 +127,7 @@ fn read_box(
 /// `hoverContour.ts` guards the vertices once an affine has placed them. Both
 /// run in the producer, which this side does not get to trust: a decoder
 /// checks the bytes it is handed, whatever was true where they were written.
+#[cfg(not(feature = "blood"))]
 fn read_contour(c: &mut Cursor<'_>, count: usize) -> Result<Vec<ChromeContourVertex>, DeltaError> {
     let mut hover = Vec::with_capacity(count);
     for _ in 0..count {
@@ -160,6 +151,7 @@ fn read_contour(c: &mut Cursor<'_>, count: usize) -> Result<Vec<ChromeContourVer
     Ok(hover)
 }
 
+#[cfg(not(feature = "blood"))]
 fn hover_vertex_is_finite(v: &ChromeContourVertex) -> bool {
     [v.ax, v.ay, v.in_x, v.in_y, v.out_x, v.out_y]
         .iter()
@@ -179,6 +171,7 @@ fn hover_vertex_is_finite(v: &ChromeContourVertex) -> bool {
 /// opposite of the hover outline's rule and deliberately so: labels are
 /// independent of each other, so losing one loses one name, while a contour
 /// with a vertex missing is not a shape anyone asked to see.
+#[cfg(not(feature = "blood"))]
 fn label_placement_is_usable(label: &ChromeLabel) -> bool {
     let finite = [
         label.anchor_x,
@@ -200,6 +193,7 @@ fn label_placement_is_usable(label: &ChromeLabel) -> bool {
 
 /// An alignment byte this build does not know is still a label somebody wants
 /// to read, so it lands on the default rather than failing the buffer.
+#[cfg(not(feature = "blood"))]
 fn label_align(byte: u8) -> ChromeLabelAlign {
     match byte {
         CHROME_LABEL_ALIGN_CENTER => ChromeLabelAlign::Center,
@@ -211,6 +205,7 @@ fn label_align(byte: u8) -> ChromeLabelAlign {
 /// A pill this build cannot paint (an unknown style byte, or metrics that are
 /// not finite and non-negative) degrades to plain glyphs: the name is still
 /// worth reading, and refusing the buffer would freeze every chrome element.
+#[cfg(not(feature = "blood"))]
 fn label_pill(rec: &[u8]) -> Option<ChromeLabelPill> {
     if rec[CHROME_LABEL_OFFSET_STYLE] != CHROME_LABEL_STYLE_PILL {
         return None;
@@ -226,6 +221,28 @@ fn label_pill(rec: &[u8]) -> Option<ChromeLabelPill> {
         .iter()
         .all(|value| value.is_finite() && *value >= 0.0)
         .then_some(pill)
+}
+
+#[cfg(not(feature = "blood"))]
+fn decode_label(rec: &[u8]) -> (Option<ChromeLabel>, usize) {
+    let byte_len = u16_at(rec, CHROME_LABEL_OFFSET_TEXTBYTELEN) as usize;
+    let label = ChromeLabel {
+        anchor_x: f32_at(rec, CHROME_LABEL_OFFSET_ANCHORX),
+        anchor_y: f32_at(rec, CHROME_LABEL_OFFSET_ANCHORY),
+        tangent_x: f32_at(rec, CHROME_LABEL_OFFSET_TANGENTX),
+        tangent_y: f32_at(rec, CHROME_LABEL_OFFSET_TANGENTY),
+        normal_x: f32_at(rec, CHROME_LABEL_OFFSET_NORMALX),
+        normal_y: f32_at(rec, CHROME_LABEL_OFFSET_NORMALY),
+        gap_px: f32_at(rec, CHROME_LABEL_OFFSET_GAPPX),
+        font_size: f32_at(rec, CHROME_LABEL_OFFSET_FONTSIZEPX),
+        color: u32_at(rec, CHROME_LABEL_OFFSET_COLOR),
+        align: label_align(rec[CHROME_LABEL_OFFSET_ALIGN]),
+        text: String::new(), // filled from the blob below
+        fit_based_visibility: rec[CHROME_LABEL_OFFSET_FITBASEDVISIBILITY] == 1,
+        pill: label_pill(rec),
+    };
+    let usable = label_placement_is_usable(&label);
+    (usable.then_some(label), byte_len)
 }
 
 /// Unaligned LE reads at a fixed offset within an already-bounds-checked slice.
@@ -313,7 +330,7 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
                 CHROME_SELECTION_OFFSET_Y,
                 CHROME_SELECTION_OFFSET_W,
                 CHROME_SELECTION_OFFSET_H,
-                CHROME_SELECTION_OFFSET_ROTATION,
+                Some(CHROME_SELECTION_OFFSET_ROTATION),
                 Some(CHROME_SELECTION_OFFSET_SKEW),
             ),
             uses_component_accent: rec_flags & CHROME_SELECTION_FLAG_USES_COMPONENT_ACCENT != 0,
@@ -348,20 +365,19 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
         });
     }
 
-    // -- marquee rect (gated on flag) (axis-aligned, no rotation or shear ---
-    // The ONE `ChromeBox` NOT built via `read_box` (no rotation field to read))
-    // `.max(0.0)` on w/h repeats that helper's P0 #16 guard by hand so the
-    // "one boundary" claim holds for every box kind, not five of six.
+    // -- marquee rect (gated on flag, axis-aligned) -------------------------
     if has_marquee {
         let rec = c.take(CHROME_MARQUEE_RECT_SIZE)?;
-        state.marquee = Some(ChromeBox {
-            x: f32_at(rec, CHROME_MARQUEE_OFFSET_X),
-            y: f32_at(rec, CHROME_MARQUEE_OFFSET_Y),
-            w: f32_at(rec, CHROME_MARQUEE_OFFSET_W).max(0.0),
-            h: f32_at(rec, CHROME_MARQUEE_OFFSET_H).max(0.0),
-            rotation: 0.0,
-            skew: 0.0,
-        });
+        state.marquee = Some(read_box(
+            rec,
+            0,
+            CHROME_MARQUEE_OFFSET_X,
+            CHROME_MARQUEE_OFFSET_Y,
+            CHROME_MARQUEE_OFFSET_W,
+            CHROME_MARQUEE_OFFSET_H,
+            None,
+            None,
+        ));
     }
 
     super::compatibility::skip_retired_overlay(&mut c, flags)?;
@@ -377,31 +393,14 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
     // non-finite coordinate never reaches the path builder. One bad vertex
     // discards the whole outline: a contour with a hole punched in it is not a
     // shape anyone asked to see.
-    if has_hover && hover.iter().all(hover_vertex_is_finite) {
+    if has_hover {
         state.hover = hover;
     }
 
     // -- label records (text comes from the trailing blob) -----------------
     for _ in 0..label_count {
         let rec = c.take(CHROME_LABEL_RECORD_SIZE)?;
-        let byte_len = u16_at(rec, CHROME_LABEL_OFFSET_TEXTBYTELEN) as usize;
-        let label = ChromeLabel {
-            anchor_x: f32_at(rec, CHROME_LABEL_OFFSET_ANCHORX),
-            anchor_y: f32_at(rec, CHROME_LABEL_OFFSET_ANCHORY),
-            tangent_x: f32_at(rec, CHROME_LABEL_OFFSET_TANGENTX),
-            tangent_y: f32_at(rec, CHROME_LABEL_OFFSET_TANGENTY),
-            normal_x: f32_at(rec, CHROME_LABEL_OFFSET_NORMALX),
-            normal_y: f32_at(rec, CHROME_LABEL_OFFSET_NORMALY),
-            gap_px: f32_at(rec, CHROME_LABEL_OFFSET_GAPPX),
-            font_size: f32_at(rec, CHROME_LABEL_OFFSET_FONTSIZEPX),
-            color: u32_at(rec, CHROME_LABEL_OFFSET_COLOR),
-            align: label_align(rec[CHROME_LABEL_OFFSET_ALIGN]),
-            text: String::new(), // filled from the blob below
-            fit_based_visibility: rec[CHROME_LABEL_OFFSET_FITBASEDVISIBILITY] == 1,
-            pill: label_pill(rec),
-        };
-        let usable = label_placement_is_usable(&label);
-        label_claims.push((usable.then_some(label), byte_len));
+        label_claims.push(decode_label(rec));
     }
 
     // -- cursor records (name comes from the trailing blob) ----------------
@@ -430,7 +429,7 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
                 CHROME_CORNER_HANDLE_OFFSET_Y,
                 CHROME_CORNER_HANDLE_OFFSET_W,
                 CHROME_CORNER_HANDLE_OFFSET_H,
-                CHROME_CORNER_HANDLE_OFFSET_ROTATION,
+                Some(CHROME_CORNER_HANDLE_OFFSET_ROTATION),
                 Some(CHROME_CORNER_HANDLE_OFFSET_SKEW),
             ),
             radii: [
@@ -487,7 +486,7 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
                 CHROME_REMOTE_SELECTION_OFFSET_Y,
                 CHROME_REMOTE_SELECTION_OFFSET_W,
                 CHROME_REMOTE_SELECTION_OFFSET_H,
-                CHROME_REMOTE_SELECTION_OFFSET_ROTATION,
+                Some(CHROME_REMOTE_SELECTION_OFFSET_ROTATION),
                 None,
             ),
             color: u32_at(rec, CHROME_REMOTE_SELECTION_OFFSET_COLOR),
@@ -762,6 +761,9 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
 /// blob is a malformed buffer → `Truncated` (fail-fast, never a panic).
 fn take_blob_str(c: &mut Cursor, len: usize) -> Result<String, DeltaError> {
     let slice = c.take(len)?;
+    #[cfg(feature = "blood")]
+    return super::super::apply_delta_v2::utf8_string(slice);
+    #[cfg(not(feature = "blood"))]
     std::str::from_utf8(slice)
         .map(str::to_owned)
         .map_err(|_| DeltaError::Truncated)

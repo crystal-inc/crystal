@@ -1,0 +1,126 @@
+namespace crystal
+
+@repr(C) @derive(Copy)
+pub struct ResourceSnapshotSize {
+    factor: f32
+    width: i32
+    height: i32
+}
+
+@export("crystal_resource_snapshot_step")
+pub fn resource_snapshot_step(scale: f32, dpr: f32) -> f32 {
+    let density = if dpr > 0.0 { dpr } else { 1.0 }
+    if !std.f32.is_finite(scale) || scale <= 0.0 { density } else { scale * density }
+}
+
+@export("crystal_resource_snapshot_cap")
+pub fn resource_snapshot_cap(width: f32, height: f32, factor: f32, cap: f32) -> bool {
+    width * factor <= cap && height * factor <= cap
+}
+
+@export("crystal_resource_snapshot_size")
+pub fn resource_snapshot_size(w: f32, h: f32, step: f32, cap: f32, mut out: ResourceSnapshotSize) -> bool {
+    for value in [w, h, step] {
+        if !std.f32.is_finite(value) || value <= 0.0 {
+            return false
+        }
+    }
+    let factor = std.f32.min(std.f32.min(cap / w, cap / h), step)
+    out = ResourceSnapshotSize {
+        factor: factor,
+        width: std.f32.max(std.f32.ceil(w * factor), 1.0).to_i32(),
+        height: std.f32.max(std.f32.ceil(h * factor), 1.0).to_i32(),
+    }
+    true
+}
+
+priv fn resource_aligned(x: f32, y: f32, factor: f32) -> bool {
+    let px = x * factor
+    let py = y * factor
+    std.f32.is_finite(px) && std.f32.is_finite(py) && px == std.f32.trunc(px) && py == std.f32.trunc(py)
+}
+
+@export("crystal_resource_snapshot_exact")
+pub fn resource_snapshot_exact(
+    x: f32, y: f32, factor: f32, width: f32, height: f32, tex_w: f32, tex_h: f32,
+    mut out: ResourceFloatSize,
+) -> bool {
+    if !resource_aligned(x, y, factor)
+        || tex_w != std.f32.ceil(width * factor) || tex_h != std.f32.ceil(height * factor) {
+        return false
+    }
+    out = ResourceFloatSize { width: tex_w / factor, height: tex_h / factor }
+    true
+}
+
+@export("crystal_resource_snapshot_group")
+pub fn resource_snapshot_group(
+    count: u32,
+    minimum: u32,
+    inline_override: bool,
+    live_backdrop: bool,
+) -> bool {
+    count >= minimum && !inline_override && !live_backdrop
+}
+
+@export("crystal_resource_snapshot_budget")
+pub fn resource_snapshot_budget(
+    wanted_step: f32,
+    bake_step: f32,
+    w: u64,
+    h: u64,
+    device_bytes: u64,
+    fraction: f32,
+) -> bool {
+    if bake_step < wanted_step {
+        return false
+    }
+    let allowed = device_bytes.to_f32() * fraction
+    let limit = if allowed >= std.u64.MAX.to_f32() { std.u64.MAX } else { allowed.to_u64() }
+    std.u64.saturating_mul(std.u64.saturating_mul(w, h), 4) <= limit
+}
+
+// All four values are x, y, width, height. The projected box comes from the
+// scene affine; the score measures its visible area and distance to the pointer.
+@repr(C) @derive(Copy)
+pub struct ResourceSnapshotBox {
+    data: [f32; 4]
+}
+
+@export("crystal_resource_snapshot_priority")
+pub fn resource_snapshot_priority(
+    rect: ResourceSnapshotBox,
+    view: ResourceSnapshotBox,
+    blit: ResourceSnapshotBox,
+    pointer_x: f32,
+    pointer_y: f32,
+    factor: f32,
+    step: f32,
+    tile: f32,
+    mut score: f32,
+) -> bool {
+    let r = rect.data
+    let v = view.data
+    let copy = blit.data
+    if !resource_aligned(copy[0], copy[1], step) {
+        return false
+    }
+    let vr = v[0] + v[2]
+    let vb = v[1] + v[3]
+    let l = std.f32.max(r[0], v[0])
+    let t = std.f32.max(r[1], v[1])
+    let right = std.f32.min(r[0] + r[2], vr)
+    let b = std.f32.min(r[1] + r[3], vb)
+    if !(l < right && t < b) {
+        return false
+    }
+    if std.f32.max(copy[2], copy[3]) * step > tile
+        && (copy[0] < v[0] || copy[1] < v[1] || copy[0] + copy[2] > vr || copy[1] + copy[3] > vb) {
+        return false
+    }
+    let dx = (pointer_x - std.f32.min(std.f32.max(pointer_x, l), right)) * factor
+    let dy = (pointer_y - std.f32.min(std.f32.max(pointer_y, t), b)) * factor
+    let area = (right - l) * (b - t) * factor * factor
+    score = area / (1.0 + (dx * dx + dy * dy) / (tile * tile))
+    true
+}

@@ -1,3 +1,6 @@
+#[cfg(feature = "blood")]
+mod blood;
+
 // Test/image-comparison helpers. Always public so the golden integration tests
 // can reach it as `render_core::testing::assert_image_close`. Only depends on
 // skia-safe (always present), so it compiles in every build configuration.

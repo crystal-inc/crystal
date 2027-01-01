@@ -38,6 +38,32 @@
 
 use crate::scene::paint_data::{PathVertex, SubPath};
 
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct PathPoint {
+    x: f32,
+    y: f32,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_scene_effective_areas(
+        points: *const PathPoint,
+        point_count: usize,
+        closed: bool,
+        weights: *mut f32,
+        weight_count: usize,
+    );
+    fn crystal_scene_simplified_indices(
+        weights: *const f32,
+        weight_count: usize,
+        threshold: f32,
+        closed: bool,
+        indices: *mut u64,
+        index_count: usize,
+    ) -> u64;
+}
+
 /// The minimum total vertex count (summed across a path's sub-paths) below which
 /// simplification is SKIPPED entirely: the per-vertex weight overhead isn't
 /// worth it for small paths, and analytic kinds (rect/ellipse) never reach this
@@ -70,6 +96,7 @@ pub fn populate_effective_areas(sub_paths: &mut [SubPath]) {
 /// form internally (the ×0.5 is folded into the threshold once, not per vertex):
 /// every comparison stays consistent because both the weights and the
 /// threshold are in the same doubled-area unit.
+#[cfg(any(test, not(feature = "blood")))]
 fn doubled_triangle_area(a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> f32 {
     ((b.0 - a.0) * (c.1 - a.1) - (c.0 - a.0) * (b.1 - a.1)).abs()
 }
@@ -88,6 +115,31 @@ fn doubled_triangle_area(a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> f32 {
 /// CLOSED sub-paths: the ring wraps, so EVERY vertex except the pinned first is
 /// interior and its neighbors are taken cyclically (the last vertex's "next" is
 /// the first). This keeps a closed contour closed under any threshold.
+#[cfg(feature = "blood")]
+pub fn compute_effective_areas(vertices: &[PathVertex], closed: bool) -> Vec<f32> {
+    let points: Vec<_> = vertices
+        .iter()
+        .map(|vertex| PathPoint {
+            x: vertex.x,
+            y: vertex.y,
+        })
+        .collect();
+    let mut weights = vec![0.0; points.len()];
+    // SAFETY: the immutable points and initialized weights are distinct
+    // allocations with one output slot for every input point.
+    crate::blood::checked(|| unsafe {
+        crystal_scene_effective_areas(
+            points.as_ptr(),
+            points.len(),
+            closed,
+            weights.as_mut_ptr(),
+            weights.len(),
+        )
+    });
+    weights
+}
+
+#[cfg(not(feature = "blood"))]
 pub fn compute_effective_areas(vertices: &[PathVertex], closed: bool) -> Vec<f32> {
     let n = vertices.len();
     if n < 3 {
@@ -237,6 +289,26 @@ pub fn compute_effective_areas(vertices: &[PathVertex], closed: bool) -> Vec<f32
 /// normal-zoom / golden guarantee). When `weights` is empty (the path was below
 /// the simplify gate, so no weights were computed) the caller skips this and
 /// uses the full vertex list.
+#[cfg(feature = "blood")]
+pub fn simplified_indices(weights: &[f32], threshold: f32, closed: bool) -> Vec<usize> {
+    let mut indices = vec![0u64; weights.len()];
+    // SAFETY: output is initialized, separate from weights, and can hold
+    // every input index when the threshold keeps the full contour.
+    let count = crate::blood::checked(|| unsafe {
+        crystal_scene_simplified_indices(
+            weights.as_ptr(),
+            weights.len(),
+            threshold,
+            closed,
+            indices.as_mut_ptr(),
+            indices.len(),
+        )
+    });
+    indices.truncate(count as usize);
+    indices.into_iter().map(|index| index as usize).collect()
+}
+
+#[cfg(not(feature = "blood"))]
 pub fn simplified_indices(weights: &[f32], threshold: f32, closed: bool) -> Vec<usize> {
     let kept: Vec<usize> = (0..weights.len())
         .filter(|&i| weights[i] >= threshold)
@@ -254,6 +326,7 @@ pub fn simplified_indices(weights: &[f32], threshold: f32, closed: bool) -> Vec<
 }
 
 /// The fewest anchors a simplified closed sub-path keeps: a triangle still has area.
+#[cfg(not(feature = "blood"))]
 const CLOSED_MIN_KEPT: usize = 3;
 
 #[cfg(test)]

@@ -3,6 +3,8 @@
 // its 3 `componentPropertyReferences` def-ids. Hand-walked like TEXT: its
 // value-kind bytes never appear in the shared schema.
 
+#[cfg(feature = "blood")]
+use super::blood_sections::read_record;
 use super::error::DeltaError;
 use super::reader::Cursor;
 use crate::scene::shape::{Kind, PropValue};
@@ -37,6 +39,7 @@ pub(crate) const PROP_VALUE_REF: u8 = 2;
 /// Unknown value-kind bytes are `UnknownKind` (fail-fast, like every section);
 /// every read is bounds-checked via the `Cursor`, so a malformed section is
 /// `Truncated`, never a panic.
+#[cfg(not(feature = "blood"))]
 #[allow(clippy::type_complexity)]
 pub(super) fn parse_component_props(
     c: &mut Cursor,
@@ -81,4 +84,81 @@ pub(super) fn parse_component_props(
     } else {
         Ok((refs, None))
     }
+}
+
+#[cfg(feature = "blood")]
+#[derive(Default)]
+#[repr(C)]
+struct WireProps {
+    refs: [u32; 3],
+    count: u16,
+    header_len: u8,
+}
+
+#[cfg(feature = "blood")]
+#[derive(Default)]
+#[repr(C)]
+struct WireProp {
+    def_id: u32,
+    ref_id: u32,
+    text_len: u32,
+    kind: u8,
+    boolean: bool,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_scene_component_props(
+        bytes: *const u8,
+        len: usize,
+        instance: bool,
+        out: *mut WireProps,
+    ) -> u32;
+    fn crystal_scene_component_value(bytes: *const u8, len: usize, out: *mut WireProp) -> u32;
+}
+
+#[cfg(feature = "blood")]
+#[allow(clippy::type_complexity)]
+pub(super) fn parse_component_props(
+    c: &mut Cursor,
+    kind: &Kind,
+) -> Result<(Option<[Option<u32>; 3]>, Option<Vec<(u32, PropValue)>>), DeltaError> {
+    let is_instance = matches!(kind, Kind::Instance);
+    let bytes = &c.buf[c.pos..c.end];
+    let mut header = WireProps::default();
+    // SAFETY: bytes is borrowed for this call and header is initialized and disjoint.
+    let status = crate::blood::checked(|| unsafe {
+        crystal_scene_component_props(bytes.as_ptr(), bytes.len(), is_instance, &mut header)
+    });
+    DeltaError::from_blood_status(status)?;
+    c.skip(header.header_len as usize)?;
+    let refs = header.refs.map(|id| (id != 0).then_some(id));
+    let refs = refs.iter().any(Option::is_some).then_some(refs);
+    if !is_instance {
+        return Ok((refs, None));
+    }
+
+    let mut values = Vec::with_capacity((header.count as usize).min(c.remaining() / 5));
+    for _ in 0..header.count {
+        let wire = read_record(c, crystal_scene_component_value)?;
+        let value = match wire.kind {
+            PROP_VALUE_BOOL => {
+                c.skip(6)?;
+                PropValue::Bool(wire.boolean)
+            }
+            PROP_VALUE_REF => {
+                c.skip(9)?;
+                PropValue::Ref(wire.ref_id)
+            }
+            PROP_VALUE_TEXT => {
+                c.skip(9)?;
+                let text = c.take(wire.text_len as usize)?;
+                // SAFETY: Blood validated the exact property text as UTF-8.
+                PropValue::Text(unsafe { std::str::from_utf8_unchecked(text) }.to_owned())
+            }
+            kind => unreachable!("validated component property kind {kind}"),
+        };
+        values.push((wire.def_id, value));
+    }
+    Ok((refs, Some(values)))
 }

@@ -6,6 +6,8 @@
 //! tiles, settles) wait until nothing is on its way, moved pictures included. The
 //! render thread keeps receiving (and coalescing) every mutation while it waits, so
 //! the frame it then renders shows the newest state.
+#[cfg(feature = "blood")]
+use super::present_clock::ClockTime;
 use super::CameraPresentation;
 use super::{messages::Msg, present_clock::PresentClock, PresentedFrameCallback};
 pub(crate) use crate::trace::FrameDemand;
@@ -18,6 +20,7 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
+#[cfg(any(test, not(feature = "blood")))]
 impl FrameDemand {
     /// Unresolved drawables a frame of this kind may start behind.
     fn window(self) -> usize {
@@ -32,7 +35,50 @@ impl FrameDemand {
     }
 }
 
+#[cfg(feature = "blood")]
+#[derive(Clone, Copy, Default)]
+#[repr(C)]
+struct AdmissionCredit {
+    ordinal: u64,
+    remaining_ns: u64,
+    scene: bool,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_metal_frame_demand(fresh: bool, animating: bool, owed: bool) -> u8;
+    fn crystal_metal_private_admission(demand: u8, covered: bool, held: usize) -> u8;
+    fn crystal_metal_display_admission(
+        credits: *const AdmissionCredit,
+        len: usize,
+        demand: u8,
+        newest_scene: u64,
+        scene_depth: usize,
+    ) -> usize;
+    fn crystal_metal_scene_latency(
+        latency: f64,
+        interval: f64,
+        depth: usize,
+        smoothed: *mut ClockTime,
+    ) -> usize;
+    fn crystal_metal_presented_age(age: f64, seconds: *mut f64) -> bool;
+}
+
+#[cfg(feature = "blood")]
+impl FrameDemand {
+    fn from_blood(code: u8) -> Option<Self> {
+        match code {
+            0 => None,
+            1 => Some(Self::Fresh),
+            2 => Some(Self::Clock),
+            3 => Some(Self::Continuation),
+            _ => unreachable!("invalid frame demand {code}"),
+        }
+    }
+}
+
 /// The highest-priority demand, or `None` when the loop may sleep.
+#[cfg(not(feature = "blood"))]
 pub(crate) fn frame_demand(
     fresh: bool,
     animating: impl FnOnce() -> bool,
@@ -47,6 +93,18 @@ pub(crate) fn frame_demand(
     } else {
         None
     }
+}
+
+#[cfg(feature = "blood")]
+pub(crate) fn frame_demand(
+    fresh: bool,
+    animating: impl FnOnce() -> bool,
+    owed: bool,
+) -> Option<FrameDemand> {
+    let animating = !fresh && animating();
+    FrameDemand::from_blood(crate::blood::checked(|| unsafe {
+        crystal_metal_frame_demand(fresh, animating, owed)
+    }))
 }
 
 /// Consecutive discarded static frames replaced before the loop stops trying
@@ -76,6 +134,7 @@ pub(crate) const STALE_DRAWABLE: Duration = Duration::from_millis(100);
 /// an input arriving now waits behind a single slice. Under an opening's cover
 /// no frame is due, so the next slice is prepared while the GPU paints the last
 /// and the two never wait for each other.
+#[cfg(not(feature = "blood"))]
 const VISIBLE_RASTERS: usize = 1;
 const COVERED_RASTERS: usize = 2;
 /// Unresolved submissions tracked at once; older ones are taken as resolved.
@@ -118,10 +177,12 @@ struct DisplayAnswer {
 }
 
 /// Drawables a `CAMetalLayer` hands out: the deepest queue there can be.
+#[cfg(any(test, not(feature = "blood")))]
 pub(crate) const MAX_DISPLAY_DEPTH: usize = 3;
 
 impl DisplayAnswer {
     /// A scene shown `latency_ms` after submission: a queue shallower than that many refreshes skips refreshes.
+    #[cfg(not(feature = "blood"))]
     fn shown_after(&mut self, latency_ms: f64, interval_ms: f64) {
         if !(latency_ms.is_finite() && interval_ms > 0.) {
             return;
@@ -133,6 +194,15 @@ impl DisplayAnswer {
         // Submissions land a few ms after a refresh, displays exactly on one.
         let refreshes = (smoothed / interval_ms - 0.25).ceil().max(0.) as usize;
         self.depth = refreshes.min(MAX_DISPLAY_DEPTH);
+    }
+
+    #[cfg(feature = "blood")]
+    fn shown_after(&mut self, latency_ms: f64, interval_ms: f64) {
+        let mut smoothed = self.latency_ms.into();
+        self.depth = crate::blood::checked(|| unsafe {
+            crystal_metal_scene_latency(latency_ms, interval_ms, self.depth, &mut smoothed)
+        });
+        self.latency_ms = smoothed.option();
     }
 }
 
@@ -165,6 +235,7 @@ impl Credits {
     }
 
     /// Submissions a frame of this kind may start behind.
+    #[cfg(any(test, not(feature = "blood")))]
     fn window(&self, demand: FrameDemand) -> usize {
         match demand {
             FrameDemand::Continuation => demand.window(),
@@ -174,6 +245,7 @@ impl Credits {
 
     /// Until when an animation waits for the next moved picture. Each takes the
     /// newest finished scene, so a second one painted before it is seen by nobody.
+    #[cfg(not(feature = "blood"))]
     fn next_moved_picture(&self, stale_after: Duration) -> Option<Instant> {
         let scene = self.newest_scene?;
         let mut queued = self.unresolved.iter().rev();
@@ -181,6 +253,7 @@ impl Credits {
         (*picture < scene).then(|| entry.since + stale_after)
     }
 
+    #[cfg(not(feature = "blood"))]
     fn admission(
         &self,
         demand: FrameDemand,
@@ -205,6 +278,43 @@ impl Credits {
             .max(moved)
             .filter(|deadline| now < *deadline)
             .map_or(FrameAdmission::Ready(demand), FrameAdmission::WaitUntil)
+    }
+
+    #[cfg(feature = "blood")]
+    fn admission(
+        &self,
+        demand: FrameDemand,
+        now: Instant,
+        stale_after: Duration,
+    ) -> FrameAdmission {
+        let mut candidates = [AdmissionCredit::default(); MAX_TRACKED_SUBMISSIONS];
+        let mut deadlines = [now; MAX_TRACKED_SUBMISSIONS];
+        for (index, (&ordinal, entry)) in self.unresolved.iter().rev().enumerate() {
+            let deadline = entry.since + stale_after;
+            deadlines[index] = deadline;
+            candidates[index] = AdmissionCredit {
+                ordinal,
+                remaining_ns: deadline
+                    .saturating_duration_since(now)
+                    .as_nanos()
+                    .min(u128::from(u64::MAX)) as u64,
+                scene: entry.queue == OutputQueue::Scene,
+            };
+        }
+        let selected = crate::blood::checked(|| unsafe {
+            crystal_metal_display_admission(
+                candidates.as_ptr(),
+                self.unresolved.len(),
+                demand as u8,
+                self.newest_scene.unwrap_or(0),
+                self.scenes.depth,
+            )
+        });
+        if selected == 0 {
+            FrameAdmission::Ready(demand)
+        } else {
+            FrameAdmission::WaitUntil(deadlines[selected - 1])
+        }
     }
 
     /// Whether the refused demand may start now. It is no longer waiting then.
@@ -283,15 +393,30 @@ impl AnimationPacing {
     /// new and owed work alike are bounded by the GPU and wait for no display.
     pub(crate) fn admission(&self, demand: FrameDemand, covered: bool) -> FrameAdmission {
         let mut credits = self.credits();
-        let (private, rasters, window) = match demand {
-            FrameDemand::Fresh | FrameDemand::Continuation if covered => {
-                (true, COVERED_RASTERS, FrameDemand::Fresh)
+        #[cfg(not(feature = "blood"))]
+        let window = {
+            let (private, rasters, window) = match demand {
+                FrameDemand::Fresh | FrameDemand::Continuation if covered => {
+                    (true, COVERED_RASTERS, FrameDemand::Fresh)
+                }
+                _ => (demand == FrameDemand::Continuation, VISIBLE_RASTERS, demand),
+            };
+            if private && self.private_rasters.load(Ordering::Acquire) >= rasters {
+                return FrameAdmission::Wait;
             }
-            _ => (demand == FrameDemand::Continuation, VISIBLE_RASTERS, demand),
+            window
         };
-        if private && self.private_rasters.load(Ordering::Acquire) >= rasters {
-            return FrameAdmission::Wait;
-        }
+        #[cfg(feature = "blood")]
+        let window = {
+            let held = self.private_rasters.load(Ordering::Acquire);
+            let code = crate::blood::checked(|| unsafe {
+                crystal_metal_private_admission(demand as u8, covered, held)
+            });
+            let Some(window) = FrameDemand::from_blood(code) else {
+                return FrameAdmission::Wait;
+            };
+            window
+        };
         let decision = match credits.admission(window, Instant::now(), STALE_DRAWABLE) {
             FrameAdmission::Ready(_) => FrameAdmission::Ready(demand),
             waiting => waiting,
@@ -479,10 +604,22 @@ fn presented_instant(presented_s: f64) -> Option<Instant> {
     {
         let now = Instant::now();
         let ago = objc2_quartz_core::CACurrentMediaTime() - presented_s;
-        if !(-0.001..1.0).contains(&ago) {
-            return None;
+        #[cfg(feature = "blood")]
+        {
+            let mut seconds = 0.;
+            let valid =
+                crate::blood::checked(|| unsafe { crystal_metal_presented_age(ago, &mut seconds) });
+            valid
+                .then(|| now.checked_sub(Duration::from_secs_f64(seconds)))
+                .flatten()
         }
-        now.checked_sub(std::time::Duration::from_secs_f64(ago.max(0.)))
+        #[cfg(not(feature = "blood"))]
+        {
+            if !(-0.001..1.0).contains(&ago) {
+                return None;
+            }
+            now.checked_sub(std::time::Duration::from_secs_f64(ago.max(0.)))
+        }
     }
     #[cfg(not(all(feature = "metal", any(target_os = "macos", target_os = "ios"))))]
     {

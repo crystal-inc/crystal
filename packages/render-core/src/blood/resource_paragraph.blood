@@ -1,0 +1,145 @@
+namespace crystal
+
+extern service ResourceParagraph {
+    fn layout(handle: u64, width: f32) = "crystal_resource_skia_paragraph_layout"
+    fn metric(handle: u64, query: u8) -> f32 = "crystal_resource_skia_paragraph_metric"
+    fn lines(handle: u64) -> u64 = "crystal_resource_skia_paragraph_lines"
+    fn last_words(handle: u64) -> u64 = "crystal_resource_skia_paragraph_last_words"
+    fn hard_breaks(handle: u64) -> bool = "crystal_resource_paragraph_hard_breaks"
+}
+
+priv const RESOURCE_LAYOUT_QUANTUM: f32 = 1.0 / 64.0
+priv const RESOURCE_WRAP_STEPS: u64 = 16
+
+priv fn resource_wrap_search(handle: u64, width: f32, lines: u64, pretty: bool) -> f32 needs { ResourceParagraph } {
+    let low = std.f32.max(std.f32.min(ResourceParagraph.metric(handle, 1), width), 1.0)
+    let high = width
+    let best = width
+    for _ in 0..RESOURCE_WRAP_STEPS {
+        if high - low <= RESOURCE_LAYOUT_QUANTUM {
+            break
+        }
+        let candidate = low + (high - low) / 2.0
+        ResourceParagraph.layout(handle, candidate)
+        let count = ResourceParagraph.lines(handle)
+        if pretty {
+            if count > lines {
+                low = candidate
+            } else if count == lines && ResourceParagraph.last_words(handle) >= 2 {
+                best = candidate
+                low = candidate
+            } else {
+                high = candidate
+            }
+        } else if count <= lines {
+            high = candidate
+        } else {
+            low = candidate
+        }
+    }
+    if pretty { best } else { high }
+}
+
+// The host lends the same shaped paragraph throughout. Only layout probes
+// and measurements cross into Skia; Blood chooses the final width and origin.
+@export("crystal_resource_layout_paragraph")
+pub fn resource_layout_paragraph(
+    handle: u64,
+    width: f32,
+    align: u8,
+    strategy: u8,
+    plain_paragraph: bool,
+) -> f32 {
+    provide { ResourceParagraph } {
+        ResourceParagraph.layout(handle, width)
+        let intrinsic = ResourceParagraph.metric(handle, 0)
+        if width == std.f32.MAX {
+            ResourceParagraph.layout(handle, std.f32.max(std.f32.ceil(intrinsic), 1.0))
+            return 0.0
+        }
+        let available = width
+        // A shaped advance in the CSS quantum still fits a fractional column.
+        if std.f32.is_finite(width) && width != std.f32.trunc(width) && align != 3
+            && std.f32.is_finite(intrinsic) && intrinsic > width
+            && intrinsic - width <= RESOURCE_LAYOUT_QUANTUM {
+            available = intrinsic
+            ResourceParagraph.layout(handle, available)
+        }
+
+        let lines = ResourceParagraph.lines(handle)
+        let pretty = strategy == 2
+        let limit: u64 = if strategy == 1 { 6 } else if pretty { 10 } else { 0 }
+        if std.f32.is_finite(width) && lines > 1 && lines <= limit && plain_paragraph && align != 3
+            && !ResourceParagraph.hard_breaks(handle)
+            && (!pretty || ResourceParagraph.last_words(handle) < 2) {
+            let chosen = resource_wrap_search(handle, available, lines, pretty)
+            ResourceParagraph.layout(handle, chosen)
+            // Skia floors line advances to hundredths. A little positive slack
+            // allows center/right alignment without relaxing the chosen breaks.
+            let longest = ResourceParagraph.metric(handle, 2)
+            let aligned = std.f32.min(longest + RESOURCE_LAYOUT_QUANTUM, available)
+            if longest >= chosen && longest - chosen <= RESOURCE_LAYOUT_QUANTUM && aligned > longest {
+                ResourceParagraph.layout(handle, aligned)
+                if ResourceParagraph.lines(handle) != lines
+                    || (pretty && ResourceParagraph.last_words(handle) < 2) {
+                    ResourceParagraph.layout(handle, chosen)
+                }
+            }
+        }
+        let slack = width - ResourceParagraph.metric(handle, 3)
+        if align == 1 { slack / 2.0 } else if align == 2 { slack } else { 0.0 }
+    }
+}
+
+extern service ResourceTruncation {
+    fn gap(handle: u64, paragraph: u64) -> f32 = "crystal_resource_truncation_gap"
+    fn lines(handle: u64, paragraph: u64, need_heights: bool) -> u64 = "crystal_resource_truncation_lines"
+    fn height(handle: u64, line: u64) -> f32 = "crystal_resource_truncation_line_height"
+}
+
+@repr(C) @derive(Copy)
+pub struct ResourceTruncationPlan {
+    keep: u64
+    last_lines: u64
+}
+
+priv fn resource_fit_height(handle: u64, paragraphs: u64, box_h: f32) -> u64 needs { ResourceTruncation } {
+    let fitted: u64 = 0
+    let accumulated: f32 = 0.0
+    for paragraph in 0..paragraphs {
+        accumulated += ResourceTruncation.gap(handle, paragraph)
+        let lines = ResourceTruncation.lines(handle, paragraph, true)
+        for line in 0..lines {
+            let height = ResourceTruncation.height(handle, line)
+            if accumulated + height > box_h {
+                return fitted
+            }
+            accumulated += height
+            fitted += 1
+        }
+    }
+    fitted
+}
+
+// Count the lines with their real, possibly fractional heights, then spend
+// the shared budget in source order. Only the last kept paragraph can refit.
+@export("crystal_resource_truncation_plan")
+pub fn resource_truncation_plan(handle: u64, paragraphs: u64, box_h: f32, max_lines: u64, mut out: ResourceTruncationPlan) {
+    provide { ResourceTruncation } {
+        let fitted = resource_fit_height(handle, paragraphs, box_h)
+        let allowed = if fitted < max_lines { fitted } else { max_lines }
+        let remaining = if allowed > 0 { allowed } else { 1 }
+        for paragraph in 0..paragraphs {
+            if remaining == 0 {
+                return
+            }
+            let lines = ResourceTruncation.lines(handle, paragraph, false)
+            out.keep = paragraph + 1
+            if lines > remaining {
+                out.last_lines = remaining
+                return
+            }
+            remaining -= lines
+        }
+    }
+}

@@ -1,0 +1,60 @@
+namespace crystal
+
+@repr(C) @derive(Copy)
+pub struct DiscoveryWalkState {
+    depth: u64,
+    next_root: u64,
+    root_count: u64,
+    indexed: bool,
+    entered: bool,
+    variant_scheduled: bool
+}
+
+extern service DiscoveryWalkHost {
+    fn state(host: u64, mut state: DiscoveryWalkState) -> bool = "crystal_discovery_walk_state"
+    fn start_root(host: u64, restart: bool) -> bool = "crystal_discovery_walk_start_root"
+    fn enter(host: u64) = "crystal_discovery_walk_enter"
+    fn child(host: u64, indexed_root: bool) -> bool = "crystal_discovery_walk_child"
+    fn has_variant(host: u64) -> bool = "crystal_discovery_walk_has_variant"
+    fn variant(host: u64) -> bool = "crystal_discovery_walk_variant"
+    fn leave(host: u64) = "crystal_discovery_walk_leave"
+}
+
+@export("crystal_discovery_walk")
+pub fn discovery_walk(host: u64) needs { DiscoveryWalkHost } {
+    let facts = DiscoveryWalkState {
+        depth: 0, next_root: 0, root_count: 0, indexed: false,
+        entered: false, variant_scheduled: false
+    }
+    while DiscoveryWalkHost.state(host, mut facts) {
+        if facts.depth == 0 {
+            if facts.next_root >= facts.root_count { return }
+            if !DiscoveryWalkHost.start_root(host, facts.indexed && facts.next_root > 0) { return }
+            DiscoveryWalkHost.enter(host)
+            return
+        }
+        if !facts.entered {
+            DiscoveryWalkHost.enter(host)
+            return
+        }
+        if DiscoveryWalkHost.child(host, facts.indexed && facts.depth == 1) { continue }
+        if !facts.variant_scheduled && DiscoveryWalkHost.has_variant(host) {
+            if !DiscoveryWalkHost.variant(host) { return }
+            continue
+        }
+        DiscoveryWalkHost.leave(host)
+    }
+}
+
+extern service DiscoveryOccurrenceHost {
+    fn inspect(host: u64, stage: u8) -> bool = "crystal_discovery_occurrence_inspect"
+}
+
+@export("crystal_discovery_occurrence")
+pub fn discovery_occurrence(host: u64, images: bool, text: bool, stroke_pending: bool)
+needs { DiscoveryOccurrenceHost } {
+    if images && !DiscoveryOccurrenceHost.inspect(host, 0) { return }
+    if !text { return }
+    if stroke_pending && !DiscoveryOccurrenceHost.inspect(host, 1) { return }
+    let _ = DiscoveryOccurrenceHost.inspect(host, 2)
+}

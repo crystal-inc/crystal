@@ -2,6 +2,11 @@ use crate::scene::versioned::ScenePin;
 
 use super::RenderState;
 
+#[cfg(feature = "blood")]
+pub(crate) mod blood_eviction;
+#[cfg(feature = "blood")]
+pub(in crate::render::engine) mod discovery_host;
+
 pub use pinned_assets::{AssetRegistration, PinnedAssetView};
 pub use pinned_fonts::{FontKey, FontRegistration, PinnedFontView};
 

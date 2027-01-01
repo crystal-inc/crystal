@@ -35,6 +35,7 @@ pub(crate) fn rgba_color(rgba: u32) -> Color {
 
 /// Unpack a straight-alpha `0xRRGGBBAA` into a straight-alpha `Color4f`.
 /// `pub(crate)`: also the drop-shadow color unpack (`render/effects.rs`).
+#[cfg(not(feature = "blood"))]
 pub(crate) fn unpack_color4f(rgba: u32) -> Color4f {
     Color4f::new(
         ((rgba >> 24) & 0xff) as f32 / 255.0,
@@ -42,4 +43,32 @@ pub(crate) fn unpack_color4f(rgba: u32) -> Color4f {
         ((rgba >> 8) & 0xff) as f32 / 255.0,
         (rgba & 0xff) as f32 / 255.0,
     )
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub(super) struct BloodColor {
+    r: f32,
+    g: f32,
+    b: f32,
+    a: f32,
+}
+
+#[cfg(feature = "blood")]
+impl From<BloodColor> for Color4f {
+    fn from(color: BloodColor) -> Self {
+        Self::new(color.r, color.g, color.b, color.a)
+    }
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_paint_unpack_color(rgba: u32) -> BloodColor;
+}
+
+#[cfg(feature = "blood")]
+pub(crate) fn unpack_color4f(rgba: u32) -> Color4f {
+    // SAFETY: this export accepts only a scalar.
+    crate::blood::checked(|| unsafe { crystal_paint_unpack_color(rgba) }).into()
 }

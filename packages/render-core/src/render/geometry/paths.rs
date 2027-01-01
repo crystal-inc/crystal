@@ -14,6 +14,7 @@ use crate::scene::paint_data::{FillRule, PathData, PathVertex, PointsData, SubPa
 use crate::scene::path_simplify::simplified_indices;
 
 /// Open polyline silhouette from line/arrow points (LOCAL coordinates).
+#[cfg(not(feature = "blood"))]
 pub fn polyline_path(points: &PointsData) -> Path {
     let mut pb = PathBuilder::new();
     let mut iter = points.points.iter();
@@ -87,6 +88,7 @@ fn add_sub_path(pb: &mut PathBuilder, sub_path: &SubPath, area_threshold: f32) {
 /// dropped neighbour; kept as they are, the bridging curve flattens into the chord
 /// and a rounded shape shrinks. Their direction (the tangent) is kept, so the
 /// bridge leaves and meets each kept anchor as the original curve did.
+#[cfg(not(feature = "blood"))]
 fn bridge_dropped_runs(sub_path: &SubPath, kept: &[usize]) -> Vec<PathVertex> {
     let mut verts: Vec<PathVertex> = kept.iter().map(|&i| sub_path.vertices[i]).collect();
     let (count, total) = (kept.len(), sub_path.vertices.len());
@@ -115,6 +117,7 @@ fn bridge_dropped_runs(sub_path: &SubPath, kept: &[usize]) -> Vec<PathVertex> {
 /// The handle at `length` along its own tangent, or none (a straight segment)
 /// when that tangent turns away from the chord it now has to span: a dropped
 /// run that turned sharply would otherwise bulge past the original contour.
+#[cfg(not(feature = "blood"))]
 fn toward(handle: (f32, f32), chord: (f32, f32), length: f32) -> Option<(f32, f32)> {
     if handle.0 * chord.0 + handle.1 * chord.1 <= 0.0 {
         return None;
@@ -122,6 +125,7 @@ fn toward(handle: (f32, f32), chord: (f32, f32), length: f32) -> Option<(f32, f3
     Some(with_length(handle, length))
 }
 
+#[cfg(not(feature = "blood"))]
 fn with_length((x, y): (f32, f32), length: f32) -> (f32, f32) {
     let current = x.hypot(y);
     if current <= f32::EPSILON {
@@ -133,6 +137,7 @@ fn with_length((x, y): (f32, f32), length: f32) -> (f32, f32) {
 /// Emit `vertices` as one contour: moveTo the first, segment to each next, and
 /// (closed) a real closing segment last→first + `close()`. Shared by the full
 /// and LOD-filtered draw paths so the segment rule can't drift between them.
+#[cfg(not(feature = "blood"))]
 fn add_vertices(pb: &mut PathBuilder, vertices: &[PathVertex], closed: bool) {
     let Some(first) = vertices.first() else {
         return;
@@ -150,6 +155,7 @@ fn add_vertices(pb: &mut PathBuilder, vertices: &[PathVertex], closed: bool) {
 /// One segment: a straight line when BOTH facing handles are absent,
 /// otherwise a cubic with each missing handle degrading its control point
 /// onto the anchor (handles are anchor-relative offsets).
+#[cfg(not(feature = "blood"))]
 fn add_segment(pb: &mut PathBuilder, from: &PathVertex, to: &PathVertex) {
     if from.handle_out.is_none() && to.handle_in.is_none() {
         pb.line_to((to.x, to.y));
@@ -163,6 +169,110 @@ fn add_segment(pb: &mut PathBuilder, from: &PathVertex, to: &PathVertex) {
         (to.x, to.y),
     );
 }
+
+#[cfg(feature = "blood")]
+mod blood_path {
+    use super::super::corner_kernel::BloodVertex;
+    use super::*;
+
+    unsafe extern "C" {
+        fn crystal_paint_polyline(coords: *const f32, coords_len: usize, context: u64);
+        fn crystal_paint_bezier(
+            vertices: *const BloodVertex,
+            vertices_len: usize,
+            closed: bool,
+            context: u64,
+        );
+        fn crystal_paint_bridge_contour(
+            kept: *const u64,
+            kept_len: usize,
+            original_count: u64,
+            closed: bool,
+            vertices: *mut BloodVertex,
+            vertices_len: usize,
+        );
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn crystal_paint_skia_move_to(context: u64, x: f32, y: f32) {
+        // SAFETY: the calling Rust frame lends this builder exclusively to Blood's callbacks.
+        unsafe { &mut *(context as *mut PathBuilder) }.move_to((x, y));
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn crystal_paint_skia_line_to(context: u64, x: f32, y: f32) {
+        // SAFETY: the calling Rust frame lends this builder exclusively to Blood's callbacks.
+        unsafe { &mut *(context as *mut PathBuilder) }.line_to((x, y));
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn crystal_paint_skia_cubic_to(
+        context: u64,
+        x1: f32,
+        y1: f32,
+        x2: f32,
+        y2: f32,
+        x: f32,
+        y: f32,
+    ) {
+        // SAFETY: the calling Rust frame lends this builder exclusively to Blood's callbacks.
+        unsafe { &mut *(context as *mut PathBuilder) }.cubic_to((x1, y1), (x2, y2), (x, y));
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn crystal_paint_skia_close(context: u64) {
+        // SAFETY: the calling Rust frame lends this builder exclusively to Blood's callbacks.
+        unsafe { &mut *(context as *mut PathBuilder) }.close();
+    }
+
+    pub fn polyline_path(points: &PointsData) -> Path {
+        let mut builder = PathBuilder::new();
+        let coords: Vec<_> = points.points.iter().flat_map(|&(x, y)| [x, y]).collect();
+        let context = (&mut builder as *mut PathBuilder) as u64;
+        // SAFETY: coords is live and initialized, and the callback context is exclusive.
+        crate::blood::checked(|| unsafe {
+            crystal_paint_polyline(coords.as_ptr(), coords.len(), context)
+        });
+        builder.detach()
+    }
+
+    pub(super) fn add_vertices(pb: &mut PathBuilder, vertices: &[PathVertex], closed: bool) {
+        let vertices: Vec<_> = vertices.iter().map(BloodVertex::from).collect();
+        let context = (pb as *mut PathBuilder) as u64;
+        // SAFETY: vertices is live and initialized, and the callback context is exclusive.
+        crate::blood::checked(|| unsafe {
+            crystal_paint_bezier(vertices.as_ptr(), vertices.len(), closed, context)
+        });
+    }
+
+    pub(super) fn bridge_dropped_runs(sub_path: &SubPath, kept: &[usize]) -> Vec<PathVertex> {
+        let mut vertices: Vec<_> = kept.iter().map(|&i| sub_path.vertices[i]).collect();
+        let kept: Vec<_> = kept.iter().map(|&i| i as u64).collect();
+        let mut bridged: Vec<_> = vertices.iter().map(BloodVertex::from).collect();
+        // SAFETY: the input indices and output vertices are live, initialized and disjoint.
+        crate::blood::checked(|| unsafe {
+            crystal_paint_bridge_contour(
+                kept.as_ptr(),
+                kept.len(),
+                sub_path.vertices.len() as u64,
+                sub_path.closed,
+                bridged.as_mut_ptr(),
+                bridged.len(),
+            )
+        });
+        for (original, result) in vertices.iter_mut().zip(bridged) {
+            let result = PathVertex::from(result);
+            original.handle_in = result.handle_in;
+            original.handle_out = result.handle_out;
+        }
+        vertices
+    }
+}
+
+#[cfg(feature = "blood")]
+pub use blood_path::polyline_path;
+#[cfg(feature = "blood")]
+use blood_path::{add_vertices, bridge_dropped_runs};
 
 #[cfg(test)]
 mod bridge_tests {

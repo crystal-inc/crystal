@@ -1,0 +1,129 @@
+namespace crystal
+
+fn paint_scale_axis(committed: f32, effective: f32) -> f32 {
+    if committed == 0.0 {
+        return 1.0
+    }
+    let ratio = effective / committed
+    if std.f32.is_finite(ratio) { ratio } else { 1.0 }
+}
+
+@export("crystal_paint_contour_scale")
+pub fn paint_contour_scale(base_w: f32, base_h: f32, w: f32, h: f32, mut sx: f32, mut sy: f32) -> bool {
+    sx = paint_scale_axis(base_w, w)
+    sy = paint_scale_axis(base_h, h)
+    sx != 1.0 || sy != 1.0
+}
+
+fn paint_extent_order(a: f32, b: f32) -> (f32, f32) {
+    if a <= b { (a, b) } else { (b, a) }
+}
+
+fn paint_point_bounds(points: [f32]) -> Option<(f32, f32, f32, f32)> {
+    let found = false
+    let l = 0.0f32
+    let t = 0.0f32
+    let r = 0.0f32
+    let b = 0.0f32
+    for i in 0..points.len() / 2 {
+        let x = points[i * 2]
+        let y = points[i * 2 + 1]
+        if !std.f32.is_finite(x) || !std.f32.is_finite(y) {
+            continue
+        }
+        if found {
+            l = std.f32.min(l, x)
+            t = std.f32.min(t, y)
+            r = std.f32.max(r, x)
+            b = std.f32.max(b, y)
+        } else {
+            l = x
+            t = y
+            r = x
+            b = y
+            found = true
+        }
+    }
+    if found { .Some((l, t, r, b)) } else { .None }
+}
+
+@export("crystal_paint_contour_extent")
+pub fn paint_contour_extent(
+    base_w: f32, base_h: f32, w: f32, h: f32, path_bounds: [f32], points: [f32], mut result: [f32],
+) {
+    let w = if std.f32.is_finite(w) { w } else { 0.0 }
+    let h = if std.f32.is_finite(h) { h } else { 0.0 }
+    result[0] = 0.0
+    result[1] = 0.0
+    result[2] = w
+    result[3] = h
+    let bounds: Option<(f32, f32, f32, f32)> = if path_bounds.len() == 4 {
+        .Some((path_bounds[0], path_bounds[1], path_bounds[2], path_bounds[3]))
+    } else {
+        paint_point_bounds(points)
+    }
+    let .Some((l, t, r, b)) = bounds else { return }
+    let sx = paint_scale_axis(base_w, w)
+    let sy = paint_scale_axis(base_h, h)
+    let (x0, x1) = paint_extent_order(l * sx, r * sx)
+    let (y0, y1) = paint_extent_order(t * sy, b * sy)
+    if !std.f32.is_finite(x0) || !std.f32.is_finite(y0) || !std.f32.is_finite(x1) || !std.f32.is_finite(y1) {
+        return
+    }
+
+    let (bl, br) = paint_extent_order(0.0, w)
+    let (bt, bb) = paint_extent_order(0.0, h)
+    if x0 >= bl && y0 >= bt && x1 <= br && y1 <= bb {
+        // Preserve the signed effective box when it already holds all the ink.
+        return
+    }
+    result[0] = std.f32.min(x0, bl)
+    result[1] = std.f32.min(y0, bt)
+    result[2] = std.f32.max(x1, br)
+    result[3] = std.f32.max(y1, bb)
+}
+
+fn paint_bridge_handle(x: f32, y: f32, dx: f32, dy: f32, length: f32) -> Option<(f32, f32)> needs { PaintNativeMath } {
+    if x * dx + y * dy <= 0.0 {
+        return .None
+    }
+    let current = PaintNativeMath.hypot32(x, y)
+    if current <= std.f32.EPSILON {
+        return .Some((x, y))
+    }
+    .Some((x / current * length, y / current * length))
+}
+
+@export("crystal_paint_bridge_contour")
+pub fn paint_bridge_contour(kept: [u64], original_count: u64, closed: bool, mut vertices: [PaintVertex]) needs { PaintNativeMath } {
+    let count = kept.len()
+    for i in 0..count {
+        let next = if i + 1 < count { i + 1 } else if closed { 0u64 } else { break }
+        let gap = (kept[next] + original_count - kept[i]) % original_count
+        if gap == 1 || (count == 1 && !closed) {
+            continue
+        }
+
+        let dx = vertices[next].x - vertices[i].x
+        let dy = vertices[next].y - vertices[i].y
+        let reach = PaintNativeMath.hypot32(dx, dy) / 3.0
+        if (vertices[i].handles & 2) != 0 {
+            let from = vertices[i]
+            if paint_bridge_handle(from.out_x, from.out_y, dx, dy, reach) is .Some((x, y)) {
+                vertices[i].out_x = x
+                vertices[i].out_y = y
+            } else {
+                vertices[i].handles &= 1
+            }
+        }
+        if (vertices[next].handles & 1) != 0 {
+            let to = vertices[next]
+            if paint_bridge_handle(to.in_x, to.in_y, -dx, -dy, reach) is .Some((x, y)) {
+                vertices[next].in_x = x
+                vertices[next].in_y = y
+            } else {
+                vertices[next].handles &= 2
+            }
+        }
+    }
+}

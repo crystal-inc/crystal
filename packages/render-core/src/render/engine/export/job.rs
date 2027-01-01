@@ -121,6 +121,31 @@ pub(crate) enum ExportPhase {
     Done,
 }
 
+impl ExportPhase {
+    #[cfg(feature = "blood")]
+    pub(super) fn next(self) -> Self {
+        let phases = [
+            Self::Prepare,
+            Self::Paint,
+            Self::EncodeBoundary,
+            Self::Encode,
+            Self::Done,
+        ];
+        phases[crate::export::blood::advance_phase(self as u8, Self::Done as u8)]
+    }
+
+    #[cfg(not(feature = "blood"))]
+    pub(super) fn next(self) -> Self {
+        match self {
+            Self::Prepare => Self::Paint,
+            Self::Paint => Self::EncodeBoundary,
+            Self::EncodeBoundary => Self::Encode,
+            Self::Encode => Self::Done,
+            Self::Done => Self::Done,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ExportJobFailure {
     ResourceLimit,

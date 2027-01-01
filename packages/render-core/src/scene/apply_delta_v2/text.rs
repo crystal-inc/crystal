@@ -3,8 +3,13 @@
 // can never drive a slice past `end` into a panic. Kept whole: the read order
 // IS the wire contract.
 
+#[cfg(feature = "blood")]
+pub(super) use super::blood_text::parse_text;
+#[cfg(not(feature = "blood"))]
 use super::error::DeltaError;
+#[cfg(not(feature = "blood"))]
 use super::reader::{f32_at, i32_at, u16_at, u32_at, Cursor};
+#[cfg(not(feature = "blood"))]
 use crate::delta::generated_layout_v2::{
     TEXT_CONTAINER_HEADER_SIZE, TEXT_CONTAINER_OFFSET_AUTORESIZE, TEXT_CONTAINER_OFFSET_MAXLINES,
     TEXT_CONTAINER_OFFSET_PARAGRAPHCOUNT, TEXT_CONTAINER_OFFSET_TEXTTRUNCATION,
@@ -20,17 +25,19 @@ use crate::delta::generated_layout_v2::{
     TEXT_SPAN_OFFSET_LINEHEIGHTUNIT, TEXT_SPAN_OFFSET_PMSTART, TEXT_SPAN_OFFSET_TEXTCASE,
     TEXT_SPAN_OFFSET_TEXTDECORATION, TEXT_SPAN_RECORD_SIZE,
 };
+#[cfg(not(feature = "blood"))]
 use crate::scene::paint_data::{
     AutoResize, LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration,
     TextTruncation, VerticalAlign,
 };
+#[cfg(not(feature = "blood"))]
 use crate::text::doc::{TextData, TextParagraph, TextSpan, TextWrapStrategy};
 
 /// The font alias the FontStore is keyed by: `{font_id}-{weight}-{style}`,
 /// style = "italic"/"normal". MUST match the render engine's `font_alias` and
 /// the TS `fontAlias`: derived here from the span's `fontId`/`fontWeight`/
 /// `fontStyle` (the wire doesn't carry the resolved alias).
-fn font_alias(font_id: u32, font_weight: i32, font_style: u8) -> String {
+pub(super) fn font_alias(font_id: u32, font_weight: i32, font_style: u8) -> String {
     let style = if font_style == 1 { "italic" } else { "normal" };
     format!("{font_id}-{font_weight}-{style}")
 }
@@ -43,6 +50,7 @@ fn font_alias(font_id: u32, font_weight: i32, font_style: u8) -> String {
 /// section. Every read is bounds-checked against the cursor's `end` so a
 /// malformed section returns `Truncated`, never a panic. Unknown enum bytes are
 /// `UnknownKind` (fail-fast, like every other section).
+#[cfg(not(feature = "blood"))]
 pub(super) fn parse_text(c: &mut Cursor) -> Result<TextData, DeltaError> {
     let base = c.pos;
     let end = c.end;

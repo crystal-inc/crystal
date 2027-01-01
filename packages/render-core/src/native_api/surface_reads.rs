@@ -2,6 +2,8 @@
 //! the render thread. A read arriving while work is owed (tiles, a settle
 //! window) is parked here and answered once the loop's own frames reach rest,
 //! or at its deadline with whatever the screen holds, while input keeps flowing.
+#[cfg(feature = "blood")]
+use crate::native_api::blood_callbacks::{invoke, run};
 use std::collections::VecDeque;
 
 use super::messages::Msg;
@@ -31,6 +33,23 @@ impl SurfaceReads {
 
     /// The reads to answer now, oldest first: every one at rest, else the
     /// expired prefix (deadlines are in arrival order).
+    #[cfg(feature = "blood")]
+    pub(crate) fn take_due(&mut self, at_rest: bool, now_ms: f64) -> Vec<Msg> {
+        let drain = SurfaceDrain {
+            queue: &mut self.parked,
+            due: Vec::new(),
+        };
+        // SAFETY: the queue and the ready messages stay owned by Rust. Blood
+        // controls their order through synchronous peek and take callbacks.
+        let (drain, ()) = run(drain, |handle| {
+            crate::blood::checked(|| unsafe {
+                crystal_native_drain_surface_reads(handle, at_rest, now_ms)
+            })
+        });
+        drain.due
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn take_due(&mut self, at_rest: bool, now_ms: f64) -> Vec<Msg> {
         let due = if at_rest {
             self.parked.len()
@@ -71,4 +90,43 @@ mod tests {
         assert_eq!(reads.take_due(true, SURFACE_READ_MAX_WAIT_MS).len(), 1);
         assert!(!reads.has_parked());
     }
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_native_drain_surface_reads(host: u64, at_rest: bool, now_ms: f64);
+}
+
+#[cfg(feature = "blood")]
+struct SurfaceDrain<'a> {
+    queue: &'a mut VecDeque<(Msg, f64)>,
+    due: Vec<Msg>,
+}
+
+#[cfg(feature = "blood")]
+#[no_mangle]
+unsafe extern "C" fn crystal_native_read_queue_head(host: u64, out: *mut f64) -> bool {
+    let callback = |host: &mut SurfaceDrain<'_>| {
+        // SAFETY: the Blood traversal holds the synchronous borrow throughout.
+
+        let Some((_, deadline)) = host.queue.front() else {
+            return false;
+        };
+        unsafe { out.write(*deadline) };
+        true
+    };
+    unsafe { invoke(host, callback) }
+}
+
+#[cfg(feature = "blood")]
+#[no_mangle]
+unsafe extern "C" fn crystal_native_read_queue_take(host: u64) -> bool {
+    let callback = |host: &mut SurfaceDrain<'_>| {
+        // SAFETY: each callback holds the output and parked queue exclusively.
+
+        let (message, _) = host.queue.pop_front().expect("due surface read");
+        host.due.push(message);
+        true
+    };
+    unsafe { invoke(host, callback) }
 }

@@ -76,6 +76,22 @@ pub enum DeltaError {
 }
 
 impl DeltaError {
+    #[cfg(feature = "blood")]
+    pub(super) fn from_blood_status(status: u32) -> Result<(), Self> {
+        let detail = status as u16;
+        Err(match status >> 16 {
+            0 => return Ok(()),
+            1 => Self::Magic,
+            2 => Self::Version(detail),
+            3 => Self::UnknownOp(detail as u8),
+            4 => Self::UnknownKind(detail as u8),
+            5 => Self::Truncated,
+            7 => Self::BodyLenMismatch,
+            10 => Self::InvalidGeometry,
+            code => unreachable!("unknown Blood delta status {code}"),
+        })
+    }
+
     /// The stable negative FFI status code for this variant; see the mapping
     /// table on the enum's doc comment. `0` is reserved for success (never
     /// returned here); every variant maps to a NEGATIVE `i32`, one-to-one, and

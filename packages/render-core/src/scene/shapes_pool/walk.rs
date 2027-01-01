@@ -1,7 +1,12 @@
 use std::collections::HashSet;
 
 use super::ShapeSource;
+#[cfg(not(feature = "blood"))]
 use crate::scene::shape::Kind;
+
+#[cfg(feature = "blood")]
+#[path = "blood_walk.rs"]
+mod blood_walk;
 
 /// One shared cap for synchronous scene/export walks. Callers may use a lower
 /// injected limit in tests, but must not invent another production constant.
@@ -59,6 +64,7 @@ impl SceneWalkBudget {
 
     /// Charge one visit and reject a bulk enqueue if the already-pending work
     /// plus the new fanout could exceed the remaining cumulative budget.
+    #[cfg(not(feature = "blood"))]
     pub fn enter_with_pending(
         &mut self,
         pending: usize,
@@ -135,6 +141,7 @@ impl SceneWalkState {
     /// for nodes in a virtual instance subtree. The predicate runs before visit,
     /// fanout, depth, and cycle accounting, so a hidden subtree is genuinely
     /// absent from the walk rather than merely omitted from its output.
+    #[cfg(not(feature = "blood"))]
     pub fn next_event_with_visibility(
         &mut self,
         source: &dyn ShapeSource,

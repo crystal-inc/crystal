@@ -50,6 +50,7 @@ impl ProgramFrame {
 
 /// The area scale of `m`'s linear part as a length factor: a node turned or
 /// sheared keeps its pixel density, a scaled one changes it.
+#[cfg(not(feature = "blood"))]
 fn linear_scale(m: &Matrix) -> f32 {
     let det = m.scale_x() * m.scale_y() - m.skew_x() * m.skew_y();
     let s = det.abs().sqrt();
@@ -58,6 +59,11 @@ fn linear_scale(m: &Matrix) -> f32 {
     } else {
         1.0
     }
+}
+
+#[cfg(feature = "blood")]
+fn linear_scale(m: &Matrix) -> f32 {
+    super::blood_runtime::linear_scale(m.scale_x(), m.scale_y(), m.skew_x(), m.skew_y())
 }
 
 /// One program fill the walk is about to draw.
@@ -183,6 +189,7 @@ impl OccurrenceBakes {
 
     /// Whether one more on-demand bake of `bytes` fits the current render's
     /// budget (counted when it does).
+    #[cfg(not(feature = "blood"))]
     fn admit(&mut self, bytes: usize) -> bool {
         let (count, spent) = self.spent;
         let admitted = count < super::MAX_ON_DEMAND_EFFECT_BAKES
@@ -191,6 +198,16 @@ impl OccurrenceBakes {
             self.spent = (count + 1, spent.saturating_add(bytes));
         }
         admitted
+    }
+
+    #[cfg(feature = "blood")]
+    fn admit(&mut self, bytes: usize) -> bool {
+        super::blood_runtime::admit_bake(
+            &mut self.spent,
+            bytes,
+            super::MAX_ON_DEMAND_EFFECT_BAKES,
+            super::MAX_ON_DEMAND_EFFECT_BAKE_BYTES,
+        )
     }
 
     /// The scene re-projection count of the current render.

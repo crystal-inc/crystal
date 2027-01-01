@@ -7,6 +7,51 @@
 //! count them queues drawables ahead of the next input. There rest is a quiet
 //! TIME after the last motion, and the loop wakes when it ends instead.
 
+#[cfg(feature = "blood")]
+// Use the very same native libm entry points the reference uses.
+#[no_mangle]
+extern "C" fn crystal_tiles_host_log_f32(value: f32) -> f32 {
+    value.ln()
+}
+
+#[cfg(feature = "blood")]
+#[no_mangle]
+extern "C" fn crystal_tiles_host_log_f64(value: f64) -> f64 {
+    value.ln()
+}
+
+#[cfg(feature = "blood")]
+#[no_mangle]
+extern "C" fn crystal_tiles_host_exp_f64(value: f64) -> f64 {
+    value.exp()
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_tiles_quiet_clock(ms: f64) -> bool;
+    fn crystal_tiles_motion_observe(state: &mut MotionSettle, motion: bool, now_ms: f64);
+    fn crystal_tiles_motion_active(
+        state: &MotionSettle,
+        quiet: bool,
+        window_ms: f64,
+        ticks: u32,
+        now_ms: f64,
+    ) -> bool;
+    fn crystal_tiles_motion_until(
+        state: &MotionSettle,
+        window_ms: f64,
+        deadline_ms: &mut f64,
+    ) -> bool;
+    fn crystal_tiles_pace_observe(
+        state: &mut BloodPace,
+        sample: f64,
+        logarithmic: bool,
+        now_ms: f64,
+        smoothed_ms: u32,
+    );
+    fn crystal_tiles_pace_project(state: &BloodPace, ms: f64, logarithmic: bool) -> f32;
+}
+
 /// How a host's render loop relates to its input.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum SettleClock {
@@ -17,6 +62,16 @@ pub(crate) enum SettleClock {
 }
 
 impl SettleClock {
+    #[cfg(feature = "blood")]
+    pub(crate) fn from_quiet_ms(ms: f64) -> Self {
+        if crate::blood::checked(|| unsafe { crystal_tiles_quiet_clock(ms) }) {
+            Self::Quiet(ms)
+        } else {
+            Self::Ticks
+        }
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn from_quiet_ms(ms: f64) -> Self {
         if ms.is_finite() && ms > 0.0 {
             Self::Quiet(ms)
@@ -28,6 +83,7 @@ impl SettleClock {
 
 /// One channel's motion history, read under either clock.
 #[derive(Debug, Clone, Copy)]
+#[cfg_attr(feature = "blood", repr(C))]
 pub(crate) struct MotionSettle {
     /// Consecutive motion-free render ticks (`Ticks` clock).
     still_ticks: u32,
@@ -45,6 +101,12 @@ impl MotionSettle {
     }
 
     /// Record one render tick's motion sample at `now_ms`.
+    #[cfg(feature = "blood")]
+    pub(crate) fn observe(&mut self, motion: bool, now_ms: f64) {
+        crate::blood::checked(|| unsafe { crystal_tiles_motion_observe(self, motion, now_ms) });
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn observe(&mut self, motion: bool, now_ms: f64) {
         if motion {
             self.still_ticks = 0;
@@ -65,6 +127,18 @@ impl MotionSettle {
     }
 
     /// Whether the channel is still within its settle window.
+    #[cfg(feature = "blood")]
+    pub(crate) fn active(&self, clock: SettleClock, ticks: u32, now_ms: f64) -> bool {
+        let (quiet, window_ms) = match clock {
+            SettleClock::Ticks => (false, 0.0),
+            SettleClock::Quiet(ms) => (true, ms),
+        };
+        crate::blood::checked(|| unsafe {
+            crystal_tiles_motion_active(self, quiet, window_ms, ticks, now_ms)
+        })
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn active(&self, clock: SettleClock, ticks: u32, now_ms: f64) -> bool {
         match clock {
             SettleClock::Ticks => self.still_ticks < ticks,
@@ -75,6 +149,17 @@ impl MotionSettle {
     /// When the window after the last motion closes under a `Quiet` clock.
     /// `None` under `Ticks`, whose window closes only by rendering, or for a
     /// channel that never moved.
+    #[cfg(feature = "blood")]
+    pub(crate) fn quiet_until(&self, clock: SettleClock) -> Option<f64> {
+        let SettleClock::Quiet(ms) = clock else {
+            return None;
+        };
+        let mut deadline = 0.0;
+        crate::blood::checked(|| unsafe { crystal_tiles_motion_until(self, ms, &mut deadline) })
+            .then_some(deadline)
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn quiet_until(&self, clock: SettleClock) -> Option<f64> {
         match clock {
             SettleClock::Quiet(ms) => Some(self.last_motion_ms + ms).filter(|t| t.is_finite()),
@@ -83,6 +168,34 @@ impl MotionSettle {
     }
 }
 
+#[cfg(feature = "blood")]
+#[derive(Debug, Clone, Copy, Default)]
+#[repr(C)]
+struct BloodPace {
+    last_value: f64,
+    last_ms: f64,
+    per_ms: f64,
+    observed: bool,
+}
+
+#[cfg(feature = "blood")]
+#[derive(Debug, Clone, Copy, Default)]
+struct Pace<const SMOOTHED_MS: u32>(BloodPace);
+
+#[cfg(feature = "blood")]
+impl<const SMOOTHED_MS: u32> Pace<SMOOTHED_MS> {
+    fn observe(&mut self, value: f64, now_ms: f64, logarithmic: bool) {
+        crate::blood::checked(|| unsafe {
+            crystal_tiles_pace_observe(&mut self.0, value, logarithmic, now_ms, SMOOTHED_MS)
+        });
+    }
+
+    fn project(&self, ms: f64, logarithmic: bool) -> f32 {
+        crate::blood::checked(|| unsafe { crystal_tiles_pace_project(&self.0, ms, logarithmic) })
+    }
+}
+
+#[cfg(not(feature = "blood"))]
 /// How fast a value changes, smoothed over the last `SMOOTHED_MS`.
 #[derive(Debug, Clone, Copy, Default)]
 struct Pace<const SMOOTHED_MS: u32> {
@@ -90,6 +203,7 @@ struct Pace<const SMOOTHED_MS: u32> {
     per_ms: f64,
 }
 
+#[cfg(not(feature = "blood"))]
 impl<const SMOOTHED_MS: u32> Pace<SMOOTHED_MS> {
     fn observe(&mut self, value: f64, now_ms: f64) {
         if let Some((last, at)) = self.last.replace((value, now_ms)) {
@@ -111,11 +225,23 @@ impl<const SMOOTHED_MS: u32> Pace<SMOOTHED_MS> {
 pub(crate) struct ZoomSpeed(Pace<50>);
 
 impl ZoomSpeed {
+    #[cfg(feature = "blood")]
+    pub(crate) fn observe(&mut self, scale: f32, now_ms: f64) {
+        self.0.observe(f64::from(scale), now_ms, true);
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn observe(&mut self, scale: f32, now_ms: f64) {
         self.0.observe(f64::from(scale).ln(), now_ms);
     }
 
     /// The scale this zoom reaches in that time, as a multiple of the present one.
+    #[cfg(feature = "blood")]
+    pub(crate) fn factor_in(&self, ms: f64) -> f32 {
+        self.0.project(ms, true)
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn factor_in(&self, ms: f64) -> f32 {
         (self.0.per_ms * ms).exp() as f32
     }
@@ -127,12 +253,25 @@ impl ZoomSpeed {
 pub(crate) struct TravelSpeed(Pace<16>, Pace<16>);
 
 impl TravelSpeed {
+    #[cfg(feature = "blood")]
+    pub(crate) fn observe(&mut self, (x, y): (f32, f32), now_ms: f64) {
+        self.0.observe(f64::from(x), now_ms, false);
+        self.1.observe(f64::from(y), now_ms, false);
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn observe(&mut self, (x, y): (f32, f32), now_ms: f64) {
         self.0.observe(f64::from(x), now_ms);
         self.1.observe(f64::from(y), now_ms);
     }
 
     /// The way it goes in that time, in units of the design.
+    #[cfg(feature = "blood")]
+    pub(crate) fn way_in(&self, ms: f64) -> (f32, f32) {
+        (self.0.project(ms, false), self.1.project(ms, false))
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn way_in(&self, ms: f64) -> (f32, f32) {
         ((self.0.per_ms * ms) as f32, (self.1.per_ms * ms) as f32)
     }

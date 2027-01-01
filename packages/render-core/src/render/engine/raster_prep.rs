@@ -158,9 +158,67 @@ pub(super) enum Prepared {
 /// image down to this when it is brought into a document.
 pub const MAX_IMAGE_PIXELS: u64 = 16384 * 16384;
 
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct DiscoveryCompletion {
+    matches_in_flight: bool,
+    remove_in_flight: bool,
+    sequence: u64,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_discovery_collect(
+        finished: *mut DiscoveryCompletion,
+        len: usize,
+        batch: *mut u64,
+        sequence: *mut u64,
+    );
+    fn crystal_discovery_raster_admit(
+        target_resolved: bool,
+        same_upload: bool,
+        same_region: bool,
+        already_decoded: bool,
+        supplied_source: bool,
+    ) -> u8;
+    fn crystal_resource_area_average(
+        pixels: *const u8,
+        pixels_len: usize,
+        from_w: u32,
+        from_h: u32,
+        to_w: u32,
+        to_h: u32,
+        out: *mut u8,
+        out_len: usize,
+    );
+    fn crystal_resource_halving(from: u32, to: u32, remaining_reduction: u32) -> u32;
+    fn crystal_resource_image_decodable(width: u32, height: u32, max_pixels: u64) -> bool;
+    fn crystal_resource_evictable_preparation(
+        batch: u64,
+        latest: u64,
+        previous: u64,
+        wanted: u64,
+        epoch: u64,
+    ) -> bool;
+    fn crystal_resource_prepare_request(
+        in_flight_current: bool,
+        in_flight_count: usize,
+        max_in_flight: usize,
+    ) -> bool;
+}
+
 /// Whether an image of `(w, h)` may be decoded (`MAX_IMAGE_PIXELS`).
 fn decodable(w: u32, h: u32) -> bool {
-    w > 0 && h > 0 && u64::from(w) * u64::from(h) <= MAX_IMAGE_PIXELS
+    #[cfg(feature = "blood")]
+    {
+        crate::blood::checked(|| unsafe {
+            crystal_resource_image_decodable(w, h, MAX_IMAGE_PIXELS)
+        })
+    }
+    #[cfg(not(feature = "blood"))]
+    {
+        w > 0 && h > 0 && u64::from(w) * u64::from(h) <= MAX_IMAGE_PIXELS
+    }
 }
 
 /// Decode an encoded registration to a concrete CPU raster. A lazy image would
@@ -348,12 +406,17 @@ pub(super) fn downsample_from(
     // Each axis is halved while it keeps enough reduction, so a long, thin
     // reduction (one axis brought down hundreds of times) reaches the area
     // average at a ratio its weights resolve too.
+    #[cfg(not(feature = "blood"))]
     let halve = |from: u32, to: u32| {
         if from / 2 >= to.saturating_mul(HALVING_KEEPS) {
             from.div_ceil(2)
         } else {
             from
         }
+    };
+    #[cfg(feature = "blood")]
+    let halve = |from: u32, to: u32| {
+        crate::blood::checked(|| unsafe { crystal_resource_halving(from, to, HALVING_KEEPS) })
     };
     loop {
         let next = (halve(w, target_w), halve(h, target_h));
@@ -400,7 +463,9 @@ pub(super) fn downsample_from(
 const HALVING_KEEPS: u32 = 8;
 
 /// One in fixed point: area weights are fractions of `WEIGHT_ONE`.
+#[cfg(any(test, not(feature = "blood")))]
 const WEIGHT_BITS: u32 = 12;
+#[cfg(any(test, not(feature = "blood")))]
 const WEIGHT_ONE: u32 = 1 << WEIGHT_BITS;
 
 /// Bring tightly packed RGBA8 `pixels` of size `from` down to `to`, each
@@ -412,6 +477,7 @@ const WEIGHT_ONE: u32 = 1 << WEIGHT_BITS;
 /// it), into a row kept with 8 fractional bits; then each output pixel sums
 /// the columns of that row it covers. Weights are 12-bit and sum to exactly
 /// one per output pixel, so a flat colour stays exactly that colour.
+#[cfg(not(feature = "blood"))]
 fn area_average(pixels: &[u8], from: (u32, u32), to: (u32, u32)) -> Vec<u8> {
     let (w, tw, th) = (from.0 as usize, to.0 as usize, to.1 as usize);
     let rows = AreaWeights::new(from.1, to.1);
@@ -450,16 +516,37 @@ fn area_average(pixels: &[u8], from: (u32, u32), to: (u32, u32)) -> Vec<u8> {
     out
 }
 
+#[cfg(feature = "blood")]
+fn area_average(pixels: &[u8], from: (u32, u32), to: (u32, u32)) -> Vec<u8> {
+    let size = to.0 as usize * to.1 as usize * 4;
+    let mut out = vec![0; size];
+    crate::blood::checked(|| unsafe {
+        crystal_resource_area_average(
+            pixels.as_ptr(),
+            pixels.len(),
+            from.0,
+            from.1,
+            to.0,
+            to.1,
+            out.as_mut_ptr(),
+            out.len(),
+        )
+    });
+    out
+}
+
 /// For each of `to` output pixels along an axis of `from` source pixels, the
 /// first source pixel it covers and the weight of every one it covers: its
 /// overlap with the output pixel's span, as a fraction of `WEIGHT_ONE`, the
 /// weights of one output pixel summing to exactly `WEIGHT_ONE`.
+#[cfg(any(test, not(feature = "blood")))]
 struct AreaWeights {
     first: Vec<usize>,
     end: Vec<usize>,
     weights: Vec<u16>,
 }
 
+#[cfg(any(test, not(feature = "blood")))]
 impl AreaWeights {
     fn new(from: u32, to: u32) -> Self {
         let scale = from as f64 / to as f64;
@@ -659,6 +746,7 @@ impl RasterPrep {
     /// Collect, then drop results unclaimed past their time, then the oldest
     /// over the count or byte bound. The latest collection and results a frame
     /// asked for since the last trim are kept: dropping them would re-decode.
+    #[cfg(not(feature = "blood"))]
     pub(super) fn trim(&mut self) {
         self.collect();
         let epoch = self.epoch;
@@ -693,11 +781,99 @@ impl RasterPrep {
         }
     }
 
+    #[cfg(feature = "blood")]
+    pub(super) fn trim(&mut self) {
+        use super::resources::blood_eviction::{self, Candidate};
+
+        self.collect();
+        let epoch = self.epoch;
+        self.epoch += 1;
+        if self.done.is_empty() {
+            return;
+        }
+        let now = std::time::Instant::now();
+        let previous = std::mem::replace(&mut self.trimmed_batch, self.batch);
+        let mut keys = Vec::with_capacity(self.done.len());
+        let mut candidates = Vec::with_capacity(self.done.len());
+        let mut total_bytes = 0;
+        for (&key, waiting) in &self.done {
+            let eligible = crate::blood::checked(|| unsafe {
+                crystal_resource_evictable_preparation(
+                    waiting.batch,
+                    self.batch,
+                    previous,
+                    waiting.wanted,
+                    epoch,
+                )
+            });
+            let bytes = waiting.done.bytes();
+            total_bytes += bytes;
+            candidates.push(Candidate {
+                index: keys.len(),
+                order: waiting.sequence,
+                bytes,
+                eligible,
+                expired: now.duration_since(waiting.since) >= self.unclaimed_ttl,
+            });
+            keys.push(key);
+        }
+        for index in blood_eviction::trim(&candidates, total_bytes, self.byte_limit, MAX_DONE) {
+            self.done.remove(&keys[index]);
+        }
+    }
+
     fn collect(&mut self) {
         let finished = self.pool.finished();
         self.take(finished);
     }
 
+    #[cfg(feature = "blood")]
+    fn take(&mut self, finished: Vec<(u32, Done)>) {
+        if finished.is_empty() {
+            return;
+        }
+        let since = std::time::Instant::now();
+        let mut plan: Vec<_> = finished
+            .iter()
+            .map(|(asset, done)| {
+                let key = (*asset, done.region.is_some());
+                DiscoveryCompletion {
+                    matches_in_flight: self
+                        .in_flight
+                        .get(&key)
+                        .is_some_and(|registration| Arc::ptr_eq(registration, &done.registration)),
+                    remove_in_flight: false,
+                    sequence: 0,
+                }
+            })
+            .collect();
+        crate::blood::checked(|| unsafe {
+            crystal_discovery_collect(
+                plan.as_mut_ptr(),
+                plan.len(),
+                &mut self.batch,
+                &mut self.sequence,
+            )
+        });
+        for ((asset, done), action) in finished.into_iter().zip(plan) {
+            let key = (asset, done.region.is_some());
+            if action.remove_in_flight {
+                self.in_flight.remove(&key);
+            }
+            self.done.insert(
+                key,
+                Waiting {
+                    sequence: action.sequence,
+                    batch: self.batch,
+                    since,
+                    wanted: u64::MAX,
+                    done,
+                },
+            );
+        }
+    }
+
+    #[cfg(not(feature = "blood"))]
     fn take(&mut self, finished: Vec<(u32, Done)>) {
         if finished.is_empty() {
             return;
@@ -827,31 +1003,53 @@ impl RasterPrep {
                     Target::Footprint(_) => native.and_then(|(w, h)| target.resolve(w, h)),
                     _ => target.resolve(0, 0),
                 };
-                let fits =
-                    wanted.is_some() && wanted == done.upload && target.region() == done.region;
-                if fits {
-                    return Prepared::Ready {
-                        decoded: done.decoded,
-                        raster: done.resized,
-                        levels: done.levels,
-                        native,
-                    };
-                }
-                if source.is_none() {
-                    if let Some(decoded) = done.decoded {
-                        return Prepared::Decoded(decoded);
+                #[cfg(feature = "blood")]
+                let admission = crate::blood::checked(|| unsafe {
+                    crystal_discovery_raster_admit(
+                        wanted.is_some(),
+                        wanted == done.upload,
+                        target.region() == done.region,
+                        done.decoded.is_some(),
+                        source.is_some(),
+                    )
+                });
+                #[cfg(not(feature = "blood"))]
+                let admission = if wanted.is_some()
+                    && wanted == done.upload
+                    && target.region() == done.region
+                {
+                    2
+                } else if source.is_none() && done.decoded.is_some() {
+                    3
+                } else {
+                    0
+                };
+                match admission {
+                    2 => {
+                        return Prepared::Ready {
+                            decoded: done.decoded,
+                            raster: done.resized,
+                            levels: done.levels,
+                            native,
+                        }
                     }
+                    3 => return Prepared::Decoded(done.decoded.expect("admitted decoded raster")),
+                    0 => {}
+                    _ => unreachable!("invalid raster preparation admission"),
                 }
             }
         }
-        if self
+        let in_flight = self
             .in_flight
             .get(&key)
-            .is_some_and(|reg| Arc::ptr_eq(reg, registration))
-        {
-            return Prepared::Pending;
-        }
-        if self.in_flight.len() >= MAX_IN_FLIGHT {
+            .is_some_and(|reg| Arc::ptr_eq(reg, registration));
+        #[cfg(not(feature = "blood"))]
+        let admit = !in_flight && self.in_flight.len() < MAX_IN_FLIGHT;
+        #[cfg(feature = "blood")]
+        let admit = crate::blood::checked(|| unsafe {
+            crystal_resource_prepare_request(in_flight, self.in_flight.len(), MAX_IN_FLIGHT)
+        });
+        if !admit {
             return Prepared::Pending;
         }
         let job = Job {

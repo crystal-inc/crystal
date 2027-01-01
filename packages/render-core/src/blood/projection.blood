@@ -1,0 +1,54 @@
+namespace crystal
+
+@repr(C)
+pub struct ProjectionContext {
+    world: SceneAffine
+    filter_support: [f32; 2]
+    bounds_support: [f32; 2]
+    hidden: bool
+}
+
+// Preserve the order of the scene affine's two basis-vector projections.
+// Indexed effect bounds and tile filter margins have different local radii.
+priv fn projection_support(world: SceneAffine, reach: f32, base: [f32; 2]) -> [f32; 2] {
+    [
+        base[0] + std.f32.abs(world.a * reach + world.c * 0.0) + std.f32.abs(world.a * 0.0 + world.c * reach),
+        base[1] + std.f32.abs(world.b * reach + world.d * 0.0) + std.f32.abs(world.b * 0.0 + world.d * reach)
+    ]
+}
+
+@export("crystal_project_child")
+pub fn project_child(mut context: ProjectionContext, local: SceneAffine, sample: f32, effect: f32, visible: bool) {
+    let world = scene_concat(context.world, local)
+    context.filter_support = projection_support(world, sample, context.filter_support)
+    context.bounds_support = projection_support(world, effect, context.bounds_support)
+    context.hidden = context.hidden || !visible
+    context.world = world
+}
+
+@repr(C) @derive(Copy)
+pub struct MovingFootprint {
+    range: TilesRange
+    id: u32
+}
+
+// The sorted footprints contain the current drag projection. The persistent
+// scene index still describes the committed positions until pointer-up.
+@export("crystal_moving_hits")
+pub fn moving_hits(entries: [MovingFootprint], query: TilesRange, mut hits: [u32]) -> u64 {
+    let lo: u64 = 0
+    let hi = entries.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        if entries[mid].range.min_col <= query.max_col { lo = mid + 1 } else { hi = mid }
+    }
+    let count: u64 = 0
+    for i in 0..lo {
+        let part = tiles_intersection(entries[i].range, query)
+        if part.max_col >= part.min_col && part.max_row >= part.min_row {
+            hits[count] = entries[i].id
+            count += 1
+        }
+    }
+    count
+}

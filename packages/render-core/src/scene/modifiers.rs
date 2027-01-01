@@ -24,6 +24,7 @@ use super::shape::Shape;
 /// corner / translation overlay folded in. Geometry consumers (local matrix,
 /// body rect, rrect radii) read these instead of the raw `Shape` fields.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "blood", repr(C))]
 pub struct EffectiveLocal {
     pub x: f32,
     pub y: f32,
@@ -63,6 +64,7 @@ impl EffectiveLocal {
 /// Full-box override: replaces the whole local box, x/y/w/h/rotation/skew and
 /// the mirror bit, while a resize / rotate / scale gesture is in flight.
 #[derive(Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "blood", repr(C))]
 struct BoxOverride {
     x: f32,
     y: f32,
@@ -107,6 +109,7 @@ pub const MAX_MODIFIER_BOX_SPAN: f32 = 65_536.0;
 /// implicitly (which is what clippy's `manual_clamp` lint flags; this IS the
 /// two-arg-clamp shape it wants, plus the one extra case `clamp` alone can't
 /// cover).
+#[cfg(not(feature = "blood"))]
 fn clamp_span(v: f32) -> f32 {
     if v.is_nan() {
         return 0.0;
@@ -133,11 +136,59 @@ pub const MAX_MODIFIER_SKEW_DEG: f32 = 89.0;
 /// Clamp a box override's skew into the invertible band, sanitizing NaN to `0.0`
 /// first for the same reason {@link clamp_span} does: `f32::clamp` passes a NaN
 /// `self` straight through, which would leave a NaN in every matrix downstream.
+#[cfg(not(feature = "blood"))]
 fn clamp_skew(v: f32) -> f32 {
     if v.is_nan() {
         return 0.0;
     }
     v.clamp(-MAX_MODIFIER_SKEW_DEG, MAX_MODIFIER_SKEW_DEG)
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_scene_normalize_modifier_box(
+        span_limit: f32,
+        skew_limit: f32,
+        geometry: *mut BoxOverride,
+    );
+    fn crystal_scene_sort_translation_ids(ids: *mut u32, len: usize) -> u64;
+    fn crystal_scene_translation_dense_words(ids: *const u32, len: usize) -> u64;
+    fn crystal_scene_translation_dense_bits(
+        ids: *const u32,
+        len: usize,
+        bits: *mut u64,
+        word_count: usize,
+    );
+    fn crystal_scene_apply_local_modifiers(
+        boxes: *const BoxOverride,
+        box_count: usize,
+        corners: *const f32,
+        corner_count: usize,
+        tx: f32,
+        ty: f32,
+        effective: *mut EffectiveLocal,
+    );
+}
+
+#[cfg(feature = "blood")]
+fn normalize_box(mut geometry: BoxOverride) -> BoxOverride {
+    // SAFETY: geometry is an initialized, exclusively borrowed C-layout record.
+    crate::blood::checked(|| unsafe {
+        crystal_scene_normalize_modifier_box(
+            MAX_MODIFIER_BOX_SPAN,
+            MAX_MODIFIER_SKEW_DEG,
+            &mut geometry,
+        )
+    });
+    geometry
+}
+
+#[cfg(not(feature = "blood"))]
+fn normalize_box(mut geometry: BoxOverride) -> BoxOverride {
+    geometry.w = clamp_span(geometry.w);
+    geometry.h = clamp_span(geometry.h);
+    geometry.skew = clamp_skew(geometry.skew);
+    geometry
 }
 
 /// Gesture overlays keyed by shape id. All maps empty == no active gesture.
@@ -171,6 +222,30 @@ enum TranslationMembership {
 }
 
 impl TranslationMembership {
+    #[cfg(feature = "blood")]
+    fn new(ids: &[u32]) -> Self {
+        // SAFETY: ids is a sorted, deduplicated immutable slice.
+        let words = crate::blood::checked(|| unsafe {
+            crystal_scene_translation_dense_words(ids.as_ptr(), ids.len())
+        });
+        if words == 0 {
+            return Self::Sparse(ids.iter().copied().collect());
+        }
+        let mut bits = vec![0; words as usize];
+        // SAFETY: Blood computed the needed extent for this exact input, and
+        // bits is an initialized, separately owned output slice.
+        crate::blood::checked(|| unsafe {
+            crystal_scene_translation_dense_bits(
+                ids.as_ptr(),
+                ids.len(),
+                bits.as_mut_ptr(),
+                bits.len(),
+            )
+        });
+        Self::Dense { base: ids[0], bits }
+    }
+
+    #[cfg(not(feature = "blood"))]
     fn new(ids: &[u32]) -> Self {
         let Some((&first, &last)) = ids.first().zip(ids.last()) else {
             return Self::Sparse(HashSet::new());
@@ -231,8 +306,20 @@ impl Modifiers {
             return false;
         }
         let mut ids = ids.to_vec();
-        ids.sort_unstable();
-        ids.dedup();
+        #[cfg(feature = "blood")]
+        {
+            // SAFETY: ids is an owned, initialized slice exclusively lent to
+            // Blood for the in-place sort and compaction.
+            let count = crate::blood::checked(|| unsafe {
+                crystal_scene_sort_translation_ids(ids.as_mut_ptr(), ids.len())
+            });
+            ids.truncate(count as usize);
+        }
+        #[cfg(not(feature = "blood"))]
+        {
+            ids.sort_unstable();
+            ids.dedup();
+        }
         let next = TranslationGroup {
             membership: TranslationMembership::new(&ids),
             ids,
@@ -325,15 +412,15 @@ impl Modifiers {
         skew: f32,
         flip_horizontal: bool,
     ) -> bool {
-        let next = BoxOverride {
+        let next = normalize_box(BoxOverride {
             x,
             y,
-            w: clamp_span(w),
-            h: clamp_span(h),
+            w,
+            h,
             rotation,
-            skew: clamp_skew(skew),
+            skew,
             flip_horizontal,
-        };
+        });
         let previous = self.boxes.insert(id, next);
         self.membership_revision = self
             .membership_revision
@@ -404,6 +491,36 @@ impl Modifiers {
         self.revision
     }
 
+    #[cfg(feature = "blood")]
+    pub(crate) fn apply_local(&self, id: u32, mut eff: EffectiveLocal) -> EffectiveLocal {
+        let geometry = self
+            .boxes
+            .get(&id)
+            .map(std::slice::from_ref)
+            .unwrap_or_default();
+        let radii = self
+            .corners
+            .get(&id)
+            .map(|radii| radii.as_slice())
+            .unwrap_or_default();
+        let (tx, ty) = self.translation(id);
+        // SAFETY: the modifier slices come from immutable maps, have the
+        // declared lengths, and are disjoint from the initialized output.
+        crate::blood::checked(|| unsafe {
+            crystal_scene_apply_local_modifiers(
+                geometry.as_ptr(),
+                geometry.len(),
+                radii.as_ptr(),
+                radii.len(),
+                tx,
+                ty,
+                &mut eff,
+            )
+        });
+        eff
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn apply_local(&self, id: u32, mut eff: EffectiveLocal) -> EffectiveLocal {
         if let Some(b) = self.boxes.get(&id) {
             eff.x = b.x;

@@ -20,6 +20,28 @@ use crate::render::images::{needs_mask, source_rect, tile_size};
 use crate::scene::modifiers::EffectiveLocal;
 use crate::scene::paint_data::{ImageFit, ImageRef};
 
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct BloodFingerprint {
+    first: u64,
+    second: u64,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_export_pdf_image_bytes(width: i32, height: i32, retained: bool) -> u64;
+    fn crystal_export_pdf_jpeg_bytes(len: u64) -> u64;
+    fn crystal_export_pdf_rgba_pixels(width: u32, height: u32, len: u64) -> u64;
+    fn crystal_export_pdf_split_rgba(
+        rgba: *const u8,
+        rgba_len: usize,
+        rgb: *mut u8,
+        rgb_len: usize,
+        alpha: *mut u8,
+        alpha_len: usize,
+    ) -> BloodFingerprint;
+}
+
 /// Aggregate image working-set ceiling for one PDF export. The reservation is
 /// shared by regular document assets and effect/instance islands. For pixels the
 /// charge covers the largest of the real overlapping phases: bake surface + readback +
@@ -28,7 +50,9 @@ use crate::scene::paint_data::{ImageFit, ImageRef};
 /// charged its copies (`file_bytes`). Per-copy object allowances cover XObject
 /// dictionaries, xref entries and allocator metadata.
 pub(crate) const MAX_PDF_IMAGE_WORKING_BYTES: u64 = 512 * 1024 * 1024;
+#[cfg(not(feature = "blood"))]
 const CONSERVATIVE_DEFLATE_BLOCK: u64 = 16 * 1024;
+#[cfg(not(feature = "blood"))]
 const PDF_IMAGE_OBJECT_ALLOWANCE: u64 = 1024;
 
 pub(crate) struct PdfImageMemoryBudget {
@@ -52,6 +76,15 @@ impl PdfImageMemoryBudget {
         }
     }
 
+    #[cfg(feature = "blood")]
+    pub(crate) fn required_bytes(width: i32, height: i32) -> Option<u64> {
+        let bytes = crate::blood::checked(|| unsafe {
+            crystal_export_pdf_image_bytes(width, height, true)
+        });
+        (bytes != 0).then_some(bytes)
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn required_bytes(width: i32, height: i32) -> Option<u64> {
         let pixels = u64::try_from(width)
             .ok()?
@@ -73,6 +106,15 @@ impl PdfImageMemoryBudget {
 
     /// The most the writer sets aside for the pixels of a picture in the finished
     /// document: three times what they take as streams that did not get smaller.
+    #[cfg(feature = "blood")]
+    pub(crate) fn written_bytes(width: i32, height: i32) -> Option<u64> {
+        let bytes = crate::blood::checked(|| unsafe {
+            crystal_export_pdf_image_bytes(width, height, false)
+        });
+        (bytes != 0).then_some(bytes)
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn written_bytes(width: i32, height: i32) -> Option<u64> {
         let pixels = u64::try_from(width)
             .ok()?
@@ -88,6 +130,12 @@ impl PdfImageMemoryBudget {
     /// The charge of a JPEG file of `len` bytes: the copy the export keeps, the
     /// one in Krilla's chunks and the one in the final PDF. The writer sets as much
     /// aside for it in the finished document.
+    #[cfg(feature = "blood")]
+    pub(crate) fn file_bytes(len: u64) -> u64 {
+        crate::blood::checked(|| unsafe { crystal_export_pdf_jpeg_bytes(len) })
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn file_bytes(len: u64) -> u64 {
         len.saturating_add(PDF_IMAGE_OBJECT_ALLOWANCE)
             .saturating_mul(3)
@@ -95,10 +143,17 @@ impl PdfImageMemoryBudget {
 
     pub(crate) fn reserve_rgba_bytes(&mut self, width: i32, height: i32) -> Option<u64> {
         let required = Self::required_bytes(width, height)?;
-        if required > self.remaining {
+        #[cfg(feature = "blood")]
+        if !crate::export::blood::reserve_bytes(&mut self.remaining, required) {
             return None;
         }
-        self.remaining -= required;
+        #[cfg(not(feature = "blood"))]
+        {
+            if required > self.remaining {
+                return None;
+            }
+            self.remaining -= required;
+        }
         Some(required)
     }
 
@@ -108,9 +163,22 @@ impl PdfImageMemoryBudget {
     }
 
     pub(crate) fn release_bytes(&mut self, bytes: u64) {
-        self.remaining = self.remaining.saturating_add(bytes).min(self.limit);
+        #[cfg(feature = "blood")]
+        {
+            self.remaining = crate::export::blood::release_bytes(self.remaining, bytes, self.limit);
+        }
+        #[cfg(not(feature = "blood"))]
+        {
+            self.remaining = self.remaining.saturating_add(bytes).min(self.limit);
+        }
     }
 
+    #[cfg(feature = "blood")]
+    pub(crate) fn reserve_bytes(&mut self, bytes: usize) -> bool {
+        crate::export::blood::reserve_bytes(&mut self.remaining, bytes as u64)
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn reserve_bytes(&mut self, bytes: usize) -> bool {
         let Ok(bytes) = u64::try_from(bytes) else {
             return false;
@@ -127,6 +195,7 @@ impl PdfImageMemoryBudget {
     }
 }
 
+#[cfg(not(feature = "blood"))]
 fn stored_stream_upper_bound(raw_bytes: u64) -> Option<u64> {
     let blocks =
         raw_bytes.checked_add(CONSERVATIVE_DEFLATE_BLOCK - 1)? / CONSERVATIVE_DEFLATE_BLOCK;
@@ -186,31 +255,58 @@ impl CustomImage for PdfRgbaImage {
 }
 
 pub(super) fn image_from_rgba8(rgba: Arc<[u8]>, width: u32, height: u32) -> Option<Image> {
-    if width == 0 || height == 0 {
-        return None;
-    }
-    let pixels = usize::try_from(width)
-        .ok()?
-        .checked_mul(usize::try_from(height).ok()?)?;
-    if rgba.len() != pixels.checked_mul(4)? {
-        return None;
-    }
-
-    let mut rgb = Vec::with_capacity(pixels.checked_mul(3)?);
-    let mut alpha = Vec::with_capacity(pixels);
-    let mut fingerprint = [0xcbf2_9ce4_8422_2325, 0x9e37_79b9_7f4a_7c15];
-    for pixel in rgba.chunks_exact(4) {
-        rgb.extend_from_slice(&pixel[..3]);
-        alpha.push(pixel[3]);
-        for &byte in pixel {
-            fingerprint[0] ^= u64::from(byte);
-            fingerprint[0] = fingerprint[0].wrapping_mul(0x0000_0100_0000_01b3);
-            fingerprint[1] = fingerprint[1]
-                .rotate_left(7)
-                .wrapping_add(u64::from(byte))
-                .wrapping_mul(0x9e37_79b1_85eb_ca87);
+    #[cfg(feature = "blood")]
+    let (rgb, alpha, fingerprint) = {
+        let pixels = crate::blood::checked(|| unsafe {
+            crystal_export_pdf_rgba_pixels(width, height, rgba.len() as u64)
+        }) as usize;
+        if pixels == 0 {
+            return None;
         }
-    }
+        let mut rgb = vec![0; pixels * 3];
+        let mut alpha = vec![0; pixels];
+        let fingerprint = crate::blood::checked(|| unsafe {
+            crystal_export_pdf_split_rgba(
+                rgba.as_ptr(),
+                rgba.len(),
+                rgb.as_mut_ptr(),
+                rgb.len(),
+                alpha.as_mut_ptr(),
+                alpha.len(),
+            )
+        });
+        (rgb, alpha, [fingerprint.first, fingerprint.second])
+    };
+    #[cfg(not(feature = "blood"))]
+    let (rgb, alpha, fingerprint) = {
+        if width == 0 || height == 0 {
+            return None;
+        }
+        let pixels = usize::try_from(width)
+            .ok()?
+            .checked_mul(usize::try_from(height).ok()?)?;
+        if rgba.len() != pixels.checked_mul(4)? {
+            return None;
+        }
+
+        let mut rgb = Vec::with_capacity(pixels.checked_mul(3)?);
+        let mut alpha = Vec::with_capacity(pixels);
+        let mut fingerprint = [0xcbf2_9ce4_8422_2325, 0x9e37_79b9_7f4a_7c15];
+        for pixel in rgba.chunks_exact(4) {
+            rgb.extend_from_slice(&pixel[..3]);
+            alpha.push(pixel[3]);
+            for &byte in pixel {
+                fingerprint[0] ^= u64::from(byte);
+                fingerprint[0] = fingerprint[0].wrapping_mul(0x0000_0100_0000_01b3);
+                fingerprint[1] = fingerprint[1]
+                    .rotate_left(7)
+                    .wrapping_add(u64::from(byte))
+                    .wrapping_mul(0x9e37_79b1_85eb_ca87);
+            }
+        }
+
+        (rgb, alpha, fingerprint)
+    };
 
     Image::from_custom(
         PdfRgbaImage {

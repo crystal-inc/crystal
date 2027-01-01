@@ -39,11 +39,21 @@ use crate::trace::generated_schema_v2::decode_compact_frame_context_v2;
 #[cfg(any(debug_assertions, feature = "input-presentation-probe"))]
 use crate::trace::generated_schema_v2::CompactFrameContextV2;
 
+#[cfg(feature = "blood")]
+#[path = "frame_commit_blood.rs"]
+mod blood_commit;
+#[cfg(feature = "blood")]
+pub(crate) use blood_commit::apply_validated_frame;
+#[cfg(feature = "blood")]
+pub use blood_commit::decode_frame;
+
 /// `'GLZF'` read as a little-endian u32: the frame magic.
 pub const FRAME_MAGIC: u32 = 0x465a_4c47;
 
 /// The causal frame wire emitted once a compact context is available.
+#[cfg(not(feature = "blood"))]
 pub(crate) const FRAME_VERSION: u16 = 2;
+#[cfg(any(test, not(feature = "blood")))]
 pub(crate) const FRAME_VERSION_V1: u16 = 1;
 
 /// Header bytes before the first record.
@@ -90,6 +100,7 @@ impl DecodedFrameCommit<'_> {
     }
 }
 
+#[cfg(not(feature = "blood"))]
 fn u16_at(buf: &[u8], off: usize) -> u16 {
     u16::from_le_bytes([buf[off], buf[off + 1]])
 }
@@ -98,6 +109,7 @@ fn u32_at(buf: &[u8], off: usize) -> u32 {
     u32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]])
 }
 
+#[cfg(any(test, not(feature = "blood")))]
 fn f32_at(buf: &[u8], off: usize) -> f32 {
     f32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]])
 }
@@ -117,17 +129,20 @@ fn f32_at(buf: &[u8], off: usize) -> f32 {
 /// touch `RenderState`. Re-walking framing on the render thread would double
 /// production frame parsing for no safety gain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "blood", repr(C))]
 pub(crate) struct AppliedFrame {
     pub status: i32,
     pub visual_changed: bool,
 }
 
+#[cfg(any(test, not(feature = "blood")))]
 impl AppliedFrame {
     pub fn identity_eligible(self) -> bool {
         self.status == 0 && self.visual_changed
     }
 }
 
+#[cfg(any(test, not(feature = "blood")))]
 trait FrameMutationTarget {
     fn apply_deltas(&mut self, body: &[u8]) -> (i32, bool);
     fn set_viewport(
@@ -148,6 +163,7 @@ trait FrameMutationTarget {
     fn set_program_pointer(&mut self, world_x: f32, world_y: f32, flags: u32) -> bool;
 }
 
+#[cfg(not(feature = "blood"))]
 impl FrameMutationTarget for RenderState {
     fn apply_deltas(&mut self, body: &[u8]) -> (i32, bool) {
         self.apply_deltas_with_change(body)
@@ -209,6 +225,7 @@ impl FrameMutationTarget for RenderState {
     }
 }
 
+#[cfg(not(feature = "blood"))]
 pub(crate) fn apply_validated_frame(state: &mut RenderState, buf: &[u8]) -> AppliedFrame {
     #[cfg(debug_assertions)]
     let _scope = crate::diagnostics::functions::Scope::enter(
@@ -220,6 +237,7 @@ pub(crate) fn apply_validated_frame(state: &mut RenderState, buf: &[u8]) -> Appl
     apply_records(state, Records::new(buf, records_offset, record_count))
 }
 
+#[cfg(any(test, not(feature = "blood")))]
 fn apply_records(state: &mut impl FrameMutationTarget, records: Records<'_>) -> AppliedFrame {
     #[cfg(debug_assertions)]
     let _scope = crate::diagnostics::functions::Scope::enter(
@@ -300,6 +318,7 @@ fn apply_records(state: &mut impl FrameMutationTarget, records: Records<'_>) -> 
 /// Extracted from the match arm so the byte layout is testable without a
 /// `RenderState` (which needs a live GPU surface).
 #[derive(Clone, Copy)]
+#[cfg(any(test, not(feature = "blood")))]
 pub(crate) struct ModifierBoxArgs {
     pub id: u32,
     pub x: f32,
@@ -313,6 +332,7 @@ pub(crate) struct ModifierBoxArgs {
 
 /// Decode a `TAG_SET_MODIFIER_BOX` body. `body` is already length-validated by
 /// [`validate`] against `fixed_body_len`.
+#[cfg(any(test, not(feature = "blood")))]
 pub(crate) fn modifier_box_args(body: &[u8]) -> ModifierBoxArgs {
     ModifierBoxArgs {
         id: u32_at(body, 0),
@@ -328,6 +348,7 @@ pub(crate) fn modifier_box_args(body: &[u8]) -> ModifierBoxArgs {
 
 /// The exact body length a fixed-size record must carry, or `None` when the tag
 /// takes a variable-length body (the delta and chrome blobs).
+#[cfg(any(test, not(feature = "blood")))]
 fn fixed_body_len(tag: u8) -> Option<usize> {
     match tag {
         TAG_SET_BACKGROUND => Some(12),      // 3 × u32
@@ -343,6 +364,7 @@ fn fixed_body_len(tag: u8) -> Option<usize> {
 
 /// Validate header + every record's framing BEFORE anything is applied, so a
 /// malformed buffer is a clean rejection rather than a half-applied frame.
+#[cfg(not(feature = "blood"))]
 pub fn decode_frame(buf: &[u8]) -> Result<DecodedFrameCommit<'_>, i32> {
     if buf.len() < FRAME_HEADER_SIZE {
         return Err(FRAME_ERR_TRUNCATED);
@@ -405,7 +427,11 @@ pub fn decode_frame(buf: &[u8]) -> Result<DecodedFrameCommit<'_>, i32> {
             if body_len < 16 || !(body_len - 12).is_multiple_of(4) {
                 return Err(FRAME_ERR_BODY_LEN);
             }
-            let count = u32_at(buf, off + FRAME_RECORD_TAG_SIZE) as usize;
+            let body_start = off + FRAME_RECORD_TAG_SIZE;
+            if buf.len() - body_start < 4 {
+                return Err(FRAME_ERR_TRUNCATED);
+            }
+            let count = u32_at(buf, body_start) as usize;
             if body_len != 12 + count.saturating_mul(4) {
                 return Err(FRAME_ERR_BODY_LEN);
             }

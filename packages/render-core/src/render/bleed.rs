@@ -62,6 +62,7 @@ pub const BLEED_BUCKETS: [i32; 5] = [64, 128, 256, 512, 1024];
 /// 64-bucket pad balloons to thousands of world units and every tile's
 /// relevant set becomes the whole scene (a measured 7× tile-paint blow-up on
 /// heavy-mixed).
+#[cfg(not(feature = "blood"))]
 pub fn bleed_bucket_for(need_px: f32) -> i32 {
     if need_px < 1.0 {
         return 0;
@@ -72,6 +73,19 @@ pub fn bleed_bucket_for(need_px: f32) -> i32 {
         }
     }
     BLEED_BUCKETS[BLEED_BUCKETS.len() - 1]
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_paint_bleed_bucket(need: f32, buckets: *const i32, buckets_len: usize) -> i32;
+}
+
+#[cfg(feature = "blood")]
+pub fn bleed_bucket_for(need_px: f32) -> i32 {
+    // SAFETY: the read-only array spans its stated length.
+    crate::blood::checked(|| unsafe {
+        crystal_paint_bleed_bucket(need_px, BLEED_BUCKETS.as_ptr(), BLEED_BUCKETS.len())
+    })
 }
 
 /// Scratch surface edge for a non-zero `bucket`: tile + a margin per side.

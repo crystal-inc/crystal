@@ -1,0 +1,216 @@
+namespace crystal
+
+// Wire errors use the magnitude of the public delta status in the high 16
+// bits and the offending version or tag in the low 16 bits.
+fn scene_wire_error(code: u32, detail: u32) -> u32 {
+    (code << 16) | detail
+}
+
+fn scene_read_u16(bytes: [u8], at: u64) -> u16 {
+    bytes[at].to_u16() | (bytes[at + 1].to_u16() << 8)
+}
+
+fn scene_read_u32(bytes: [u8], at: u64) -> u32 {
+    bytes[at].to_u32() | (bytes[at + 1].to_u32() << 8) | (bytes[at + 2].to_u32() << 16) | (bytes[at + 3].to_u32() << 24)
+}
+
+fn scene_read_f32(bytes: [u8], at: u64) -> f32 {
+    std.f32.from_bits(scene_read_u32(bytes, at))
+}
+
+@repr(C)
+pub struct SceneDeltaHeader {
+    count: u32
+    bulk: bool
+}
+
+@export("crystal_scene_delta_header")
+pub fn scene_delta_header(bytes: [u8], magic: u32, version: u16, bulk_flag: u16, mut out: SceneDeltaHeader) -> u32 {
+    if bytes.len() < 12 {
+        return scene_wire_error(5, 0)
+    }
+    if scene_read_u32(bytes, 0) != magic {
+        return scene_wire_error(1, 0)
+    }
+    let wire_version = scene_read_u16(bytes, 4)
+    if wire_version != version {
+        return scene_wire_error(2, wire_version.to_u32())
+    }
+    out.count = scene_read_u32(bytes, 6)
+    out.bulk = scene_read_u16(bytes, 10) & bulk_flag != 0
+    0
+}
+
+@repr(C)
+pub struct SceneDeltaRecord {
+    body_len: u32
+    id: u32
+    child_count: u32
+    x: f32
+    y: f32
+    op: u8
+}
+
+@export("crystal_scene_delta_record")
+pub fn scene_delta_record(bytes: [u8], bulk: bool, mut out: SceneDeltaRecord) -> u32 {
+    if bytes.len() < 8 {
+        return scene_wire_error(5, 0)
+    }
+    let body_len = scene_read_u32(bytes, 4).to_u64()
+    if bytes.len() - 8 < body_len {
+        return scene_wire_error(5, 0)
+    }
+    let op = bytes[0]
+    out.op = op
+    out.body_len = body_len.to_u32()
+    match op {
+        1 => {}
+        2 => {
+            if body_len != 4 {
+                return scene_wire_error(7, 0)
+            }
+            out.id = scene_read_u32(bytes, 8)
+        }
+        3 => {
+            if body_len < 8 {
+                return scene_wire_error(5, 0)
+            }
+            let child_count = scene_read_u32(bytes, 12)
+            let ids_len = child_count.to_u64() * 4
+            if ids_len > body_len - 8 {
+                return scene_wire_error(5, 0)
+            }
+            if ids_len != body_len - 8 {
+                return scene_wire_error(7, 0)
+            }
+            out.id = scene_read_u32(bytes, 8)
+            out.child_count = child_count
+        }
+        4 => {
+            if bulk {
+                return scene_wire_error(3, op.to_u32())
+            }
+            if body_len != 12 {
+                return scene_wire_error(7, 0)
+            }
+            out.id = scene_read_u32(bytes, 8)
+            out.x = scene_read_f32(bytes, 12)
+            out.y = scene_read_f32(bytes, 16)
+        }
+        _ => return scene_wire_error(3, op.to_u32())
+    }
+    0
+}
+
+@export("crystal_scene_u32_values")
+pub fn scene_u32_values(bytes: [u8], mut values: [u32]) {
+    for index in 0..values.len() {
+        values[index] = scene_read_u32(bytes, index * 4)
+    }
+}
+
+@repr(C)
+pub struct SceneUpsertCore {
+    id: u32
+    parent: u32
+    x: f32
+    y: f32
+    w: f32
+    h: f32
+    rotation: f32
+    skew: f32
+    opacity: f32
+    r_tl: f32
+    r_tr: f32
+    r_br: f32
+    r_bl: f32
+    corner_smoothing: f32
+    instance_variant: u32
+    section_mask: u16
+    instance_appearance_overrides: u16
+    kind: u8
+    blend: u8
+    visible: bool
+    clip_content: bool
+    flip_horizontal: bool
+    component_set: bool
+    component_variant: bool
+}
+
+@export("crystal_scene_upsert_core")
+pub fn scene_upsert_core(bytes: [u8], mut out: SceneUpsertCore) -> u32 {
+    if bytes.len() < 68 {
+        return scene_wire_error(5, 0)
+    }
+    let kind = bytes[8]
+    if kind < 1 || kind > 14 {
+        return scene_wire_error(4, kind.to_u32())
+    }
+    let blend = bytes[10]
+    if blend > 18 {
+        return scene_wire_error(4, blend.to_u32())
+    }
+    let flags = bytes[9]
+    let mask = scene_read_u16(bytes, 60)
+    out.id = scene_read_u32(bytes, 0)
+    out.parent = scene_read_u32(bytes, 4)
+    out.kind = kind
+    out.blend = blend
+    out.section_mask = mask
+    out.x = scene_read_f32(bytes, 12)
+    out.y = scene_read_f32(bytes, 16)
+    out.w = scene_read_f32(bytes, 20)
+    out.h = scene_read_f32(bytes, 24)
+    out.rotation = scene_read_f32(bytes, 28)
+    out.skew = scene_read_f32(bytes, 32)
+    out.opacity = scene_read_f32(bytes, 36)
+    out.r_tl = scene_read_f32(bytes, 40)
+    out.r_tr = scene_read_f32(bytes, 44)
+    out.r_br = scene_read_f32(bytes, 48)
+    out.r_bl = scene_read_f32(bytes, 52)
+    out.corner_smoothing = scene_read_f32(bytes, 56)
+    out.visible = flags & 1 != 0
+    out.clip_content = flags & 2 != 0
+    out.flip_horizontal = flags & 4 != 0
+    out.component_set = flags & 8 != 0
+    out.component_variant = flags & 16 != 0
+    out.instance_variant = if kind == 11 { scene_read_u32(bytes, 64) } else { 0 }
+    out.instance_appearance_overrides = if kind == 11 { mask & 7 } else { 0 }
+    0
+}
+
+@export("crystal_scene_radial_matches_kind")
+pub fn scene_radial_matches_kind(kind: u8, has_path: bool, has_radial: bool, has_inner_ratio: bool) -> bool {
+    match kind {
+        13 => !has_path && has_radial && !has_inner_ratio
+        14 => !has_path && has_radial && has_inner_ratio
+        _ => !has_radial
+    }
+}
+
+@repr(C)
+pub struct SceneRadialRecord {
+    inner_ratio: f32
+    point_count: u16
+    has_inner_ratio: bool
+}
+
+@export("crystal_scene_radial_record")
+pub fn scene_radial_record(bytes: [u8], mut out: SceneRadialRecord) -> u32 {
+    if bytes.len() < 8 {
+        return scene_wire_error(5, 0)
+    }
+    let points = scene_read_u16(bytes, 0)
+    let flags = bytes[2]
+    let ratio = scene_read_f32(bytes, 4)
+    if flags & 254 != 0 || points < 3 || points > 60 || !std.f32.is_finite(ratio) {
+        return scene_wire_error(10, 0)
+    }
+    if flags != 0 && (ratio < 0.0 || ratio > 1.0) {
+        return scene_wire_error(10, 0)
+    }
+    out.point_count = points
+    out.has_inner_ratio = flags != 0
+    out.inner_ratio = ratio
+    0
+}

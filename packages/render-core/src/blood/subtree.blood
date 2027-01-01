@@ -1,0 +1,64 @@
+namespace crystal
+
+// Post-order accumulation in the local coordinates of a single occurrence.
+// Only descendants are clipped. Subtree effects expand the final union.
+@repr(C)
+pub struct SubtreeInk {
+    bounds: SceneAabb
+    outset: [f32; 4]
+    width: f32
+    height: f32
+    clips: bool
+    present: bool
+}
+
+priv fn subtree_valid(rect: SceneAabb) -> bool {
+    rect.w > 0.0 && rect.h > 0.0 && std.f32.is_finite(rect.x) && std.f32.is_finite(rect.y)
+        && std.f32.is_finite(rect.w) && std.f32.is_finite(rect.h)
+}
+
+priv fn subtree_expand(mut rect: SceneAabb, edges: [f32; 4]) {
+    rect.x -= edges[0]
+    rect.y -= edges[1]
+    rect.w = rect.w + edges[0] + edges[2]
+    rect.h = rect.h + edges[1] + edges[3]
+}
+
+@export("crystal_subtree_start")
+pub fn subtree_start(mut node: SubtreeInk, body: [f32]) {
+    subtree_expand(mut node.bounds, [body[0], body[1], body[2], body[3]])
+    node.present = subtree_valid(node.bounds)
+}
+
+@export("crystal_subtree_include")
+pub fn subtree_include(mut node: SubtreeInk, child: SceneAabb) {
+    let x = child.x
+    let y = child.y
+    let w = child.w
+    let h = child.h
+    if node.clips {
+        x = std.f32.max(child.x, 0.0)
+        y = std.f32.max(child.y, 0.0)
+        w = std.f32.min(child.x + child.w, node.width) - x
+        h = std.f32.min(child.y + child.h, node.height) - y
+        if !subtree_valid(SceneAabb { x: x, y: y, w: w, h: h }) { return }
+    }
+    if node.present {
+        let left = std.f32.min(node.bounds.x, x)
+        let top = std.f32.min(node.bounds.y, y)
+        w = std.f32.max(node.bounds.x + node.bounds.w, x + w) - left
+        h = std.f32.max(node.bounds.y + node.bounds.h, y + h) - top
+        x = left
+        y = top
+    }
+    node.bounds = SceneAabb { x: x, y: y, w: w, h: h }
+    node.present = true
+}
+
+@export("crystal_subtree_finish")
+pub fn subtree_finish(mut node: SubtreeInk) -> bool {
+    if !node.present { return false }
+    let edges = node.outset
+    subtree_expand(mut node.bounds, edges)
+    subtree_valid(node.bounds)
+}

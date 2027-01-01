@@ -1,0 +1,87 @@
+namespace crystal
+
+@repr(C) @derive(Copy)
+pub struct ExportPdfDensity {
+    low: f32,
+    high: f32,
+    sample: f32,
+    step: u32
+}
+
+@export("crystal_export_pdf_next_density")
+pub fn export_pdf_next_density(mut state: ExportPdfDensity, fits: bool) -> bool {
+    if state.step == 0 {
+        if fits { return true }
+    } else {
+        if fits { state.low = state.sample } else { state.high = state.sample }
+        if state.step >= 6 {
+            state.sample = state.low
+            return true
+        }
+    }
+    state.sample = std.f32.sqrt(state.low * state.high)
+    state.step += 1
+    false
+}
+
+@export("crystal_export_pdf_use_jpeg")
+pub fn export_pdf_use_jpeg(density: f32, file: u64, drawn: u64) -> bool {
+    std.f32.is_infinite(density) || file <= drawn
+}
+
+@export("crystal_export_pdf_image_room")
+pub fn export_pdf_image_room(remaining: u64) -> u64 {
+    remaining / 4 * 3
+}
+
+@export("crystal_export_pdf_effect")
+pub fn export_pdf_effect(text_or_program: bool, effects: [u8]) -> u8 {
+    if text_or_program { return 1 }
+    let disposition: u8 = 0
+    for effect in effects {
+        if effect & 1 != 0 { return 1 }
+        if effect & 2 != 0 { disposition = 2 }
+    }
+    disposition
+}
+
+@export("crystal_export_pdf_transform_only")
+pub fn export_pdf_transform_only(
+    container: bool, passthrough: bool, normal: bool, document_crop: bool,
+    opacity: f32, clip: bool, has_artwork: bool
+) -> bool {
+    container && (passthrough || (!document_crop && normal)) &&
+        opacity == 1.0 && !clip && !has_artwork
+}
+
+@export("crystal_export_pdf_isolate")
+pub fn export_pdf_isolate(
+    document_crop: bool, blend: bool, normal: bool, vectorized_instance: bool, children: bool
+) -> bool {
+    document_crop && (blend || (normal && !vectorized_instance && children))
+}
+
+@export("crystal_export_pdf_scope_flags")
+pub fn export_pdf_scope_flags(document_crop: bool, opacity: f32, clip: bool, instance: bool, vectorized: bool) -> u8 {
+    let translucent: u8 = if opacity < 1.0 && (vectorized || !instance) { 1 } else { 0 }
+    let descendants_only: u8 = if clip && document_crop { 2 } else { 0 }
+    translucent | descendants_only
+}
+
+@export("crystal_export_pdf_page_visit")
+pub fn export_pdf_page_visit(mut visits: u64, max_visits: u64) -> bool {
+    visits = std.u64.saturating_add(visits, 1)
+    visits <= max_visits
+}
+
+@export("crystal_export_framing")
+pub fn export_framing(slice: bool) -> u8 {
+    if slice { 1 } else { 0 }
+}
+
+@export("crystal_export_projection_work")
+pub fn export_projection_work(mut work: u64, units: u64, limit: u64) -> bool {
+    let total = std.u64.checked_add(work, units) ?? return false
+    work = total
+    total <= limit
+}

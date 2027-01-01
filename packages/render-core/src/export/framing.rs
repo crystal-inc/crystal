@@ -2,6 +2,11 @@
 
 use crate::scene::shape::Kind;
 
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_export_framing(slice: bool) -> u8;
+}
+
 /// How an exported node frames the authored document.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ExportFraming {
@@ -24,6 +29,18 @@ pub(crate) fn export_paintability(kind: &Kind) -> ExportPaintability {
 }
 
 impl ExportFraming {
+    #[cfg(feature = "blood")]
+    pub(crate) fn for_kind(kind: &Kind) -> Self {
+        match crate::blood::checked(|| unsafe {
+            crystal_export_framing(matches!(kind, Kind::Slice))
+        }) {
+            0 => Self::NodeSubtree,
+            1 => Self::DocumentRegion,
+            _ => unreachable!("invalid export framing"),
+        }
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn for_kind(kind: &Kind) -> Self {
         match kind {
             Kind::Slice => Self::DocumentRegion,

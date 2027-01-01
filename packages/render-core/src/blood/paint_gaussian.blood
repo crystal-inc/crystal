@@ -1,0 +1,240 @@
+namespace crystal
+
+@repr(C)
+@derive(Copy)
+pub struct PaintRescale {
+    size: [u32; 2]
+    origin: [f32; 2]
+    scale: [f32; 2]
+}
+
+@repr(C)
+pub struct PaintGaussianOutput {
+    x: f32
+    y: f32
+    w: f32
+    h: f32
+}
+
+fn paint_gaussian_output(input: [u32; 2], anchor: [f32; 2], stages: [PaintRescale]) -> PaintGaussianOutput {
+    let count = stages.len()
+    let last = if count == 0 {
+        PaintRescale { size: [input[0], input[1]], origin: [0.0, 0.0], scale: [1.0, 1.0] }
+    } else {
+        stages[count - 1]
+    }
+    PaintGaussianOutput {
+        x: if last.scale[0] == 1.0 { 0.0 } else { last.origin[0] / last.scale[0] + anchor[0] },
+        y: if last.scale[1] == 1.0 { 0.0 } else { last.origin[1] / last.scale[1] + anchor[1] },
+        w: last.size[0].to_f32() / last.scale[0], h: last.size[1].to_f32() / last.scale[1],
+    }
+}
+
+@export("crystal_paint_gaussian_rect")
+pub fn paint_gaussian_rect(w: u32, h: u32, x: f32, y: f32, stages: [PaintRescale]) -> PaintGaussianOutput {
+    paint_gaussian_output([w, h], [x, y], stages)
+}
+
+// Reduce by at most half per pass, anchored to the source sampling lattice.
+@export("crystal_paint_gaussian_plan")
+pub fn paint_gaussian_plan(
+    w: u32, h: u32, sigma_x: f32, sigma_y: f32, x: f32, y: f32, stable_cell: bool,
+    mut stages: [PaintRescale],
+) -> i32 {
+    let input = [w, h]
+    let sigma = [sigma_x, sigma_y]
+    let anchor = [x, y]
+    let target: [f32; 2] = [1.0, 1.0]
+    for axis in 0..2 {
+        if !std.f32.is_finite(anchor[axis]) || input[axis] == 0 || input[axis] > 2147483647
+            || !std.f32.is_finite(sigma[axis]) || sigma[axis] < 0.0 {
+            return -1
+        }
+        target[axis] = if sigma[axis] <= 4.0 { 1.0 } else { 4.0 / sigma[axis] }
+    }
+
+    let scale: [f32; 2] = [1.0, 1.0]
+    let count: u64 = 0
+    while scale[0] > target[0] || scale[1] > target[1] {
+        let origin: [f32; 2] = [0.0, 0.0]
+        let size = input
+        for axis in 0..2 {
+            scale[axis] = std.f32.max(scale[axis] * 0.5, target[axis])
+            if scale[axis] < 1.0 {
+                let start = -anchor[axis] * scale[axis]
+                let end = (input[axis].to_f32() - anchor[axis]) * scale[axis]
+                origin[axis] = std.f32.floor(start) - 1.0
+                let extent = std.f32.ceil(end) - origin[axis] + 1.0
+                if !std.f32.is_finite(extent) || extent > 2147483648.0 {
+                    return -1
+                }
+                // A stable cell includes one more transparent edge pixel.
+                size[axis] = if stable_cell { std.f32.ceil(input[axis].to_f32() * scale[axis]).to_u32() + 3 } else { extent.to_u32() }
+            }
+        }
+        stages[count] = PaintRescale { size, origin, scale }
+        count += 1
+    }
+    let rect = paint_gaussian_output(input, anchor, stages[0..count])
+    if !std.f32.is_finite(rect.x) || !std.f32.is_finite(rect.y)
+        || !std.f32.is_finite(rect.x + rect.w) || !std.f32.is_finite(rect.y + rect.h) {
+        return -1
+    }
+    count.to_i32()
+}
+
+@export("crystal_paint_gaussian_resample")
+pub fn paint_gaussian_resample(index: u64, x: f32, y: f32, stages: [PaintRescale]) -> PaintGaussianOutput {
+    let step = stages[index]
+    let previous = if index == 0 {
+        PaintRescale { size: [0, 0], origin: [0.0, 0.0], scale: [1.0, 1.0] }
+    } else {
+        stages[index - 1]
+    }
+    let inverse_x = previous.scale[0] / step.scale[0]
+    let inverse_y = previous.scale[1] / step.scale[1]
+    let offset_x = step.origin[0] * inverse_x + (if index == 0 && step.scale[0] < 1.0 { x } else { 0.0 }) - previous.origin[0]
+    let offset_y = step.origin[1] * inverse_y + (if index == 0 && step.scale[1] < 1.0 { y } else { 0.0 }) - previous.origin[1]
+    PaintGaussianOutput { x: inverse_x, y: inverse_y, w: offset_x, h: offset_y }
+}
+
+fn paint_gaussian_cell_bytes(w: u32, h: u32, stages: [PaintRescale]) -> Option<u64> {
+    let pixels = w.to_u64() * h.to_u64()
+    let total = pixels
+    let last = pixels
+    for stage in stages {
+        last = stage.size[0].to_u64() * stage.size[1].to_u64()
+        if total > std.u64.MAX - last {
+            return .None
+        }
+        total += last
+    }
+
+    // RGBA8 input and stages, plus an output and one separable scratch.
+    let max_pixels = std.u64.MAX / 4
+    if total > max_pixels || last > (max_pixels - total) / 2 {
+        return .None
+    }
+    .Some((total + 2 * last) * 4)
+}
+
+@export("crystal_paint_gaussian_cell_bytes")
+pub fn paint_gaussian_bytes(w: u32, h: u32, stages: [PaintRescale]) -> u64 {
+    paint_gaussian_cell_bytes(w, h, stages) ?? 0
+}
+
+@repr(C)
+pub struct PaintGaussianPage {
+    columns: u32
+    rows: u32
+    count: u64
+    bytes: u64
+}
+
+@export("crystal_paint_gaussian_page")
+pub fn paint_gaussian_page(
+    w: u32, h: u32, stages: [PaintRescale], remaining: u64, byte_limit: u64, dimension_limit: u32,
+    mut page: PaintGaussianPage,
+) -> bool {
+    let .Some(bytes) = paint_gaussian_cell_bytes(w, h, stages) else { return false }
+    let max_w = w
+    let max_h = h
+    for stage in stages {
+        max_w = std.num.max(max_w, stage.size[0])
+        max_h = std.num.max(max_h, stage.size[1])
+    }
+    let max_columns = dimension_limit / max_w
+    let max_rows = dimension_limit / max_h
+    let capacity = std.num.min(std.num.min(remaining, byte_limit / bytes), max_columns.to_u64() * max_rows.to_u64())
+    if capacity == 0 || max_columns == 0 || max_rows == 0 {
+        return false
+    }
+
+    // Only keep full rows. A partial row gets its own page.
+    let columns = std.num.min(std.num.min(std.f64.max(1.0, std.f64.sqrt(capacity.to_f64())).to_u32(), max_columns), std.num.min(capacity, 4294967295).to_u32())
+    let rows = std.num.max(1u64, std.num.min(capacity / columns.to_u64(), max_rows.to_u64())).to_u32()
+    let count = columns.to_u64() * rows.to_u64()
+    page = PaintGaussianPage { columns, rows, count, bytes: bytes * count }
+    true
+}
+
+@export("crystal_paint_gaussian_valid_page")
+pub fn paint_gaussian_valid_page(
+    w: u32, h: u32, stages: [PaintRescale], page: PaintGaussianPage, byte_limit: u64, dimension_limit: u32,
+) -> bool {
+    let .Some(bytes) = paint_gaussian_cell_bytes(w, h, stages) else { return false }
+    let slots = page.columns.to_u64() * page.rows.to_u64()
+    if slots == 0 || slots != page.count || page.bytes > byte_limit
+        || bytes > std.u64.MAX / slots || bytes * slots != page.bytes {
+        return false
+    }
+    let max_w = dimension_limit / page.columns
+    let max_h = dimension_limit / page.rows
+    if w > max_w || h > max_h {
+        return false
+    }
+    for stage in stages {
+        if stage.size[0] > max_w || stage.size[1] > max_h {
+            return false
+        }
+    }
+    true
+}
+
+@repr(C)
+@derive(Copy)
+pub struct PaintGaussianTap {
+    offset: f32
+    weight: f32
+}
+
+fn paint_gaussian_pair(a: f32, b: f32) -> (f32, f32) {
+    let weight = a + b
+    (b / weight, weight)
+}
+
+// Pair adjacent weights so the native backend can evaluate them with one
+// bilinear texture lookup. Keep the original accumulation and pair order.
+@export("crystal_paint_gaussian_taps")
+pub fn paint_gaussian_taps(sigma: f32, mut result: [PaintGaussianTap]) -> u64 needs { PaintNativeMath } {
+    if sigma == 0.0 {
+        result[0] = PaintGaussianTap { offset: 0.0, weight: 1.0 }
+        return 1
+    }
+
+    let radius = std.f32.ceil(3.0 * sigma).to_u64()
+    let full: [f32; 25] = [0.0; 25]
+    let sum = -0.0f32
+    for index in 0..(2 * radius + 1) {
+        let delta = (index.to_i32() - radius.to_i32()).to_f64() / sigma.to_f64()
+        full[index] = PaintNativeMath.exp64(-(delta * delta) * 0.5).to_f32()
+        sum += full[index]
+    }
+    for index in 0..(2 * radius + 1) {
+        full[index] /= sum
+    }
+
+    let half_size = radius + 1
+    let half_radius = half_size / 2
+    let index = radius
+    let low = half_radius
+    if radius & 1 == 1 {
+        let (offset, weight) = paint_gaussian_pair(full[index] * 0.5, full[index + 1])
+        result[half_radius] = PaintGaussianTap { offset, weight }
+        low -= 1
+        result[low] = PaintGaussianTap { offset: -offset, weight }
+        index += 1
+    } else {
+        result[half_radius] = PaintGaussianTap { offset: 0.0, weight: full[index] }
+    }
+    index += 1
+    for high in (half_radius + 1)..half_size {
+        let (subpixel, weight) = paint_gaussian_pair(full[index], full[index + 1])
+        let offset = subpixel + (index.to_i32() - radius.to_i32()).to_f32()
+        result[high] = PaintGaussianTap { offset, weight }
+        low -= 1
+        result[low] = PaintGaussianTap { offset: -offset, weight }
+        index += 2
+    }
+    half_size
+}

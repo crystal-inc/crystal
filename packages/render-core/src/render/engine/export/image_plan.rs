@@ -17,6 +17,49 @@ use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::ImageRef;
 use crate::scene::shapes_pool::{Affine, ShapeSource};
 
+#[cfg(feature = "blood")]
+use crate::export::blood::ExportRect;
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct BloodPair {
+    x: f32,
+    y: f32,
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct BloodOccurrenceGeometry {
+    device: BloodPair,
+    support: BloodPair,
+    in_view: bool,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_export_image_occurrence(
+        world: &Affine,
+        local_w: f32,
+        local_h: f32,
+        paint_scale: f32,
+        inherited: &BloodPair,
+        measured: bool,
+        body: *const f32,
+        body_len: usize,
+        subtree: *const f32,
+        subtree_len: usize,
+        clipped: bool,
+        bounds: &ExportRect,
+        view: &Rect,
+    ) -> BloodOccurrenceGeometry;
+}
+
+#[cfg(feature = "blood")]
+#[no_mangle]
+extern "C" fn crystal_export_host_hypot(x: f32, y: f32) -> f32 {
+    x.hypot(y)
+}
+
 /// One referenced asset.
 #[derive(Clone, Copy, Debug)]
 struct AssetDraw {
@@ -97,52 +140,104 @@ impl ExportImagePlan {
             .map_or(Affine::IDENTITY, |(_, parent)| parent);
         let world = parent.concat(&node.world);
         let local = node.occurrence.resources.local(node.source_id, modifiers);
-        let edge = |x: f32, y: f32| {
-            let (dx, dy) = world.map_vector(x, y);
-            dx.hypot(dy) * self.paint_scale
-        };
-        let device = (edge(local.w, 0.0), edge(0.0, local.h));
-
-        self.support.truncate(node.depth);
-        let inherited = self.support.last().copied().unwrap_or([0.0; 2]);
-        let grow = |support: [f32; 2], reach: f32| {
-            let x = world.map_vector(reach, 0.0);
-            let y = world.map_vector(0.0, reach);
-            [
-                support[0] + x.0.abs() + y.0.abs(),
-                support[1] + x.1.abs() + y.1.abs(),
-            ]
-        };
-        let reach = pool
-            .get(node.source_id)
-            .and_then(|shape| node.occurrence.resources.paint_reach(pool, shape));
-        let measured = reach.is_some();
-        let (body, subtree) = reach.map_or(([0.0; 4], [0.0; 4]), |reach| {
-            (reach.body(), reach.subtree())
-        });
-        let max_side = |sides: [f32; 4]| sides.into_iter().fold(0.0_f32, f32::max);
-        let own = max_side(body).max(max_side(subtree));
-        self.support.push(if measured {
-            grow(inherited, max_side(subtree))
-        } else {
-            [f32::INFINITY; 2]
-        });
-
-        let in_view = match self.view {
-            None => true,
-            // An unmeasurable reach is unbounded: such a node is never culled.
-            Some(_) if !measured => true,
-            Some(view) => {
-                let [grow_x, grow_y] = grow(inherited, own);
-                let bounds = world.map_rect_aabb_ltrb(0.0, 0.0, local.w, local.h);
-                let painted = Rect::from_xywh(
-                    bounds.x - grow_x,
-                    bounds.y - grow_y,
-                    bounds.w + 2.0 * grow_x,
-                    bounds.h + 2.0 * grow_y,
-                );
-                !painted.is_finite() || Rect::intersects2(painted, view)
+        #[cfg(feature = "blood")]
+        let (device, in_view) = {
+            self.support.truncate(node.depth);
+            let [x, y] = self.support.last().copied().unwrap_or([0.0; 2]);
+            let inherited = BloodPair { x, y };
+            let reach = pool
+                .get(node.source_id)
+                .and_then(|shape| node.occurrence.resources.paint_reach(pool, shape));
+            let (body, subtree) = reach.as_ref().map_or(([0.0; 4], [0.0; 4]), |reach| {
+                (reach.body(), reach.subtree())
+            });
+            let clipped = self.view.is_some();
+            let view = self.view.unwrap_or_default();
+            let mut bounds = ExportRect {
+                x: 0.0,
+                y: 0.0,
+                w: 0.0,
+                h: 0.0,
+            };
+            if clipped && reach.is_some() {
+                let placed = world.map_rect_aabb_ltrb(0.0, 0.0, local.w, local.h);
+                bounds = ExportRect {
+                    x: placed.x,
+                    y: placed.y,
+                    w: placed.w,
+                    h: placed.h,
+                };
             }
+            let facts = crate::blood::checked(|| unsafe {
+                crystal_export_image_occurrence(
+                    &world,
+                    local.w,
+                    local.h,
+                    self.paint_scale,
+                    &inherited,
+                    reach.is_some(),
+                    body.as_ptr(),
+                    body.len(),
+                    subtree.as_ptr(),
+                    subtree.len(),
+                    clipped,
+                    &bounds,
+                    &view,
+                )
+            });
+            self.support.push([facts.support.x, facts.support.y]);
+            ((facts.device.x, facts.device.y), facts.in_view)
+        };
+        #[cfg(not(feature = "blood"))]
+        let (device, in_view) = {
+            let edge = |x: f32, y: f32| {
+                let (dx, dy) = world.map_vector(x, y);
+                dx.hypot(dy) * self.paint_scale
+            };
+            let device = (edge(local.w, 0.0), edge(0.0, local.h));
+
+            self.support.truncate(node.depth);
+            let inherited = self.support.last().copied().unwrap_or([0.0; 2]);
+            let grow = |support: [f32; 2], reach: f32| {
+                let x = world.map_vector(reach, 0.0);
+                let y = world.map_vector(0.0, reach);
+                [
+                    support[0] + x.0.abs() + y.0.abs(),
+                    support[1] + x.1.abs() + y.1.abs(),
+                ]
+            };
+            let reach = pool
+                .get(node.source_id)
+                .and_then(|shape| node.occurrence.resources.paint_reach(pool, shape));
+            let measured = reach.is_some();
+            let (body, subtree) = reach.map_or(([0.0; 4], [0.0; 4]), |reach| {
+                (reach.body(), reach.subtree())
+            });
+            let max_side = |sides: [f32; 4]| sides.into_iter().fold(0.0_f32, f32::max);
+            let own = max_side(body).max(max_side(subtree));
+            self.support.push(if measured {
+                grow(inherited, max_side(subtree))
+            } else {
+                [f32::INFINITY; 2]
+            });
+
+            let in_view = match self.view {
+                None => true,
+                // An unmeasurable reach is unbounded: such a node is never culled.
+                Some(_) if !measured => true,
+                Some(view) => {
+                    let [grow_x, grow_y] = grow(inherited, own);
+                    let bounds = world.map_rect_aabb_ltrb(0.0, 0.0, local.w, local.h);
+                    let painted = Rect::from_xywh(
+                        bounds.x - grow_x,
+                        bounds.y - grow_y,
+                        bounds.w + 2.0 * grow_x,
+                        bounds.h + 2.0 * grow_y,
+                    );
+                    !painted.is_finite() || Rect::intersects2(painted, view)
+                }
+            };
+            (device, in_view)
         };
         self.occurrence = Some(Occurrence {
             node: node.source_id,

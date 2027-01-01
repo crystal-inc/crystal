@@ -1,0 +1,191 @@
+namespace crystal
+
+@repr(C) @derive(Copy)
+pub struct AnimationAffine {
+    pub values: [f32; 6]
+}
+
+@repr(C) @derive(Copy)
+pub struct AnimationQuad {
+    pub values: [f32; 8]
+}
+
+@repr(C) @derive(Copy)
+pub struct AnimationSample {
+    pub time_ms: f32
+    pub transform: AnimationAffine
+    pub opacity: f32
+}
+
+@repr(C) @derive(Copy)
+pub struct AnimationImageFrame {
+    pub time_ms: f32
+    pub rect: [f32; 4]
+}
+
+priv fn animation_clamp32(t: f32) -> f32 {
+    if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t }
+}
+
+priv fn animation_clamp64(t: f64) -> f64 {
+    if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t }
+}
+
+@export("crystal_animation_sample")
+pub fn animation_sample(frames: [AnimationSample], time: f32, mut out: AnimationSample) {
+    let lo: u64 = 0
+    let hi = frames.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        if frames[mid].time_ms <= time { lo = mid + 1 } else { hi = mid }
+    }
+    let index = std.u64.saturating_sub(lo, 1)
+    let a = frames[index]
+    out = a
+    out.time_ms = time
+    if index + 1 < frames.len() {
+        let b = frames[index + 1]
+        let t = animation_clamp32((time - a.time_ms) / (b.time_ms - a.time_ms))
+        for i in 0..6 {
+            out.transform.values[i] = a.transform.values[i] + (b.transform.values[i] - a.transform.values[i]) * t
+        }
+        out.opacity = a.opacity + (b.opacity - a.opacity) * t
+    }
+}
+
+@export("crystal_animation_atlas_rects")
+pub fn animation_atlas_rects(
+    frames: [AnimationImageFrame], time: f32, bounds: AnimationRect, padding: u32,
+    mut source: AnimationRect, mut destination: AnimationRect,
+) {
+    let lo: u64 = 0
+    let hi = frames.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        if frames[mid].time_ms <= time { lo = mid + 1 } else { hi = mid }
+    }
+    let index = std.u64.saturating_sub(lo, 1)
+    let cell = frames[index].rect
+    let dest = bounds.values
+    let pad = padding.to_f32()
+    // The transparent gutter must participate in subpixel sampling.
+    let px = pad * dest[2] / cell[2]
+    let py = pad * dest[3] / cell[3]
+    source.values = [cell[0] - pad, cell[1] - pad, cell[2] + 2.0 * pad, cell[3] + 2.0 * pad]
+    destination.values = [dest[0] - px, dest[1] - py, dest[2] + 2.0 * px, dest[3] + 2.0 * py]
+}
+
+@export("crystal_animation_visibility_samples")
+pub fn animation_visibility_samples(frames: [AnimationSample], mut first: u64) -> u64 {
+    let begin = frames.len()
+    for i in 0..frames.len() {
+        let frame = frames[i]
+        if frame.opacity > 0.0 {
+            if begin == frames.len() {
+                begin = i
+            } else {
+                for j in 0..6 {
+                    if frames[begin].transform.values[j] != frame.transform.values[j] {
+                        first = 0
+                        return frames.len()
+                    }
+                }
+            }
+        }
+    }
+    if begin == frames.len() {
+        first = 0
+        0
+    } else {
+        first = begin
+        begin + 1
+    }
+}
+
+@export("crystal_animation_elapsed")
+pub fn animation_elapsed(accepted: f64, elapsed: f64, now: f64) -> f64 {
+    elapsed + std.f64.max(now - accepted, 0.0)
+}
+
+@export("crystal_animation_phase")
+pub fn animation_phase(looping: bool, intro_ms: f32, duration_ms: f32, elapsed: f64) -> f32 {
+    let intro = intro_ms.to_f64()
+    let duration = duration_ms.to_f64()
+    if looping && elapsed >= intro {
+        (intro + (elapsed - intro) % duration).to_f32()
+    } else {
+        std.f64.min(elapsed, intro + duration).to_f32()
+    }
+}
+
+@export("crystal_animation_timeline_moving")
+pub fn animation_timeline_moving(looping: bool, intro: f32, duration: f32, elapsed: f64) -> bool {
+    looping || elapsed < (intro + duration).to_f64()
+}
+
+@export("crystal_animation_placement_sample")
+pub fn animation_placement_sample(
+    from: AnimationQuad, to: AnimationQuad, elapsed: f64, start: f64, duration: f64,
+    mut out: AnimationQuad,
+) -> bool {
+    let left = 1.0 - animation_clamp64((elapsed - start) / duration)
+    if !(left > 0.0) {
+        return false
+    }
+    let different = false
+    for i in 0..8 {
+        different = different || from.values[i] != to.values[i]
+    }
+    if !different {
+        return false
+    }
+    let eased = 1.0 - left * left * left
+    for i in 0..8 {
+        let a = from.values[i].to_f64()
+        out.values[i] = (a + (to.values[i].to_f64() - a) * eased).to_f32()
+    }
+    true
+}
+
+@export("crystal_animation_tint_sample")
+pub fn animation_tint_sample(tint: u32, cubic: bool, elapsed: f64, start: f64, duration: f64, opacity: f64) -> u32 {
+    let left = 1.0 - animation_clamp64((elapsed - start) / duration)
+    let factor = if cubic { left * left * left } else { animation_clamp64((start + duration - elapsed) / duration) }
+    let alpha = std.f64.round((tint & 255).to_f64() * (opacity * factor))
+    let byte = if !(alpha > 0.0) { 0 } else if alpha >= std.u32.MAX.to_f64() { std.u32.MAX } else { alpha.to_u32() }
+    (tint & 4294967040) | byte
+}
+
+@export("crystal_animation_growth_sample")
+pub fn animation_growth_sample(from: f64, to: f64, start: f64, duration: f64, now: f64) -> f64 {
+    if now >= start + duration {
+        return to
+    }
+    let left = 1.0 - animation_clamp64((now - start) / duration)
+    from + (to - from) * (1.0 - left * left * left)
+}
+
+@repr(C) @derive(Copy)
+pub struct AnimationGrowthTarget {
+    values: [f64; 8]
+}
+
+@export("crystal_animation_growth_quad")
+pub fn animation_growth_quad(target: AnimationGrowthTarget, fraction: f64, mut out: AnimationQuad) {
+    let source: [u64; 8] = [0, 1, 2, 3, 2, 3, 0, 1]
+    for i in 0..8 {
+        let a = target.values[source[i]]
+        out.values[i] = (a + (target.values[i] - a) * fraction).to_f32()
+    }
+}
+
+@export("crystal_animation_track_retarget")
+pub fn animation_track_retarget(start: f64, duration: f64, elapsed: f64, mut duration_left: f64) -> bool {
+    let end = start + duration
+    if elapsed >= start && elapsed < end {
+        duration_left = end - elapsed
+        true
+    } else {
+        false
+    }
+}

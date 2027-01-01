@@ -123,6 +123,7 @@ fn rgb_color(rgb: u32) -> Color {
 /// valid, NaN-free "instant" transition). A non-finite `x` still yields `NaN` (all
 /// comparisons false → the dividing branch); callers reject that downstream via
 /// their `> 0.0` guards.
+#[cfg(not(feature = "blood"))]
 fn ramp(x: f32, lo: f32, hi: f32) -> f32 {
     if x <= lo {
         0.0
@@ -159,6 +160,7 @@ fn dot_crossfade(scale: f32) -> f32 {
 /// `factor = scale × dpr` is the world→device factor (so the spacing is constant
 /// device px). The LOD math is computed in CSS px (TS works in screen px), so we
 /// fold using `scale` and convert the final spacing to device px with `× dpr`.
+#[cfg(not(feature = "blood"))]
 fn dot_grid_spacing(scale: f32, dpr: f32) -> Option<(f32, f32)> {
     // On-screen spacing in CSS px = DOT_SPACING world × scale, doubled until it
     // clears the LOD threshold (so dense grids thin out).
@@ -178,6 +180,7 @@ fn dot_grid_spacing(scale: f32, dpr: f32) -> Option<(f32, f32)> {
     Some((css_spacing * dpr, alpha))
 }
 
+#[cfg(not(feature = "blood"))]
 fn grid_origin(viewport: &Viewport, step: f32) -> [f32; 2] {
     let factor = viewport.factor();
     let offset = |pan: f32| ((pan * factor % step) + step) % step;
@@ -318,16 +321,28 @@ fn draw_pixel_grid(
     paint.set_alpha_f(alpha);
     paint.set_stroke_width(HAIRLINE_PX * dpr);
 
-    let mut x = offset_x;
-    while x < screen_w {
-        canvas.draw_line((x, 0.0), (x, screen_h), &paint);
-        x += step;
+    #[cfg(not(feature = "blood"))]
+    {
+        let mut x = offset_x;
+        while x < screen_w {
+            canvas.draw_line((x, 0.0), (x, screen_h), &paint);
+            x += step;
+        }
+        let mut y = offset_y;
+        while y < screen_h {
+            canvas.draw_line((0.0, y), (screen_w, y), &paint);
+            y += step;
+        }
     }
-    let mut y = offset_y;
-    while y < screen_h {
-        canvas.draw_line((0.0, y), (screen_w, y), &paint);
-        y += step;
-    }
+    #[cfg(feature = "blood")]
+    draw_grid_pattern(
+        canvas,
+        &paint,
+        [offset_x, offset_y],
+        [screen_w, screen_h],
+        step,
+        None,
+    );
 }
 
 /// The dot grid: a lattice of small constant-device-px circles at the LOD-folded
@@ -371,15 +386,139 @@ fn draw_dot_grid(
     paint.set_color(color);
     paint.set_alpha_f(alpha);
 
-    let mut x = offset_x;
-    while x < screen_w {
-        let mut y = offset_y;
-        while y < screen_h {
-            canvas.draw_circle((x, y), radius, &paint);
-            y += spacing;
+    #[cfg(not(feature = "blood"))]
+    {
+        let mut x = offset_x;
+        while x < screen_w {
+            let mut y = offset_y;
+            while y < screen_h {
+                canvas.draw_circle((x, y), radius, &paint);
+                y += spacing;
+            }
+            x += spacing;
         }
-        x += spacing;
     }
+    #[cfg(feature = "blood")]
+    draw_grid_pattern(
+        canvas,
+        &paint,
+        [offset_x, offset_y],
+        [screen_w, screen_h],
+        spacing,
+        Some(radius),
+    );
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+#[derive(Default)]
+struct BloodGridPair {
+    x: f32,
+    y: f32,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_paint_grid_ramp(scale: f32, low: f32, high: f32) -> f32;
+    fn crystal_paint_grid_spacing(
+        scale: f32,
+        dpr: f32,
+        world_spacing: f32,
+        lod_threshold: f32,
+        min_spacing: f32,
+        result: *mut BloodGridPair,
+    ) -> bool;
+    fn crystal_paint_grid_origin(tx: f32, ty: f32, factor: f32, step: f32) -> BloodGridPair;
+    fn crystal_paint_grid_pattern(
+        x0: f32,
+        y0: f32,
+        w: f32,
+        h: f32,
+        step: f32,
+        radius: f32,
+        dots: bool,
+        context: u64,
+    );
+}
+
+#[cfg(feature = "blood")]
+fn ramp(x: f32, lo: f32, hi: f32) -> f32 {
+    // SAFETY: this export accepts only scalar values.
+    crate::blood::checked(|| unsafe { crystal_paint_grid_ramp(x, lo, hi) })
+}
+
+#[cfg(feature = "blood")]
+fn dot_grid_spacing(scale: f32, dpr: f32) -> Option<(f32, f32)> {
+    let mut result = BloodGridPair::default();
+    // SAFETY: result is an exclusive, initialized out-parameter.
+    let present = crate::blood::checked(|| unsafe {
+        crystal_paint_grid_spacing(
+            scale,
+            dpr,
+            DOT_SPACING,
+            DOT_LOD_THRESHOLD,
+            DOT_MIN_SPACING,
+            &mut result,
+        )
+    });
+    present.then_some((result.x, result.y))
+}
+
+#[cfg(feature = "blood")]
+fn grid_origin(viewport: &Viewport, step: f32) -> [f32; 2] {
+    // SAFETY: this export accepts only scalar values.
+    let pair = crate::blood::checked(|| unsafe {
+        crystal_paint_grid_origin(viewport.tx, viewport.ty, viewport.factor(), step)
+    });
+    [pair.x, pair.y]
+}
+
+#[cfg(feature = "blood")]
+struct GridSink<'a> {
+    canvas: &'a Canvas,
+    paint: &'a Paint,
+}
+
+#[cfg(feature = "blood")]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn crystal_paint_grid_dot(context: u64, x: f32, y: f32, radius: f32) {
+    // SAFETY: draw_grid_pattern lends this sink for the duration of synchronous callbacks.
+    let sink = unsafe { &*(context as *const GridSink<'_>) };
+    sink.canvas.draw_circle((x, y), radius, sink.paint);
+}
+
+#[cfg(feature = "blood")]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn crystal_paint_grid_line(context: u64, x0: f32, y0: f32, x1: f32, y1: f32) {
+    // SAFETY: draw_grid_pattern lends this sink for the duration of synchronous callbacks.
+    let sink = unsafe { &*(context as *const GridSink<'_>) };
+    sink.canvas.draw_line((x0, y0), (x1, y1), sink.paint);
+}
+
+#[cfg(feature = "blood")]
+fn draw_grid_pattern(
+    canvas: &Canvas,
+    paint: &Paint,
+    [x, y]: [f32; 2],
+    [w, h]: [f32; 2],
+    step: f32,
+    radius: Option<f32>,
+) {
+    let sink = GridSink { canvas, paint };
+    let context = (&sink as *const GridSink<'_>) as u64;
+    // SAFETY: the callback context points to a live sink for the duration of the call.
+    crate::blood::checked(|| unsafe {
+        crystal_paint_grid_pattern(
+            x,
+            y,
+            w,
+            h,
+            step,
+            radius.unwrap_or(0.0),
+            radius.is_some(),
+            context,
+        )
+    });
 }
 
 #[cfg(test)]

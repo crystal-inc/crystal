@@ -28,6 +28,34 @@ use super::report::{DegradationCode, PdfExportError};
 use super::text::emit_text;
 use super::EmitCtx;
 
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_export_pdf_transform_only(
+        container: bool,
+        passthrough: bool,
+        normal: bool,
+        document_crop: bool,
+        opacity: f32,
+        clip: bool,
+        has_artwork: bool,
+    ) -> bool;
+    fn crystal_export_pdf_isolate(
+        document_crop: bool,
+        blend: bool,
+        normal: bool,
+        vectorized_instance: bool,
+        children: bool,
+    ) -> bool;
+    fn crystal_export_pdf_scope_flags(
+        document_crop: bool,
+        opacity: f32,
+        clip: bool,
+        instance: bool,
+        vectorized: bool,
+    ) -> u8;
+    fn crystal_export_pdf_page_visit(visits: &mut u64, max_visits: u64) -> bool;
+}
+
 pub(super) use crate::scene::shapes_pool::SCENE_WALK_VISIT_LIMIT as MAX_SCENE_WALK_VISITS;
 
 #[derive(Clone, Copy, Default)]
@@ -59,6 +87,25 @@ impl WalkFrame {
 
 /// These containers only position their children. They emit no PDF objects or
 /// compositing operations; the effective transform belongs to the next draw.
+#[cfg(feature = "blood")]
+pub(super) fn transform_only_container(shape: &Shape, framing: ExportFraming) -> bool {
+    crate::blood::checked(|| unsafe {
+        crystal_export_pdf_transform_only(
+            matches!(shape.kind, Kind::Frame | Kind::Group | Kind::Section),
+            shape.blend_mode == BlendMode::PassThrough,
+            shape.blend_mode == BlendMode::Normal,
+            framing.preserves_scene_compositing(),
+            shape.opacity,
+            shape.clip_content,
+            shape.image.is_some()
+                || !shape.fills.is_empty()
+                || !shape.strokes.is_empty()
+                || !shape.effects.is_empty(),
+        )
+    })
+}
+
+#[cfg(not(feature = "blood"))]
 pub(super) fn transform_only_container(shape: &Shape, framing: ExportFraming) -> bool {
     matches!(shape.kind, Kind::Frame | Kind::Group | Kind::Section)
         && (shape.blend_mode == BlendMode::PassThrough
@@ -80,6 +127,9 @@ pub(super) fn emit_nodes(
     roots: &[u32],
     max_visits: usize,
 ) -> Result<(), PdfExportError> {
+    #[cfg(feature = "blood")]
+    let mut visits = 0u64;
+    #[cfg(not(feature = "blood"))]
     let mut visits = 0usize;
     let mut active = HashSet::new();
 
@@ -93,8 +143,16 @@ pub(super) fn emit_nodes(
 
             let frame_index = stack.len() - 1;
             if stack[frame_index].scopes.is_none() {
-                visits = visits.saturating_add(1);
-                if visits > max_visits {
+                #[cfg(feature = "blood")]
+                let within_limit = crate::blood::checked(|| unsafe {
+                    crystal_export_pdf_page_visit(&mut visits, max_visits as u64)
+                });
+                #[cfg(not(feature = "blood"))]
+                let within_limit = {
+                    visits = visits.saturating_add(1);
+                    visits <= max_visits
+                };
+                if !within_limit {
                     unwind_frames(surface, &mut stack);
                     return Err(PdfExportError::SceneWalkLimit);
                 }
@@ -131,6 +189,17 @@ pub(super) fn emit_nodes(
                 surface.push_transform(&matrix_to_krilla(&local));
 
                 let blend_pushed = push_blend_scope(surface, ctx, shape.blend_mode, id);
+                #[cfg(feature = "blood")]
+                let isolated_pushed = crate::blood::checked(|| unsafe {
+                    crystal_export_pdf_isolate(
+                        ctx.framing.preserves_scene_compositing(),
+                        blend_pushed,
+                        shape.blend_mode == BlendMode::Normal,
+                        ctx.vectorized_instances && matches!(shape.kind, Kind::Instance),
+                        !ctx.pool.children_of(id).is_empty(),
+                    )
+                });
+                #[cfg(not(feature = "blood"))]
                 let isolated_pushed = ctx.framing.preserves_scene_compositing()
                     && (blend_pushed
                         || (shape.blend_mode == BlendMode::Normal
@@ -166,12 +235,27 @@ pub(super) fn emit_nodes(
                 // projection instead materializes the active variant as a child;
                 // its physical instance scope therefore owns opacity here, once,
                 // around that vector subtree.
+                #[cfg(feature = "blood")]
+                let (opacity_pushed, descendant_clip_only) = {
+                    let flags = crate::blood::checked(|| unsafe {
+                        crystal_export_pdf_scope_flags(
+                            ctx.framing.preserves_scene_compositing(),
+                            shape.opacity,
+                            shape.clip_content,
+                            matches!(shape.kind, Kind::Instance),
+                            ctx.vectorized_instances,
+                        )
+                    });
+                    (flags & 1 != 0, flags & 2 != 0)
+                };
+                #[cfg(not(feature = "blood"))]
                 let opacity_pushed = shape.opacity < 1.0
                     && (ctx.vectorized_instances || !matches!(shape.kind, Kind::Instance));
                 if opacity_pushed {
                     surface.push_opacity(norm(shape.opacity));
                 }
 
+                #[cfg(not(feature = "blood"))]
                 let descendant_clip_only =
                     shape.clip_content && ctx.framing.preserves_scene_compositing();
                 let clip = shape

@@ -1,0 +1,178 @@
+namespace crystal
+
+@repr(C)
+@derive(Copy)
+pub struct PaintDashRect {
+    left: f32
+    top: f32
+    right: f32
+    bottom: f32
+}
+
+@repr(C)
+@derive(Copy)
+pub struct PaintDashPiece {
+    coords: [f32; 6]
+    kind: u8
+}
+
+enum PaintDashSegment {
+    Line((f32, f32), (f32, f32))
+    Arc((f32, f32), f32, f32)
+}
+
+extern service PaintDashOutput {
+    fn append(context: u64, pieces: [PaintDashPiece]) = "crystal_paint_append_dashes"
+}
+
+fn paint_dash_span(a: (f32, f32), b: (f32, f32), length: f32, window: PaintDashRect) -> Option<(f32, f32)> {
+    let t0 = 0.0f32
+    let t1 = 1.0f32
+    let axes = [
+        (a.0, b.0 - a.0, window.left, window.right),
+        (a.1, b.1 - a.1, window.top, window.bottom),
+    ]
+    for (p, d, min, max) in axes {
+        if d == 0.0 {
+            if p < min || p > max {
+                return .None
+            }
+            continue
+        }
+        let enter = (min - p) / d
+        let exit = (max - p) / d
+        if enter > exit {
+            let swap = enter
+            enter = exit
+            exit = swap
+        }
+        t0 = std.f32.max(t0, enter)
+        t1 = std.f32.min(t1, exit)
+        if t0 > t1 {
+            return .None
+        }
+    }
+    .Some((t0 * length, t1 * length))
+}
+
+fn paint_dash_intersect(a: PaintDashRect, b: PaintDashRect) -> bool {
+    a.left < a.right && a.top < a.bottom && b.left < b.right && b.top < b.bottom
+        && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+}
+
+fn paint_dash_shown(segment: PaintDashSegment, length: f32, window: Option<PaintDashRect>) -> Option<(f32, f32)> {
+    let .Some(window) = window else {
+        return .Some((0.0, length))
+    }
+    match segment {
+        .Line(a, b) => paint_dash_span(a, b, length, window),
+        .Arc(center, radius, _) => {
+            let oval_bounds = PaintDashRect {
+                left: center.0 - radius - 0.5, top: center.1 - radius - 0.5,
+                right: center.0 + radius + 0.5, bottom: center.1 + radius + 0.5,
+            }
+            if paint_dash_intersect(window, oval_bounds) { .Some((0.0, length)) } else { .None }
+        },
+    }
+}
+
+fn paint_dash_at(a: (f32, f32), b: (f32, f32), length: f32, distance: f32) -> (f32, f32) {
+    let fraction = distance / length
+    (a.0 + (b.0 - a.0) * fraction, a.1 + (b.1 - a.1) * fraction)
+}
+
+fn paint_dash_append_line(mut pieces: Vec<PaintDashPiece>, start: (f32, f32), end: (f32, f32)) {
+    if pieces.len() != 0 {
+        let index = pieces.len() - 1
+        let previous = pieces[index]
+        if previous.kind == 0 {
+            let dx = previous.coords[2] - start.0
+            let dy = previous.coords[3] - start.1
+            if std.f32.sqrt(dx * dx + dy * dy) < 1e-4 {
+                // A dash that spans a sharp corner shares one mitered join.
+                pieces[index] = PaintDashPiece {
+                    coords: [previous.coords[0], previous.coords[1], previous.coords[2], previous.coords[3], end.0, end.1],
+                    kind: 1,
+                }
+                return
+            }
+        }
+    }
+    pieces.push(PaintDashPiece { coords: [start.0, start.1, end.0, end.1, 0.0, 0.0], kind: 0 })
+}
+
+@export("crystal_paint_rounded_dashes")
+pub fn paint_rounded_dashes(
+    rect: PaintDashRect, tl: f32, tr: f32, br: f32, bl: f32, dash: f32, gap: f32,
+    window: PaintDashRect, has_window: bool, context: u64,
+) needs { PaintDashOutput } {
+    let tl = std.f32.max(tl, 0.0)
+    let tr = std.f32.max(tr, 0.0)
+    let br = std.f32.max(br, 0.0)
+    let bl = std.f32.max(bl, 0.0)
+    let l = rect.left
+    let t = rect.top
+    let r = rect.right
+    let b = rect.bottom
+    let segments: [PaintDashSegment; 8] = [
+        .Line((l + tl, t), (r - tr, t)),
+        .Arc((r - tr, t + tr), tr, 270.0),
+        .Line((r, t + tr), (r, b - br)),
+        .Arc((r - br, b - br), br, 0.0),
+        .Line((r - br, b), (l + bl, b)),
+        .Arc((l + bl, b - bl), bl, 90.0),
+        .Line((l, b - bl), (l, t + tl)),
+        .Arc((l + tl, t + tl), tl, 180.0),
+    ]
+    let window: Option<PaintDashRect> = if has_window { .Some(window) } else { .None }
+    let period = dash + gap
+    let pieces = Vec.new<PaintDashPiece>()
+    let offset = 0.0f32
+    for segment in segments {
+        let length = match segment {
+            .Line(a, b) => {
+                let dx = b.0 - a.0
+                let dy = b.1 - a.1
+                std.f32.sqrt(dx * dx + dy * dy)
+            },
+            .Arc(_, radius, _) => radius * std.f32.HALF_PI,
+        }
+        if length <= 0.0 {
+            continue
+        }
+        let .Some((lo, hi)) = paint_dash_shown(segment, length, window) else {
+            offset += length
+            continue
+        }
+
+        // Skip invisible periods without changing distance or phase on the ring.
+        let k = std.f32.floor((offset + lo) / period)
+        while true {
+            let on_start = k * period
+            let on_end = on_start + dash
+            if on_start >= offset + hi {
+                break
+            }
+            let from = std.f32.max(on_start, offset) - offset
+            let to = std.f32.min(on_end, offset + length) - offset
+            if to > from {
+                match segment {
+                    .Line(a, b) => paint_dash_append_line(mut pieces, paint_dash_at(a, b, length, from), paint_dash_at(a, b, length, to)),
+                    .Arc(center, radius, start) => {
+                        let degrees = 90.0 / length
+                        pieces.push(PaintDashPiece {
+                            coords: [
+                                center.0 - radius, center.1 - radius, center.0 + radius, center.1 + radius,
+                                start + from * degrees, (to - from) * degrees,
+                            ],
+                            kind: 2,
+                        })
+                    },
+                }
+            }
+            k += 1.0
+        }
+        offset += length
+    }
+    PaintDashOutput.append(context, pieces)
+}

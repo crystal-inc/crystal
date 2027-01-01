@@ -40,6 +40,21 @@ use std::collections::HashMap;
 use crate::tiles::grid::{Tile, TileRange};
 use crate::tiles::pending::TileWindow;
 
+#[cfg(feature = "blood")]
+use crate::tiles::grid::BloodTile;
+#[cfg(feature = "blood")]
+use crate::tiles::pending::BloodWindow;
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_tiles_reclaim_slot(
+        window: &BloodWindow,
+        capacity: u64,
+        keys: *mut BloodTile,
+        keys_len: usize,
+    ) -> u64;
+}
+
 /// Bytes one cached tile texture occupies in VRAM: 512×512 RGBA8 = 1 MiB.
 pub const TILE_BYTES: usize = 512 * 512 * 4;
 
@@ -204,6 +219,7 @@ impl<T> TexturePool<T> {
 
     /// Evict the last tile in the same order used to admit prefetch.
     /// No-op if the pool is empty. The evicted tile becomes uncached.
+    #[cfg(not(feature = "blood"))]
     fn evict_farthest(&mut self) -> Option<T> {
         // The map is bounded by the tile budget, so a linear scan needs no heap.
         let victim = self
@@ -229,6 +245,28 @@ impl<T> TexturePool<T> {
     /// the FIRST evicted surface is returned for reuse and the rest are dropped
     /// (truly freeing VRAM). Budget-clean: `len` ends `< capacity`, so the
     /// subsequent `insert_directly` lands the new tile within budget.
+    #[cfg(feature = "blood")]
+    pub fn reclaim_slot(&mut self) -> Option<T> {
+        let mut keys: Vec<_> = self.textures.keys().copied().map(BloodTile::from).collect();
+        let count = crate::blood::checked(|| unsafe {
+            crystal_tiles_reclaim_slot(
+                &self.window.into(),
+                self.capacity() as u64,
+                keys.as_mut_ptr(),
+                keys.len(),
+            )
+        });
+        let (first, rest) = keys[..count as usize].split_first()?;
+        crate::metrics::bump_evictions();
+        let reused = self.remove((*first).into());
+        for &tile in rest {
+            crate::metrics::bump_evictions();
+            self.remove(tile.into());
+        }
+        reused
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub fn reclaim_slot(&mut self) -> Option<T> {
         let cap = self.capacity().max(1);
         if self.textures.len() < cap {

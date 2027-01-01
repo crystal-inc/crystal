@@ -96,6 +96,25 @@ impl SubtreePaintBounds {
     }
 }
 
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct NodePaintBounds {
+    bounds: Aabb,
+    outset: [f32; 4],
+    width: f32,
+    height: f32,
+    clips: bool,
+    present: bool,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_subtree_start(node: &mut NodePaintBounds, body: *const f32, len: usize);
+    fn crystal_subtree_include(node: &mut NodePaintBounds, child: &Aabb);
+    fn crystal_subtree_finish(node: &mut NodePaintBounds) -> bool;
+}
+
+#[cfg(not(feature = "blood"))]
 struct NodePaintBounds {
     union: Option<Aabb>,
     clip: Option<Aabb>,
@@ -111,7 +130,7 @@ impl NodePaintBounds {
         layout: Option<&crate::render::text::CachedText>,
         contour: Contour,
     ) -> Self {
-        let [l, t, r, b] = reach.body();
+        let body = reach.body();
         // The same union `body_paint_extent` takes, over parts this walk
         // resolves per occurrence (an override's text, path or points).
         let [x0, y0, x1, y1] = if matches!(reach.kind, Kind::Text) {
@@ -119,22 +138,63 @@ impl NodePaintBounds {
         } else {
             contour_paint_extent_of(&contour, local.w, local.h)
         };
-        Self {
-            union: valid_aabb(Aabb {
-                x: x0 - l,
-                y: y0 - t,
-                w: x1 - x0 + l + r,
-                h: y1 - y0 + t + b,
-            }),
-            clip: (matches!(reach.kind, Kind::Frame) && clips).then_some(Aabb {
-                x: 0.,
-                y: 0.,
-                w: local.w,
-                h: local.h,
-            }),
-            outset: reach.subtree(),
+        let clip = matches!(reach.kind, Kind::Frame) && clips;
+        #[cfg(feature = "blood")]
+        {
+            let mut node = Self {
+                bounds: Aabb {
+                    x: x0,
+                    y: y0,
+                    w: x1 - x0,
+                    h: y1 - y0,
+                },
+                outset: reach.subtree(),
+                width: local.w,
+                height: local.h,
+                clips: clip,
+                present: false,
+            };
+            // SAFETY: the C-layout accumulator and four edge values live across this call.
+            crate::blood::checked(|| unsafe {
+                crystal_subtree_start(&mut node, body.as_ptr(), body.len())
+            });
+            node
+        }
+        #[cfg(not(feature = "blood"))]
+        {
+            let [l, t, r, b] = body;
+            Self {
+                union: valid_aabb(Aabb {
+                    x: x0 - l,
+                    y: y0 - t,
+                    w: x1 - x0 + l + r,
+                    h: y1 - y0 + t + b,
+                }),
+                clip: clip.then_some(Aabb {
+                    x: 0.,
+                    y: 0.,
+                    w: local.w,
+                    h: local.h,
+                }),
+                outset: reach.subtree(),
+            }
         }
     }
+
+    #[cfg(feature = "blood")]
+    fn include(&mut self, child: Aabb) {
+        // SAFETY: child is an independent copy. Neither borrow escapes the call.
+        crate::blood::checked(|| unsafe { crystal_subtree_include(self, &child) });
+    }
+
+    #[cfg(feature = "blood")]
+    fn finish(mut self) -> Option<Aabb> {
+        // SAFETY: the accumulator is exclusively owned until the call returns.
+        crate::blood::checked(|| unsafe { crystal_subtree_finish(&mut self) })
+            .then_some(self.bounds)
+    }
+
+    #[cfg(not(feature = "blood"))]
     fn include(&mut self, child: Aabb) {
         self.union = union_aabb(
             self.union,
@@ -144,6 +204,7 @@ impl NodePaintBounds {
             },
         );
     }
+    #[cfg(not(feature = "blood"))]
     fn finish(self) -> Option<Aabb> {
         let bounds = self.union?;
         let [l, t, r, b] = self.outset;
@@ -249,6 +310,7 @@ pub(crate) fn instance_content_bounds(
     }
 }
 
+#[cfg(not(feature = "blood"))]
 fn valid_aabb(bounds: Aabb) -> Option<Aabb> {
     (bounds.x.is_finite()
         && bounds.y.is_finite()
@@ -259,6 +321,7 @@ fn valid_aabb(bounds: Aabb) -> Option<Aabb> {
         .then_some(bounds)
 }
 
+#[cfg(not(feature = "blood"))]
 fn union_aabb(left: Option<Aabb>, right: Option<Aabb>) -> Option<Aabb> {
     match (left, right) {
         (None, bounds) | (bounds, None) => bounds,
@@ -277,6 +340,7 @@ fn union_aabb(left: Option<Aabb>, right: Option<Aabb>) -> Option<Aabb> {
     }
 }
 
+#[cfg(not(feature = "blood"))]
 fn intersect_aabb(left: Aabb, right: Aabb) -> Option<Aabb> {
     let x = left.x.max(right.x);
     let y = left.y.max(right.y);

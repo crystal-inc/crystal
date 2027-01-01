@@ -2,6 +2,9 @@ use std::collections::{HashMap, VecDeque};
 
 use super::request::{AcceptedExport, ExportRequestId};
 
+#[cfg(feature = "blood")]
+use crate::export::blood::{queue_position, request_id, QueuePosition};
+
 /// Pixels and framing produced by one retained export job, independent of frame caches.
 #[derive(Debug, PartialEq, Eq)]
 pub struct RasterExportArtifact {
@@ -161,6 +164,19 @@ impl<A> ExportQueue<A> {
         id
     }
 
+    #[cfg(feature = "blood")]
+    fn allocate_id(&mut self) -> ExportRequestId {
+        let occupied: Vec<_> = self
+            .active
+            .iter()
+            .map(|active| active.id)
+            .chain(self.queued.iter().map(|queued| queued.id))
+            .chain(self.outcomes.keys().copied())
+            .collect();
+        request_id(&mut self.next_id, &occupied)
+    }
+
+    #[cfg(not(feature = "blood"))]
     fn allocate_id(&mut self) -> ExportRequestId {
         let start = self.next_id;
         loop {
@@ -214,28 +230,64 @@ impl<A> ExportQueue<A> {
     }
 
     pub(super) fn status(&self, id: ExportRequestId) -> ExportStatus {
-        if self.active.as_ref().is_some_and(|active| active.id == id) {
-            ExportStatus::Active
-        } else if self.queued.iter().any(|queued| queued.id == id) {
-            ExportStatus::Queued
-        } else {
-            match self.outcomes.get(&id) {
-                Some(ExportOutcome::Completed(_)) => ExportStatus::Completed,
-                Some(ExportOutcome::Rejected) => ExportStatus::Rejected,
-                Some(ExportOutcome::Cancelled) => ExportStatus::Cancelled,
-                Some(ExportOutcome::Failed) => ExportStatus::Failed,
-                Some(ExportOutcome::ResourceLimit) => ExportStatus::ResourceLimit,
-                Some(ExportOutcome::ResourceBytes) => ExportStatus::ResourceBytes,
-                Some(ExportOutcome::SceneCycle) => ExportStatus::SceneCycle,
-                None => ExportStatus::Unknown,
+        #[cfg(feature = "blood")]
+        {
+            match self.position(id) {
+                QueuePosition::Active => return ExportStatus::Active,
+                QueuePosition::Queued(_) => return ExportStatus::Queued,
+                QueuePosition::Absent => {}
             }
         }
+        #[cfg(not(feature = "blood"))]
+        {
+            if self.active.as_ref().is_some_and(|active| active.id == id) {
+                return ExportStatus::Active;
+            }
+            if self.queued.iter().any(|queued| queued.id == id) {
+                return ExportStatus::Queued;
+            }
+        }
+        match self.outcomes.get(&id) {
+            Some(ExportOutcome::Completed(_)) => ExportStatus::Completed,
+            Some(ExportOutcome::Rejected) => ExportStatus::Rejected,
+            Some(ExportOutcome::Cancelled) => ExportStatus::Cancelled,
+            Some(ExportOutcome::Failed) => ExportStatus::Failed,
+            Some(ExportOutcome::ResourceLimit) => ExportStatus::ResourceLimit,
+            Some(ExportOutcome::ResourceBytes) => ExportStatus::ResourceBytes,
+            Some(ExportOutcome::SceneCycle) => ExportStatus::SceneCycle,
+            None => ExportStatus::Unknown,
+        }
+    }
+
+    #[cfg(feature = "blood")]
+    fn position(&self, id: ExportRequestId) -> QueuePosition {
+        queue_position(
+            id,
+            self.active.as_ref().map(|active| active.id),
+            self.queued.iter().map(|queued| queued.id),
+        )
     }
 
     pub(super) fn take_outcome(&mut self, id: ExportRequestId) -> Option<ExportOutcome> {
         self.outcomes.remove(&id)
     }
 
+    #[cfg(feature = "blood")]
+    pub(super) fn cancel(&mut self, id: ExportRequestId) -> bool {
+        match self.position(id) {
+            QueuePosition::Active => {
+                self.active.take().expect("located active export");
+            }
+            QueuePosition::Queued(index) => {
+                self.queued.remove(index).expect("located queued export");
+            }
+            QueuePosition::Absent => return false,
+        }
+        self.outcomes.insert(id, ExportOutcome::Cancelled);
+        true
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(super) fn cancel(&mut self, id: ExportRequestId) -> bool {
         if self.active.as_ref().is_some_and(|active| active.id == id) {
             let active = self.active.take().expect("checked active export");

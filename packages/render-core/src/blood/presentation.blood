@@ -1,0 +1,63 @@
+namespace crystal
+
+// A predicted presentation can run ahead of the clock. If the prediction
+// disappears, freeze the pose until real time has caught up.
+@export("crystal_animation_sample_time")
+pub fn animation_sample_time(start: f64, lead: f64, predicted: bool, floor: f64, mut held: bool) -> f64 {
+    if predicted {
+        held = true
+        return std.f64.max(start + lead, floor)
+    }
+    held = held && start < floor
+    if held { floor } else { start }
+}
+
+@export("crystal_program_sample_time")
+pub fn program_sample_time(mut frame: u64, now: f64, epoch: f64) -> f32 {
+    frame = std.u64.wrapping_add(frame, 1)
+    (std.f64.max(now - epoch, 0.0) / 1000.0).to_f32()
+}
+
+@repr(C)
+pub struct RasterInput {
+    work: bool
+    direct: bool
+    first: bool
+    ready: bool
+    decoding: bool
+    baking: bool
+    layout: bool
+    known: bool
+    uploading: bool
+    text: bool
+}
+
+@export("crystal_raster_admission")
+pub fn raster_admission(input: RasterInput, mut defer: bool, mut resumable: bool) {
+    defer = input.work && (input.direct || (input.first && !input.ready))
+    resumable = input.known && !input.decoding && !input.baking && !input.layout && !input.uploading && !input.text
+}
+
+@repr(C)
+pub struct PresentationInput {
+    presenting: bool
+    visible_ready: bool
+    pending: bool
+    same_scale: bool
+    effects_complete: bool
+    interacting: bool
+    decoding: bool
+    layout: bool
+}
+
+// At a scene handoff, complete visible tiles can still be at the old bake
+// scale. A moving or incomplete frame must never become the new zoom preview.
+@export("crystal_present_raster")
+pub fn present_raster(input: PresentationInput, mut snapshot: bool) -> u8 {
+    snapshot = !input.pending && input.effects_complete && !input.interacting
+        && !input.presenting && !input.decoding && !input.layout
+    if !input.presenting { return 2 }
+    if !input.visible_ready { return 0 }
+    if input.pending && !input.same_scale { return 1 }
+    2
+}

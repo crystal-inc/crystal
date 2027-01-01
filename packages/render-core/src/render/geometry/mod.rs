@@ -238,6 +238,7 @@ fn box_scale(shape: &Shape, eff: &EffectiveLocal) -> Option<(f32, f32)> {
 }
 
 /// [`box_scale`] from the committed extents to an effective size.
+#[cfg(not(feature = "blood"))]
 fn committed_scale((base_w, base_h): (f32, f32), w: f32, h: f32) -> Option<(f32, f32)> {
     let axis = |base: f32, effective: f32| {
         if base == 0.0 {
@@ -316,6 +317,7 @@ pub(crate) struct Contour<'a> {
 }
 
 /// [`contour_paint_extent`] over resolved parts.
+#[cfg(not(feature = "blood"))]
 pub(crate) fn contour_paint_extent_of(contour: &Contour, w: f32, h: f32) -> [f32; 4] {
     let w = if w.is_finite() { w } else { 0.0 };
     let h = if h.is_finite() { h } else { 0.0 };
@@ -343,6 +345,7 @@ pub(crate) fn contour_paint_extent_of(contour: &Contour, w: f32, h: f32) -> [f32
     [x0.min(bl), y0.min(bt), x1.max(br), y1.max(bb)]
 }
 
+#[cfg(not(feature = "blood"))]
 fn ordered(a: f32, b: f32) -> (f32, f32) {
     if a <= b {
         (a, b)
@@ -351,6 +354,7 @@ fn ordered(a: f32, b: f32) -> (f32, f32) {
     }
 }
 
+#[cfg(not(feature = "blood"))]
 fn points_bounds(points: &crate::scene::paint_data::PointsData) -> Option<[f32; 4]> {
     points
         .points
@@ -362,6 +366,79 @@ fn points_bounds(points: &crate::scene::paint_data::PointsData) -> Option<[f32; 
                 Some([l, t, r, b]) => [l.min(x), t.min(y), r.max(x), b.max(y)],
             })
         })
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_paint_contour_scale(
+        base_w: f32,
+        base_h: f32,
+        w: f32,
+        h: f32,
+        sx: *mut f32,
+        sy: *mut f32,
+    ) -> bool;
+    fn crystal_paint_contour_extent(
+        base_w: f32,
+        base_h: f32,
+        w: f32,
+        h: f32,
+        path_bounds: *const f32,
+        path_bounds_len: usize,
+        points: *const f32,
+        points_len: usize,
+        result: *mut f32,
+        result_len: usize,
+    );
+}
+
+#[cfg(feature = "blood")]
+fn committed_scale((base_w, base_h): (f32, f32), w: f32, h: f32) -> Option<(f32, f32)> {
+    let mut sx = 0.0;
+    let mut sy = 0.0;
+    // SAFETY: the two output floats are initialized and disjoint.
+    let scaled = crate::blood::checked(|| unsafe {
+        crystal_paint_contour_scale(base_w, base_h, w, h, &mut sx, &mut sy)
+    });
+    scaled.then_some((sx, sy))
+}
+
+#[cfg(feature = "blood")]
+pub(crate) fn contour_paint_extent_of(contour: &Contour, w: f32, h: f32) -> [f32; 4] {
+    let builder = geometry_definition(contour.kind).builder;
+    let bounds = if builder == GeometryBuilder::Path {
+        contour.path.and_then(|path| path.bounds())
+    } else {
+        None
+    };
+    let points = if builder == GeometryBuilder::Polyline {
+        contour
+            .points
+            .into_iter()
+            .flat_map(|data| &data.points)
+            .flat_map(|&(x, y)| [x, y])
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let bounds = bounds.as_ref().map_or(&[][..], |v| v.as_slice());
+    let mut result = [0.0; 4];
+    // SAFETY: the live slices are disjoint from the initialized output slice.
+    crate::blood::checked(|| unsafe {
+        crystal_paint_contour_extent(
+            contour.committed.0,
+            contour.committed.1,
+            w,
+            h,
+            bounds.as_ptr(),
+            bounds.len(),
+            points.as_ptr(),
+            points.len(),
+            result.as_mut_ptr(),
+            result.len(),
+        )
+    });
+    result
 }
 
 /// The full-detail silhouette: `silhouette_lod` with NO path simplification

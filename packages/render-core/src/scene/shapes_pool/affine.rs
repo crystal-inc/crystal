@@ -6,10 +6,45 @@
 
 use super::super::modifiers::EffectiveLocal;
 
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_scene_affine_concat(left: *const Affine, right: *const Affine, out: *mut Affine);
+    fn crystal_scene_local_affine(effective: *const EffectiveLocal, out: *mut Affine);
+    fn crystal_scene_instance_source_pose(effective: *const EffectiveLocal, out: *mut Affine);
+    fn crystal_scene_affine_point(affine: *const Affine, x: f32, y: f32, out: *mut f32, len: usize);
+    fn crystal_scene_affine_vector(
+        affine: *const Affine,
+        x: f32,
+        y: f32,
+        out: *mut f32,
+        len: usize,
+    );
+    fn crystal_scene_affine_rect(
+        affine: *const Affine,
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        out: *mut Aabb,
+    );
+}
+
+#[cfg(feature = "blood")]
+#[no_mangle]
+unsafe extern "C" fn crystal_scene_platform_sin_cos(radians: f32, sin: *mut f32, cos: *mut f32) {
+    let (s, c) = radians.sin_cos();
+    // SAFETY: the Blood service passes two disjoint scalar output slots.
+    unsafe {
+        sin.write(s);
+        cos.write(c);
+    }
+}
+
 /// Axis-aligned world bounds of a transformed shape (`world_aabb`). Plain
 /// floats: `scene/` stays Skia-free (the tiles layer converts to its own
 /// `Bounds` at the call site).
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "blood", repr(C))]
 pub struct Aabb {
     pub x: f32,
     pub y: f32,
@@ -47,6 +82,7 @@ impl Aabb {
 /// Skia paint path composes the SAME f32 local matrices in the same order, so
 /// both sides drift identically; parity holds without reaching for f64.
 #[derive(Clone, Copy, Debug)]
+#[cfg_attr(feature = "blood", repr(C))]
 pub struct Affine {
     a: f32,
     b: f32,
@@ -66,6 +102,7 @@ impl Affine {
         ty: 0.0,
     };
 
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn translate(tx: f32, ty: f32) -> Affine {
         Affine {
             tx,
@@ -74,6 +111,7 @@ impl Affine {
         }
     }
 
+    #[cfg(not(feature = "blood"))]
     fn rotate_deg(deg: f32) -> Affine {
         let (sin, cos) = deg.to_radians().sin_cos();
         // y-down screen space: positive degrees rotate clockwise visually,
@@ -98,6 +136,7 @@ impl Affine {
     /// A separate factor rather than a fused rotate-skew so `skew == 0` is
     /// EXACTLY the identity (`sin 0`/`cos 0` are exactly `0`/`1`) and the
     /// unskewed composition below reproduces its pre-skew result bit-for-bit.
+    #[cfg(not(feature = "blood"))]
     fn skew_deg(deg: f32) -> Affine {
         let (sin, cos) = deg.to_radians().sin_cos();
         Affine {
@@ -110,6 +149,7 @@ impl Affine {
         }
     }
 
+    #[cfg(not(feature = "blood"))]
     fn scale(sx: f32, sy: f32) -> Affine {
         Affine {
             a: sx,
@@ -119,6 +159,15 @@ impl Affine {
     }
 
     /// `self × rhs`: `rhs` applies FIRST (Skia concat order).
+    #[cfg(feature = "blood")]
+    pub fn concat(&self, rhs: &Affine) -> Affine {
+        let mut out = Self::IDENTITY;
+        // SAFETY: the readonly input and initialized output are disjoint.
+        crate::blood::checked(|| unsafe { crystal_scene_affine_concat(self, rhs, &mut out) });
+        out
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub fn concat(&self, rhs: &Affine) -> Affine {
         Affine {
             a: self.a * rhs.a + self.c * rhs.b,
@@ -138,6 +187,17 @@ impl Affine {
     /// Map one LOCAL point through this affine. `pub(crate)` so a twin test can
     /// compare another projection's corners against the body's own matrix
     /// rather than against a second copy of the formula.
+    #[cfg(feature = "blood")]
+    pub(crate) fn map_point(&self, x: f32, y: f32) -> (f32, f32) {
+        let mut out = [0.0; 2];
+        // SAFETY: the readonly input and initialized output are disjoint.
+        crate::blood::checked(|| unsafe {
+            crystal_scene_affine_point(self, x, y, out.as_mut_ptr(), out.len())
+        });
+        (out[0], out[1])
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn map_point(&self, x: f32, y: f32) -> (f32, f32) {
         (
             self.a * x + self.c * y + self.tx,
@@ -147,6 +207,17 @@ impl Affine {
 
     /// Map a displacement without translation (resource pixel density depends
     /// on these axes, never on distance from the world origin).
+    #[cfg(feature = "blood")]
+    pub(crate) fn map_vector(&self, x: f32, y: f32) -> (f32, f32) {
+        let mut out = [0.0; 2];
+        // SAFETY: the readonly input and initialized output are disjoint.
+        crate::blood::checked(|| unsafe {
+            crystal_scene_affine_vector(self, x, y, out.as_mut_ptr(), out.len())
+        });
+        (out[0], out[1])
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn map_vector(&self, x: f32, y: f32) -> (f32, f32) {
         (self.a * x + self.c * y, self.b * x + self.d * y)
     }
@@ -161,6 +232,22 @@ impl Affine {
     /// shadow's offset is LOCAL (it rotates with the node), so the tile indexer
     /// inflates the LOCAL rect per side and maps the inflated corners, instead
     /// of outsetting the already-mapped AABB (wrong under rotation).
+    #[cfg(feature = "blood")]
+    pub fn map_rect_aabb_ltrb(&self, x0: f32, y0: f32, x1: f32, y1: f32) -> Aabb {
+        let mut out = Aabb {
+            x: 0.0,
+            y: 0.0,
+            w: 0.0,
+            h: 0.0,
+        };
+        // SAFETY: the readonly input and initialized output are disjoint.
+        crate::blood::checked(|| unsafe {
+            crystal_scene_affine_rect(self, x0, y0, x1, y1, &mut out)
+        });
+        out
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub fn map_rect_aabb_ltrb(&self, x0: f32, y0: f32, x1: f32, y1: f32) -> Aabb {
         let corners = [
             self.map_point(x0, y0),
@@ -197,6 +284,15 @@ impl Affine {
 /// ride along). Public so a subtree walker (the tile re-indexer in `wasm_api`)
 /// can compose ONE local matrix per visited node onto a precomposed parent
 /// `Affine` instead of re-walking the ancestor chain per descendant.
+#[cfg(feature = "blood")]
+pub fn local_affine(eff: &EffectiveLocal) -> Affine {
+    let mut out = Affine::IDENTITY;
+    // SAFETY: the readonly input and initialized output are disjoint.
+    crate::blood::checked(|| unsafe { crystal_scene_local_affine(eff, &mut out) });
+    out
+}
+
+#[cfg(not(feature = "blood"))]
 pub fn local_affine(eff: &EffectiveLocal) -> Affine {
     let flip_x = if eff.flip_horizontal { -1.0 } else { 1.0 };
     Affine::translate(eff.x + eff.w * 0.5, eff.y + eff.h * 0.5)
@@ -210,6 +306,15 @@ pub fn local_affine(eff: &EffectiveLocal) -> Affine {
 /// Instances own X/Y/rotation; source dimensions, skew and reflection remain content.
 /// Left-multiply the root local affine by this base to retain only its centered
 /// skew/reflection. Read effective geometry so live root gestures cancel too.
+#[cfg(feature = "blood")]
+pub(crate) fn instance_source_pose_base(eff: &EffectiveLocal) -> Affine {
+    let mut out = Affine::IDENTITY;
+    // SAFETY: the readonly input and initialized output are disjoint.
+    crate::blood::checked(|| unsafe { crystal_scene_instance_source_pose(eff, &mut out) });
+    out
+}
+
+#[cfg(not(feature = "blood"))]
 pub(crate) fn instance_source_pose_base(eff: &EffectiveLocal) -> Affine {
     if eff.rotation == 0.0 {
         return Affine::translate(-eff.x, -eff.y);

@@ -32,10 +32,15 @@ use super::output_pace::{fastest_display_ms, OutputPace};
 use super::overlay_painter::{OverlayPainter, MASK_AT_REST, MASK_KEPT};
 use super::{encode_copy, present_observed, zoom_overview::ZoomOverview, SendLayer};
 
+#[cfg(feature = "blood")]
+#[path = "camera_output_blood.rs"]
+mod blood_output;
+
 // While the display's rhythm is unknown (nothing was shown for a while), leave
 // the scene renderer the first refresh. Once a second refresh is at risk, a
 // camera update can use completed pixels while the scene catches up.
 const FRESH_FRAME_HEAD_START: Duration = Duration::from_millis(24);
+#[cfg(not(feature = "blood"))]
 const CAMERA_COMMIT_HEAD_START: Duration = Duration::from_millis(9);
 // Keep the latest scene available while one texture is rendered and another
 // may still be sampled by an in-flight drawable.
@@ -98,13 +103,23 @@ impl SceneObserver {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
 enum ProjectionMode {
-    Unavailable,
-    PanOnly,
-    PanAndZoom,
+    Unavailable = 0,
+    PanOnly = 1,
+    PanAndZoom = 2,
 }
 
 impl ProjectionMode {
+    #[cfg(feature = "blood")]
+    fn transform(self, source: CameraPose, next: CameraPose) -> Option<[f32; 3]> {
+        if self == Self::Unavailable {
+            return None;
+        }
+        next.transform_from(source, true, self == Self::PanAndZoom)
+    }
+
+    #[cfg(not(feature = "blood"))]
     fn transform(self, source: CameraPose, next: CameraPose) -> Option<[f32; 3]> {
         if self == Self::Unavailable {
             return None;
@@ -154,6 +169,7 @@ impl SceneSnapshot {
         }
     }
 
+    #[cfg(not(feature = "blood"))]
     fn precedes_native_position(self, pose: CameraPose, through_ms: Option<f64>) -> bool {
         self.pose != pose
             && through_ms
@@ -183,6 +199,7 @@ impl ProjectionRequest {
         })
     }
 
+    #[cfg(not(feature = "blood"))]
     fn native_motion_after(self, snapshot: SceneSnapshot) -> bool {
         self.order.native_tail
             && snapshot.precedes_native_position(self.pose, self.native_frontier_ms)
@@ -301,6 +318,17 @@ impl OutputHistory {
             .map(|submission| submission.at + STALE_DRAWABLE)
     }
 
+    #[cfg(feature = "blood")]
+    fn permits(
+        &self,
+        output: FrameOutput,
+        latest: Option<ProjectionRequest>,
+        mode: ProjectionMode,
+    ) -> bool {
+        blood_output::permits(self, output, latest, mode)
+    }
+
+    #[cfg(not(feature = "blood"))]
     fn permits(
         &self,
         output: FrameOutput,
@@ -1158,7 +1186,7 @@ fn encode_projection(
     target: &ProtocolObject<dyn MTLTexture>,
     frame: &ReadyFrame,
     pose: CameraPose,
-    [scale, x, y]: [f32; 3],
+    transform: [f32; 3],
 ) -> Option<()> {
     let background = frame.background.as_ref()?;
     let pass = MTLRenderPassDescriptor::renderPassDescriptor();
@@ -1168,14 +1196,8 @@ fn encode_projection(
     attachment.setLoadAction(MTLLoadAction::DontCare);
     attachment.setStoreAction(MTLStoreAction::Store);
     let encoder = command.renderCommandEncoderWithDescriptor(&pass)?;
-    let rgba = |rgb: u32| {
-        let channel = |shift: u32| ((rgb >> shift) & 255) as f32 / 255.;
-        [channel(16), channel(8), channel(0), 1.]
-    };
     // The page goes on as the scene has it, or its dots would jump at the edge.
     let grid = camera_grid(background, &frame.snapshot.pose.viewport());
-    let [step, left, top, radius] = grid.dots;
-    let dots = [step, left - x, top - y, radius].map(|length| length / scale);
     // What a picture is missing from is told by its last number.
     let around = |picture: &Option<Arc<ZoomOverview>>| {
         let (picture, [s, x, y]) = picture
@@ -1186,15 +1208,28 @@ fn encode_projection(
     let none = || (frame.texture.0.clone(), [0.; 4]);
     let (rim, rim_at) = around(&frame.around.rim).unwrap_or_else(none);
     let (overview, overview_at) = around(&frame.around.overview).unwrap_or_else(none);
-    let uniform = [
-        [scale, x, y, 0.],
-        rgba(background.bg_color),
-        rgba(background.dot_color),
-        dots,
-        [grid.opacity, 0., 0., 0.],
-        rim_at,
-        overview_at,
-    ];
+    #[cfg(not(feature = "blood"))]
+    let uniform = {
+        let rgba = |rgb: u32| {
+            let channel = |shift: u32| ((rgb >> shift) & 255) as f32 / 255.;
+            [channel(16), channel(8), channel(0), 1.]
+        };
+        let [scale, x, y] = transform;
+        let [step, left, top, radius] = grid.dots;
+        let dots = [step, left - x, top - y, radius].map(|length| length / scale);
+        [
+            [scale, x, y, 0.],
+            rgba(background.bg_color),
+            rgba(background.dot_color),
+            dots,
+            [grid.opacity, 0., 0., 0.],
+            rim_at,
+            overview_at,
+        ]
+    };
+    #[cfg(feature = "blood")]
+    let uniform =
+        blood_output::projection_uniform(transform, background, grid, rim_at, overview_at);
     encoder.setRenderPipelineState(pipeline);
     // SAFETY: the shader reads seven float4s; Metal copies the bytes now.
     unsafe {
@@ -1219,6 +1254,20 @@ enum PresentResult {
 }
 
 impl Presentation {
+    #[cfg(feature = "blood")]
+    fn present(
+        &self,
+        shared: &Arc<Shared>,
+        preview_admitted: bool,
+        pipeline: Option<&ProtocolObject<dyn MTLRenderPipelineState>>,
+        camera_observer: Option<PresentedFrameCallback>,
+    ) -> PresentResult {
+        blood_presenter::present(self, shared, preview_admitted, pipeline, camera_observer)
+    }
+}
+
+impl Presentation {
+    #[cfg(not(feature = "blood"))]
     fn present(
         &self,
         shared: &Arc<Shared>,
@@ -1249,8 +1298,8 @@ impl Presentation {
         let Some(command) = self.queue.commandBuffer() else {
             return PresentResult::Unavailable;
         };
-        let drew = match candidate.projection {
-            Some(transform) if transform != [1., 0., 0.] => pipeline.is_some_and(|pipeline| {
+        let reproject = |transform| {
+            pipeline.is_some_and(|pipeline| {
                 encode_projection(
                     pipeline,
                     &command,
@@ -1260,7 +1309,10 @@ impl Presentation {
                     transform,
                 )
                 .is_some()
-            }),
+            })
+        };
+        let drew = match candidate.projection {
+            Some(transform) if transform != [1., 0., 0.] => reproject(transform),
             _ => encode_copy(&command, &frame.texture.0, &target),
         };
         if !drew {
@@ -1358,19 +1410,34 @@ impl Waiting {
         }
         let placed = *self.placed.get_or_insert(now);
         let paced = shared.paced_wait(candidate.patient, offered.max(placed));
-        if candidate.output.kind == OutputKind::Exact {
-            return Some(paced.unwrap_or_default());
+        #[cfg(feature = "blood")]
+        {
+            paced.or_else(|| {
+                blood_output::unknown_wait(
+                    first,
+                    candidate.output.kind == OutputKind::Exact,
+                    now.duration_since(offered),
+                    candidate.last_exact_at.map(|at| now.duration_since(at)),
+                    FRESH_FRAME_HEAD_START,
+                )
+            })
         }
-        if paced.is_none() && first {
-            return None;
-        }
-        Some(paced.unwrap_or_else(|| {
-            let mut deadline = offered + CAMERA_COMMIT_HEAD_START;
-            if let Some(last_exact_at) = candidate.last_exact_at {
-                deadline = deadline.max(last_exact_at + FRESH_FRAME_HEAD_START);
+        #[cfg(not(feature = "blood"))]
+        {
+            if candidate.output.kind == OutputKind::Exact {
+                return Some(paced.unwrap_or_default());
             }
-            deadline.saturating_duration_since(now)
-        }))
+            if paced.is_none() && first {
+                return None;
+            }
+            Some(paced.unwrap_or_else(|| {
+                let mut deadline = offered + CAMERA_COMMIT_HEAD_START;
+                if let Some(last_exact_at) = candidate.last_exact_at {
+                    deadline = deadline.max(last_exact_at + FRESH_FRAME_HEAD_START);
+                }
+                deadline.saturating_duration_since(now)
+            }))
+        }
     }
 
     fn restart(&mut self) {
@@ -1378,6 +1445,13 @@ impl Waiting {
     }
 }
 
+#[cfg(feature = "blood")]
+#[path = "camera_presenter_blood.rs"]
+mod blood_presenter;
+#[cfg(feature = "blood")]
+use blood_presenter::run;
+
+#[cfg(not(feature = "blood"))]
 fn run(shared: Arc<Shared>, presentation: &Presentation) {
     let mut waiting = Waiting::default();
     // How long nothing may be shown until the painter puts away more of its masks.

@@ -1,17 +1,40 @@
 //! What a document takes of a JPEG file.
 
+#[cfg(not(feature = "blood"))]
 use std::ops::Range;
 
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_export_pdf_jpeg(
+        file: *const u8,
+        file_len: usize,
+        out: *mut u8,
+        out_len: usize,
+    ) -> u64;
+}
+
+#[cfg(feature = "blood")]
+fn copy_drawing_parts(file: &[u8], out: &mut [u8]) -> usize {
+    crate::blood::checked(|| unsafe {
+        crystal_export_pdf_jpeg(file.as_ptr(), file.len(), out.as_mut_ptr(), out.len())
+    }) as usize
+}
+
 /// One marker of a file and where what it covers ends.
+#[cfg(any(not(feature = "blood"), test))]
 struct Segment {
     marker: u8,
     end: usize,
 }
 
+#[cfg(any(not(feature = "blood"), test))]
 const START: u8 = 0xD8;
+#[cfg(any(not(feature = "blood"), test))]
 const END: u8 = 0xD9;
+#[cfg(any(not(feature = "blood"), test))]
 const SCAN: u8 = 0xDA;
 
+#[cfg(any(not(feature = "blood"), test))]
 fn segment(file: &[u8], at: usize) -> Option<Segment> {
     if *file.get(at)? != 0xFF {
         return None;
@@ -28,6 +51,12 @@ fn segment(file: &[u8], at: usize) -> Option<Segment> {
 }
 
 /// Whether every PDF reader shows `file` as the canvas does.
+#[cfg(feature = "blood")]
+pub(crate) fn is_plain_jpeg(file: &[u8]) -> bool {
+    copy_drawing_parts(file, &mut []) != 0
+}
+
+#[cfg(not(feature = "blood"))]
 pub(crate) fn is_plain_jpeg(file: &[u8]) -> bool {
     drawing_parts(file).is_some()
 }
@@ -35,6 +64,18 @@ pub(crate) fn is_plain_jpeg(file: &[u8]) -> bool {
 /// A plain `file` with only what draws it. A document says nothing of where and
 /// when a photo was taken, and holds no thumbnail, no second picture behind the
 /// first and no colour profile: the canvas shows the stored values.
+#[cfg(feature = "blood")]
+pub(super) fn without_metadata(file: &[u8]) -> Option<Vec<u8>> {
+    let count = copy_drawing_parts(file, &mut []);
+    if count == 0 {
+        return None;
+    }
+    let mut bytes = vec![0; count];
+    assert_eq!(copy_drawing_parts(file, &mut bytes), count);
+    Some(bytes)
+}
+
+#[cfg(not(feature = "blood"))]
 pub(super) fn without_metadata(file: &[u8]) -> Option<Vec<u8>> {
     let parts = drawing_parts(file)?.into_iter().map(|part| &file[part]);
     Some(parts.collect::<Vec<_>>().concat())
@@ -44,6 +85,7 @@ pub(super) fn without_metadata(file: &[u8]) -> Option<Vec<u8>> {
 /// sample, baseline or progressive. `None` for anything else, and for a file that
 /// is damaged or not whole: readers disagree on those, so their pixels go into
 /// the document as the canvas decodes them.
+#[cfg(not(feature = "blood"))]
 fn drawing_parts(file: &[u8]) -> Option<Vec<Range<usize>>> {
     if segment(file, 0)?.marker != START {
         return None;
@@ -97,6 +139,7 @@ fn drawing_parts(file: &[u8]) -> Option<Vec<Range<usize>>> {
 
 /// How many components the frame header `whole` declares, of a frame that can be
 /// plain.
+#[cfg(not(feature = "blood"))]
 fn frame_components(whole: &[u8]) -> Option<u8> {
     let sized = whole.get(5..7)? != [0, 0] && whole.get(7..9)? != [0, 0];
     let named = |at: usize| whole.get(at).copied();
@@ -112,6 +155,7 @@ fn frame_components(whole: &[u8]) -> Option<u8> {
 
 /// Where the coded samples that start at `at` end: at the next marker that is
 /// not one of their own. `None` when the file ends before.
+#[cfg(not(feature = "blood"))]
 fn samples_end(file: &[u8], mut at: usize) -> Option<usize> {
     loop {
         at += file.get(at..)?.iter().position(|&byte| byte == 0xFF)?;

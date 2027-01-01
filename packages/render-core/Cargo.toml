@@ -55,6 +55,7 @@ sha2 = "=0.11.3"
 
 [features]
 default = []
+blood = ["metal"]
 # The native render thread uses Ganesh's DirectContext. The caller supplies the backend.
 native-driver = ["skia-safe/ganesh"]
 vulkan = ["native-driver", "skia-safe/vulkan", "dep:ash", "dep:ash-window", "dep:libloading", "dep:raw-window-handle"]

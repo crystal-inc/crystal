@@ -1,0 +1,121 @@
+namespace crystal
+
+// FrameDemand's existing wire discriminants are shared with the host's trace:
+// 0 means no demand, 1 fresh state, 2 animation clock, 3 continuation.
+@export("crystal_metal_frame_demand")
+pub fn metal_frame_demand(fresh: bool, animating: bool, owed: bool) -> u8 {
+    if fresh { 1 } else if animating { 2 } else if owed { 3 } else { 0 }
+}
+
+@export("crystal_metal_private_admission")
+pub fn metal_private_admission(demand: u8, covered: bool, held: u64) -> u8 {
+    if covered && (demand == 1 || demand == 3) {
+        return if held >= 2 { 0 } else { 1 }
+    }
+    if demand == 3 && held >= 1 { 0 } else { demand }
+}
+
+@repr(C) @derive(Copy)
+pub struct MetalDisplayCredit {
+    ordinal: u64
+    remaining_ns: u64
+    scene: bool
+}
+
+// Credits arrive newest first. Return a 1-based index into the loan so the
+// host can recover the exact Instant without a floating-point conversion.
+@export("crystal_metal_display_admission")
+pub fn metal_display_admission(credits: [MetalDisplayCredit], demand: u8, newest_scene: u64, scene_depth: u64) -> u64 {
+    let window = if demand == 3 { 1 } else if scene_depth > 2 { scene_depth } else { 2 }
+    let seen: u64 = 0
+    let queued: u64 = 0
+    let moved: u64 = 0
+    let saw_camera = false
+    for i in 0..credits.len() {
+        let credit = credits[i]
+        if credit.scene || demand == 3 {
+            seen += 1
+            if seen == window && credit.remaining_ns > 0 {
+                queued = i + 1
+            }
+        } else if !saw_camera && demand == 2 && newest_scene != 0 {
+            saw_camera = true
+            if credit.ordinal < newest_scene && credit.remaining_ns > 0 {
+                moved = i + 1
+            }
+        }
+    }
+    if queued == 0 { return moved }
+    if moved == 0 { return queued }
+    if credits[queued - 1].remaining_ns > credits[moved - 1].remaining_ns { queued } else { moved }
+}
+
+@export("crystal_metal_scene_latency")
+pub fn metal_scene_latency(latency: f64, interval: f64, depth: u64, mut smoothed: MetalClockTime) -> u64 {
+    if !std.f64.is_finite(latency) || !(interval > 0.0) {
+        return depth
+    }
+    smoothed.value = if smoothed.valid { smoothed.value * 0.75 + latency * 0.25 } else { latency }
+    smoothed.valid = true
+    let refreshes = std.f64.ceil(smoothed.value / interval - 0.25)
+    if refreshes >= 3.0 { 3 } else if refreshes > 0.0 { refreshes.to_u64() } else { 0 }
+}
+
+@export("crystal_metal_presented_age")
+pub fn metal_presented_age(age: f64, mut seconds: f64) -> bool {
+    if age >= -0.001 && age < 1.0 {
+        seconds = std.f64.max(age, 0.0)
+        true
+    } else {
+        false
+    }
+}
+
+@export("crystal_metal_warmup_may_run")
+pub fn metal_warmup_may_run(demand: bool, exporting: bool, reads: bool, active: bool) -> bool {
+    !demand && !exporting && !reads && active
+}
+
+@export("crystal_metal_autonomous_frame")
+pub fn metal_autonomous_frame(active: bool, autonomous: bool) -> bool {
+    active && autonomous
+}
+
+@export("crystal_metal_next_work_wake")
+pub fn metal_next_work_wake(settle: MetalClockTime, read: MetalClockTime, checked_ms: f64, now: f64, mut seconds: f64) -> bool {
+    if settle.valid && settle.value > checked_ms {
+        let due = if read.valid { std.f64.min(settle.value, read.value) } else { settle.value }
+        seconds = std.f64.max(due - now, 0.0) / 1000.0
+        true
+    } else if read.valid {
+        seconds = std.f64.max(read.value - now, 0.0) / 1000.0
+        true
+    } else {
+        false
+    }
+}
+
+// The Rust receiver performs the actual channel operation and holds the two
+// exact Duration values: block, poll, wait for a drawable, or wait for work.
+@export("crystal_metal_receive_strategy")
+pub fn metal_receive_strategy(frame_due: bool, exporting: bool, background: bool, drawable_wait: bool, work_wait: bool) -> u8 {
+    if exporting {
+        1
+    } else if background && frame_due {
+        if drawable_wait { 2 } else { 1 }
+    } else if background && work_wait {
+        3
+    } else {
+        0
+    }
+}
+
+@export("crystal_metal_opening_generation")
+pub fn metal_opening_generation(granted: u64, current: u64, displayed: u64) -> bool {
+    granted <= current && (displayed == 0 || displayed < granted)
+}
+
+@export("crystal_metal_owed_work")
+pub fn metal_owed_work(attempt: u8, fresh: bool) -> u8 {
+    if attempt == 0 { 0 } else if attempt == 1 { 1 } else if fresh { 7 } else { 5 }
+}

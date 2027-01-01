@@ -41,6 +41,24 @@ use crate::render::{Clock, FrameType};
 use crate::scene::modifiers::Modifiers;
 use crate::scene::shapes_pool::{SceneWalkError, SCENE_WALK_VISIT_LIMIT};
 
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_export_raster_turn(active: bool, phase: u8, boundary: u8, done: u8) -> u8;
+    fn crystal_export_pump_next(
+        raster_pending: bool,
+        raster_partial: bool,
+        pdf_pending: bool,
+    ) -> u8;
+    fn crystal_export_admit_roots(
+        count: u64,
+        visit_limit: u64,
+        slot_bytes: u64,
+        remaining: &mut u64,
+    ) -> u8;
+    fn crystal_export_valid_raster_request(scale: f32, format: u32, time: f32) -> bool;
+    fn crystal_export_codec_quality(quality: u32) -> u32;
+}
+
 const RESOURCE_ID_SLOT_BYTES: usize = 128;
 const RASTER_RESOURCE_SNAPSHOT_BYTES: usize = 128 * 1024 * 1024;
 const ROOT_ID_ADMISSION_BYTES: usize = 16;
@@ -63,16 +81,36 @@ fn materialize_export_roots_with(
     remaining_bytes: usize,
     copy: impl FnOnce(&[u32]) -> Result<Vec<u32>, ()>,
 ) -> Result<(Vec<u32>, usize), ExportJobFailure> {
-    crate::scene::shapes_pool::SceneWalkBudget::production()
-        .preflight(roots.len())
-        .map_err(|_| ExportJobFailure::ResourceLimit)?;
-    let reservation = roots
-        .len()
-        .checked_mul(ROOT_ID_ADMISSION_BYTES)
-        .ok_or(ExportJobFailure::ResourceBytes)?;
-    let remaining = remaining_bytes
-        .checked_sub(reservation)
-        .ok_or(ExportJobFailure::ResourceBytes)?;
+    #[cfg(feature = "blood")]
+    let remaining = {
+        let mut bytes = remaining_bytes as u64;
+        match crate::blood::checked(|| unsafe {
+            crystal_export_admit_roots(
+                roots.len() as u64,
+                SCENE_WALK_VISIT_LIMIT as u64,
+                ROOT_ID_ADMISSION_BYTES as u64,
+                &mut bytes,
+            )
+        }) {
+            0 => bytes as usize,
+            1 => return Err(ExportJobFailure::ResourceLimit),
+            2 => return Err(ExportJobFailure::ResourceBytes),
+            _ => unreachable!("invalid export root admission"),
+        }
+    };
+    #[cfg(not(feature = "blood"))]
+    let remaining = {
+        crate::scene::shapes_pool::SceneWalkBudget::production()
+            .preflight(roots.len())
+            .map_err(|_| ExportJobFailure::ResourceLimit)?;
+        let reservation = roots
+            .len()
+            .checked_mul(ROOT_ID_ADMISSION_BYTES)
+            .ok_or(ExportJobFailure::ResourceBytes)?;
+        remaining_bytes
+            .checked_sub(reservation)
+            .ok_or(ExportJobFailure::ResourceBytes)?
+    };
     let owned = copy(roots).map_err(|_| ExportJobFailure::ResourceBytes)?;
     Ok((owned, remaining))
 }
@@ -98,6 +136,15 @@ pub(super) fn admit_resource_id(
     if seen.contains(&id) {
         return true;
     }
+    #[cfg(feature = "blood")]
+    let remaining = {
+        let mut remaining = *remaining_bytes as u64;
+        if !crate::export::blood::reserve_bytes(&mut remaining, RESOURCE_ID_SLOT_BYTES as u64) {
+            return false;
+        }
+        remaining as usize
+    };
+    #[cfg(not(feature = "blood"))]
     let Some(remaining) = remaining_bytes.checked_sub(RESOURCE_ID_SLOT_BYTES) else {
         return false;
     };
@@ -121,6 +168,9 @@ pub(super) fn encode_export(
     quality: u32,
 ) -> Option<Vec<u8>> {
     let fmt = export_encoded_format(format)?;
+    #[cfg(feature = "blood")]
+    let q = crate::blood::checked(|| unsafe { crystal_export_codec_quality(quality) });
+    #[cfg(not(feature = "blood"))]
     let q = quality.clamp(1, 100);
     let data = image.encode(ctx, fmt, Some(q))?;
     Some(data.as_bytes().to_vec())
@@ -136,8 +186,14 @@ fn read_raw_rgba(surface: &mut skia_safe::Surface) -> Option<Vec<u8>> {
         skia_safe::AlphaType::Unpremul,
         None,
     );
-    let row_bytes = usize::try_from(width).ok()? * 4;
-    let mut pixels = vec![0u8; row_bytes * usize::try_from(height).ok()?];
+    #[cfg(feature = "blood")]
+    let (row_bytes, total_bytes) = crate::export::blood::readback_size(width, height)?;
+    #[cfg(not(feature = "blood"))]
+    let (row_bytes, total_bytes) = {
+        let row_bytes = usize::try_from(width).ok()? * 4;
+        (row_bytes, row_bytes * usize::try_from(height).ok()?)
+    };
+    let mut pixels = vec![0u8; total_bytes];
     // `Surface::read_pixels` reads a GPU target through its own context
     // (`image_snapshot().read_pixels` fails silently on one).
     surface
@@ -370,12 +426,17 @@ impl RenderState {
             contents_only,
             time_s,
         } = request;
-        if !scale.is_finite()
-            || scale <= 0.0
-            || !raster_export_format_supported(format)
-            || !time_s.is_finite()
-            || time_s < 0.0
-        {
+        #[cfg(feature = "blood")]
+        let valid = crate::blood::checked(|| unsafe {
+            crystal_export_valid_raster_request(scale, format, time_s)
+        });
+        #[cfg(not(feature = "blood"))]
+        let valid = scale.is_finite()
+            && scale > 0.0
+            && raster_export_format_supported(format)
+            && time_s.is_finite()
+            && time_s >= 0.0;
+        if !valid {
             return None;
         }
         if ExportFraming::for_kind(&pool.get(id)?.kind) == ExportFraming::DocumentRegion {
@@ -742,18 +803,37 @@ impl RenderState {
     pub fn export_step(&mut self, budget_ms: f64, clock: &impl Clock) -> FrameType {
         let raster_pending = self.export_queue.active().is_some();
         let raster = self.advance_raster_export(budget_ms, clock);
-        if raster == FrameType::Partial {
-            return FrameType::Partial;
+        #[cfg(feature = "blood")]
+        {
+            let action = crate::blood::checked(|| unsafe {
+                crystal_export_pump_next(
+                    raster_pending,
+                    raster == FrameType::Partial,
+                    self.has_pending_pdf_export(),
+                )
+            });
+            match action {
+                0 => FrameType::Full,
+                1 => FrameType::Partial,
+                2 => self.advance_pdf_export(),
+                _ => unreachable!("invalid export pump action"),
+            }
         }
-        if self.has_pending_pdf_export() {
-            // A raster completion already consumed this host turn. Leave the PDF
-            // queued so one pump cannot concatenate two unrelated heavy units.
-            if raster_pending {
+        #[cfg(not(feature = "blood"))]
+        {
+            if raster == FrameType::Partial {
                 return FrameType::Partial;
             }
-            return self.advance_pdf_export();
+            if self.has_pending_pdf_export() {
+                // A raster completion already consumed this host turn. Leave the PDF
+                // queued so one pump cannot concatenate two unrelated heavy units.
+                if raster_pending {
+                    return FrameType::Partial;
+                }
+                return self.advance_pdf_export();
+            }
+            FrameType::Full
         }
-        FrameType::Full
     }
 
     fn advance_raster_export(&mut self, budget_ms: f64, clock: &impl Clock) -> FrameType {
@@ -764,6 +844,21 @@ impl RenderState {
         let start_ms = clock.now_ms();
         loop {
             self.advance_export_phase(budget_ms, start_ms, clock);
+            #[cfg(feature = "blood")]
+            let turn = {
+                let active = self.export_queue.active().map(|(_, job)| job.phase);
+                crate::blood::checked(|| unsafe {
+                    crystal_export_raster_turn(
+                        active.is_some(),
+                        active.unwrap_or(ExportPhase::Done) as u8,
+                        ExportPhase::EncodeBoundary as u8,
+                        ExportPhase::Done as u8,
+                    )
+                })
+            };
+            #[cfg(feature = "blood")]
+            let finished = turn == 2;
+            #[cfg(not(feature = "blood"))]
             let finished = self
                 .export_queue
                 .active()
@@ -793,11 +888,14 @@ impl RenderState {
                 self.start_next_export();
                 return FrameType::Full;
             }
-            if self
+            #[cfg(feature = "blood")]
+            let boundary = turn == 1;
+            #[cfg(not(feature = "blood"))]
+            let boundary = self
                 .export_queue
                 .active()
-                .is_some_and(|(_, job)| job.phase == ExportPhase::EncodeBoundary)
-            {
+                .is_some_and(|(_, job)| job.phase == ExportPhase::EncodeBoundary);
+            if boundary {
                 return FrameType::Partial;
             }
             if remaining_budget_ms(budget_ms, start_ms, clock.now_ms()) <= 0.0 {
@@ -847,7 +945,7 @@ impl RenderState {
         match job.phase {
             ExportPhase::Prepare => self.advance_prepare(&mut job, deadline_ms, clock),
             ExportPhase::Paint => self.advance_paint(&mut job, deadline_ms, clock),
-            ExportPhase::EncodeBoundary => job.phase = ExportPhase::Encode,
+            ExportPhase::EncodeBoundary => job.phase = job.phase.next(),
             ExportPhase::Encode => self.advance_encode(&mut job),
             ExportPhase::Done => {}
         }
@@ -1292,7 +1390,7 @@ impl RenderState {
                 job.phase = ExportPhase::Done;
                 return;
             }
-            job.phase = ExportPhase::Paint;
+            job.phase = job.phase.next();
         }
     }
 
@@ -1459,7 +1557,7 @@ impl RenderState {
             job.surface = None;
             job.phase = ExportPhase::Done;
         } else if job.painted_roots >= job.roots.len() {
-            job.phase = ExportPhase::EncodeBoundary;
+            job.phase = job.phase.next();
         }
     }
 
@@ -1480,7 +1578,7 @@ impl RenderState {
                 encode_export(&image, Some(&mut self.ctx), job.format, job.quality)
             };
         }
-        job.phase = ExportPhase::Done;
+        job.phase = job.phase.next();
     }
 }
 

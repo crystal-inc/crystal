@@ -5,12 +5,21 @@
 use super::*;
 use crate::render::engine::{compose::blit_tiles, tile_space};
 
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_tiles_rim_size(w: f32, h: f32) -> BloodTile;
+    fn crystal_tiles_rim_view(view: &BloodView) -> BloodView;
+}
+
 /// How much wider and higher than the view it is.
+#[cfg(any(not(feature = "blood"), test))]
 const SPAN: f32 = 1.6;
 /// Its pixels per pixel of the screen, enough for what is in motion.
+#[cfg(not(feature = "blood"))]
 const DENSITY: f32 = 1. / 3.;
 /// On a very large screen it is coarser instead: all three pictures have to fit
 /// beside the tiles, or the edges would fall back to the overview.
+#[cfg(not(feature = "blood"))]
 const MAX_PIXELS: f32 = 2_000_000.;
 /// One on the display, one waiting for it and one to paint.
 const MAX_PICTURES: usize = 3;
@@ -63,6 +72,12 @@ impl ZoomRim {
     }
 }
 
+#[cfg(feature = "blood")]
+fn rim_size(view_w: f32, view_h: f32) -> (i32, i32) {
+    crate::blood::checked(|| unsafe { crystal_tiles_rim_size(view_w, view_h) }).into()
+}
+
+#[cfg(not(feature = "blood"))]
 fn rim_size(view_w: f32, view_h: f32) -> (i32, i32) {
     let pixels = view_w * view_h * SPAN * SPAN;
     let density = DENSITY.min((MAX_PIXELS / pixels.max(1.)).sqrt());
@@ -140,11 +155,18 @@ impl RenderState {
         let view = self.viewport;
         let size = rim_size(view.surface_w, view.surface_h);
         // The camera of a view this much farther away, on the same middle.
-        let mut wide = view;
-        let offset = (SPAN - 1.) * 0.5 / view.factor();
-        wide.tx += offset * view.surface_w;
-        wide.ty += offset * view.surface_h;
-        wide.scale /= SPAN;
+        #[cfg(feature = "blood")]
+        let wide =
+            crate::blood::checked(|| unsafe { crystal_tiles_rim_view(&(&view).into()) }).into();
+        #[cfg(not(feature = "blood"))]
+        let wide = {
+            let mut wide = view;
+            let offset = (SPAN - 1.) * 0.5 / view.factor();
+            wide.tx += offset * view.surface_w;
+            wide.ty += offset * view.surface_h;
+            wide.scale /= SPAN;
+            wide
+        };
         let pose = CameraPose::from_viewport(wide);
 
         self.zoom_rim.current = None;

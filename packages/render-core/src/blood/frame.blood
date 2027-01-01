@@ -1,0 +1,30 @@
+namespace crystal
+
+// The caller lends a frame's work iterator and clock for this call only.
+// A rejected item must stay in the iterator for the next frame.
+extern service FrameHost {
+    fn now(host: u64) -> f64 = "crystal_frame_now"
+    fn admit(host: u64, items: u64, start: f64) -> bool = "crystal_frame_admit"
+    fn paint_next(host: u64, mut count: u64) -> bool = "crystal_frame_paint_next"
+    fn cost(host: u64) -> u32 = "crystal_frame_cost"
+}
+
+@export("crystal_run_frame")
+pub fn run_frame(host: u64, budget_ms: f64, tile_limit: u64, cost_limit: u32) -> bool
+needs { FrameHost } {
+    let start = FrameHost.now(host)
+    let max_tiles = if tile_limit == 0 { 1 } else { tile_limit }
+    let painted: u64 = 0
+    let items: u64 = 0
+    while FrameHost.admit(host, items, start) {
+        let count: u64 = 0
+        if !FrameHost.paint_next(host, mut count) { return true }
+        items += 1
+        painted += count
+        // At least one admitted batch can run even with a zero time budget.
+        // Respect both the GPU work caps and the CPU recording deadline.
+        if painted >= max_tiles || FrameHost.cost(host) >= cost_limit { return false }
+        if FrameHost.now(host) - start >= budget_ms { return false }
+    }
+    false
+}

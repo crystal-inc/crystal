@@ -1,0 +1,74 @@
+# Crystal on Apple Silicon with Blood
+
+This branch builds two variants of the macOS Metal renderer. Both include the
+same pan and zoom changes from PR #1005. The default build uses Rust. The
+`blood` Cargo feature links a Blood 0.0.30 static library into the same renderer.
+There is no runtime switch or silent fallback after a Blood trap.
+
+The experiment is a hybrid. Blood drives scene decoding and traversal, frame
+and tile scheduling, paint traversal, composition, resource and export policy,
+and native presentation decisions. Rust still owns scene and resource storage,
+threads, some traversal and preparation, the native callbacks and bindings to
+Skia, Metal and krilla. The editor and Tauri shell are shared.
+
+## Run from the repository root
+
+Use the workspace's normal macOS dependencies. The helper uses `$BLOOD` or
+`blood` on PATH. If neither exists it downloads the pinned macOS arm64 release
+and verifies the archive SHA-256 before unpacking it under Cargo's target directory.
+
+```sh
+runner=packages/render-core/scripts/blood-macos.sh
+"$runner" rust probe
+"$runner" blood probe
+diff -qr packages/render-core/target/probe-{rust,blood}
+```
+
+The Metal probe runs the renderer on its native thread, reads back pixels and
+exports, and includes the effect scenes. Use fresh output directories for each
+comparison if the set of probe files changes.
+
+## Compare pictures and timing separately
+
+```sh
+out="$(mktemp -d)"
+for backend in rust blood; do
+  BENCH_SCENE=real-file BENCH_CAPTURE_DIR="$out/$backend" BENCH_LOCKSTEP=1 \
+    "$runner" "$backend" bench
+done
+diff -qr "$out/rust" "$out/blood"
+```
+
+The `real-file` fixture is a generated scene. Each replay records 268 frames
+at 1600 × 1000. Lockstep advances the renderer clock by 0.125 ms per read to
+make the scheduling budget repeatable. Omit `BENCH_LOCKSTEP` for real deadlines.
+A partial frame can then contain a different number of completed tiles, even
+on repeated runs of one binary. A lockstep match alone cannot establish
+identical latency or visible behavior during interaction.
+
+```sh
+"$runner" rust bench > "$out/rust.ndjson"
+"$runner" blood bench > "$out/blood.ndjson"
+```
+
+With no scene filter, the existing benchmark runs all 11 fixtures. The helper
+generates missing fixtures using the product's scene generator. Each frame's
+`ms` measures wall time inside `RenderState::render` on an offscreen Metal
+surface. Compare the same gesture and scene across several interleaved runs
+on an idle machine. Check `ft` (1 means partial), `pending`, `painted`, and the
+per-scene GPU memory report alongside the timings. These samples do not measure
+input-to-display latency. Capture mode omits frame timing records.
+
+## Run the desktop app through the existing macOS harness
+
+```sh
+"$runner" blood app
+CRYSTAL_PERF_SCENES=modern-100k CRYSTAL_PERF_STEPS=pan,zoom,drag-one,drag-all \
+  CRYSTAL_PERF_OUT="$out/blood-app.json" \
+  pnpm e2e:macos --no-build --profile embedded \
+    --spec specs/editor/perf/canvas-perf.gate.e2e.ts
+```
+
+Use `"$runner" rust app` and a different report filename for the reference.
+The two builds share the worktree's E2E bundle path. Run the harness with
+`--no-build` after each build so it uses the intended variant.

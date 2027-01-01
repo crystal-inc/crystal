@@ -16,6 +16,7 @@ const ALLOCATION_STEP: i32 = 128;
 /// How many times larger than its region a mask may stay.
 const MASK_SLACK: usize = 4;
 
+#[cfg(not(feature = "blood"))]
 fn pixels((w, h): (i32, i32)) -> usize {
     usize::try_from(w).unwrap_or(0) * usize::try_from(h).unwrap_or(0)
 }
@@ -69,6 +70,7 @@ struct CoverageRegion {
 }
 
 impl CoverageRegion {
+    #[cfg(not(feature = "blood"))]
     fn for_strokes(batches: &[StrokeBatch], viewport: (i32, i32)) -> Option<Self> {
         let mut bounds: Option<Rect> = None;
         for batch in batches.iter().filter(|b| !b.path.is_empty()) {
@@ -122,6 +124,7 @@ impl CoverageRegion {
     /// The mask to draw this region in, given the one at hand: that one while it
     /// fits and is not far too large. A zoom changes the region with every picture,
     /// so one that has to grow gets room to go on growing.
+    #[cfg(not(feature = "blood"))]
     fn mask_size(&self, held: Option<(i32, i32)>) -> (i32, i32) {
         let (w, h) = self.allocation;
         let Some(held) = held else {
@@ -141,6 +144,139 @@ impl CoverageRegion {
             )
         }
     }
+}
+
+#[cfg(not(feature = "blood"))]
+fn coverage_bytes(size: (i32, i32), copies: usize, reuse: bool) -> Option<usize> {
+    let planes = if reuse {
+        SAMPLES + copies.saturating_sub(1)
+    } else {
+        SAMPLES * 2 + copies
+    };
+    pixels(size).checked_mul(planes)
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct BloodCoverageStroke {
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
+    inflation: f32,
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+#[derive(Default)]
+struct BloodCoverageRegion {
+    device: [f32; 4],
+    allocation: [i32; 2],
+    largest: [i32; 2],
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct BloodCoverageSize {
+    w: i32,
+    h: i32,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_paint_coverage_region(
+        strokes: *const BloodCoverageStroke,
+        strokes_len: usize,
+        width: i32,
+        height: i32,
+        step: i32,
+        supersample: i32,
+        result: *mut BloodCoverageRegion,
+    ) -> bool;
+    fn crystal_paint_coverage_size(
+        w: i32,
+        h: i32,
+        max_w: i32,
+        max_h: i32,
+        held_w: i32,
+        held_h: i32,
+        has_held: bool,
+        slack: u64,
+    ) -> BloodCoverageSize;
+    fn crystal_paint_coverage_bytes(w: i32, h: i32, samples: u64, copies: u64, reuse: bool) -> u64;
+}
+
+#[cfg(feature = "blood")]
+impl CoverageRegion {
+    fn for_strokes(batches: &[StrokeBatch], (w, h): (i32, i32)) -> Option<Self> {
+        let input: Vec<_> = batches
+            .iter()
+            .filter(|batch| !batch.path.is_empty())
+            .map(|batch| {
+                let bounds = batch.path.bounds();
+                BloodCoverageStroke {
+                    left: bounds.left,
+                    top: bounds.top,
+                    right: bounds.right,
+                    bottom: bounds.bottom,
+                    inflation: StrokeRec::inflation_radius_from_paint_and_style(
+                        &batch.paint,
+                        batch.paint.style(),
+                    ),
+                }
+            })
+            .collect();
+        let mut result = BloodCoverageRegion::default();
+        // SAFETY: input and result are initialized and disjoint, and the slice spans its length.
+        let present = crate::blood::checked(|| unsafe {
+            crystal_paint_coverage_region(
+                input.as_ptr(),
+                input.len(),
+                w,
+                h,
+                ALLOCATION_STEP,
+                SUPERSAMPLE,
+                &mut result,
+            )
+        });
+        present.then(|| {
+            let [l, t, r, b] = result.device;
+            Self {
+                device: Rect::new(l, t, r, b),
+                allocation: (result.allocation[0], result.allocation[1]),
+                largest: (result.largest[0], result.largest[1]),
+            }
+        })
+    }
+
+    fn mask_size(&self, held: Option<(i32, i32)>) -> (i32, i32) {
+        let (w, h) = self.allocation;
+        let (max_w, max_h) = self.largest;
+        let (held_w, held_h) = held.unwrap_or_default();
+        // SAFETY: this export accepts only scalar values.
+        let size = crate::blood::checked(|| unsafe {
+            crystal_paint_coverage_size(
+                w,
+                h,
+                max_w,
+                max_h,
+                held_w,
+                held_h,
+                held.is_some(),
+                MASK_SLACK as u64,
+            )
+        });
+        (size.w, size.h)
+    }
+}
+
+#[cfg(feature = "blood")]
+fn coverage_bytes((w, h): (i32, i32), copies: usize, reuse: bool) -> Option<usize> {
+    // SAFETY: this export accepts only scalar values.
+    let bytes = crate::blood::checked(|| unsafe {
+        crystal_paint_coverage_bytes(w, h, SAMPLES as u64, copies as u64, reuse)
+    });
+    (bytes != 0).then_some(bytes as usize)
 }
 
 /// Owned by a single RenderState/context, never by a swapchain drawable. There
@@ -200,12 +336,7 @@ impl CoverageRasterizer {
         // attachments can be lazy, even on a reused target: always reserve their
         // possible cost. On reuse the color/resolve already belongs to the
         // surface; each subsequent batch can require a copy-on-write resolve.
-        let planes = if reuse {
-            SAMPLES + copies.saturating_sub(1)
-        } else {
-            SAMPLES * 2 + copies
-        };
-        let bytes = pixels(size).checked_mul(planes);
+        let bytes = coverage_bytes(size, copies, reuse);
         let usage = ctx.resource_cache_usage().resource_bytes;
         if !bytes.is_some_and(|bytes| {
             budget.admits_gpu_allocation(usage, ctx.resource_cache_purgeable_bytes(), bytes)

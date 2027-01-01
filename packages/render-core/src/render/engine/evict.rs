@@ -6,6 +6,77 @@ use crate::render::snapshot_cache::SnapshotKey;
 use crate::tiles::grid::Tile;
 use skia_safe::gpu;
 
+#[cfg(feature = "blood")]
+use crate::tiles::grid::BloodTile;
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct PressureAsset {
+    last_use: u64,
+    detail_bytes: usize,
+    id: u32,
+    width: u32,
+    height: u32,
+    warm: bool,
+    has_texture: bool,
+    has_detail: bool,
+}
+
+#[cfg(feature = "blood")]
+fn pressure_assets(
+    state: &RenderState,
+    warm: Option<&WarmSet>,
+) -> impl Iterator<Item = (u32, usize)> {
+    let mut candidates: Vec<_> = state
+        .assets
+        .iter()
+        .map(|(&id, entry)| PressureAsset {
+            last_use: entry.last_used,
+            detail_bytes: entry.detail.as_ref().map_or(0, |detail| detail.bytes()),
+            id,
+            width: entry.target_px.0,
+            height: entry.target_px.1,
+            warm: warm.is_some_and(|set| set.warm_assets.contains(&id)),
+            has_texture: entry.gpu_texture.is_some(),
+            has_detail: entry.detail.is_some(),
+        })
+        .collect();
+    // SAFETY: Blood compacts and orders this owned C-layout buffer in place.
+    let len = crate::blood::checked(|| unsafe {
+        crystal_pressure_assets(
+            candidates.as_mut_ptr(),
+            candidates.len(),
+            state.frame_counter,
+            crate::render::images::MAX_IMAGE_UPLOAD_PX,
+            warm.is_none(),
+        )
+    });
+    candidates.truncate(len);
+    candidates
+        .into_iter()
+        .map(|entry| (entry.id, entry.detail_bytes))
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_pressure_assets(
+        assets: *mut PressureAsset,
+        len: usize,
+        frame: u64,
+        cap: u32,
+        detail_only: bool,
+    ) -> usize;
+    fn crystal_pressure_order_tiles(tiles: *mut BloodTile, len: usize, center: &BloodTile);
+    fn crystal_pressure_step(
+        previous: u8,
+        cap: usize,
+        target: usize,
+        resident: usize,
+        purgeable: usize,
+    ) -> u8;
+}
+
+#[cfg(any(not(feature = "blood"), test))]
 /// Choose the first step before considering a GPU queue drain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum OverTargetAction {
@@ -24,6 +95,7 @@ enum OverTargetAction {
 /// The caller must re-read actual usage after reclamation before skipping the
 /// pressure drain. This avoids evicting useful tiles merely because scratch
 /// inflated the total, without trusting the estimate as a memory limit.
+#[cfg(any(not(feature = "blood"), test))]
 fn over_target_action(
     soft_target: usize,
     resource_bytes: usize,
@@ -52,45 +124,84 @@ pub(super) fn run_priority_eviction_if_over_target(state: &mut RenderState) -> E
         crate::diagnostics::functions::Function::TileEviction,
     );
 
-    // Optional raster scratch is cheaper to discard than document content when
-    // the pinned working set crosses the hard ceiling. In-flight snapshots stay
-    // charged until the existing pressure drain below completes.
-    let (_, mut resource_bytes, mut purgeable) = crate::metrics::read_vram(&state.ctx);
-    let budget = state.budget.beside(state.overlay_bytes_at_frame_start);
-    if resource_bytes.saturating_sub(purgeable) > budget.cap_bytes() {
-        state.coverage.clear();
-        (_, resource_bytes, purgeable) = crate::metrics::read_vram(&state.ctx);
-    }
-    let soft_target = budget.soft_target_bytes();
-    let action = over_target_action(soft_target, resource_bytes, purgeable);
-    if action == OverTargetAction::Nothing
-        || (action == OverTargetAction::TryPurge
-            && resident_after_purge(&mut state.ctx) <= soft_target)
+    #[cfg(feature = "blood")]
     {
-        return EvictionReport::default();
+        let budget = state.budget.beside(state.overlay_bytes_at_frame_start);
+        let target = budget.soft_target_bytes();
+        let (_, mut resident, mut purgeable) = crate::metrics::read_vram(&state.ctx);
+        let mut previous = 0;
+        loop {
+            // SAFETY: scalars only. Each command consumes one observation and
+            // chooses the next Skia operation before we measure residency again.
+            previous = crate::blood::checked(|| unsafe {
+                crystal_pressure_step(previous, budget.cap_bytes(), target, resident, purgeable)
+            });
+            match previous {
+                0 => return EvictionReport::default(),
+                1 => {
+                    state.coverage.clear();
+                    (_, resident, purgeable) = crate::metrics::read_vram(&state.ctx);
+                }
+                2 | 4 => resident = resident_after_purge(&mut state.ctx),
+                3 => {
+                    let _ = state.ctx.flush_submit_and_sync_cpu();
+                    resident = state.ctx.resource_cache_usage().resource_bytes;
+                }
+                5 => {
+                    state.release_zoom_preview();
+                    resident = resident_after_purge(&mut state.ctx);
+                }
+                6 => {
+                    let warm = build_warm_set(state);
+                    return run_priority_eviction(state, &warm, resident - target);
+                }
+                _ => unreachable!("invalid Blood memory pressure action {previous}"),
+            }
+        }
     }
 
-    // Work in flight keeps discarded textures pinned. Drain the queue only
-    // under unresolved pressure, then reclaim what completion unlocked.
-    let _ = state.ctx.flush_submit_and_sync_cpu();
-    // Keep the preview whenever the measured total fits, even if the
-    // initial estimate suggested the locked set was too large.
-    if state.ctx.resource_cache_usage().resource_bytes <= soft_target
-        || resident_after_purge(&mut state.ctx) <= soft_target
+    #[cfg(not(feature = "blood"))]
     {
-        return EvictionReport::default();
-    }
+        // Optional raster scratch is cheaper to discard than document content when
+        // the pinned working set crosses the hard ceiling. In-flight snapshots stay
+        // charged until the existing pressure drain below completes.
+        let (_, mut resource_bytes, mut purgeable) = crate::metrics::read_vram(&state.ctx);
+        let budget = state.budget.beside(state.overlay_bytes_at_frame_start);
+        if resource_bytes.saturating_sub(purgeable) > budget.cap_bytes() {
+            state.coverage.clear();
+            (_, resource_bytes, purgeable) = crate::metrics::read_vram(&state.ctx);
+        }
+        let soft_target = budget.soft_target_bytes();
+        let action = over_target_action(soft_target, resource_bytes, purgeable);
+        if action == OverTargetAction::Nothing
+            || (action == OverTargetAction::TryPurge
+                && resident_after_purge(&mut state.ctx) <= soft_target)
+        {
+            return EvictionReport::default();
+        }
 
-    // Some preview textures may still be shared with a presentation or a
-    // retained tile. Credit only what Skia actually releases before sizing
-    // the remaining cross-pool eviction.
-    state.release_zoom_preview();
-    let resident = resident_after_purge(&mut state.ctx);
-    if resident <= soft_target {
-        return EvictionReport::default();
+        // Work in flight keeps discarded textures pinned. Drain the queue only
+        // under unresolved pressure, then reclaim what completion unlocked.
+        let _ = state.ctx.flush_submit_and_sync_cpu();
+        // Keep the preview whenever the measured total fits, even if the
+        // initial estimate suggested the locked set was too large.
+        if state.ctx.resource_cache_usage().resource_bytes <= soft_target
+            || resident_after_purge(&mut state.ctx) <= soft_target
+        {
+            return EvictionReport::default();
+        }
+
+        // Some preview textures may still be shared with a presentation or a
+        // retained tile. Credit only what Skia actually releases before sizing
+        // the remaining cross-pool eviction.
+        state.release_zoom_preview();
+        let resident = resident_after_purge(&mut state.ctx);
+        if resident <= soft_target {
+            return EvictionReport::default();
+        }
+        let warm = build_warm_set(state);
+        run_priority_eviction(state, &warm, resident - soft_target)
     }
-    let warm = build_warm_set(state);
-    run_priority_eviction(state, &warm, resident - soft_target)
 }
 
 /// Build the frame's WARM set from the current viewport's visible tile range:
@@ -288,14 +399,26 @@ fn evict_cold_tiles(
     let center = viewport_center_tile(&state.bake_viewport());
     // Cold = a cached tile NOT in the visible range. Sort farthest-first so the
     // least-likely-to-be-looked-at tile sheds first (mirrors the pool policy).
-    let mut cold: Vec<Tile> = state
+    let cold = state
         .bake_factors
         .keys()
         .copied()
-        .filter(|t| !warm.tile_is_visible(*t) && state.textures.get(*t).is_some())
-        .collect();
-    cold.sort_by_key(|t| std::cmp::Reverse(crate::tiles::pending::chebyshev(*t, center)));
-
+        .filter(|t| !warm.tile_is_visible(*t) && state.textures.get(*t).is_some());
+    #[cfg(feature = "blood")]
+    let cold = {
+        let mut tiles: Vec<BloodTile> = cold.map(Into::into).collect();
+        // SAFETY: the isolated list is sorted in place, no borrowed cache entries escape.
+        crate::blood::checked(|| unsafe {
+            crystal_pressure_order_tiles(tiles.as_mut_ptr(), tiles.len(), &center.into())
+        });
+        tiles.into_iter().map(Tile::from)
+    };
+    #[cfg(not(feature = "blood"))]
+    let cold = {
+        let mut tiles: Vec<Tile> = cold.collect();
+        tiles.sort_by_key(|t| std::cmp::Reverse(crate::tiles::pending::chebyshev(*t, center)));
+        tiles
+    };
     let mut freed = 0;
     for tile in cold {
         if freed >= need {
@@ -388,24 +511,30 @@ fn evict_cold_images(
     need: usize,
     report: &mut EvictionReport,
 ) -> usize {
-    let frame = state.frame_counter;
-    let mut cold: Vec<(u32, u64)> = state
-        .assets
-        .iter()
-        .filter(|(id, e)| {
-            (e.gpu_texture.is_some() || e.detail.is_some())
+    #[cfg(feature = "blood")]
+    let cold = pressure_assets(state, Some(warm));
+    #[cfg(not(feature = "blood"))]
+    let cold = {
+        let frame = state.frame_counter;
+        let mut cold: Vec<(u32, u64)> = state
+            .assets
+            .iter()
+            .filter(|(id, e)| {
+                (e.gpu_texture.is_some() || e.detail.is_some())
                 && !warm.warm_assets.contains(*id)
                 // This-frame protection: an asset referenced/uploaded this frame
                 // is immediately re-needed, never evict it (the thrash guard).
                 && e.last_used != frame
-        })
-        .map(|(id, e)| (*id, e.last_used))
-        .collect();
-    if !cold.is_empty() {
+            })
+            .map(|(id, e)| (*id, e.last_used))
+            .collect();
+        cold.sort_by_key(|&(_, last_used)| last_used);
+        cold.into_iter()
+    };
+    let mut cold = cold.peekable();
+    if cold.peek().is_some() {
         state.invalidate_paint_commands();
     }
-    cold.sort_by_key(|&(_, last_used)| last_used); // oldest first
-
     let mut freed = 0;
     for (id, _) in cold {
         if freed >= need {
@@ -464,18 +593,25 @@ fn shrink_oversized_images(
     need: usize,
     report: &mut EvictionReport,
 ) -> usize {
-    let cap = crate::render::images::MAX_IMAGE_UPLOAD_PX;
-    let mut unused: Vec<(u32, usize)> = state
-        .assets
-        .iter()
-        .filter_map(|(id, e)| {
-            let detail = e.detail.as_ref()?;
-            let enlarged = e.target_px.0 >= cap || e.target_px.1 >= cap;
-            (!enlarged && e.target_px != (0, 0)).then(|| (*id, detail.bytes()))
-        })
-        .collect();
-    unused.sort_by_key(|&(id, bytes)| (std::cmp::Reverse(bytes), id));
-    if !unused.is_empty() {
+    #[cfg(feature = "blood")]
+    let unused = pressure_assets(state, None);
+    #[cfg(not(feature = "blood"))]
+    let unused = {
+        let cap = crate::render::images::MAX_IMAGE_UPLOAD_PX;
+        let mut unused: Vec<(u32, usize)> = state
+            .assets
+            .iter()
+            .filter_map(|(id, e)| {
+                let detail = e.detail.as_ref()?;
+                let enlarged = e.target_px.0 >= cap || e.target_px.1 >= cap;
+                (!enlarged && e.target_px != (0, 0)).then(|| (*id, detail.bytes()))
+            })
+            .collect();
+        unused.sort_by_key(|&(id, bytes)| (std::cmp::Reverse(bytes), id));
+        unused.into_iter()
+    };
+    let mut unused = unused.peekable();
+    if unused.peek().is_some() {
         // Recorded paint may still hold the texture it drew.
         state.invalidate_paint_commands();
     }

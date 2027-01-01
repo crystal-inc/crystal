@@ -1,0 +1,181 @@
+namespace crystal
+
+@repr(C)
+pub struct SceneViewport {
+    x: f32
+    y: f32
+    scale: f32
+    width: f32
+    height: f32
+    dpr: f32
+}
+
+@repr(C)
+pub struct SceneViewportLimits {
+    max_scale: f32
+    max_surface_size: f32
+    max_dpr: f32
+    min_dpr: f32
+    significant_pan: f32
+    significant_zoom: f32
+}
+
+// Use the same platform logf as the reference at the motion threshold.
+extern service SceneInputMath {
+    fn ln(value: f32) -> f32 = "crystal_scene_platform_ln"
+}
+
+@export("crystal_scene_viewport_change")
+pub fn scene_viewport_change(previous: SceneViewport, next: SceneViewport, limits: SceneViewportLimits) -> u8 {
+    if !std.f32.is_finite(next.x) || !std.f32.is_finite(next.y) || !std.f32.is_finite(next.scale)
+        || next.scale <= 0.0 || next.scale > limits.max_scale
+        || !(next.width >= 0.0 && next.width <= limits.max_surface_size)
+        || !(next.height >= 0.0 && next.height <= limits.max_surface_size)
+        || !(next.dpr >= limits.min_dpr && next.dpr <= limits.max_dpr) {
+        return 0
+    }
+    if previous.x == next.x && previous.y == next.y && previous.scale == next.scale
+        && previous.width == next.width && previous.height == next.height && previous.dpr == next.dpr {
+        return 0
+    }
+    let factor = std.f32.max(next.scale * next.dpr, limits.min_dpr)
+    let dx = std.f32.abs(next.x - previous.x) * factor
+    let dy = std.f32.abs(next.y - previous.y) * factor
+    let pan = dx >= limits.significant_pan || dy >= limits.significant_pan
+    let zoom = if previous.scale > 0.0 && next.scale > 0.0 {
+        provide { SceneInputMath } {
+            std.f32.abs(SceneInputMath.ln(next.scale / previous.scale)) >= limits.significant_zoom
+        }
+    } else {
+        std.f32.abs(next.scale - previous.scale) >= limits.significant_zoom
+    }
+    if pan || zoom { 2 } else { 1 }
+}
+
+extern service SceneTopology {
+    fn parent(context: u64, id: u32) -> u64 = "crystal_scene_read_parent"
+}
+
+@export("crystal_scene_parent_cycle")
+pub fn scene_parent_cycle(context: u64, child: u32, parent: u32, root: u32, size: u64, has_children: bool, old_link: u64, mut steps: u64) -> bool {
+    if child == parent {
+        return true
+    }
+    // A childless node cannot already occur on the parent's chain. An
+    // unchanged parent link needs no additional walk either.
+    if !has_children || old_link == ((1u64 << 32) | parent.to_u64()) {
+        return false
+    }
+    provide { SceneTopology } {
+        let current = parent
+        while current != root {
+            if current == child {
+                return true
+            }
+            let link = SceneTopology.parent(context, current)
+            if link == 0 {
+                return false
+            }
+            if steps >= size {
+                return true
+            }
+            current = (link & 0xFFFFFFFF).to_u32()
+            steps += 1
+        }
+        false
+    }
+}
+
+@repr(C)
+pub struct SceneShapeEditCore {
+    parent: u32
+    x: f32
+    y: f32
+    w: f32
+    h: f32
+    rotation: f32
+    skew: f32
+    opacity: f32
+    corner_radius: [f32; 4]
+    corner_smoothing: f32
+    blend: u8
+    visible: bool
+    clip_content: bool
+    flip_horizontal: bool
+    component_set: bool
+    component_variant: bool
+}
+
+@export("crystal_scene_classify_shape_update")
+pub fn scene_classify_shape_update(old: SceneShapeEditCore, next: SceneShapeEditCore, body_payload: bool, effects: bool, structure: bool) -> u8 {
+    let body: u8 = 1
+    let scope: u8 = 2
+    let placement: u8 = 4
+    let hierarchy: u8 = 8
+    let visibility: u8 = 32
+    let restructure: u8 = 64
+    let change: u8 = 0
+
+    if next.parent != old.parent {
+        change = change | hierarchy
+    }
+    if next.x != old.x || next.y != old.y || next.rotation != old.rotation || next.skew != old.skew || next.flip_horizontal != old.flip_horizontal {
+        change = change | placement
+    }
+    if next.w != old.w || next.h != old.h {
+        change = change | placement | body
+    }
+    if next.visible != old.visible {
+        change = change | visibility
+    }
+    if next.opacity != old.opacity || next.blend != old.blend || next.clip_content != old.clip_content {
+        change = change | scope
+    }
+    let corners_changed = next.corner_smoothing != old.corner_smoothing
+        || next.corner_radius[0] != old.corner_radius[0] || next.corner_radius[1] != old.corner_radius[1]
+        || next.corner_radius[2] != old.corner_radius[2] || next.corner_radius[3] != old.corner_radius[3]
+    if next.component_set != old.component_set || corners_changed {
+        change = change | scope | body
+    }
+    if next.component_variant != old.component_variant {
+        change = change | restructure
+    }
+    if body_payload {
+        change = change | body
+    }
+    if effects {
+        change = change | scope | body | restructure
+    }
+    if structure {
+        change = change | body | restructure
+    }
+    change
+}
+
+@repr(C)
+pub struct SceneEditFacts {
+    changes: u8
+    live_effect_free: bool
+}
+
+@export("crystal_scene_edit_keeps_paint_traversal")
+pub fn scene_edit_keeps_paint_traversal(edits: [SceneEditFacts], allowed: u8, placement: u8, has_effects: bool) -> bool {
+    for edit in edits {
+        if allowed & edit.changes != edit.changes || (has_effects && edit.changes & placement != 0) || !edit.live_effect_free {
+            return false
+        }
+    }
+    true
+}
+
+@export("crystal_scene_position_change")
+pub fn scene_position_change(reflexive_payload: bool, old_x: f32, old_y: f32, next_x: f32, next_y: f32) -> u8 {
+    // A non-reflexive payload participates in whole-upsert equality and stamps.
+    if !reflexive_payload {
+        return 1
+    }
+    if old_x == next_x && old_y == next_y {
+        return 0
+    }
+    if std.f32.is_nan(next_x) || std.f32.is_nan(next_y) { 3 } else { 2 }
+}

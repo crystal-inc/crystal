@@ -40,6 +40,7 @@ pub fn fit_device_footprint(
 /// Unlike the canvas' `fit_device_footprint`, which sizes a shared GPU texture
 /// and is stepped and capped for that, this answers an export, which draws one
 /// fixed frame: anything it cannot measure answers the native size, never less.
+#[cfg(not(feature = "blood"))]
 pub fn image_source_device_footprint(
     image: &crate::scene::paint_data::ImageRef,
     local: (f32, f32),
@@ -84,6 +85,16 @@ pub fn image_source_device_footprint(
     }
 }
 
+#[cfg(feature = "blood")]
+pub fn image_source_device_footprint(
+    image: &crate::scene::paint_data::ImageRef,
+    local: (f32, f32),
+    device: (f32, f32),
+    native: (u32, u32),
+) -> (f32, f32) {
+    super::blood_image::footprint(image, local, device, native)
+}
+
 /// The pixel size an export retains a `native`-sized source at, for the
 /// largest device footprint (`footprint`, see [`image_source_device_footprint`])
 /// any of its occurrences paints it at: that footprint rounded up per axis,
@@ -91,6 +102,7 @@ pub fn image_source_device_footprint(
 /// pixel. Each axis is sized on its own; every draw maps the source's own unit
 /// space onto its destination, so a resident raster of another aspect is
 /// sampled correctly. `None` for a degenerate source.
+#[cfg(not(feature = "blood"))]
 pub fn export_raster_target(footprint: (f32, f32), native: (u32, u32)) -> Option<(u32, u32)> {
     if native.0 == 0 || native.1 == 0 {
         return None;
@@ -103,6 +115,11 @@ pub fn export_raster_target(footprint: (f32, f32), native: (u32, u32)) -> Option
         }
     };
     Some((axis(footprint.0, native.0), axis(footprint.1, native.1)))
+}
+
+#[cfg(feature = "blood")]
+pub fn export_raster_target((dw, dh): (f32, f32), (nw, nh): (u32, u32)) -> Option<(u32, u32)> {
+    super::blood_image::export_target(dw, dh, nw, nh)
 }
 
 /// Per-asset device-footprint aggregate across every referencing VISIBLE node
@@ -225,6 +242,7 @@ pub const MAX_IMAGE_UPLOAD_PX: u32 = 2048;
 /// so the texture covers every pixel it touches and is sampled at its own
 /// size. A non-finite or at-most-one-pixel footprint answers 1 (the 0px asset
 /// is handled upstream).
+#[cfg(not(feature = "blood"))]
 fn footprint_texels(footprint: f32) -> u32 {
     if !footprint.is_finite() || footprint <= 1.0 {
         return 1;
@@ -255,6 +273,7 @@ fn footprint_texels(footprint: f32) -> u32 {
 /// Returns the upload `(w, h)` in device pixels (≈ the displayed footprint,
 /// clamped to [1, native] per axis). When it equals the native size the caller
 /// uploads `cpu_source` directly (no resize); otherwise it resizes first.
+#[cfg(not(feature = "blood"))]
 pub fn upload_target_dim(
     device_w: f32,
     device_h: f32,
@@ -280,4 +299,14 @@ pub fn upload_target_dim(
     let out_w = ((native_w as f32 * factor).round() as u32).clamp(1, native_w);
     let out_h = ((native_h as f32 * factor).round() as u32).clamp(1, native_h);
     Some((out_w, out_h))
+}
+
+#[cfg(feature = "blood")]
+pub fn upload_target_dim(
+    device_w: f32,
+    device_h: f32,
+    native_w: u32,
+    native_h: u32,
+) -> Option<(u32, u32)> {
+    super::blood_image::upload_target(device_w, device_h, native_w, native_h, MAX_IMAGE_UPLOAD_PX)
 }

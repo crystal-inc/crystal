@@ -749,23 +749,39 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
                 && old.modifiers == key.modifiers
                 && old.modifier_mode == key.modifier_mode
         });
-        let same_inputs = !direct_translation
-            && same_raster_inputs
-            && needs.key.as_ref().is_some_and(|old| old.grid == key.grid);
-        if !same_inputs {
+        let same_grid = needs.key.as_ref().is_some_and(|old| old.grid == key.grid);
+        let roots_changed = roots != needs.roots || visible_roots != needs.visible_roots;
+        #[cfg(feature = "blood")]
+        let restart = crate::blood::checked(|| unsafe {
+            crystal_discovery_restart(
+                same_raster_inputs,
+                same_grid,
+                direct_translation,
+                roots_changed,
+            )
+        });
+        #[cfg(not(feature = "blood"))]
+        let restart = if !same_raster_inputs {
+            3
+        } else if !same_grid || direct_translation {
+            2
+        } else {
+            u8::from(roots_changed)
+        };
+        if restart >= 2 {
             // What any root discovered may have changed: discover them all.
             needs.text.restart(
                 &state.pool,
                 raster_modifiers,
                 &mut state.text_override_layout,
-                !same_raster_inputs,
+                restart == 3,
             );
             needs.discovered.clear();
             needs.root_variants.clear();
             needs.images.clear();
             needs.variants.clear();
             needs.start_walk(roots, visible_roots);
-        } else if roots != needs.roots || visible_roots != needs.visible_roots {
+        } else if restart == 1 {
             // Only the camera moved. A root already discovered under these same
             // inputs found exactly what it would find again: keep its images,
             // variants and text, and walk only the roots that are new.
@@ -795,188 +811,46 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
         crate::diagnostics::functions::Function::ResourceWalk,
     );
     let mut newly_observed_roots = HashSet::new();
-    let mut steps = 0u32;
-    for step in 0..super::resource_text::discovery_limit() {
-        if step > 0 && step % 32 == 0 && clock.now_ms() >= deadline {
-            break;
-        }
-        if needs.pending.is_none() && needs.walk.is_none() {
-            break;
-        }
-        steps += 1;
-        if let Some(mut pending) = needs.pending.take() {
-            if !pending.images_complete {
-                match pending.images.advance(&pending.resources, &state.pool) {
-                    Some(image) => {
-                        if let Some(image) = image {
-                            needs.images.push(ImageNeed {
-                                root: pending.root,
-                                asset: image.asset_id,
-                                fit: image.fit,
-                                width: pending.width,
-                                height: pending.height,
-                                visible: pending.visible,
-                            });
-                            if needs
-                                .users
-                                .entry(pending.root)
-                                .or_default()
-                                .insert(image.asset_id)
-                            {
-                                // Authored image users receive changes directly from the
-                                // shape index, even before camera discovery reaches them.
-                                // A newly resolved instance can still hold a fallback bake.
-                                if state
-                                    .pool
-                                    .get(pending.root)
-                                    .is_some_and(|s| matches!(s.kind, Kind::Instance))
-                                {
-                                    newly_observed_roots.insert(pending.root);
-                                }
-                            }
-                            needs
-                                .observed_images
-                                .entry(pending.root)
-                                .or_default()
-                                .insert(image.asset_id);
-                        }
-                    }
-                    None => pending.images_complete = true,
-                }
-                needs.pending = Some(pending);
-                continue;
-            }
-            if let Some(mut cursor) = pending.text.take() {
-                let step = cursor.advance(&state.pool);
-                if !pending.text_identity_checked && cursor.text_identity_ready() {
-                    pending.text_identity_checked = true;
-                    if needs.text.reuse_identity(
-                        pending.root,
-                        &cursor,
-                        &state.pool,
-                        raster_modifiers,
-                        &state.text_override_layout,
-                    ) {
-                        continue;
-                    }
-                }
-                match step {
-                    ResourceOccurrenceStep::Complete {
-                        working_bytes: Some(bytes),
-                    } => {
-                        needs.text.admit(
-                            pending.root,
-                            &cursor,
-                            bytes,
-                            &state.pool,
-                            raster_modifiers,
-                            &state.text_override_layout,
-                        );
-                    }
-                    ResourceOccurrenceStep::Complete {
-                        working_bytes: None,
-                    } => {
-                        needs.text.fail(pending.root, TextFailure::MissingInput);
-                    }
-                    ResourceOccurrenceStep::Overflow => {
-                        needs.text.fail(pending.root, TextFailure::PayloadOverflow);
-                    }
-                    _ => {
-                        pending.text = Some(cursor);
-                        needs.pending = Some(pending);
-                    }
-                }
-            }
-            continue;
-        }
-        let Some(walk) = needs.walk.as_mut() else {
-            break;
+    let limit = super::resource_text::discovery_limit();
+    #[cfg(feature = "blood")]
+    let steps = {
+        let host = DiscoveryNeedsHost {
+            needs: &mut needs,
+            state,
+            raster_modifiers,
+            newly_observed_roots: &mut newly_observed_roots,
+            clock,
         };
-        match walk.advance_with_modifiers(&state.pool, &needs.walk_roots, Some(raster_modifiers)) {
-            Ok(EffectiveOccurrenceResourceStep::Inspected) => {}
-            Ok(EffectiveOccurrenceResourceStep::Node(node)) => {
-                needs.enter_root(node.root_id);
-                if let Some(variant) = node.occurrence.variant {
-                    needs.variants.insert(variant);
-                    needs
-                        .root_variants
-                        .entry(node.root_id)
-                        .or_default()
-                        .insert(variant);
-                }
-                // Instance appearance is applied to its variant root, not drawn
-                // as an additional body on the instance itself.
-                if state
-                    .pool
-                    .get(node.source_id)
-                    .is_some_and(|s| matches!(s.kind, Kind::Instance))
-                {
-                    continue;
-                }
-                // Use transformed axis lengths, not the rotated AABB, for upload
-                // resolution. This includes inherited shear/reflection while
-                // avoiding rotation-dependent texture size changes.
-                let x = node.world.map_vector(node.local.w, 0.0);
-                let y = node.world.map_vector(0.0, node.local.h);
-                let text = if state
-                    .pool
-                    .get(node.source_id)
-                    .is_some_and(|s| matches!(s.kind, Kind::Text))
-                    && node.occurrence.resources.text(&state.pool).is_some()
-                {
-                    if node.occurrence.resources.uses_base_text_layout(
-                        &state.pool,
-                        raster_modifiers,
-                        node.source_id,
-                        node.occurrence.text_source,
-                    ) {
-                        None
-                    } else {
-                        ResourceOccurrenceCursor::for_text(
-                            node.source_id,
-                            node.occurrence.text_source,
-                            node.occurrence.component_text.map(str::len).unwrap_or(0),
-                            node.occurrence.resources.clone(),
-                            &state.pool,
-                        )
-                    }
-                } else {
-                    None
-                };
-                needs.pending = Some(PendingNode {
-                    root: node.root_id,
-                    resources: node.occurrence.resources,
-                    width: x.0.hypot(x.1),
-                    height: y.0.hypot(y.1),
-                    visible: needs.visible_roots.contains(&node.root_id),
-                    images: crate::render::paint::ImageResourceCursor::default(),
-                    images_complete: false,
-                    text,
-                    text_identity_checked: false,
-                });
+        super::resources::discovery_host::lend(host, |handle| {
+            crate::blood::checked(|| unsafe { crystal_discovery_needs(handle, deadline, limit) })
+        })
+        .1
+    };
+    #[cfg(not(feature = "blood"))]
+    let steps = {
+        let mut steps = 0u32;
+        for step in 0..limit {
+            if step > 0 && step % 32 == 0 && clock.now_ms() >= deadline {
+                break;
             }
-            Ok(EffectiveOccurrenceResourceStep::Complete) => {
-                // Publish exact ownership only once the complete root set has
-                // been inspected. Interrupted plans retain every observed edge.
-                for root in &needs.roots {
-                    if let Some(assets) = needs.observed_images.get(root).cloned() {
-                        needs.users.insert(*root, assets);
-                    } else {
-                        needs.users.remove(root);
-                    }
-                }
-                needs.complete = true;
-                needs.walk = None;
-                needs.walking_root = None;
-                let walked = std::mem::take(&mut needs.walk_roots);
-                needs.discovered.extend(walked);
-            }
-            Err(_) => {
-                needs.failed = true;
-                needs.walk = None;
-            }
+            let action = match &needs.pending {
+                Some(node) if !node.images_complete => 0,
+                Some(node) if node.text.is_some() => 1,
+                Some(_) => 2,
+                None if needs.walk.is_some() => 3,
+                None => break,
+            };
+            steps += 1;
+            inspect_resource_step(
+                &mut needs,
+                state,
+                raster_modifiers,
+                &mut newly_observed_roots,
+                action,
+            );
         }
-    }
+        steps
+    };
     crate::metrics::with_metrics(|m| {
         m.resource_discovery_steps = m.resource_discovery_steps.saturating_add(steps)
     });
@@ -984,6 +858,283 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
     if !newly_observed_roots.is_empty() {
         invalidate_resource_roots(state, newly_observed_roots.into_iter().collect());
     }
+}
+
+// Advance the selected cursor by one bounded inspection. The storage and
+// borrowed scene objects stay here while the scheduler chooses which cursor runs.
+fn inspect_resource_step(
+    needs: &mut ResourceNeeds,
+    state: &RenderState,
+    raster_modifiers: &Modifiers,
+    newly_observed_roots: &mut HashSet<u32>,
+    action: u8,
+) {
+    match action {
+        0 => {
+            let mut pending = needs.pending.take().expect("pending image inspection");
+            match pending.images.advance(&pending.resources, &state.pool) {
+                Some(image) => {
+                    if let Some(image) = image {
+                        needs.images.push(ImageNeed {
+                            root: pending.root,
+                            asset: image.asset_id,
+                            fit: image.fit,
+                            width: pending.width,
+                            height: pending.height,
+                            visible: pending.visible,
+                        });
+                        if needs
+                            .users
+                            .entry(pending.root)
+                            .or_default()
+                            .insert(image.asset_id)
+                        {
+                            // Authored image users receive changes directly from the
+                            // shape index, even before camera discovery reaches them.
+                            // A newly resolved instance can still hold a fallback bake.
+                            if state
+                                .pool
+                                .get(pending.root)
+                                .is_some_and(|s| matches!(s.kind, Kind::Instance))
+                            {
+                                newly_observed_roots.insert(pending.root);
+                            }
+                        }
+                        needs
+                            .observed_images
+                            .entry(pending.root)
+                            .or_default()
+                            .insert(image.asset_id);
+                    }
+                }
+                None => pending.images_complete = true,
+            }
+            needs.pending = Some(pending);
+        }
+        1 => {
+            let mut pending = needs.pending.take().expect("pending text inspection");
+            let mut cursor = pending.text.take().expect("text inspection cursor");
+            let step = cursor.advance(&state.pool);
+            if !pending.text_identity_checked && cursor.text_identity_ready() {
+                pending.text_identity_checked = true;
+                if needs.text.reuse_identity(
+                    pending.root,
+                    &cursor,
+                    &state.pool,
+                    raster_modifiers,
+                    &state.text_override_layout,
+                ) {
+                    return;
+                }
+            }
+            match step {
+                ResourceOccurrenceStep::Complete {
+                    working_bytes: Some(bytes),
+                } => {
+                    needs.text.admit(
+                        pending.root,
+                        &cursor,
+                        bytes,
+                        &state.pool,
+                        raster_modifiers,
+                        &state.text_override_layout,
+                    );
+                }
+                ResourceOccurrenceStep::Complete {
+                    working_bytes: None,
+                } => {
+                    needs.text.fail(pending.root, TextFailure::MissingInput);
+                }
+                ResourceOccurrenceStep::Overflow => {
+                    needs.text.fail(pending.root, TextFailure::PayloadOverflow);
+                }
+                _ => {
+                    pending.text = Some(cursor);
+                    needs.pending = Some(pending);
+                }
+            }
+        }
+        2 => {
+            needs.pending = None;
+        }
+        3 => {
+            let Some(walk) = needs.walk.as_mut() else {
+                return;
+            };
+            match walk.advance_with_modifiers(
+                &state.pool,
+                &needs.walk_roots,
+                Some(raster_modifiers),
+            ) {
+                Ok(EffectiveOccurrenceResourceStep::Inspected) => {}
+                Ok(EffectiveOccurrenceResourceStep::Node(node)) => {
+                    needs.enter_root(node.root_id);
+                    if let Some(variant) = node.occurrence.variant {
+                        needs.variants.insert(variant);
+                        needs
+                            .root_variants
+                            .entry(node.root_id)
+                            .or_default()
+                            .insert(variant);
+                    }
+                    // Instance appearance is applied to its variant root, not drawn
+                    // as an additional body on the instance itself.
+                    if state
+                        .pool
+                        .get(node.source_id)
+                        .is_some_and(|s| matches!(s.kind, Kind::Instance))
+                    {
+                        return;
+                    }
+                    // Use transformed axis lengths, not the rotated AABB, for upload
+                    // resolution. This includes inherited shear/reflection while
+                    // avoiding rotation-dependent texture size changes.
+                    let x = node.world.map_vector(node.local.w, 0.0);
+                    let y = node.world.map_vector(0.0, node.local.h);
+                    let text = if state
+                        .pool
+                        .get(node.source_id)
+                        .is_some_and(|s| matches!(s.kind, Kind::Text))
+                        && node.occurrence.resources.text(&state.pool).is_some()
+                    {
+                        if node.occurrence.resources.uses_base_text_layout(
+                            &state.pool,
+                            raster_modifiers,
+                            node.source_id,
+                            node.occurrence.text_source,
+                        ) {
+                            None
+                        } else {
+                            ResourceOccurrenceCursor::for_text(
+                                node.source_id,
+                                node.occurrence.text_source,
+                                node.occurrence.component_text.map(str::len).unwrap_or(0),
+                                node.occurrence.resources.clone(),
+                                &state.pool,
+                            )
+                        }
+                    } else {
+                        None
+                    };
+                    needs.pending = Some(PendingNode {
+                        root: node.root_id,
+                        resources: node.occurrence.resources,
+                        width: x.0.hypot(x.1),
+                        height: y.0.hypot(y.1),
+                        visible: needs.visible_roots.contains(&node.root_id),
+                        images: crate::render::paint::ImageResourceCursor::default(),
+                        images_complete: false,
+                        text,
+                        text_identity_checked: false,
+                    });
+                }
+                Ok(EffectiveOccurrenceResourceStep::Complete) => {
+                    // Publish exact ownership only once the complete root set has
+                    // been inspected. Interrupted plans retain every observed edge.
+                    for root in &needs.roots {
+                        if let Some(assets) = needs.observed_images.get(root).cloned() {
+                            needs.users.insert(*root, assets);
+                        } else {
+                            needs.users.remove(root);
+                        }
+                    }
+                    needs.complete = true;
+                    needs.walk = None;
+                    needs.walking_root = None;
+                    let walked = std::mem::take(&mut needs.walk_roots);
+                    needs.discovered.extend(walked);
+                }
+                Err(_) => {
+                    needs.failed = true;
+                    needs.walk = None;
+                }
+            }
+        }
+        _ => unreachable!("invalid resource discovery action"),
+    }
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct DiscoveryNeedState {
+    pending: bool,
+    images_complete: bool,
+    text: bool,
+    walking: bool,
+}
+
+#[cfg(feature = "blood")]
+struct DiscoveryNeedsHost<'a> {
+    needs: &'a mut ResourceNeeds,
+    state: &'a RenderState,
+    raster_modifiers: &'a Modifiers,
+    newly_observed_roots: &'a mut HashSet<u32>,
+    clock: &'a dyn Clock,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_discovery_needs(host: usize, deadline: f64, limit: usize) -> u32;
+    fn crystal_discovery_restart(
+        raster_matches: bool,
+        grid_matches: bool,
+        translating: bool,
+        roots_changed: bool,
+    ) -> u8;
+    fn crystal_discovery_invalidate_users(host: usize, content: bool);
+    fn crystal_discovery_repaint(
+        host: usize,
+        roots: *const u32,
+        len: usize,
+        invalidate_commands: bool,
+    );
+
+}
+
+#[cfg(feature = "blood")]
+#[no_mangle]
+extern "C" fn crystal_discovery_needs_now(handle: usize) -> f64 {
+    // SAFETY: this synchronous export passes back its own discovery host.
+    unsafe {
+        super::resources::discovery_host::invoke(handle, |host: &mut DiscoveryNeedsHost<'_>| {
+            host.clock.now_ms()
+        })
+    }
+    .unwrap_or(f64::INFINITY)
+}
+
+#[cfg(feature = "blood")]
+#[no_mangle]
+extern "C" fn crystal_discovery_needs_state(handle: usize, out: *mut DiscoveryNeedState) -> bool {
+    unsafe {
+        super::resources::discovery_host::invoke(handle, |host: &mut DiscoveryNeedsHost<'_>| {
+            let node = host.needs.pending.as_ref();
+            out.write(DiscoveryNeedState {
+                pending: node.is_some(),
+                images_complete: node.is_some_and(|node| node.images_complete),
+                text: node.is_some_and(|node| node.text.is_some()),
+                walking: host.needs.walk.is_some(),
+            });
+        })
+    }
+    .is_some()
+}
+
+#[cfg(feature = "blood")]
+#[no_mangle]
+extern "C" fn crystal_discovery_needs_step(handle: usize, action: u8) -> bool {
+    unsafe {
+        super::resources::discovery_host::invoke(handle, |host: &mut DiscoveryNeedsHost<'_>| {
+            inspect_resource_step(
+                host.needs,
+                host.state,
+                host.raster_modifiers,
+                host.newly_observed_roots,
+                action,
+            );
+        })
+    }
+    .is_some()
 }
 
 /// What the users of a resource see change.
@@ -1007,12 +1158,50 @@ pub(super) fn invalidate_resource_users(
 ) {
     // Local and handoff commands may retain a placeholder or a replaced texture.
     // Registration AND actual upload/readiness transitions enter this owner.
-    match change {
-        ResourceChange::Content => state.invalidate_paint_commands(),
-        ResourceChange::Resolution => state.release_paint_commands(),
+    #[cfg(feature = "blood")]
+    {
+        let host = InvalidationHost { state, asset };
+        super::resources::discovery_host::lend(host, |handle| {
+            crate::blood::checked(|| unsafe {
+                crystal_discovery_invalidate_users(handle, change == ResourceChange::Content)
+            });
+        });
     }
-    release_text_image_paints(state, asset);
+    #[cfg(not(feature = "blood"))]
+    {
+        match change {
+            ResourceChange::Content => state.invalidate_paint_commands(),
+            ResourceChange::Resolution => state.release_paint_commands(),
+        }
+        release_text_image_paints(state, asset);
+        repaint_image_users(state, asset);
+    }
+}
 
+#[cfg(feature = "blood")]
+struct InvalidationHost<'a> {
+    state: &'a mut RenderState,
+    asset: u32,
+}
+
+#[cfg(feature = "blood")]
+#[no_mangle]
+extern "C" fn crystal_discovery_invalidation_step(handle: usize, action: u8) -> bool {
+    unsafe {
+        super::resources::discovery_host::invoke(handle, |host: &mut InvalidationHost<'_>| {
+            match action {
+                0 => host.state.invalidate_paint_commands(),
+                1 => host.state.release_paint_commands(),
+                2 => release_text_image_paints(host.state, host.asset),
+                3 => repaint_image_users(host.state, host.asset),
+                _ => unreachable!("invalid resource invalidation action"),
+            }
+        })
+    }
+    .is_some()
+}
+
+fn repaint_image_users(state: &mut RenderState, asset: u32) {
     let mut roots: HashSet<_> = state.pool.authored_image_users(asset).collect();
     roots.extend(
         state
@@ -1021,7 +1210,8 @@ pub(super) fn invalidate_resource_users(
             .iter()
             .filter_map(|(id, assets)| assets.contains(&asset).then_some(*id)),
     );
-    repaint_resource_roots(state, roots.into_iter().collect());
+    let roots: Vec<_> = roots.into_iter().collect();
+    repaint_resource_roots(state, &roots, false);
 }
 
 /// Paint variants own image handles, so release them before replacing or
@@ -1040,31 +1230,88 @@ pub(super) fn release_text_image_paints(state: &mut RenderState, asset: u32) {
 /// roots so discovery does not rescan every asset user once per newly observed
 /// edge.
 pub(super) fn invalidate_resource_roots(state: &mut RenderState, roots: Vec<u32>) {
-    if roots.is_empty() {
-        return;
-    }
-    state.invalidate_paint_commands();
-    repaint_resource_roots(state, roots);
+    repaint_resource_roots(state, &roots, true);
 }
 
-fn repaint_resource_roots(state: &mut RenderState, roots: Vec<u32>) {
+#[cfg(feature = "blood")]
+fn repaint_resource_roots(state: &mut RenderState, roots: &[u32], invalidate_commands: bool) {
+    let host = DiscoveryRepaintHost {
+        state,
+        roots,
+        variants: HashSet::new(),
+    };
+    super::resources::discovery_host::lend(host, |handle| {
+        crate::blood::checked(|| unsafe {
+            crystal_discovery_repaint(handle, roots.as_ptr(), roots.len(), invalidate_commands)
+        });
+    });
+}
+
+#[cfg(feature = "blood")]
+struct DiscoveryRepaintHost<'a> {
+    state: &'a mut RenderState,
+    roots: &'a [u32],
+    variants: HashSet<u32>,
+}
+
+#[cfg(feature = "blood")]
+#[no_mangle]
+extern "C" fn crystal_discovery_repaint_step(handle: usize, action: u8, root: u32) -> bool {
+    unsafe {
+        super::resources::discovery_host::invoke(handle, |host: &mut DiscoveryRepaintHost<'_>| {
+            match action {
+                0 => host.state.invalidate_paint_commands(),
+                1 => {
+                    if let Some(variant) = instance_variant(host.state, root) {
+                        host.variants.insert(variant);
+                    }
+                }
+                2 => repaint_variant_users(
+                    host.state,
+                    host.roots,
+                    std::mem::take(&mut host.variants),
+                ),
+                3 => super::tiles::update_subtrees_tiles(host.state, host.roots),
+                _ => unreachable!("invalid resource repaint action"),
+            }
+        })
+    }
+    .is_some()
+}
+
+#[cfg(not(feature = "blood"))]
+fn repaint_resource_roots(state: &mut RenderState, roots: &[u32], invalidate_commands: bool) {
     if roots.is_empty() {
         return;
     }
+    if invalidate_commands {
+        state.invalidate_paint_commands();
+    }
     let mut variants = HashSet::new();
-    for &id in &roots {
-        if let Some(variant) = state.pool.get(id).and_then(|s| s.instance_variant) {
+    for &id in roots {
+        if let Some(variant) = instance_variant(state, id) {
             variants.insert(variant);
         }
     }
+    repaint_variant_users(state, roots, variants);
+    super::tiles::update_subtrees_tiles(state, roots);
+}
+
+fn instance_variant(state: &RenderState, root: u32) -> Option<u32> {
+    state
+        .pool
+        .get(root)
+        .and_then(|shape| shape.instance_variant)
+}
+
+fn repaint_variant_users(state: &mut RenderState, roots: &[u32], variants: HashSet<u32>) {
     let applied = crate::scene::apply_delta_v2::AppliedDelta {
-        upserted: roots.clone(),
+        upserted: roots.to_vec(),
         dirty_variants: variants.into_iter().collect(),
         ..Default::default()
     };
     let variants = super::delta::stale_variants(state, &applied);
     super::delta::invalidate_variants_and_repaint_instances(state, variants);
-    super::tiles::update_subtrees_tiles(state, &roots);
 }
 
 #[cfg(all(test, target_os = "macos", feature = "metal"))]

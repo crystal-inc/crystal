@@ -1,6 +1,8 @@
 //! Thread-safe native render host and its ordered render-loop protocol.
 
 mod animation_pacing;
+#[cfg(feature = "blood")]
+pub(crate) mod blood_callbacks;
 #[cfg(target_os = "macos")]
 mod camera_gesture;
 mod camera_presentation;
@@ -19,8 +21,10 @@ mod presentation;
 mod surface_reads;
 mod thread_priority;
 
+#[cfg(all(feature = "metal", target_os = "macos", not(feature = "blood")))]
+pub(crate) use animation_pacing::MAX_DISPLAY_DEPTH;
 #[cfg(all(feature = "metal", target_os = "macos"))]
-pub(crate) use animation_pacing::{MAX_DISPLAY_DEPTH, STALE_DRAWABLE};
+pub(crate) use animation_pacing::STALE_DRAWABLE;
 #[cfg(target_os = "macos")]
 pub use camera_gesture::{CameraMotion, CAMERA_EVENT_CLOCK_MARGIN_MS};
 #[cfg(all(feature = "metal", target_os = "macos"))]
@@ -28,6 +32,8 @@ pub(crate) use camera_presentation::CameraOrder;
 #[cfg(desktop_zoom_preview)]
 pub(crate) use camera_presentation::CameraPose;
 pub use camera_presentation::{CameraActivation, CameraPresentation};
+#[cfg(feature = "blood")]
+pub(crate) use present_clock::ClockTime;
 #[cfg(all(feature = "metal", target_os = "macos"))]
 pub(crate) use present_clock::PresentClock;
 #[cfg(all(feature = "metal", target_os = "macos"))]

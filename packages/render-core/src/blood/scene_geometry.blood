@@ -1,0 +1,217 @@
+namespace crystal
+
+@repr(C)
+pub struct SceneEffectiveLocal {
+    x: f32
+    y: f32
+    w: f32
+    h: f32
+    rotation: f32
+    skew: f32
+    flip_horizontal: bool
+    radii: [f32; 4]
+}
+
+@repr(C)
+pub struct SceneModifierBox {
+    x: f32
+    y: f32
+    w: f32
+    h: f32
+    rotation: f32
+    skew: f32
+    flip_horizontal: bool
+}
+
+fn scene_clamp_modifier(value: f32, limit: f32) -> f32 {
+    if std.f32.is_nan(value) { 0.0 } else if value < -limit { -limit } else if value > limit { limit } else { value }
+}
+
+@export("crystal_scene_normalize_modifier_box")
+pub fn scene_normalize_modifier_box(span_limit: f32, skew_limit: f32, mut geometry: SceneModifierBox) {
+    geometry.w = scene_clamp_modifier(geometry.w, span_limit)
+    geometry.h = scene_clamp_modifier(geometry.h, span_limit)
+    geometry.skew = scene_clamp_modifier(geometry.skew, skew_limit)
+}
+
+@export("crystal_scene_apply_local_modifiers")
+pub fn scene_apply_local_modifiers(boxes: [SceneModifierBox], corners: [f32], tx: f32, ty: f32, mut effective: SceneEffectiveLocal) {
+    if boxes.len() != 0 {
+        let geometry = boxes[0]
+        effective.x = geometry.x
+        effective.y = geometry.y
+        effective.w = geometry.w
+        effective.h = geometry.h
+        effective.rotation = geometry.rotation
+        effective.skew = geometry.skew
+        effective.flip_horizontal = geometry.flip_horizontal
+    }
+    if corners.len() != 0 {
+        for index in 0..4 {
+            effective.radii[index] = corners[index]
+        }
+    }
+    effective.x += tx
+    effective.y += ty
+}
+
+@repr(C)
+pub struct SceneAffine {
+    a: f32
+    b: f32
+    c: f32
+    d: f32
+    tx: f32
+    ty: f32
+}
+
+@repr(C)
+pub struct SceneAabb {
+    x: f32
+    y: f32
+    w: f32
+    h: f32
+}
+
+fn scene_translation(x: f32, y: f32) -> SceneAffine {
+    SceneAffine { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: x, ty: y }
+}
+
+// Use the host math entry point shared by the reference scene and Skia
+// projection. Tile bounds can change when a coefficient differs by one ULP.
+extern service SceneTrig {
+    fn sin_cos(radians: f32, mut sin: f32, mut cos: f32) = "crystal_scene_platform_sin_cos"
+}
+
+fn scene_sin_cos(degrees: f32) -> (f32, f32) needs { SceneTrig } {
+    let sin: f32 = 0.0
+    let cos: f32 = 0.0
+    SceneTrig.sin_cos(degrees * 0.017453292519943295, mut sin, mut cos)
+    (sin, cos)
+}
+
+fn scene_rotation(degrees: f32) -> SceneAffine needs { SceneTrig } {
+    let (sin, cos) = scene_sin_cos(degrees)
+    SceneAffine { a: cos, b: sin, c: -sin, d: cos, tx: 0.0, ty: 0.0 }
+}
+
+fn scene_skew(degrees: f32) -> SceneAffine needs { SceneTrig } {
+    let (sin, cos) = scene_sin_cos(degrees)
+    SceneAffine { a: 1.0, b: 0.0, c: sin, d: cos, tx: 0.0, ty: 0.0 }
+}
+
+fn scene_concat(left: SceneAffine, right: SceneAffine) -> SceneAffine {
+    SceneAffine {
+        a: left.a * right.a + left.c * right.b,
+        b: left.b * right.a + left.d * right.b,
+        c: left.a * right.c + left.c * right.d,
+        d: left.b * right.c + left.d * right.d,
+        tx: left.a * right.tx + left.c * right.ty + left.tx,
+        ty: left.b * right.tx + left.d * right.ty + left.ty
+    }
+}
+
+@export("crystal_scene_affine_concat")
+pub fn scene_affine_concat(left: SceneAffine, right: SceneAffine, mut out: SceneAffine) {
+    out = scene_concat(left, right)
+}
+
+@export("crystal_scene_local_affine")
+pub fn scene_local_affine(effective: SceneEffectiveLocal, mut out: SceneAffine) {
+    let half_w = effective.w * 0.5
+    let half_h = effective.h * 0.5
+    let center = scene_translation(effective.x + half_w, effective.y + half_h)
+    let rotation = provide { SceneTrig } { scene_rotation(effective.rotation) }
+    let rotated = scene_concat(center, rotation)
+    let shear = provide { SceneTrig } { scene_skew(effective.skew) }
+    let skewed = scene_concat(rotated, shear)
+    let x_scale: f32 = if effective.flip_horizontal { -1.0 } else { 1.0 }
+    let mirrored = scene_concat(skewed, SceneAffine { a: x_scale, b: 0.0, c: 0.0, d: 1.0, tx: 0.0, ty: 0.0 })
+    out = scene_concat(mirrored, scene_translation(-effective.w * 0.5, -effective.h * 0.5))
+}
+
+@export("crystal_scene_instance_source_pose")
+pub fn scene_instance_source_pose(effective: SceneEffectiveLocal, mut out: SceneAffine) {
+    if effective.rotation == 0.0 {
+        out = scene_translation(-effective.x, -effective.y)
+    } else {
+        let half_w = effective.w * 0.5
+        let half_h = effective.h * 0.5
+        let cancel_center = scene_translation(-(effective.x + half_w), -(effective.y + half_h))
+        let rotation = provide { SceneTrig } { scene_rotation(-effective.rotation) }
+        let centered = scene_concat(scene_translation(half_w, half_h), rotation)
+        out = scene_concat(centered, cancel_center)
+    }
+}
+
+fn scene_map_point(affine: SceneAffine, x: f32, y: f32) -> ScenePoint {
+    ScenePoint {
+        x: affine.a * x + affine.c * y + affine.tx,
+        y: affine.b * x + affine.d * y + affine.ty
+    }
+}
+
+@export("crystal_scene_affine_point")
+pub fn scene_affine_point(affine: SceneAffine, x: f32, y: f32, mut out: [f32]) {
+    let point = scene_map_point(affine, x, y)
+    out[0] = point.x
+    out[1] = point.y
+}
+
+@export("crystal_scene_affine_vector")
+pub fn scene_affine_vector(affine: SceneAffine, x: f32, y: f32, mut out: [f32]) {
+    out[0] = affine.a * x + affine.c * y
+    out[1] = affine.b * x + affine.d * y
+}
+
+@export("crystal_scene_affine_rect")
+pub fn scene_affine_rect(affine: SceneAffine, x0: f32, y0: f32, x1: f32, y1: f32, mut out: SceneAabb) {
+    let first = scene_map_point(affine, x0, y0)
+    let remaining = [scene_map_point(affine, x1, y0), scene_map_point(affine, x0, y1), scene_map_point(affine, x1, y1)]
+    let min_x = first.x
+    let max_x = first.x
+    let min_y = first.y
+    let max_y = first.y
+    for point in remaining {
+        min_x = std.f32.min(min_x, point.x)
+        max_x = std.f32.max(max_x, point.x)
+        min_y = std.f32.min(min_y, point.y)
+        max_y = std.f32.max(max_y, point.y)
+    }
+    out = SceneAabb { x: min_x, y: min_y, w: max_x - min_x, h: max_y - min_y }
+}
+
+@export("crystal_scene_sort_translation_ids")
+pub fn scene_sort_translation_ids(mut ids: [u32]) -> u64 {
+    std.sort.sort_by_key(mut ids, { id => id })
+    let written: u64 = 0
+    for at in 0..ids.len() {
+        let id = ids[at]
+        if written == 0 || ids[written - 1] != id {
+            ids[written] = id
+            written += 1
+        }
+    }
+    written
+}
+
+@export("crystal_scene_translation_dense_words")
+pub fn scene_translation_dense_words(ids: [u32]) -> u64 {
+    if ids.len() == 0 {
+        return 0
+    }
+    let span = ids[ids.len() - 1].to_u64() - ids[0].to_u64() + 1
+    let words = (span + 63) / 64
+    // Select the dense layout only when its allocation is bounded and the
+    // input's integer range is compact enough to beat a sparse membership set.
+    if span <= ids.len() * 8 && words <= 16384 { words } else { 0 }
+}
+
+@export("crystal_scene_translation_dense_bits")
+pub fn scene_translation_dense_bits(ids: [u32], mut bits: [u64]) {
+    let base = ids[0].to_u64()
+    for id in ids {
+        let offset = id.to_u64() - base
+        bits[offset / 64] = bits[offset / 64] | (1u64 << (offset % 64))
+    }
+}

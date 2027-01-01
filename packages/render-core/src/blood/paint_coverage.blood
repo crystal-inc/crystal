@@ -1,0 +1,102 @@
+namespace crystal
+
+@repr(C)
+@derive(Copy)
+pub struct PaintCoverageStroke {
+    left: f32
+    top: f32
+    right: f32
+    bottom: f32
+    inflation: f32
+}
+
+@repr(C)
+pub struct PaintCoverageRegion {
+    device: [f32; 4]
+    allocation: [i32; 2]
+    largest: [i32; 2]
+}
+
+fn paint_coverage_align(size: f32, step: i32, supersample: i32) -> Option<i32> {
+    let aligned = (size.to_i32().to_i64() / step.to_i64() + 1) * (step.to_i64() * supersample.to_i64())
+    if aligned < -2147483648 || aligned > 2147483647 { .None } else { .Some(aligned.to_i32()) }
+}
+
+@export("crystal_paint_coverage_region")
+pub fn paint_coverage_region(
+    strokes: [PaintCoverageStroke], width: i32, height: i32, step: i32, supersample: i32,
+    mut result: PaintCoverageRegion,
+) -> bool {
+    if strokes.len() == 0 {
+        return false
+    }
+
+    let l = std.f32.INFINITY
+    let t = std.f32.INFINITY
+    let r = std.f32.NEG_INFINITY
+    let b = std.f32.NEG_INFINITY
+    for stroke in strokes {
+        let padding = stroke.inflation + 1.0
+        let sl = stroke.left - padding
+        let st = stroke.top - padding
+        let sr = stroke.right + padding
+        let sb = stroke.bottom + padding
+        if !std.f32.is_finite(sl) || !std.f32.is_finite(st) || !std.f32.is_finite(sr) || !std.f32.is_finite(sb) {
+            return false
+        }
+        l = std.f32.min(l, sl)
+        t = std.f32.min(t, st)
+        r = std.f32.max(r, sr)
+        b = std.f32.max(b, sb)
+    }
+
+    let left = std.f32.max(std.f32.floor(l), 0.0)
+    let top = std.f32.max(std.f32.floor(t), 0.0)
+    let right = std.f32.min(std.f32.ceil(r), width.to_f32())
+    let bottom = std.f32.min(std.f32.ceil(b), height.to_f32())
+    if !(left < right && top < bottom) {
+        return false
+    }
+
+    // Always round out past the painted region, even on an exact step boundary.
+    let .Some(w) = paint_coverage_align(right - left, step, supersample) else { return false }
+    let .Some(h) = paint_coverage_align(bottom - top, step, supersample) else { return false }
+    let .Some(max_w) = paint_coverage_align(width.to_f32(), step, supersample) else { return false }
+    let .Some(max_h) = paint_coverage_align(height.to_f32(), step, supersample) else { return false }
+    result = PaintCoverageRegion { device: [left, top, right, bottom], allocation: [w, h], largest: [max_w, max_h] }
+    true
+}
+
+@repr(C)
+pub struct PaintCoverageSize {
+    w: i32
+    h: i32
+}
+
+fn paint_coverage_pixels(w: i32, h: i32) -> u64 {
+    std.num.max(0, w).to_u64() * std.num.max(0, h).to_u64()
+}
+
+fn paint_coverage_room(now: i32, needed: i32, most: i32) -> i32 {
+    std.num.max(std.num.max(now, needed), std.num.min((needed.to_i64() + needed.to_i64() / 2).to_i32(), most))
+}
+
+@export("crystal_paint_coverage_size")
+pub fn paint_coverage_size(
+    w: i32, h: i32, max_w: i32, max_h: i32, held_w: i32, held_h: i32, has_held: bool, slack: u64,
+) -> PaintCoverageSize {
+    if !has_held || paint_coverage_pixels(held_w, held_h) > slack * paint_coverage_pixels(w, h) {
+        return PaintCoverageSize { w, h }
+    }
+    if held_w >= w && held_h >= h {
+        return PaintCoverageSize { w: held_w, h: held_h }
+    }
+    PaintCoverageSize { w: paint_coverage_room(held_w, w, max_w), h: paint_coverage_room(held_h, h, max_h) }
+}
+
+@export("crystal_paint_coverage_bytes")
+pub fn paint_coverage_bytes(w: i32, h: i32, samples: u64, copies: u64, reuse: bool) -> u64 {
+    let planes = if reuse { samples + (if copies == 0 { 0u64 } else { copies - 1 }) } else { samples * 2 + copies }
+    let pixels = paint_coverage_pixels(w, h)
+    if planes != 0 && pixels > std.u64.MAX / planes { 0 } else { pixels * planes }
+}

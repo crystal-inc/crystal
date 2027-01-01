@@ -36,8 +36,14 @@ struct PlaybackClock {
     elapsed_ms: f64,
 }
 impl PlaybackClock {
+    #[cfg(not(feature = "blood"))]
     fn elapsed(self, now: f64) -> f64 {
         self.elapsed_ms + (now - self.accepted_ms).max(0.)
+    }
+
+    #[cfg(feature = "blood")]
+    fn elapsed(self, now: f64) -> f64 {
+        super::blood_timeline::elapsed(self.accepted_ms, self.elapsed_ms, now)
     }
 }
 #[derive(Clone)]
@@ -156,14 +162,24 @@ impl Playing {
                 // The clip can have arrived long before this command. A new
                 // segment uses its sender's current unwrapped time, and an
                 // overlapping retarget departs from the actual native pose.
-                let end = track.start_ms + track.duration_ms;
-                if (track.start_ms..end).contains(&next.elapsed_ms) {
-                    if let Some(from) = drawn {
-                        track.from = from;
-                        track.start_ms = next.elapsed_ms;
-                        track.duration_ms = end - next.elapsed_ms;
-                        self.departs_from_drawn = next.follow_node.is_some();
-                    }
+                #[cfg(not(feature = "blood"))]
+                let remaining = {
+                    let end = track.start_ms + track.duration_ms;
+                    (track.start_ms..end)
+                        .contains(&next.elapsed_ms)
+                        .then_some(end - next.elapsed_ms)
+                };
+                #[cfg(feature = "blood")]
+                let remaining = super::blood_timeline::retarget(
+                    track.start_ms,
+                    track.duration_ms,
+                    next.elapsed_ms,
+                );
+                if let (Some(left), Some(from)) = (remaining, drawn) {
+                    track.from = from;
+                    track.start_ms = next.elapsed_ms;
+                    track.duration_ms = left;
+                    self.departs_from_drawn = next.follow_node.is_some();
                 }
                 PlayingPlacement { track, clock }
             });
@@ -232,11 +248,25 @@ impl Playing {
         self.fade_clock.elapsed(now)
     }
     pub(super) fn moving(&self, clip: &AnimationClip, now: f64) -> bool {
-        !self.instance.reduced_motion
-            && (clip.looping
-                || self.elapsed(now) < (clip.intro_duration_ms + clip.duration_ms) as f64)
+        #[cfg(not(feature = "blood"))]
+        {
+            !self.instance.reduced_motion
+                && (clip.looping
+                    || self.elapsed(now) < (clip.intro_duration_ms + clip.duration_ms) as f64)
+        }
+        #[cfg(feature = "blood")]
+        {
+            !self.instance.reduced_motion
+                && super::blood_timeline::moving(
+                    clip.looping,
+                    clip.intro_duration_ms,
+                    clip.duration_ms,
+                    self.elapsed(now),
+                )
+        }
     }
 }
+#[cfg(not(feature = "blood"))]
 pub(super) fn phase(clip: &AnimationClip, elapsed: f64) -> f32 {
     let intro = clip.intro_duration_ms as f64;
     let duration = clip.duration_ms as f64;
@@ -245,6 +275,15 @@ pub(super) fn phase(clip: &AnimationClip, elapsed: f64) -> f32 {
     } else {
         elapsed.min(intro + duration) as f32
     }
+}
+#[cfg(feature = "blood")]
+pub(super) fn phase(clip: &AnimationClip, elapsed: f64) -> f32 {
+    super::blood_timeline::phase(
+        clip.looping,
+        clip.intro_duration_ms,
+        clip.duration_ms,
+        elapsed,
+    )
 }
 // TODO: A future shader backend belongs behind this generic player, preserving
 // the exported clip contract and the same timing, visibility and resource owner.

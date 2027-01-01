@@ -1,7 +1,130 @@
 // ZOOM_LADDER semantics: see `zoom_step` below (the function that consumes it).
 use crate::delta::generated_layout_v2::ZOOM_LADDER;
 use crate::render::Viewport;
-use crate::tiles::grid::{Tile, TileRange, TILE_SIZE};
+#[cfg(any(not(feature = "blood"), test))]
+use crate::tiles::grid::TILE_SIZE;
+#[cfg(feature = "blood")]
+use crate::tiles::grid::{BloodTile, Bounds};
+use crate::tiles::grid::{Tile, TileRange};
+
+#[cfg(feature = "blood")]
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(super) struct BloodView {
+    tx: f32,
+    ty: f32,
+    scale: f32,
+    dpr: f32,
+    w: f32,
+    h: f32,
+}
+
+#[cfg(feature = "blood")]
+impl From<&Viewport> for BloodView {
+    fn from(view: &Viewport) -> Self {
+        Self {
+            tx: view.tx,
+            ty: view.ty,
+            scale: view.scale,
+            dpr: view.dpr,
+            w: view.surface_w,
+            h: view.surface_h,
+        }
+    }
+}
+
+#[cfg(feature = "blood")]
+impl From<BloodView> for Viewport {
+    fn from(view: BloodView) -> Self {
+        Self {
+            tx: view.tx,
+            ty: view.ty,
+            scale: view.scale,
+            dpr: view.dpr,
+            surface_w: view.w,
+            surface_h: view.h,
+        }
+    }
+}
+
+#[cfg(feature = "blood")]
+pub(super) type BloodRect = skia_safe::Rect;
+
+#[cfg(feature = "blood")]
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(super) struct BloodStampedTile {
+    pub tile: BloodTile,
+    pub factor: f32,
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct BloodDirtyCount {
+    scheduled: u64,
+    stale: u64,
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+pub(super) struct BloodPoint {
+    pub x: f32,
+    pub y: f32,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_tiles_bake_scale(scale: f32, dpr: f32) -> f32;
+    fn crystal_tiles_retile(scale: f32, dpr: f32, bake_scale: f32, moving: bool) -> bool;
+    fn crystal_tiles_zoom_step(scale: f32, ladder: *const f32, ladder_len: usize) -> u64;
+    fn crystal_tiles_on_screen(col: i32, row: i32, factor: f32, view: &BloodView) -> bool;
+    fn crystal_tiles_snap_view(view: &BloodView, bake_scale: f32) -> BloodView;
+    fn crystal_tiles_device_pan(bake_factor: f32, view: &BloodView) -> BloodPoint;
+    fn crystal_tiles_device_rect(
+        col: i32,
+        row: i32,
+        bake_factor: f32,
+        view: &BloodView,
+    ) -> BloodRect;
+    fn crystal_tiles_center(view: &BloodView) -> BloodTile;
+    fn crystal_tiles_bake_view(view: &BloodView, bake_scale: f32) -> BloodView;
+    fn crystal_tiles_visible_interest(
+        view: &BloodView,
+        visible: &mut TileRange,
+        interest: &mut TileRange,
+    );
+    fn crystal_tiles_view_middle(view: &BloodView) -> BloodPoint;
+    fn crystal_tiles_zoom_interest(
+        view: &BloodView,
+        reached: f32,
+        way_x: f32,
+        way_y: f32,
+    ) -> TileRange;
+    fn crystal_tiles_screen_world(view: &BloodView) -> Bounds;
+    fn crystal_tiles_at_world(x: f32, y: f32, bake_factor: f32) -> BloodTile;
+    fn crystal_tiles_blank_visible(
+        visible: &TileRange,
+        bake_factor: f32,
+        screen: &Bounds,
+        sources: *const BloodStampedTile,
+        sources_len: usize,
+        blanks: *mut BloodTile,
+        blanks_len: usize,
+    ) -> u64;
+    fn crystal_tiles_project_dirty(
+        canonical: *const BloodTile,
+        canonical_len: usize,
+        scale: f32,
+        dpr: f32,
+        window: &TileRange,
+        cached: *const BloodStampedTile,
+        cached_len: usize,
+        scheduled: *mut BloodTile,
+        scheduled_len: usize,
+        stale: *mut BloodTile,
+        stale_len: usize,
+    ) -> BloodDirtyCount;
+}
 
 /// Overscan interest-ring margin, in TILES, on each side of the visible rect (see
 /// `visible_interest_rects`). A small FIXED margin, NOT proportional to the visible
@@ -10,6 +133,7 @@ use crate::tiles::grid::{Tile, TileRange, TILE_SIZE};
 /// interest area ~4× the visible area, which on a retina screen (~50 visible tiles)
 /// overflowed the 128-tile pool → eviction thrash (8% cache hit-rate, 98% Partial
 /// frames in the live profiler). 2 tiles ≈ a 1024-device-px reveal margin each side.
+#[cfg(not(feature = "blood"))]
 const INTEREST_RING_TILES: i32 = 2;
 
 /// GIANT-TILE BOUND (B3). The maximum WORLD-UNIT span a single tile cell may
@@ -46,6 +170,7 @@ const INTEREST_RING_TILES: i32 = 2;
 /// tiled into ~16 budgetable bakes, so there is no single scene-spanning "monster
 /// tile" (the original B3 fear): the work spreads + LOD-culls. The tiny residual
 /// floor (4000×) only guards a degenerate sub-pixel scale.
+#[cfg(any(not(feature = "blood"), test))]
 const MAX_TILE_WORLD_SPAN: f32 = 1_048_576.0;
 
 /// The BAKE scale clamped so a tile cell spans at most `MAX_TILE_WORLD_SPAN` world
@@ -54,6 +179,12 @@ const MAX_TILE_WORLD_SPAN: f32 = 1_048_576.0;
 /// zoom) the live scale passes through unchanged; below it (extreme zoom-out) the
 /// bake scale is pinned to the floor and the blit stretches the result down. A
 /// non-positive dpr (never with a real viewport) returns the scale unchanged.
+#[cfg(feature = "blood")]
+pub(super) fn clamped_bake_scale(scale: f32, dpr: f32) -> f32 {
+    crate::blood::checked(|| unsafe { crystal_tiles_bake_scale(scale, dpr) })
+}
+
+#[cfg(not(feature = "blood"))]
 pub(super) fn clamped_bake_scale(scale: f32, dpr: f32) -> f32 {
     if dpr <= 0.0 {
         return scale;
@@ -70,16 +201,29 @@ pub(super) fn clamped_bake_scale(scale: f32, dpr: f32) -> f32 {
 /// The comparison is exact. A stretch of a fraction of a percent already blends
 /// neighbouring pixels in bands across the whole view, for as long as it rests. A pan
 /// does not touch the scale, so it never re-tiles.
+#[cfg(feature = "blood")]
+pub(super) fn retile_needed(scale: f32, dpr: f32, bake_scale: f32) -> bool {
+    crate::blood::checked(|| unsafe { crystal_tiles_retile(scale, dpr, bake_scale, false) })
+}
+
+#[cfg(not(feature = "blood"))]
 pub(super) fn retile_needed(scale: f32, dpr: f32, bake_scale: f32) -> bool {
     let target = clamped_bake_scale(scale, dpr);
     target > 0.0 && bake_scale > 0.0 && target != bake_scale
 }
 
 /// How far a scale that is still changing may leave the tiles' own behind.
+#[cfg(not(feature = "blood"))]
 const MOVING_RETILE_SCALE_EPS: f32 = 0.01;
 
 /// The same while the scale is still changing, too slowly for the zoom settle to see it.
 /// The exact rule would paint the whole view again at every step of such a zoom.
+#[cfg(all(feature = "blood", test))]
+pub(super) fn retile_due_in_motion(scale: f32, dpr: f32, bake_scale: f32) -> bool {
+    crate::blood::checked(|| unsafe { crystal_tiles_retile(scale, dpr, bake_scale, true) })
+}
+
+#[cfg(not(feature = "blood"))]
 pub(super) fn retile_due_in_motion(scale: f32, dpr: f32, bake_scale: f32) -> bool {
     retile_needed(scale, dpr, bake_scale)
         && (clamped_bake_scale(scale, dpr) / bake_scale).ln().abs() > MOVING_RETILE_SCALE_EPS
@@ -96,6 +240,14 @@ pub(super) fn retile_due_in_motion(scale: f32, dpr: f32, bake_scale: f32) -> boo
 /// tiles re-bake incrementally. The old-step textures are KEPT for the
 /// stale-scale blit (Chrome-cc model). Within a band, pan only changes which
 /// tiles are of interest.
+#[cfg(feature = "blood")]
+pub(super) fn zoom_step(scale: f32) -> usize {
+    crate::blood::checked(|| unsafe {
+        crystal_tiles_zoom_step(scale, ZOOM_LADDER.as_ptr(), ZOOM_LADDER.len())
+    }) as usize
+}
+
+#[cfg(not(feature = "blood"))]
 pub(super) fn zoom_step(scale: f32) -> usize {
     // Find the last ladder value <= scale; clamp to the ends.
     let mut step = 0usize;
@@ -130,6 +282,15 @@ pub(super) fn zoom_step(scale: f32) -> usize {
 /// on invalidate" agree by construction. A non-positive factor (never with a real
 /// viewport) is treated as off-screen.
 #[inline]
+#[cfg(feature = "blood")]
+pub(super) fn tile_on_screen(tile: Tile, bake_factor: f32, vp: &Viewport) -> bool {
+    crate::blood::checked(|| unsafe {
+        crystal_tiles_on_screen(tile.0, tile.1, bake_factor, &vp.into())
+    })
+}
+
+#[cfg(not(feature = "blood"))]
+#[inline]
 pub(super) fn tile_on_screen(tile: Tile, bake_factor: f32, vp: &Viewport) -> bool {
     if bake_factor <= 0.0 {
         return false;
@@ -143,6 +304,7 @@ pub(super) fn tile_on_screen(tile: Tile, bake_factor: f32, vp: &Viewport) -> boo
 /// Otherwise a camera snapped before the host's rest event moves by another
 /// whole pixel when the host publishes the same camera.
 #[inline]
+#[cfg(not(feature = "blood"))]
 fn whole_pixel(value: f32) -> f32 {
     if value.fract() == -0.5 {
         value.ceil()
@@ -159,6 +321,13 @@ fn whole_pixel(value: f32) -> f32 {
 ///
 /// The editor's camera is already whole at rest; this holds for every other host too,
 /// and for a rest the host has not declared yet.
+#[cfg(feature = "blood")]
+pub(super) fn on_device_pixels(viewport: Viewport, bake_scale: f32) -> Viewport {
+    crate::blood::checked(|| unsafe { crystal_tiles_snap_view(&(&viewport).into(), bake_scale) })
+        .into()
+}
+
+#[cfg(not(feature = "blood"))]
 pub(super) fn on_device_pixels(mut viewport: Viewport, bake_scale: f32) -> Viewport {
     let factor = viewport.factor();
     if factor > 0.0 && viewport.scale == bake_scale {
@@ -172,6 +341,15 @@ pub(super) fn on_device_pixels(mut viewport: Viewport, bake_scale: f32) -> Viewp
 /// own scale a camera on a whole device pixel is exactly there: the pan travels in world
 /// units, and the f32 round trip misses the pixel by more the farther the view is from
 /// the origin. A camera between two pixels stays between them.
+#[inline]
+#[cfg(feature = "blood")]
+pub(super) fn device_pan(bake_factor: f32, vp: &Viewport) -> (f32, f32) {
+    let point =
+        crate::blood::checked(|| unsafe { crystal_tiles_device_pan(bake_factor, &vp.into()) });
+    (point.x, point.y)
+}
+
+#[cfg(not(feature = "blood"))]
 #[inline]
 pub(super) fn device_pan(bake_factor: f32, vp: &Viewport) -> (f32, f32) {
     let factor = vp.factor();
@@ -202,6 +380,15 @@ pub(super) fn device_pan(bake_factor: f32, vp: &Viewport) -> (f32, f32) {
 /// shift an edge pixel on the golden-guarded blit path.
 /// `#[inline]`: called per tile in the blit + cull loops; inlined so the extraction
 /// adds no per-tile call overhead.
+#[inline]
+#[cfg(feature = "blood")]
+pub(super) fn tile_device_rect(tile: Tile, bake_factor: f32, vp: &Viewport) -> skia_safe::Rect {
+    crate::blood::checked(|| unsafe {
+        crystal_tiles_device_rect(tile.0, tile.1, bake_factor, &vp.into())
+    })
+}
+
+#[cfg(not(feature = "blood"))]
 #[inline]
 pub(super) fn tile_device_rect(tile: Tile, bake_factor: f32, vp: &Viewport) -> skia_safe::Rect {
     let factor = vp.factor();
@@ -247,6 +434,12 @@ pub(super) fn mark_bake_tile_dirty(
 }
 
 /// The viewport center tile (drives spiral scheduling + farthest eviction).
+#[cfg(feature = "blood")]
+pub(super) fn viewport_center_tile(vp: &Viewport) -> Tile {
+    crate::blood::checked(|| unsafe { crystal_tiles_center(&vp.into()) }).into()
+}
+
+#[cfg(not(feature = "blood"))]
 pub(super) fn viewport_center_tile(vp: &Viewport) -> Tile {
     let factor = vp.factor();
     // Center of the visible region in WORLD space, then mapped to a tile. Pan
@@ -271,6 +464,12 @@ pub(super) fn viewport_center_tile(vp: &Viewport) -> Tile {
 /// `live/bake` of the screen: a top-left sub-rectangle (the "tiles render in only
 /// part of the screen at max zoom-out" bug). Rescaling restores full coverage; at
 /// working zoom (`bake_scale == live_scale`) the ratio is 1 → identity.
+#[cfg(feature = "blood")]
+pub(super) fn bake_space_viewport(live: &Viewport, bake_scale: f32) -> Viewport {
+    crate::blood::checked(|| unsafe { crystal_tiles_bake_view(&live.into(), bake_scale) }).into()
+}
+
+#[cfg(not(feature = "blood"))]
 pub(super) fn bake_space_viewport(live: &Viewport, bake_scale: f32) -> Viewport {
     let ratio = if live.scale > 0.0 {
         bake_scale / live.scale
@@ -287,6 +486,17 @@ pub(super) fn bake_space_viewport(live: &Viewport, bake_scale: f32) -> Viewport 
 
 /// The visible tile rect (tiles covering the screen) and the interest rect (one
 /// ring wider). Both in tile coordinates, derived from the surface size + pan.
+#[cfg(feature = "blood")]
+pub(super) fn visible_interest_rects(vp: &Viewport) -> (TileRange, TileRange) {
+    let mut visible = TileRange::empty();
+    let mut interest = TileRange::empty();
+    crate::blood::checked(|| unsafe {
+        crystal_tiles_visible_interest(&vp.into(), &mut visible, &mut interest)
+    });
+    (visible, interest)
+}
+
+#[cfg(not(feature = "blood"))]
 pub(super) fn visible_interest_rects(vp: &Viewport) -> (TileRange, TileRange) {
     let factor = vp.factor();
     let pan_dx = vp.tx * factor;
@@ -356,6 +566,13 @@ pub(super) fn visible_interest_rects(vp: &Viewport) -> (TileRange, TileRange) {
 }
 
 /// The point of the design in the middle of the screen.
+#[cfg(feature = "blood")]
+pub(super) fn view_middle(vp: &Viewport) -> (f32, f32) {
+    let point = crate::blood::checked(|| unsafe { crystal_tiles_view_middle(&vp.into()) });
+    (point.x, point.y)
+}
+
+#[cfg(not(feature = "blood"))]
 pub(super) fn view_middle(vp: &Viewport) -> (f32, f32) {
     let half = 0.5 / vp.factor();
     (vp.surface_w * half - vp.tx, vp.surface_h * half - vp.ty)
@@ -364,6 +581,14 @@ pub(super) fn view_middle(vp: &Viewport) -> (f32, f32) {
 /// What of the interest rect a zoom needs before its next tiles: the view as it is
 /// and as it will be then, at `reached` times the scale and with its middle `way`
 /// farther. What a zoom-in leaves behind beyond the screen is not part of it.
+#[cfg(feature = "blood")]
+pub(super) fn zoom_interest_rect(vp: &Viewport, reached: f32, way: (f32, f32)) -> TileRange {
+    crate::blood::checked(|| unsafe {
+        crystal_tiles_zoom_interest(&vp.into(), reached, way.0, way.1)
+    })
+}
+
+#[cfg(not(feature = "blood"))]
 pub(super) fn zoom_interest_rect(vp: &Viewport, reached: f32, way: (f32, f32)) -> TileRange {
     let (visible, interest) = visible_interest_rects(vp);
     let wider = 1.0 / reached.clamp(0.1, 10.0);
@@ -399,6 +624,37 @@ pub(super) fn zoom_interest_rect(vp: &Viewport, reached: f32, way: (f32, f32)) -
 /// bumped bake scale as blank while the previous scale's tiles still fill the
 /// screen: the metric would report holes the user does not see, and could not
 /// tell them from the ones the user does.
+#[cfg(feature = "blood")]
+pub(super) fn blank_visible_from_sources(
+    visible: &TileRange,
+    bake_factor: f32,
+    screen: &Bounds,
+    sources: &[BloodStampedTile],
+) -> std::collections::HashSet<Tile> {
+    let measure = |blanks: &mut [BloodTile]| {
+        crate::blood::checked(|| unsafe {
+            crystal_tiles_blank_visible(
+                visible,
+                bake_factor,
+                screen,
+                sources.as_ptr(),
+                sources.len(),
+                blanks.as_mut_ptr(),
+                blanks.len(),
+            )
+        }) as usize
+    };
+    let mut blanks = vec![BloodTile::default(); 64];
+    let count = measure(&mut blanks);
+    if count > blanks.len() {
+        blanks.resize(count, BloodTile::default());
+        assert_eq!(count, measure(&mut blanks));
+    }
+    blanks.truncate(count);
+    blanks.into_iter().map(Tile::from).collect()
+}
+
+#[cfg(any(not(feature = "blood"), test))]
 pub(super) fn blank_visible(
     visible: &TileRange,
     bake_factor: f32,
@@ -459,6 +715,61 @@ pub(super) fn blank_visible(
 /// canonical tile covers `(bake factor)²` bake tiles, so at 8000% a bulk delta
 /// dirtying a 100k-node scene names tens of millions of bake tiles, almost all
 /// off screen, and building that set first exhausted the wasm heap.
+#[cfg(feature = "blood")]
+pub(super) fn bake_tiles_for_canonical_dirty(
+    canonical: &[Tile],
+    bake_scale: f32,
+    dpr: f32,
+    window: &TileRange,
+    cached: impl Iterator<Item = (Tile, f32)>,
+) -> (Vec<Tile>, Vec<Tile>) {
+    if canonical.is_empty() {
+        return (Vec::new(), Vec::new());
+    }
+    let canonical: Vec<_> = canonical.iter().copied().map(BloodTile::from).collect();
+    let cached: Vec<_> = cached
+        .map(|(tile, factor)| BloodStampedTile {
+            tile: tile.into(),
+            factor,
+        })
+        .collect();
+    let mut stale = vec![BloodTile::default(); cached.len()];
+    let mut project = |scheduled: &mut [BloodTile]| {
+        crate::blood::checked(|| unsafe {
+            crystal_tiles_project_dirty(
+                canonical.as_ptr(),
+                canonical.len(),
+                bake_scale,
+                dpr,
+                window,
+                cached.as_ptr(),
+                cached.len(),
+                scheduled.as_mut_ptr(),
+                scheduled.len(),
+                stale.as_mut_ptr(),
+                stale.len(),
+            )
+        })
+    };
+    let mut scheduled = vec![BloodTile::default(); 256];
+    let count = project(&mut scheduled);
+    if count.scheduled as usize > scheduled.len() {
+        scheduled.resize(count.scheduled as usize, BloodTile::default());
+        let again = project(&mut scheduled);
+        assert_eq!(
+            (count.scheduled, count.stale),
+            (again.scheduled, again.stale)
+        );
+    }
+    scheduled.truncate(count.scheduled as usize);
+    stale.truncate(count.stale as usize);
+    (
+        scheduled.into_iter().map(Tile::from).collect(),
+        stale.into_iter().map(Tile::from).collect(),
+    )
+}
+
+#[cfg(not(feature = "blood"))]
 pub(super) fn bake_tiles_for_canonical_dirty(
     canonical: &[Tile],
     bake_scale: f32,
@@ -498,6 +809,12 @@ pub(super) fn bake_tiles_for_canonical_dirty(
     (scheduled.into_iter().collect(), stale_cached)
 }
 
+#[cfg(feature = "blood")]
+pub(super) fn screen_world_rect(vp: &Viewport) -> crate::tiles::grid::Bounds {
+    crate::blood::checked(|| unsafe { crystal_tiles_screen_world(&vp.into()) })
+}
+
+#[cfg(not(feature = "blood"))]
 pub(super) fn screen_world_rect(vp: &Viewport) -> crate::tiles::grid::Bounds {
     let factor = vp.factor();
     if factor <= 0.0 {
@@ -518,6 +835,12 @@ pub(super) fn screen_world_rect(vp: &Viewport) -> crate::tiles::grid::Bounds {
 
 /// The tile a world point falls in at `bake_factor`: the key a texture baked at
 /// that factor would be stored under.
+#[cfg(feature = "blood")]
+pub(super) fn tile_at_world(x: f32, y: f32, bake_factor: f32) -> Tile {
+    crate::blood::checked(|| unsafe { crystal_tiles_at_world(x, y, bake_factor) }).into()
+}
+
+#[cfg(not(feature = "blood"))]
 pub(super) fn tile_at_world(x: f32, y: f32, bake_factor: f32) -> Tile {
     (
         (x * bake_factor / TILE_SIZE).floor() as i32,

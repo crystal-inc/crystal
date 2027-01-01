@@ -5,7 +5,12 @@ use crate::scratch::{scratch_pool, Recycled, Reusable};
 use std::collections::{HashMap, HashSet};
 
 scratch_pool!(VIEWPORT_TREES: PaintTree);
+#[cfg(not(feature = "blood"))]
 scratch_pool!(CHILD_ORDER: Vec<(u32, usize, u32)>);
+#[cfg(feature = "blood")]
+scratch_pool!(CHILD_ORDER: Vec<BloodTreeEntry>);
+#[cfg(feature = "blood")]
+scratch_pool!(CHILD_RANGES: Vec<BloodTreeRange>);
 
 /// Built once per painted tile; its buffers are recycled (`crate::scratch`).
 #[derive(Default)]
@@ -38,6 +43,7 @@ impl PaintTree {
         tree
     }
 
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn rebuild(&mut self, relevant: &HashSet<u32>, pool: &ShapesPool) {
         self.reset();
         let mut ordered = CHILD_ORDER.acquire();
@@ -55,6 +61,38 @@ impl PaintTree {
         }
     }
 
+    #[cfg(feature = "blood")]
+    pub(crate) fn rebuild(&mut self, relevant: &HashSet<u32>, pool: &ShapesPool) {
+        self.reset();
+        let mut ordered = CHILD_ORDER.acquire();
+        ordered.extend(relevant.iter().filter_map(|&id| {
+            let (parent, position) = pool.child_order(id)?;
+            Some(BloodTreeEntry {
+                parent,
+                position: position as u64,
+                id,
+            })
+        }));
+        self.ids.resize(ordered.len(), 0);
+        let mut ranges = CHILD_RANGES.acquire();
+        ranges.resize(ordered.len(), BloodTreeRange::default());
+        // SAFETY: all three buffers are initialized, disjoint and span their stated lengths.
+        let count = crate::blood::checked(|| unsafe {
+            crystal_paint_tree_order(
+                ordered.as_mut_ptr(),
+                ordered.len(),
+                self.ids.as_mut_ptr(),
+                self.ids.len(),
+                ranges.as_mut_ptr(),
+                ranges.len(),
+            )
+        });
+        for range in &ranges[..count as usize] {
+            self.children
+                .insert(range.parent, range.start as usize..range.end as usize);
+        }
+    }
+
     pub(crate) fn children_of(&self, parent: u32) -> &[u32] {
         self.children
             .get(&parent)
@@ -65,6 +103,35 @@ impl PaintTree {
     pub(super) fn ids(&self) -> impl Iterator<Item = u32> + '_ {
         self.ids.iter().copied()
     }
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct BloodTreeEntry {
+    parent: u32,
+    position: u64,
+    id: u32,
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct BloodTreeRange {
+    parent: u32,
+    start: u64,
+    end: u64,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_paint_tree_order(
+        entries: *mut BloodTreeEntry,
+        entries_len: usize,
+        ids: *mut u32,
+        ids_len: usize,
+        ranges: *mut BloodTreeRange,
+        ranges_len: usize,
+    ) -> u64;
 }
 
 #[cfg(test)]

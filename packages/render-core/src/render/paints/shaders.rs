@@ -8,9 +8,46 @@ use skia_safe::{gradient, runtime_effect::ChildPtr, Data, Matrix, Point, Runtime
 
 use crate::scene::paint_data::GradientStop;
 
-use super::gradient::{
-    clamped_straight_gradient, gradient_transform_local, guard_radius, ramp_stops,
-};
+#[cfg(not(feature = "blood"))]
+use super::gradient::guard_radius;
+use super::gradient::{clamped_straight_gradient, gradient_transform_local, ramp_stops};
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct BloodShaderGeometry {
+    x: f32,
+    y: f32,
+    a: f32,
+    b: f32,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_paint_linear_geometry(angle: f32, w: f32, h: f32) -> BloodShaderGeometry;
+    fn crystal_paint_radial_geometry(
+        cx: f32,
+        cy: f32,
+        rx: f32,
+        ry: f32,
+        w: f32,
+        h: f32,
+    ) -> BloodShaderGeometry;
+    fn crystal_paint_angular_geometry(
+        cx: f32,
+        cy: f32,
+        angle: f32,
+        w: f32,
+        h: f32,
+    ) -> BloodShaderGeometry;
+    fn crystal_paint_diamond_geometry(
+        cx: f32,
+        cy: f32,
+        rx: f32,
+        ry: f32,
+        w: f32,
+        h: f32,
+    ) -> BloodShaderGeometry;
+}
 
 pub(super) fn linear_shader(
     stops: &[GradientStop],
@@ -37,10 +74,24 @@ pub(super) fn linear_shader(
         }
         // Singular authored matrix → fall through to the axis-aligned angle path.
     }
-    let rad = angle.to_radians();
-    let (sin, cos) = rad.sin_cos();
-    let start = Point::new((0.5 - cos * 0.5) * w, (0.5 - sin * 0.5) * h);
-    let end = Point::new((0.5 + cos * 0.5) * w, (0.5 + sin * 0.5) * h);
+    #[cfg(not(feature = "blood"))]
+    let (start, end) = {
+        let rad = angle.to_radians();
+        let (sin, cos) = rad.sin_cos();
+        let start = Point::new((0.5 - cos * 0.5) * w, (0.5 - sin * 0.5) * h);
+        let end = Point::new((0.5 + cos * 0.5) * w, (0.5 + sin * 0.5) * h);
+        (start, end)
+    };
+    #[cfg(feature = "blood")]
+    let (start, end) = {
+        // SAFETY: this export accepts only scalar values.
+        let geometry =
+            crate::blood::checked(|| unsafe { crystal_paint_linear_geometry(angle, w, h) });
+        (
+            Point::new(geometry.x, geometry.y),
+            Point::new(geometry.a, geometry.b),
+        )
+    };
     gradient::shaders::linear_gradient(
         (start, end),
         &clamped_straight_gradient(&colors, &pos),
@@ -80,10 +131,22 @@ pub(super) fn radial_shader(
             );
         }
     }
-    let (cx, cy) = (center.0 * w, center.1 * h);
-    let rx = guard_radius(radius.0, 0.001);
-    let r_px = rx * w;
-    let sy = (guard_radius(radius.1, 0.001) * h) / r_px;
+    #[cfg(not(feature = "blood"))]
+    let (cx, cy, r_px, sy) = {
+        let (cx, cy) = (center.0 * w, center.1 * h);
+        let rx = guard_radius(radius.0, 0.001);
+        let r_px = rx * w;
+        let sy = (guard_radius(radius.1, 0.001) * h) / r_px;
+        (cx, cy, r_px, sy)
+    };
+    #[cfg(feature = "blood")]
+    let (cx, cy, r_px, sy) = {
+        // SAFETY: this export accepts only scalar values.
+        let geometry = crate::blood::checked(|| unsafe {
+            crystal_paint_radial_geometry(center.0, center.1, radius.0, radius.1, w, h)
+        });
+        (geometry.x, geometry.y, geometry.a, geometry.b)
+    };
     let local =
         Matrix::translate((cx, cy)) * Matrix::scale((1.0, sy)) * Matrix::translate((-cx, -cy));
     gradient::shaders::radial_gradient(
@@ -127,8 +190,17 @@ pub(super) fn angular_shader(
             );
         }
     }
-    let (cx, cy) = (center.0 * w, center.1 * h);
-    let local = Matrix::rotate_deg_pivot(angle - 90.0, Point::new(cx, cy));
+    #[cfg(not(feature = "blood"))]
+    let (cx, cy, rotation) = (center.0 * w, center.1 * h, angle - 90.0);
+    #[cfg(feature = "blood")]
+    let (cx, cy, rotation) = {
+        // SAFETY: this export accepts only scalar values.
+        let geometry = crate::blood::checked(|| unsafe {
+            crystal_paint_angular_geometry(center.0, center.1, angle, w, h)
+        });
+        (geometry.x, geometry.y, geometry.a)
+    };
+    let local = Matrix::rotate_deg_pivot(rotation, Point::new(cx, cy));
     gradient::shaders::sweep_gradient(
         Point::new(cx, cy),
         (0.0, 360.0), // full sweep
@@ -195,16 +267,23 @@ pub(super) fn diamond_shader(
             });
         }
     }
-    let (cx, cy) = (center.0 * w, center.1 * h);
-    // Radii in local px with a 1px fallback. Non-finite and negative values also
-    // fall back; see `guard_radius`.
-    let rx = guard_radius(radius.0 * w, 1.0);
-    let ry = guard_radius(radius.1 * h, 1.0);
-    // Uniform bytes in declaration order: center (float2) + inv_radius (float2).
-    let uniforms: Vec<u8> = [cx, cy, 1.0 / rx, 1.0 / ry]
-        .iter()
-        .flat_map(|f| f.to_ne_bytes())
-        .collect();
+    // Uniform order: center (float2), then inverse radius (float2).
+    #[cfg(not(feature = "blood"))]
+    let parameters = {
+        let (cx, cy) = (center.0 * w, center.1 * h);
+        let rx = guard_radius(radius.0 * w, 1.0);
+        let ry = guard_radius(radius.1 * h, 1.0);
+        [cx, cy, 1.0 / rx, 1.0 / ry]
+    };
+    #[cfg(feature = "blood")]
+    let parameters = {
+        // SAFETY: this export accepts only scalar values.
+        let geometry = crate::blood::checked(|| unsafe {
+            crystal_paint_diamond_geometry(center.0, center.1, radius.0, radius.1, w, h)
+        });
+        [geometry.x, geometry.y, geometry.a, geometry.b]
+    };
+    let uniforms: Vec<u8> = parameters.iter().flat_map(|f| f.to_ne_bytes()).collect();
     DIAMOND_EFFECT.with(|effect| {
         effect.make_shader(Data::new_copy(&uniforms), &[ChildPtr::Shader(ramp)], None)
     })

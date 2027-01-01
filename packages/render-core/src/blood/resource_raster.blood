@@ -1,0 +1,109 @@
+namespace crystal
+
+priv const RESOURCE_WEIGHT_ONE: u32 = 4096
+
+// Each output interval's first source pixel and its range in the packed
+// weights. Weight differences sum to exactly one even at awkward ratios.
+@derive(Copy)
+priv struct ResourceAreaSpan {
+    first: u64
+    start: u64
+    end: u64
+}
+
+priv struct ResourceAreaWeights {
+    spans: Vec<ResourceAreaSpan>
+    values: Vec<u16>
+}
+
+priv fn resource_covered(edge: f64, start: f64, stop: f64, scale: f64) -> u32 {
+    let clipped = std.f64.min(std.f64.max(edge, start), stop)
+    std.f64.round((clipped - start) / scale * RESOURCE_WEIGHT_ONE.to_f64()).to_u32()
+}
+
+priv fn resource_area_weights(from: u64, to: u64) -> ResourceAreaWeights {
+    let scale = from.to_f64() / to.to_f64()
+    let spans: Vec<ResourceAreaSpan> = []
+    let values: Vec<u16> = []
+    for i in 0..to {
+        let start = i.to_f64() * scale
+        let stop = std.f64.min((i + 1).to_f64() * scale, from.to_f64())
+        let begin = std.f64.floor(start).to_u64()
+        let end = std.f64.ceil(stop).to_u64()
+        let clipped = if end < from { end } else { from }
+        let last = if clipped > begin { clipped } else { begin + 1 }
+        let offset = values.len()
+        for j in begin..last {
+            let a = resource_covered(j.to_f64(), start, stop, scale)
+            let b = resource_covered(j.to_f64() + 1.0, start, stop, scale)
+            values.push((b - a).to_u16())
+        }
+        spans.push(ResourceAreaSpan { first: begin, start: offset, end: values.len() })
+    }
+    ResourceAreaWeights { spans: spans, values: values }
+}
+
+// Premultiplied RGBA8 rows are filtered in two passes. Keep exactly eight
+// fractional bits between the passes to preserve the renderer's rounding.
+@export("crystal_resource_area_average")
+pub fn resource_area_average(
+    pixels: [u8],
+    from_w: u32,
+    from_h: u32,
+    to_w: u32,
+    to_h: u32,
+    mut out: [u8],
+) {
+    let w = from_w.to_u64()
+    let tw = to_w.to_u64()
+    let th = to_h.to_u64()
+    let rows = resource_area_weights(from_h.to_u64(), th)
+    let columns = resource_area_weights(w, tw)
+    let sums: Vec<u32> = Vec.filled(w * 4, 0)
+    let row: Vec<u16> = Vec.filled(w * 4, 0)
+    for y in 0..th {
+        for i in 0..w * 4 {
+            sums[i] = 0
+        }
+        let span = rows.spans[y]
+        for k in span.start..span.end {
+            let weight = rows.values[k].to_u32()
+            let start = (span.first + k - span.start) * w * 4
+            for i in 0..w * 4 {
+                sums[i] += pixels[start + i].to_u32() * weight
+            }
+        }
+        for i in 0..w * 4 {
+            row[i] = ((sums[i] + 8) >> 4).to_u16()
+        }
+        for x in 0..tw {
+            let span = columns.spans[x]
+            let sum: [u32; 4] = [0; 4]
+            for k in span.start..span.end {
+                let weight = columns.values[k].to_u32()
+                let start = (span.first + k - span.start) * 4
+                for c in 0..4 {
+                    sum[c] += row[start + c].to_u32() * weight
+                }
+            }
+            for c in 0..4 {
+                let channel = (sum[c] + 524288) >> 20
+                out[(y * tw + x) * 4 + c] = if channel > 255 { 255 } else { channel.to_u8() }
+            }
+        }
+    }
+}
+
+@export("crystal_resource_halving")
+pub fn resource_halving(from: u32, to: u32, remaining_reduction: u32) -> u32 {
+    if from / 2 >= std.u32.saturating_mul(to, remaining_reduction) {
+        from / 2 + from % 2
+    } else {
+        from
+    }
+}
+
+@export("crystal_resource_image_decodable")
+pub fn resource_image_decodable(width: u32, height: u32, max_pixels: u64) -> bool {
+    width > 0 && height > 0 && width.to_u64() * height.to_u64() <= max_pixels
+}

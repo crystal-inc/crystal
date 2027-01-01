@@ -85,6 +85,7 @@ pub(crate) const GPU_TIMING_ARM_MS: f64 = 2_000.0;
 /// `CFTimeInterval`, i.e. host seconds) and converted once, here, so the target
 /// does no arithmetic on numbers whose scale it would have to restate.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[repr(C)]
 pub struct GpuFrameSpan {
     /// GPU-side elapsed time for the bracketed frame, in seconds.
     pub gpu_seconds: f64,
@@ -112,6 +113,7 @@ pub struct GpuTimingDrain {
 /// The GPU channel's reportable state: the number plus everything needed to read
 /// it honestly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(C)]
 pub struct NativeGpuMetrics {
     /// One of [`GPU_TIMING_UNSUPPORTED`] / [`GPU_TIMING_WARMING_UP`] /
     /// [`GPU_TIMING_MEASURED`]. Read this BEFORE `gpu_us`.
@@ -130,6 +132,17 @@ pub struct NativeGpuMetrics {
     pub sampled_frames: u32,
     /// Brackets abandoned since the render thread started. Saturating.
     pub dropped_samples: u32,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_metal_gpu_record(
+        sample: *const GpuFrameSpan,
+        sampled: bool,
+        dropped: u32,
+        presented: u32,
+        metrics: *mut NativeGpuMetrics,
+    );
 }
 
 impl Default for NativeGpuMetrics {
@@ -180,6 +193,7 @@ impl NativeGpuMetrics {
 /// multi-hour frame; a span past ~71 minutes pins at the ceiling for the same
 /// reason. The caller has already refused unusable pairs, so this is the second
 /// line rather than the first.
+#[cfg(any(test, not(feature = "blood")))]
 fn seconds_to_us(seconds: f64) -> u32 {
     if !seconds.is_finite() || seconds <= 0.0 {
         return 0;
@@ -245,6 +259,7 @@ impl GpuRecorder {
     /// measurement reaches. Saturating: a `frames_ago` larger than the count can
     /// only come from a target counting frames the loop did not, and reporting
     /// frame `0` beats wrapping to four billion.
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn record(&mut self, drain: GpuTimingDrain, presented_frames: u32) {
         if drain.dropped > 0 {
             self.latest.dropped_samples = self.latest.dropped_samples.saturating_add(drain.dropped);
@@ -254,6 +269,23 @@ impl GpuRecorder {
         self.latest.frame_id = presented_frames.saturating_sub(span.frames_ago);
         self.latest.lag_frames = span.frames_ago;
         self.latest.sampled_frames = self.latest.sampled_frames.saturating_add(1);
+    }
+
+    #[cfg(feature = "blood")]
+    pub(crate) fn record(&mut self, drain: GpuTimingDrain, presented_frames: u32) {
+        let sample = drain.newest.unwrap_or(GpuFrameSpan {
+            gpu_seconds: 0.,
+            frames_ago: 0,
+        });
+        crate::blood::checked(|| unsafe {
+            crystal_metal_gpu_record(
+                &sample,
+                drain.newest.is_some(),
+                drain.dropped,
+                presented_frames,
+                &mut self.latest,
+            )
+        });
     }
 
     /// The last measurement plus the lifetime counters, with the state resolved

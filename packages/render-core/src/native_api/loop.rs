@@ -34,6 +34,16 @@ use super::present_metrics::{PresentRecorder, NATIVE_PRESENT_METRICS_BYTES};
 use super::presentation::{PresentationSnapshot, PresentationTracker};
 use super::surface_reads::SurfaceReads;
 
+#[cfg(feature = "blood")]
+#[path = "loop_blood.rs"]
+mod blood_control;
+#[cfg(feature = "blood")]
+use blood_control::{drain_until_full, drive_frame_cycle, receive_between_idle_steps};
+
+#[cfg(feature = "blood")]
+#[path = "queue_blood.rs"]
+mod blood_queue;
+
 /// Quiet time (ms) after the last motion before an autonomously driven loop treats
 /// a zoom, drag or pan as settled. Above the measured gap between viewport commits
 /// of a zoom on a loaded machine (p95 84–94 ms). Cached scene pixels can be
@@ -55,6 +65,8 @@ struct SceneRetirement {
 }
 
 #[derive(Default)]
+#[cfg_attr(feature = "blood", derive(Clone, Copy))]
+#[cfg_attr(feature = "blood", repr(u8))]
 enum RetirementStep {
     #[default]
     Detach,
@@ -106,6 +118,38 @@ const DRAWABLE_RETRY_INTERVAL: Duration = Duration::from_millis(16);
 const EXPORT_STEP_BUDGET_MS: f64 = 4.0;
 const MAX_SAFE_FRAME_ID: u64 = 9_007_199_254_740_991;
 
+#[cfg(feature = "blood")]
+use super::present_clock::ClockTime;
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_metal_opening_generation(granted: u64, current: u64, displayed: u64) -> bool;
+    fn crystal_metal_owed_work(attempt: u8, fresh: bool) -> u8;
+    fn crystal_metal_warmup_may_run(
+        demand: bool,
+        exporting: bool,
+        reads: bool,
+        active: bool,
+    ) -> bool;
+    fn crystal_metal_autonomous_frame(active: bool, autonomous: bool) -> bool;
+    fn crystal_metal_next_work_wake(
+        settle: *const ClockTime,
+        read: *const ClockTime,
+        checked_ms: f64,
+        now: f64,
+        seconds: *mut f64,
+    ) -> bool;
+    #[cfg(test)]
+    fn crystal_metal_receive_strategy(
+        frame_due: bool,
+        exporting: bool,
+        background: bool,
+        drawable_wait: bool,
+        work_wait: bool,
+    ) -> u8;
+
+}
+
 struct PendingPresentation {
     reply: Reply<FrameCommitReply>,
     status: i32,
@@ -147,14 +191,27 @@ impl PendingPresentations {
     /// The opening's cover still hides the canvas: it goes with the first display
     /// of the scene it was granted for, or of a newer one, and at its deadline.
     fn covered(&self, shown: &PresentationSnapshot) -> bool {
-        self.covered_generation.is_some_and(|granted| {
+        #[cfg(not(feature = "blood"))]
+        let current = self.covered_generation.is_some_and(|granted| {
             granted <= shown.scene_generation
                 && shown
                     .presented_scene_generation
                     .is_none_or(|presented| presented < granted)
-        }) && self
-            .covered_until
-            .is_some_and(|deadline| Instant::now() < deadline)
+        });
+        #[cfg(feature = "blood")]
+        let current = self.covered_generation.is_some_and(|granted| {
+            crate::blood::checked(|| unsafe {
+                crystal_metal_opening_generation(
+                    granted,
+                    shown.scene_generation,
+                    shown.presented_scene_generation.unwrap_or(0),
+                )
+            })
+        });
+        current
+            && self
+                .covered_until
+                .is_some_and(|deadline| Instant::now() < deadline)
     }
 
     fn accept(
@@ -311,6 +368,7 @@ struct OwedWork {
 }
 
 impl OwedWork {
+    #[cfg(not(feature = "blood"))]
     fn after(self, attempt: PresentAttempt) -> Self {
         match attempt {
             PresentAttempt::PrivateRaster => Self {
@@ -334,9 +392,26 @@ impl OwedWork {
             },
         }
     }
+
+    #[cfg(feature = "blood")]
+    fn after(self, attempt: PresentAttempt) -> Self {
+        let attempt = match attempt {
+            PresentAttempt::Presented(FrameType::Full) => 0,
+            PresentAttempt::PrivateRaster | PresentAttempt::Presented(_) => 1,
+            PresentAttempt::MissingDrawable | PresentAttempt::SubmitFailed => 2,
+        };
+        let owed =
+            crate::blood::checked(|| unsafe { crystal_metal_owed_work(attempt, self.fresh) });
+        Self {
+            dirty: owed & 1 != 0,
+            fresh: owed & 2 != 0,
+            retry_at: (owed & 4 != 0).then(|| Instant::now() + DRAWABLE_RETRY_INTERVAL),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg(any(test, not(feature = "blood")))]
 pub(crate) enum ReceiveStrategy {
     Block,
     Poll,
@@ -773,7 +848,21 @@ pub(crate) fn warmup_may_run(
     parked_reads: bool,
     resource_active: bool,
 ) -> bool {
-    demand.is_none() && !pending_export && !parked_reads && resource_active
+    #[cfg(feature = "blood")]
+    {
+        crate::blood::checked(|| unsafe {
+            crystal_metal_warmup_may_run(
+                demand.is_some(),
+                pending_export,
+                parked_reads,
+                resource_active,
+            )
+        })
+    }
+    #[cfg(not(feature = "blood"))]
+    {
+        demand.is_none() && !pending_export && !parked_reads && resource_active
+    }
 }
 
 pub(crate) fn autonomous_frame(
@@ -782,11 +871,19 @@ pub(crate) fn autonomous_frame(
     resource_active: bool,
     drive: RenderDrivePolicy,
 ) -> FrameAdmission {
+    let active = drive == RenderDrivePolicy::Autonomous;
+    #[cfg(feature = "blood")]
+    let admitted = crate::blood::checked(|| unsafe {
+        crystal_metal_autonomous_frame(resource_active, active)
+    });
+    #[cfg(not(feature = "blood"))]
+    let admitted = resource_active && active;
     demand
-        .filter(|_| resource_active && drive == RenderDrivePolicy::Autonomous)
+        .filter(|_| admitted)
         .map_or(FrameAdmission::Wait, admit)
 }
 
+#[cfg(not(feature = "blood"))]
 fn next_wake_in(
     settle_due_ms: Option<f64>,
     read_due_ms: Option<f64>,
@@ -806,8 +903,29 @@ fn next_wake_in(
         .min()
 }
 
+#[cfg(feature = "blood")]
+fn next_wake_in(
+    settle_due_ms: Option<f64>,
+    read_due_ms: Option<f64>,
+    stale_drawable_in: Option<Duration>,
+    demand_checked_ms: f64,
+    now_ms: f64,
+) -> Option<Duration> {
+    let settle = settle_due_ms.into();
+    let read = read_due_ms.into();
+    let mut seconds = 0.;
+    let wake = crate::blood::checked(|| unsafe {
+        crystal_metal_next_work_wake(&settle, &read, demand_checked_ms, now_ms, &mut seconds)
+    });
+    wake.then(|| Duration::from_secs_f64(seconds))
+        .into_iter()
+        .chain(stale_drawable_in)
+        .min()
+}
+
 /// `wake_in`: time until owed work falls due with no message (a settle window
 /// closing). Without it, a loop with no frame due sleeps until a message.
+#[cfg(not(feature = "blood"))]
 pub(crate) fn receive_strategy(
     frame_due: bool,
     pending_export: bool,
@@ -825,6 +943,32 @@ pub(crate) fn receive_strategy(
         ReceiveStrategy::Wait(wake_in)
     } else {
         ReceiveStrategy::Block
+    }
+}
+
+#[cfg(all(test, feature = "blood"))]
+pub(crate) fn receive_strategy(
+    frame_due: bool,
+    pending_export: bool,
+    has_background: bool,
+    retry_in: Option<Duration>,
+    wake_in: Option<Duration>,
+) -> ReceiveStrategy {
+    let strategy = crate::blood::checked(|| unsafe {
+        crystal_metal_receive_strategy(
+            frame_due,
+            pending_export,
+            has_background,
+            retry_in.is_some_and(|wait| !wait.is_zero()),
+            wake_in.is_some(),
+        )
+    });
+    match strategy {
+        0 => ReceiveStrategy::Block,
+        1 => ReceiveStrategy::Poll,
+        2 => ReceiveStrategy::Wait(retry_in.expect("drawable timeout was supplied")),
+        3 => ReceiveStrategy::Wait(wake_in.expect("work timeout was supplied")),
+        _ => unreachable!("invalid native receive strategy {strategy}"),
     }
 }
 
@@ -983,6 +1127,7 @@ impl FrameCycle for RenderFrameCycle<'_> {
 }
 
 #[allow(clippy::too_many_arguments)]
+#[cfg(not(feature = "blood"))]
 fn drive_frame_cycle(
     cycle: &mut dyn FrameCycle,
     budget_ms: f64,
@@ -1020,7 +1165,7 @@ fn drive_frame_cycle(
     // a drawable, and nobody sees an unfinished pass under an opening's cover.
     // Keep visible input, clocks, readbacks and the first Full on the original
     // path. Never consume a ticket or manufacture a presentation.
-    if frame_type == FrameType::Partial
+    let private = frame_type == FrameType::Partial
         && presentations.as_ref().is_some_and(|p| {
             let covered = || presentation.is_some_and(|tracker| p.covered(&tracker.snapshot()));
             p.pending.is_none()
@@ -1031,9 +1176,8 @@ fn drive_frame_cycle(
                     Some(FrameDemand::Fresh) => covered(),
                     _ => false,
                 }
-        })
-        && cycle.finish_private_raster()
-    {
+        });
+    if private && cycle.finish_private_raster() {
         if let Some(p) = presentations {
             p.private_progress |= !cycle.private_raster();
         }
@@ -1142,7 +1286,11 @@ fn receive_at_rest(
     state: &mut RenderState,
     scratch_deadline: &mut Option<Instant>,
 ) -> Option<Msg> {
-    #[cfg(desktop_zoom_preview)]
+    #[cfg(all(feature = "blood", desktop_zoom_preview))]
+    if let Some(result) = blood_control::drain_idle_overview(rx, control, _target, state) {
+        return result;
+    }
+    #[cfg(all(not(feature = "blood"), desktop_zoom_preview))]
     while state.idle_zoom_overview_pose().is_some() {
         match rx.try_recv() {
             Ok(message) => return Some(message),
@@ -1167,6 +1315,7 @@ fn receive_at_rest(
 /// The deadline survives harmless reads. New demand wins even when it races
 /// the timeout. A message arriving during a step waits for that step only.
 /// No guard spans a channel operation and no timer runs once trimming stalls.
+#[cfg(not(feature = "blood"))]
 fn receive_between_idle_steps<T>(
     rx: &Receiver<T>,
     deadline: &mut Option<Instant>,
@@ -1344,6 +1493,32 @@ pub(crate) fn run_thread(
                 resource_active,
             ));
         }
+        #[cfg(feature = "blood")]
+        let next = match blood_queue::receive_render_event(
+            &rx,
+            &control,
+            &mut *target,
+            &mut state,
+            &mut scratch_deadline,
+            &mut retirement,
+            &mut presentations,
+            &mut presentation,
+            dirty,
+            fresh,
+            window_seen,
+            resource_active,
+            render_drive == RenderDrivePolicy::Autonomous,
+            admission.ready().is_some(),
+            export_replies.has_pending(),
+            surface_reads.has_parked(),
+            demand_checked_ms,
+            retry_at,
+            wake_in,
+        ) {
+            Ok(next) => next,
+            Err(()) => break,
+        };
+        #[cfg(not(feature = "blood"))]
         let next = match receive_strategy(
             admission.ready().is_some(),
             export_replies.has_pending(),
@@ -1798,6 +1973,30 @@ fn handle(
             let _ = reply.send(status);
             applied.visual_changed
         }
+        #[cfg(feature = "blood")]
+        Msg::FrameCommitPresented {
+            buf,
+            context,
+            replacement_lease: _,
+            camera_scene_replacement,
+            ack,
+            presented: reply,
+        } => {
+            let applied = frame_commit::apply_validated_frame(state, &buf);
+            blood_queue::resolve_presented_commit(
+                state,
+                presentations,
+                context.as_ref(),
+                camera_scene_replacement,
+                ack,
+                reply,
+                applied,
+                #[cfg(debug_assertions)]
+                trace,
+            );
+            applied.visual_changed
+        }
+        #[cfg(not(feature = "blood"))]
         Msg::FrameCommitPresented {
             buf,
             context,
@@ -2252,6 +2451,7 @@ fn wait_explicit_until_full(
 /// `max_wall_time_ms` run out. Messages wait while it runs, so every caller
 /// bounds it.
 #[allow(clippy::too_many_arguments)]
+#[cfg(not(feature = "blood"))]
 fn drain_until_full(
     target: &mut dyn FrameTarget,
     ctx: &mut DirectContext,

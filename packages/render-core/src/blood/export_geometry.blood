@@ -1,0 +1,195 @@
+namespace crystal
+
+@repr(C) @derive(Copy)
+pub struct ExportSize { width: i32, height: i32 }
+
+@repr(C) @derive(Copy)
+pub struct ExportRect { x: f32, y: f32, w: f32, h: f32 }
+
+@repr(C) @derive(Copy)
+pub struct ExportDeviceRect { x: i32, y: i32, w: i32, h: i32 }
+
+@repr(C) @derive(Copy)
+pub struct ExportRegion { offset_x: f32, offset_y: f32, factor: f32, size: ExportSize }
+
+@repr(C) @derive(Copy)
+pub struct ExportSlice { clip_w: f32, clip_h: f32, size: ExportSize }
+
+@repr(C) @derive(Copy)
+pub struct ExportByteSize { row: u64, total: u64 }
+
+@repr(C) @derive(Copy)
+pub struct ExportBoundsUnion { left: f32, top: f32, right: f32, bottom: f32, present: bool }
+
+priv fn export_pixel_sizes(width: i32, height: i32, cap: i32) -> bool {
+    width > 0 && height > 0 && width <= cap && height <= cap
+}
+
+priv fn export_scaled_size(w: f32, h: f32, scale: f32, cap: i32) -> Option<ExportSize> {
+    let width = std.f32.ceil(w * scale).to_i32_sat()
+    let height = std.f32.ceil(h * scale).to_i32_sat()
+    if export_pixel_sizes(width, height, cap) { .Some(ExportSize { width, height }) } else { .None }
+}
+
+@export("crystal_export_device_size")
+pub fn export_device_size(w: f32, h: f32, scale: f32, cap: i32, mut size: ExportSize) -> bool {
+    let .Some(s) = export_scaled_size(w, h, scale, cap) else { return false }
+    size = s
+    true
+}
+
+@export("crystal_export_region_geometry")
+pub fn export_region_geometry(
+    x: f32, y: f32, scale: f32, w: f32, h: f32, dpr: f32, cap: i32, mut out: ExportRegion
+) -> bool {
+    if !std.f32.is_finite(x) || !std.f32.is_finite(y) || !std.f32.is_finite(scale) || scale <= 0.0 ||
+        !std.f32.is_finite(w) || !std.f32.is_finite(h) || !std.f32.is_finite(dpr) || dpr <= 0.0 {
+        return false
+    }
+    let factor = scale * dpr
+    let offset_x = x * dpr
+    let offset_y = y * dpr
+    if !std.f32.is_finite(factor) || !std.f32.is_finite(offset_x) || !std.f32.is_finite(offset_y) ||
+        !std.f32.is_finite(w * dpr) || !std.f32.is_finite(h * dpr) {
+        return false
+    }
+    let .Some(size) = export_scaled_size(w, h, dpr, cap) else { return false }
+    out = ExportRegion { offset_x, offset_y, factor, size }
+    true
+}
+
+@export("crystal_export_slice_geometry")
+pub fn export_slice_geometry(w: f32, h: f32, scale: f32, cap: i32, mut out: ExportSlice) -> bool {
+    let clip_w = w * scale
+    let clip_h = h * scale
+    if !std.f32.is_finite(clip_w) || !std.f32.is_finite(clip_h) { return false }
+    let .Some(size) = export_scaled_size(w, h, scale, cap) else { return false }
+    out = ExportSlice { clip_w, clip_h, size }
+    true
+}
+
+priv fn export_rect_valid(rect: ExportRect) -> bool {
+    std.f32.is_finite(rect.x) && std.f32.is_finite(rect.y) &&
+        std.f32.is_finite(rect.w) && std.f32.is_finite(rect.h) && rect.w > 0.0 && rect.h > 0.0
+}
+
+priv fn export_int_edge(value: f64) -> bool {
+    value >= -2147483648.0 && value <= 2147483647.0
+}
+
+priv fn export_outward(rect: ExportRect, scale: f32, cap: i32) -> Option<ExportDeviceRect> {
+    if !export_rect_valid(rect) || !std.f32.is_finite(scale) || scale <= 0.0 { return .None }
+    let factor = scale.to_f64()
+    let left = std.f64.floor(rect.x.to_f64() * factor)
+    let top = std.f64.floor(rect.y.to_f64() * factor)
+    let right = std.f64.ceil((rect.x.to_f64() + rect.w.to_f64()) * factor)
+    let bottom = std.f64.ceil((rect.y.to_f64() + rect.h.to_f64()) * factor)
+    if !export_int_edge(left) || !export_int_edge(top) || !export_int_edge(right) || !export_int_edge(bottom) {
+        return .None
+    }
+    let w = right - left
+    let h = bottom - top
+    if w <= 0.0 || h <= 0.0 || w > cap.to_f64() || h > cap.to_f64() { return .None }
+    .Some(ExportDeviceRect { x: left.to_i32(), y: top.to_i32(), w: w.to_i32(), h: h.to_i32() })
+}
+
+@export("crystal_export_outward_geometry")
+pub fn export_outward_geometry(rect: ExportRect, scale: f32, cap: i32, mut out: ExportDeviceRect) -> bool {
+    let .Some(device) = export_outward(rect, scale, cap) else { return false }
+    out = device
+    true
+}
+
+@export("crystal_export_selection_geometry")
+pub fn export_selection_geometry(
+    rect: ExportRect, scale: f32, cap: i32, has_preview: bool,
+    window: ExportDeviceRect, mut out: ExportDeviceRect
+) -> bool {
+    if export_outward(rect, scale, cap) is .Some(full) {
+        out = full
+        return true
+    }
+    if !export_rect_valid(rect) || !has_preview || !export_pixel_sizes(window.w, window.h, cap) { return false }
+    let right = window.x.to_i64() + window.w.to_i64()
+    let bottom = window.y.to_i64() + window.h.to_i64()
+    if right > 2147483647 || bottom > 2147483647 { return false }
+    out = window
+    true
+}
+
+@export("crystal_export_accumulate_bounds")
+pub fn export_accumulate_bounds(mut union: ExportBoundsUnion, rect: ExportRect, strict: bool) -> bool {
+    if strict && !export_rect_valid(rect) { return false }
+    if rect.w > 0.0 && rect.h > 0.0 {
+        let right = rect.x + rect.w
+        let bottom = rect.y + rect.h
+        if union.present {
+            union.left = std.f32.min(union.left, rect.x)
+            union.top = std.f32.min(union.top, rect.y)
+            union.right = std.f32.max(union.right, right)
+            union.bottom = std.f32.max(union.bottom, bottom)
+        } else {
+            union = ExportBoundsUnion {
+                left: rect.x, top: rect.y, right, bottom, present: true
+            }
+        }
+    }
+    true
+}
+
+@export("crystal_export_union_bounds")
+pub fn export_union_bounds(union: ExportBoundsUnion) -> ExportRect {
+    ExportRect { x: union.left, y: union.top, w: union.right - union.left, h: union.bottom - union.top }
+}
+
+@export("crystal_export_selection_roots")
+pub fn export_selection_roots(ids: [u32], cap: u64) -> bool {
+    if ids.is_empty() || ids.len() > cap { return false }
+    let seen = Set.new<u32>()
+    for id in ids {
+        if !seen.insert(id) { return false }
+    }
+    true
+}
+
+@export("crystal_export_selection_parent")
+pub fn export_selection_parent(selected: [u32], parents: [u32], cyclic: bool) -> bool {
+    if cyclic { return false }
+    for parent in parents {
+        for root in selected {
+            if parent == root { return false }
+        }
+    }
+    true
+}
+
+@export("crystal_export_readback_size")
+pub fn export_readback_size(width: i32, height: i32, mut out: ExportByteSize) -> bool {
+    if width < 0 || height < 0 { return false }
+    let row = width.to_u64() * 4
+    let total = row * height.to_u64()
+    out = ExportByteSize { row, total }
+    true
+}
+
+@export("crystal_export_still_size")
+pub fn export_still_size(width: i32, height: i32, max_side: i32, mut out: ExportSize) -> bool {
+    let longer = std.num.max(width, height)
+    if max_side <= 0 || longer <= 0 { return false }
+    if longer <= max_side {
+        out = ExportSize { width, height }
+    } else {
+        let w = std.f64.round(width.to_f64() * max_side.to_f64() / longer.to_f64()).to_i32_sat()
+        let h = std.f64.round(height.to_f64() * max_side.to_f64() / longer.to_f64()).to_i32_sat()
+        out = ExportSize { width: std.num.max(w, 1), height: std.num.max(h, 1) }
+    }
+    true
+}
+
+@export("crystal_export_still_step")
+pub fn export_still_step(from_w: i32, from_h: i32, to_w: i32, to_h: i32) -> ExportSize {
+    ExportSize {
+        width: std.num.max(to_w, from_w / 2 + from_w % 2),
+        height: std.num.max(to_h, from_h / 2 + from_h % 2)
+    }
+}

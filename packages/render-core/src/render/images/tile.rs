@@ -13,13 +13,22 @@ pub(super) fn tile_shader(
     tile_scale: Option<f32>,
     sampling: SamplingOptions,
 ) -> Option<Shader> {
-    let scale = match tile_scale {
-        Some(s) if s.is_finite() && s > 0.0 => s,
-        _ => 1.0,
+    #[cfg(not(feature = "blood"))]
+    let matrix = {
+        let scale = match tile_scale {
+            Some(s) if s.is_finite() && s > 0.0 => s,
+            _ => 1.0,
+        };
+        Matrix::scale((
+            tile_axis_scale(native_size.0 as f32, image.width() as f32, Some(scale)),
+            tile_axis_scale(native_size.1 as f32, image.height() as f32, Some(scale)),
+        ))
     };
-    let matrix = Matrix::scale((
-        tile_axis_scale(native_size.0 as f32, image.width() as f32, Some(scale)),
-        tile_axis_scale(native_size.1 as f32, image.height() as f32, Some(scale)),
+    #[cfg(feature = "blood")]
+    let matrix = Matrix::scale(super::blood_image::tile_matrix(
+        native_size,
+        (image.width() as f32, image.height() as f32),
+        tile_scale,
     ));
     image.to_shader(
         (TileMode::Repeat, TileMode::Repeat),
@@ -30,6 +39,7 @@ pub(super) fn tile_shader(
 
 /// The LOCAL size of one tile: the source's native pixel size × the
 /// sanitized `tile_scale`.
+#[cfg(not(feature = "blood"))]
 pub(super) fn tile_period(native_size: (u32, u32), tile_scale: Option<f32>) -> (f32, f32) {
     let scale = match tile_scale {
         Some(s) if s.is_finite() && s > 0.0 => s,
@@ -38,6 +48,12 @@ pub(super) fn tile_period(native_size: (u32, u32), tile_scale: Option<f32>) -> (
     (native_size.0 as f32 * scale, native_size.1 as f32 * scale)
 }
 
+#[cfg(feature = "blood")]
+pub(super) fn tile_period(native_size: (u32, u32), tile_scale: Option<f32>) -> (f32, f32) {
+    super::blood_image::period(native_size, tile_scale)
+}
+
+#[cfg(any(test, not(feature = "blood")))]
 fn tile_axis_scale(native: f32, resident: f32, tile_scale: Option<f32>) -> f32 {
     let authored = match tile_scale {
         Some(s) if s.is_finite() && s > 0.0 => s,

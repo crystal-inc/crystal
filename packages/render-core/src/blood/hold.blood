@@ -1,0 +1,54 @@
+namespace crystal
+
+@repr(C)
+pub struct ImageHoldState {
+    factor: f32
+    frames: u32
+    holding: bool
+}
+
+extern service HeldImages {
+    fn covered(host: u64, x: f32, y: f32) -> bool = "crystal_image_previous_at"
+    fn hold(host: u64, col: i32, row: i32) = "crystal_image_hold_tile"
+}
+
+priv fn image_waiting(index: TilesRange, users: [TilesRange]) -> bool {
+    for user in users {
+        let part = tiles_intersection(user, index)
+        if part.min_col <= part.max_col && part.min_row <= part.max_row { return true }
+    }
+    false
+}
+
+// Only defer a tile if its previous generation covers all five samples.
+// The frame allowance is shared across image requests at this bake factor.
+@export("crystal_image_hold")
+pub fn image_hold(mut state: ImageHoldState, factor: f32, window: TilesRange, users: [TilesRange],
+    max_frames: u32, host: u64) needs { HeldImages } {
+    if factor != state.factor {
+        state.factor = factor
+        state.frames = 0
+    }
+    state.holding = false
+    if state.frames >= max_frames || users.len() == 0 { return }
+    let offsets = [0.5f32, 0.125, 0.875, 0.125, 0.875]
+    let rows = [0.5f32, 0.125, 0.125, 0.875, 0.875]
+    for col in window.min_col.to_i64()..=window.max_col.to_i64() {
+        for row in window.min_row.to_i64()..=window.max_row.to_i64() {
+            let world = tiles_world_bounds(col.to_i32(), row.to_i32(), factor)
+            if !image_waiting(tiles_world_range(world, 1.0, 1.0), users) { continue }
+            let covered = true
+            for i in 0..5 {
+                if !HeldImages.covered(host, world.x + offsets[i] * world.w, world.y + rows[i] * world.h) {
+                    covered = false
+                    break
+                }
+            }
+            if covered {
+                HeldImages.hold(host, col.to_i32(), row.to_i32())
+                state.holding = true
+            }
+        }
+    }
+    if state.holding { state.frames += 1 }
+}

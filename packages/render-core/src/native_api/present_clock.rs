@@ -16,29 +16,49 @@
 //!
 //! All times are milliseconds on one monotonic clock chosen by the owner.
 
+#[cfg(feature = "blood")]
+#[path = "present_clock_blood.rs"]
+mod blood_clock;
+#[cfg(feature = "blood")]
+pub(crate) use blood_clock::ClockTime;
+#[cfg(feature = "blood")]
+pub(crate) use blood_clock::PresentClock;
+
+#[cfg(not(feature = "blood"))]
 use std::collections::VecDeque;
 
 /// Shown frames remembered for the interval estimate.
+#[cfg(not(feature = "blood"))]
 const MAX_SAMPLES: usize = 9;
 /// Gaps the interval is estimated from need at least this many.
+#[cfg(not(feature = "blood"))]
 const MIN_GAPS: usize = 3;
 /// Two gaps are "the same interval" within this relative tolerance.
+#[cfg(not(feature = "blood"))]
 const SAME_INTERVAL: f64 = 0.12;
 /// Shortest and longest refresh interval believed (480 Hz … 20 Hz). Longer
 /// gaps are idle periods or missed refreshes, never a period.
+#[cfg(not(feature = "blood"))]
 const MIN_INTERVAL_MS: f64 = 2.;
+#[cfg(not(feature = "blood"))]
 const MAX_INTERVAL_MS: f64 = 50.;
 /// Gaps longer than this are an idle period and say nothing about the rate.
+#[cfg(not(feature = "blood"))]
 const MAX_GAP_MS: f64 = 100.;
 /// Without a shown frame for this long the grid's phase is not trusted.
+#[cfg(not(feature = "blood"))]
 const STALE_MS: f64 = 500.;
 /// Share of recent gaps that must be a whole number of intervals.
+#[cfg(not(feature = "blood"))]
 const MIN_REGULAR_SHARE: f64 = 0.5;
 /// Gaps up to this many intervals count as regular (missed refreshes).
+#[cfg(not(feature = "blood"))]
 const MAX_MULTIPLE: f64 = 6.;
 /// Frames predicted but not shown yet that are remembered for feedback.
+#[cfg(not(feature = "blood"))]
 const MAX_PENDING: usize = 16;
 
+#[cfg(not(feature = "blood"))]
 #[derive(Debug, Default)]
 pub(crate) struct PresentClock {
     /// Present times of recently shown frames, ascending.
@@ -58,6 +78,7 @@ pub(crate) struct PresentClock {
     margin_ms: f64,
 }
 
+#[cfg(not(feature = "blood"))]
 impl PresentClock {
     /// The refresh interval, or `None` when the recent presents do not agree
     /// on one. Robust to missed refreshes (gaps of whole multiples), to a
@@ -262,10 +283,11 @@ impl PresentClock {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(feature = "blood")))]
 mod tests {
     use super::*;
 
+    #[cfg(not(feature = "blood"))]
     const HZ60: f64 = 1000. / 60.;
     const HZ120: f64 = 1000. / 120.;
 

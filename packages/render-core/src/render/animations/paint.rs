@@ -1,5 +1,7 @@
 //! Backend-neutral animation composition. All geometry is projected with the
 //! current camera; stroke widths and screen placements scale only with DPR.
+#[cfg(feature = "blood")]
+use super::blood_geometry;
 use super::player::{phase, AnimationPlayer, Placement};
 use super::{AnimationClip, ImageVariant, Primitive, Sample};
 use crate::render::{images::ImageProvider, Viewport};
@@ -16,6 +18,7 @@ fn map(m: Affine, x: f32, y: f32) -> Point {
 fn matrix(m: Affine) -> Matrix {
     Matrix::new_all(m[0], m[2], m[4], m[1], m[3], m[5], 0., 0., 1.)
 }
+#[cfg(not(feature = "blood"))]
 fn mul(a: Affine, b: Affine) -> Affine {
     let p = map(a, b[4], b[5]);
     [
@@ -27,6 +30,7 @@ fn mul(a: Affine, b: Affine) -> Affine {
         p.y,
     ]
 }
+#[cfg(not(feature = "blood"))]
 fn placement(p: &Placement, bounds: [f32; 4], vp: &Viewport) -> Affine {
     let [x, y, w, h] = bounds;
     let [a, b, c, d, e, f] = match p {
@@ -62,15 +66,12 @@ fn placement(p: &Placement, bounds: [f32; 4], vp: &Viewport) -> Affine {
     [a, b, c, d, e - a * x - c * y, f - b * x - d * y]
 }
 fn rect_path(bounds: [f32; 4], m: Affine) -> skia_safe::Path {
-    let [x, y, w, h] = bounds;
+    let [a, b, c, d] = projected_bounds(bounds, m);
     let mut p = PathBuilder::new();
-    p.move_to(map(m, x, y))
-        .line_to(map(m, x + w, y))
-        .line_to(map(m, x + w, y + h))
-        .line_to(map(m, x, y + h))
-        .close();
+    p.move_to(a).line_to(b).line_to(c).line_to(d).close();
     p.detach()
 }
+#[cfg(not(feature = "blood"))]
 fn overlaps(points: impl Iterator<Item = Point>, vp: &Viewport, outset: f32) -> bool {
     let (mut x0, mut y0, mut x1, mut y1) = (
         f32::INFINITY,
@@ -89,6 +90,7 @@ fn overlaps(points: impl Iterator<Item = Point>, vp: &Viewport, outset: f32) -> 
         && x0 - outset <= vp.surface_w
         && y0 - outset <= vp.surface_h
 }
+#[cfg(not(feature = "blood"))]
 fn visible_bounds(bounds: [f32; 4], m: Affine, vp: &Viewport) -> bool {
     let [x, y, w, h] = bounds;
     w > 0.
@@ -105,6 +107,7 @@ fn visible_bounds(bounds: [f32; 4], m: Affine, vp: &Viewport) -> bool {
             1.,
         )
 }
+#[cfg(not(feature = "blood"))]
 fn projected_bounds(bounds: [f32; 4], m: Affine) -> [Point; 4] {
     let [x, y, w, h] = bounds;
     [
@@ -118,6 +121,7 @@ fn projected_bounds(bounds: [f32; 4], m: Affine) -> [Point; 4] {
 /// Clip one common segment interval against the viewport and local clip's
 /// half-planes. Segment AABBs alone mistake an enclosing diamond for visible
 /// edges. Expand each boundary by the non-scaling stroke/AA support in pixels.
+#[cfg(not(feature = "blood"))]
 fn segment_visible(
     a: Point,
     b: Point,
@@ -171,6 +175,7 @@ fn segment_visible(
     }
     true
 }
+#[cfg(not(feature = "blood"))]
 fn visible(p: &Primitive, m: Affine, vp: &Viewport, clip: Option<&[Point; 4]>) -> bool {
     if p.kind == 2 {
         let n = p.points.len();
@@ -189,6 +194,7 @@ fn visible(p: &Primitive, m: Affine, vp: &Viewport, clip: Option<&[Point; 4]>) -
         visible_bounds(p.bounds, m, vp)
     }
 }
+#[cfg(not(feature = "blood"))]
 fn potentially_visible(p: &Primitive, m: Affine, vp: &Viewport, clip: Option<&[Point; 4]>) -> bool {
     p.samples
         .any_visible_pose(|transform| visible(p, mul(m, transform), vp, clip))
@@ -196,6 +202,7 @@ fn potentially_visible(p: &Primitive, m: Affine, vp: &Viewport, clip: Option<&[P
 /// Separating-axis test for the convex hull of a line's four swept endpoints
 /// against the viewport enlarged by stroke and antialiasing support. The hull
 /// is the swept parallelogram for translation and bounds rotating segments.
+#[cfg(not(feature = "blood"))]
 fn swept_stroke_intersects(points: [Point; 4], vp: &Viewport, outset: f32) -> bool {
     if !overlaps(points.into_iter(), vp, outset) {
         return false;
@@ -225,6 +232,7 @@ fn swept_stroke_intersects(points: [Point; 4], vp: &Viewport, outset: f32) -> bo
 }
 /// A moving primitive can enter the viewport between two off-screen placements.
 /// Coordinates interpolate along a straight segment under cubic easing.
+#[cfg(not(feature = "blood"))]
 fn swept_visible(p: &Primitive, from: Affine, to: Affine, vp: &Viewport) -> bool {
     p.samples.any_visible_pose(|transform| {
         let a = mul(from, transform);
@@ -256,10 +264,14 @@ fn swept_visible(p: &Primitive, from: Affine, to: Affine, vp: &Viewport) -> bool
     })
 }
 fn preferred_variants(p: &Primitive, m: Affine) -> impl Iterator<Item = &ImageVariant> {
-    let density = m[0].hypot(m[1]).max(m[2].hypot(m[3]));
-    let (smaller, large_enough) = p
-        .variants
-        .split_at(p.variants.partition_point(|v| v.density < density));
+    #[cfg(not(feature = "blood"))]
+    let split = {
+        let density = m[0].hypot(m[1]).max(m[2].hypot(m[3]));
+        p.variants.partition_point(|v| v.density < density)
+    };
+    #[cfg(feature = "blood")]
+    let split = blood_geometry::atlas_split(&p.variants, &m);
+    let (smaller, large_enough) = p.variants.split_at(split);
     large_enough.iter().chain(smaller.iter().rev())
 }
 
@@ -289,6 +301,7 @@ impl<I: ImageProvider> Atlases<'_, I> {
     }
 }
 
+#[cfg(not(feature = "blood"))]
 fn sample(p: &Primitive, time: f32) -> Sample {
     let frames = &p.samples.frames;
     let index = frames
@@ -309,6 +322,39 @@ fn sample(p: &Primitive, time: f32) -> Sample {
         opacity: a.opacity + (b.opacity - a.opacity) * t,
     }
 }
+#[cfg(feature = "blood")]
+fn mul(a: Affine, b: Affine) -> Affine {
+    blood_geometry::compose(a, b)
+}
+#[cfg(feature = "blood")]
+fn placement(p: &Placement, bounds: [f32; 4], vp: &Viewport) -> Affine {
+    blood_geometry::placement(p, bounds, vp)
+}
+#[cfg(feature = "blood")]
+fn projected_bounds(bounds: [f32; 4], m: Affine) -> [Point; 4] {
+    blood_geometry::projected_bounds(bounds, m)
+}
+#[cfg(feature = "blood")]
+fn visible_bounds(bounds: [f32; 4], m: Affine, vp: &Viewport) -> bool {
+    blood_geometry::bounds_visible(bounds, m, None, vp)
+}
+#[cfg(feature = "blood")]
+fn visible(p: &Primitive, m: Affine, vp: &Viewport, clip: Option<&[Point; 4]>) -> bool {
+    blood_geometry::visible(p, m, vp, clip)
+}
+#[cfg(feature = "blood")]
+fn potentially_visible(p: &Primitive, m: Affine, vp: &Viewport, clip: Option<&[Point; 4]>) -> bool {
+    blood_geometry::track_visible(p, m, None, vp, clip)
+}
+#[cfg(feature = "blood")]
+fn swept_visible(p: &Primitive, from: Affine, to: Affine, vp: &Viewport) -> bool {
+    blood_geometry::track_visible(p, from, Some(to), vp, None)
+}
+#[cfg(feature = "blood")]
+fn sample(p: &Primitive, time: f32) -> Sample {
+    super::blood_timeline::sample(&p.samples.frames, time)
+}
+
 fn rgba(value: u32) -> Color {
     Color::from_argb(
         value as u8,
@@ -415,6 +461,7 @@ impl AnimationPlayer {
             };
             if transitioning {
                 let target = placement(&playing.target(), clip.bounds, vp);
+                #[cfg(not(feature = "blood"))]
                 let clip_can_enter = clip.clip.is_none_or(|r| {
                     overlaps(
                         projected_bounds(r, base)
@@ -424,6 +471,10 @@ impl AnimationPlayer {
                         1.,
                     )
                 });
+                #[cfg(feature = "blood")]
+                let clip_can_enter = clip
+                    .clip
+                    .is_none_or(|r| blood_geometry::bounds_visible(r, base, Some(target), vp));
                 frame_demand |= clip_can_enter
                     && primitives.iter().any(|p| {
                         (p.kind == 0 || i.sampled_tint(p.tint_slot, fade_elapsed) as u8 != 0)
@@ -509,11 +560,6 @@ impl AnimationPlayer {
                         .set_stroke_width(p.width_css_px * vp.dpr);
                     canvas.draw_path(&path.detach(), &paint);
                 } else if let (Some(v), Some(image)) = (variant, image) {
-                    let idx = v
-                        .frames
-                        .partition_point(|f| f.time_ms <= time)
-                        .saturating_sub(1);
-                    let [x, y, w, h] = v.frames[idx].rect;
                     if p.kind == 1 {
                         paint.set_color_filter(skia_safe::color_filters::blend(
                             rgba(tint),
@@ -523,26 +569,34 @@ impl AnimationPlayer {
                     } else {
                         paint.set_color(Color::WHITE).set_alpha_f(s.opacity);
                     }
-                    let [dx, dy, dw, dh] = p.bounds;
-                    // Include the transparent gutter in the sampled domain so
-                    // subpixel placement can filter the outermost coverage too.
-                    let padding = v.padding as f32;
-                    let px = padding * dw / w;
-                    let py = padding * dh / h;
+                    #[cfg(not(feature = "blood"))]
+                    let (source, destination) = {
+                        let idx = v
+                            .frames
+                            .partition_point(|f| f.time_ms <= time)
+                            .saturating_sub(1);
+                        let [x, y, w, h] = v.frames[idx].rect;
+                        let [dx, dy, dw, dh] = p.bounds;
+                        // Subpixel sampling includes the transparent gutter.
+                        let padding = v.padding as f32;
+                        let px = padding * dw / w;
+                        let py = padding * dh / h;
+                        (
+                            [x - padding, y - padding, w + 2. * padding, h + 2. * padding],
+                            [dx - px, dy - py, dw + 2. * px, dh + 2. * py],
+                        )
+                    };
+                    #[cfg(feature = "blood")]
+                    let (source, destination) =
+                        super::blood_timeline::atlas_rects(&v.frames, time, &p.bounds, v.padding);
+                    let [x, y, w, h] = source;
+                    let [dx, dy, dw, dh] = destination;
                     canvas.save();
                     canvas.concat(&matrix(m));
                     canvas.draw_image_rect_with_sampling_options(
                         image,
-                        Some((
-                            &Rect::from_xywh(
-                                x - padding,
-                                y - padding,
-                                w + 2. * padding,
-                                h + 2. * padding,
-                            ),
-                            SrcRectConstraint::Strict,
-                        )),
-                        Rect::from_xywh(dx - px, dy - py, dw + 2. * px, dh + 2. * py),
+                        Some((&Rect::from_xywh(x, y, w, h), SrcRectConstraint::Strict)),
+                        Rect::from_xywh(dx, dy, dw, dh),
                         SamplingOptions::new(FilterMode::Linear, MipmapMode::None),
                         &paint,
                     );

@@ -19,9 +19,89 @@
 
 use super::paint_data::{PathVertex, SubPath};
 
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct ContourVertex {
+    x: f32,
+    y: f32,
+    in_x: f32,
+    in_y: f32,
+    out_x: f32,
+    out_y: f32,
+    has_in: bool,
+    has_out: bool,
+}
+
+#[cfg(feature = "blood")]
+impl From<&PathVertex> for ContourVertex {
+    fn from(vertex: &PathVertex) -> Self {
+        let (in_x, in_y) = vertex.handle_in.unwrap_or_default();
+        let (out_x, out_y) = vertex.handle_out.unwrap_or_default();
+        Self {
+            x: vertex.x,
+            y: vertex.y,
+            in_x,
+            in_y,
+            out_x,
+            out_y,
+            has_in: vertex.handle_in.is_some(),
+            has_out: vertex.handle_out.is_some(),
+        }
+    }
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct ContourPart {
+    vertices: u64,
+    closed: bool,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_scene_contour_bounds(
+        parts: *const ContourPart,
+        part_count: usize,
+        vertices: *const ContourVertex,
+        vertex_count: usize,
+        out: *mut f32,
+        out_len: usize,
+    ) -> bool;
+}
+
+#[cfg(feature = "blood")]
+pub(crate) fn contour_bounds(sub_paths: &[SubPath]) -> Option<[f32; 4]> {
+    let parts: Vec<_> = sub_paths
+        .iter()
+        .map(|path| ContourPart {
+            vertices: path.vertices.len() as u64,
+            closed: path.closed,
+        })
+        .collect();
+    let vertices: Vec<_> = sub_paths
+        .iter()
+        .flat_map(|path| path.vertices.iter().map(ContourVertex::from))
+        .collect();
+    let mut bounds = [0.0; 4];
+    // SAFETY: the part counts describe the flattened vertex slice exactly,
+    // and the separately owned output contains four initialized floats.
+    let present = crate::blood::checked(|| unsafe {
+        crystal_scene_contour_bounds(
+            parts.as_ptr(),
+            parts.len(),
+            vertices.as_ptr(),
+            vertices.len(),
+            bounds.as_mut_ptr(),
+            bounds.len(),
+        )
+    });
+    present.then_some(bounds)
+}
+
 /// `[left, top, right, bottom]` of every sub-path's drawn contour, or `None`
 /// when there is no vertex or a coordinate is not finite (a contour Skia
 /// would not draw either).
+#[cfg(not(feature = "blood"))]
 pub(crate) fn contour_bounds(sub_paths: &[SubPath]) -> Option<[f32; 4]> {
     let mut acc = Accumulator::default();
     for sub_path in sub_paths {
@@ -40,12 +120,14 @@ pub(crate) fn contour_bounds(sub_paths: &[SubPath]) -> Option<[f32; 4]> {
     acc.finish()
 }
 
+#[cfg(not(feature = "blood"))]
 #[derive(Default)]
 struct Accumulator {
     rect: Option<[f64; 4]>,
     non_finite: bool,
 }
 
+#[cfg(not(feature = "blood"))]
 impl Accumulator {
     fn point(&mut self, x: f64, y: f64) {
         if !x.is_finite() || !y.is_finite() {
@@ -96,6 +178,7 @@ impl Accumulator {
     }
 }
 
+#[cfg(not(feature = "blood"))]
 fn next_down(v: f32, exact: f64) -> f32 {
     if f64::from(v) <= exact {
         v
@@ -108,6 +191,7 @@ fn next_down(v: f32, exact: f64) -> f32 {
     }
 }
 
+#[cfg(not(feature = "blood"))]
 fn next_up(v: f32, exact: f64) -> f32 {
     if f64::from(v) >= exact {
         v
@@ -116,12 +200,14 @@ fn next_up(v: f32, exact: f64) -> f32 {
     }
 }
 
+#[cfg(not(feature = "blood"))]
 fn cubic_at([p0, p1, p2, p3]: [f64; 4], t: f64) -> f64 {
     let u = 1.0 - t;
     u * u * u * p0 + 3.0 * u * u * t * p1 + 3.0 * u * t * t * p2 + t * t * t * p3
 }
 
 /// Parameters in `(0, 1)` where the cubic's derivative on one axis is zero.
+#[cfg(not(feature = "blood"))]
 fn cubic_extrema([p0, p1, p2, p3]: [f64; 4]) -> [Option<f64>; 2] {
     // B'(t)/3 = a t² + b t + c
     let a = -p0 + 3.0 * p1 - 3.0 * p2 + p3;

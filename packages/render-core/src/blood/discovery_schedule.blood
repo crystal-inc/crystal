@@ -1,0 +1,126 @@
+namespace crystal
+
+@repr(C) @derive(Copy)
+pub struct DiscoveryNeedState { pending: bool, images_complete: bool, text: bool, walking: bool }
+
+extern service DiscoveryNeedsHost {
+    fn now(host: u64) -> f64 = "crystal_discovery_needs_now"
+    fn state(host: u64, mut state: DiscoveryNeedState) -> bool = "crystal_discovery_needs_state"
+    fn step(host: u64, action: u8) -> bool = "crystal_discovery_needs_step"
+}
+
+@export("crystal_discovery_needs")
+pub fn discovery_needs(host: u64, deadline: f64, limit: u64) -> u32 needs { DiscoveryNeedsHost } {
+    let count: u64 = 0
+    let facts = DiscoveryNeedState { pending: false, images_complete: false, text: false, walking: false }
+    while count < limit {
+        if count > 0 && count % 32 == 0 && DiscoveryNeedsHost.now(host) >= deadline { break }
+        if !DiscoveryNeedsHost.state(host, mut facts) || (!facts.pending && !facts.walking) { break }
+        let action: u8 = if !facts.pending { 3 }
+        else if !facts.images_complete { 0 }
+        else if facts.text { 1 }
+        else { 2 }
+        count += 1
+        if !DiscoveryNeedsHost.step(host, action) { break }
+    }
+    count.to_u32()
+}
+
+// A camera-only reordering preserves each fully inspected root. A scene or
+// modifier change also invalidates the text inputs attached to those roots.
+@export("crystal_discovery_restart")
+pub fn discovery_restart(raster_matches: bool, grid_matches: bool, translating: bool, roots_changed: bool) -> u8 {
+    if !raster_matches { 3 }
+    else if !grid_matches || translating { 2 }
+    else if roots_changed { 1 }
+    else { 0 }
+}
+
+extern service DiscoveryInvalidateHost {
+    fn step(host: u64, action: u8) -> bool = "crystal_discovery_invalidation_step"
+}
+
+@export("crystal_discovery_invalidate_users")
+pub fn discovery_invalidate_users(host: u64, content: bool) needs { DiscoveryInvalidateHost } {
+    if !DiscoveryInvalidateHost.step(host, if content { 0 } else { 1 }) { return }
+    if !DiscoveryInvalidateHost.step(host, 2) { return }
+    let _ = DiscoveryInvalidateHost.step(host, 3)
+}
+
+@repr(C) @derive(Copy)
+pub struct DiscoveryPriority {
+    priority: f32,
+    id: u32,
+    props: u64,
+    index: u64
+}
+
+priv fn discovery_priority_bits(value: f32) -> u32 {
+    let bits = std.f32.to_bits(value)
+    if bits & 0x80000000 != 0 { bits ^ 0xffffffff } else { bits ^ 0x80000000 }
+}
+
+priv fn discovery_snapshot_order(a: DiscoveryPriority, b: DiscoveryPriority) -> Ordering {
+    let left = discovery_priority_bits(a.priority)
+    let right = discovery_priority_bits(b.priority)
+    if left != right { return std.Ord.cmp(right, left) }
+    if a.id != b.id { return std.Ord.cmp(a.id, b.id) }
+    std.Ord.cmp(a.props, b.props)
+}
+
+extern service DiscoveryIndexHost {
+    fn step(host: u64, index: u64) -> bool = "crystal_discovery_index_step"
+}
+
+@export("crystal_discovery_snapshots")
+pub fn discovery_snapshots(host: u64, mut priorities: [DiscoveryPriority]) needs { DiscoveryIndexHost } {
+    std.slice.sort_unstable_by(mut priorities, discovery_snapshot_order)
+    for entry in priorities {
+        if !DiscoveryIndexHost.step(host, entry.index) { return }
+    }
+}
+
+@repr(C) @derive(Copy)
+pub struct DiscoveryAssetPriority { id: u32, visible: bool, index: u64 }
+
+priv fn discovery_asset_order(a: DiscoveryAssetPriority, b: DiscoveryAssetPriority) -> Ordering {
+    if a.visible != b.visible { return if a.visible { .Less } else { .Greater } }
+    std.Ord.cmp(a.id, b.id)
+}
+
+@export("crystal_discovery_uploads")
+pub fn discovery_uploads(host: u64, mut priorities: [DiscoveryAssetPriority]) needs { DiscoveryIndexHost } {
+    std.slice.sort_by(mut priorities, discovery_asset_order)
+    for entry in priorities {
+        if !DiscoveryIndexHost.step(host, entry.index) { return }
+    }
+}
+
+@repr(C) @derive(Copy)
+pub struct DiscoveryCompletion {
+    matches_in_flight: bool,
+    remove_in_flight: bool,
+    sequence: u64
+}
+
+@export("crystal_discovery_collect")
+@overflow(wrap)
+pub fn discovery_collect(mut finished: [DiscoveryCompletion], mut batch: u64, mut sequence: u64) {
+    if finished.is_empty() { return }
+    batch += 1
+    for i in 0..finished.len() {
+        sequence += 1
+        finished[i].remove_in_flight = finished[i].matches_in_flight
+        finished[i].sequence = sequence
+    }
+}
+
+@export("crystal_discovery_raster_admit")
+pub fn discovery_raster_admit(
+    target_resolved: bool, same_upload: bool,
+    same_region: bool, already_decoded: bool, supplied_source: bool
+) -> u8 {
+    if target_resolved && same_upload && same_region { return 2 }
+    if already_decoded && !supplied_source { return 3 }
+    0
+}

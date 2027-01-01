@@ -229,36 +229,72 @@ fn prepare_regions(state: &RenderState, ids: &[u32]) -> Option<Vec<Region>> {
     let mut remaining = MAX_SUBTREE_NODES;
     for &id in ids {
         let output = reveal_bounds(state, id, &mut remaining)?;
-        // Merge touching crops; the combined paint preserves authored order.
-        let mut merged = output;
-        let mut i = 0;
-        while i < outputs.len() {
-            if IRect::intersects(&merged.with_outset((1, 1)), &outputs[i]) {
-                merged = IRect::join(&merged, &outputs.swap_remove(i));
-                i = 0;
-            } else {
-                i += 1;
+        #[cfg(feature = "blood")]
+        outputs.push(output);
+        #[cfg(not(feature = "blood"))]
+        {
+            // Merge touching crops; the combined paint preserves authored order.
+            let mut merged = output;
+            let mut i = 0;
+            while i < outputs.len() {
+                if IRect::intersects(&merged.with_outset((1, 1)), &outputs[i]) {
+                    merged = IRect::join(&merged, &outputs.swap_remove(i));
+                    i = 0;
+                } else {
+                    i += 1;
+                }
             }
+            outputs.push(merged);
         }
-        outputs.push(merged);
     }
     let max_area = MAX_VIEWPORT_SHARE
         * (vp.surface_w * vp.surface_h).min(state.viewport.surface_w * state.viewport.surface_h);
+    #[cfg(feature = "blood")]
+    {
+        unsafe extern "C" {
+            fn crystal_reveal_crops(
+                crops: *mut IRect,
+                len: usize,
+                guard_px: i32,
+                max_edge: i32,
+                max_area: f32,
+            ) -> usize;
+        }
+        // SAFETY: Skia's repr(C) IRect and RevealCrop both store four i32
+        // edges in LTRB order. The entire buffer is borrowed exclusively.
+        let count = crate::blood::checked(|| unsafe {
+            crystal_reveal_crops(
+                outputs.as_mut_ptr(),
+                outputs.len(),
+                SAMPLE_GUARD_PX,
+                MAX_REGION_EDGE,
+                max_area,
+            )
+        });
+        if count == usize::MAX {
+            return None;
+        }
+        outputs.truncate(count);
+    }
+    #[cfg(not(feature = "blood"))]
     let mut area = 0.;
     let mut regions = Vec::with_capacity(outputs.len());
     let mut remaining_candidates = MAX_PLAN_CANDIDATES;
     for output in outputs {
         let raster = output.with_outset((SAMPLE_GUARD_PX, SAMPLE_GUARD_PX));
-        if raster.width() <= 0
-            || raster.height() <= 0
-            || raster.width() > MAX_REGION_EDGE
-            || raster.height() > MAX_REGION_EDGE
+        #[cfg(not(feature = "blood"))]
         {
-            return None;
-        }
-        area += (raster.width() * raster.height()) as f32;
-        if area > max_area {
-            return None;
+            if raster.width() <= 0
+                || raster.height() <= 0
+                || raster.width() > MAX_REGION_EDGE
+                || raster.height() > MAX_REGION_EDGE
+            {
+                return None;
+            }
+            area += (raster.width() * raster.height()) as f32;
+            if area > max_area {
+                return None;
+            }
         }
         regions.push(Region::new(
             state,

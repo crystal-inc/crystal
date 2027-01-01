@@ -107,15 +107,38 @@ impl ResourceOccurrenceCursor {
         self.text_stroke
     }
 
+    #[cfg(feature = "blood")]
+    pub(in crate::render::engine) fn advance(
+        &mut self,
+        source: &dyn ShapeSource,
+    ) -> ResourceOccurrenceStep {
+        let images = self.inspect_images;
+        let text = self.has_text;
+        let stroke_pending = self.text_working.is_none();
+        let host = OccurrenceHost {
+            cursor: self,
+            source,
+            result: None,
+        };
+        let (host, ()) = super::resources::discovery_host::lend(host, |handle| {
+            crate::blood::checked(|| unsafe {
+                crystal_discovery_occurrence(handle, images, text, stroke_pending)
+            });
+        });
+        host.result.unwrap_or(ResourceOccurrenceStep::Complete {
+            working_bytes: None,
+        })
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(in crate::render::engine) fn advance(
         &mut self,
         source: &dyn ShapeSource,
     ) -> ResourceOccurrenceStep {
         if self.inspect_images {
-            if let Some(image) = self.images.advance(&self.resources, source) {
-                return ResourceOccurrenceStep::InspectedImage(image.copied());
+            if let Some(step) = self.inspect_image(source) {
+                return step;
             }
-            self.inspect_images = false;
         }
         if !self.has_text {
             return ResourceOccurrenceStep::Complete {
@@ -123,26 +146,43 @@ impl ResourceOccurrenceCursor {
             };
         }
         if self.text_working.is_none() {
-            let strokes = self.resources.strokes(source);
-            let step = strokes.map(|strokes| self.text_stroke_selection.advance(strokes));
-            match step {
-                Some(TextStrokeSelectionStep::Inspected) => {
-                    return ResourceOccurrenceStep::InspectedStroke;
-                }
-                Some(TextStrokeSelectionStep::Complete(stroke)) => {
-                    self.text_stroke = stroke;
-                    let Some(text) = self.resources.text(source) else {
-                        return ResourceOccurrenceStep::Overflow;
-                    };
-                    let Some(cursor) = TextLayoutWorkingBytesCursor::new(text, stroke.is_some())
-                    else {
-                        return ResourceOccurrenceStep::Overflow;
-                    };
-                    self.text_working = Some(cursor);
-                }
-                None => return ResourceOccurrenceStep::Overflow,
+            if let Some(step) = self.inspect_stroke(source) {
+                return step;
             }
         }
+        self.inspect_text(source)
+    }
+
+    fn inspect_image(&mut self, source: &dyn ShapeSource) -> Option<ResourceOccurrenceStep> {
+        if let Some(image) = self.images.advance(&self.resources, source) {
+            return Some(ResourceOccurrenceStep::InspectedImage(image.copied()));
+        }
+        self.inspect_images = false;
+        None
+    }
+
+    fn inspect_stroke(&mut self, source: &dyn ShapeSource) -> Option<ResourceOccurrenceStep> {
+        let strokes = self.resources.strokes(source);
+        match strokes.map(|strokes| self.text_stroke_selection.advance(strokes)) {
+            Some(TextStrokeSelectionStep::Inspected) => {
+                Some(ResourceOccurrenceStep::InspectedStroke)
+            }
+            Some(TextStrokeSelectionStep::Complete(stroke)) => {
+                self.text_stroke = stroke;
+                let Some(text) = self.resources.text(source) else {
+                    return Some(ResourceOccurrenceStep::Overflow);
+                };
+                let Some(cursor) = TextLayoutWorkingBytesCursor::new(text, stroke.is_some()) else {
+                    return Some(ResourceOccurrenceStep::Overflow);
+                };
+                self.text_working = Some(cursor);
+                None
+            }
+            None => Some(ResourceOccurrenceStep::Overflow),
+        }
+    }
+
+    fn inspect_text(&mut self, source: &dyn ShapeSource) -> ResourceOccurrenceStep {
         let Some(mut cursor) = self.text_working.take() else {
             return ResourceOccurrenceStep::Overflow;
         };
@@ -163,4 +203,34 @@ impl ResourceOccurrenceCursor {
             None => ResourceOccurrenceStep::Overflow,
         }
     }
+}
+
+#[cfg(feature = "blood")]
+struct OccurrenceHost<'a> {
+    cursor: &'a mut ResourceOccurrenceCursor,
+    source: &'a dyn ShapeSource,
+    result: Option<ResourceOccurrenceStep>,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_discovery_occurrence(handle: usize, images: bool, text: bool, stroke_pending: bool);
+}
+
+#[cfg(feature = "blood")]
+#[no_mangle]
+extern "C" fn crystal_discovery_occurrence_inspect(handle: usize, stage: u8) -> bool {
+    // SAFETY: the synchronous occurrence export passes its original host.
+    unsafe {
+        super::resources::discovery_host::invoke(handle, |host: &mut OccurrenceHost<'_>| {
+            host.result = match stage {
+                0 => host.cursor.inspect_image(host.source),
+                1 => host.cursor.inspect_stroke(host.source),
+                2 => Some(host.cursor.inspect_text(host.source)),
+                _ => unreachable!("invalid resource occurrence stage"),
+            };
+            host.result.is_none()
+        })
+    }
+    .unwrap_or(false)
 }

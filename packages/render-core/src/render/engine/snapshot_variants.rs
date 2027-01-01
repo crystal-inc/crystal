@@ -296,10 +296,49 @@ pub(super) fn group_is_promotable(
     needs_live_backdrop: bool,
     fits_snapshot_budget: impl FnOnce() -> bool,
 ) -> bool {
-    instance_count >= VARIANT_SNAPSHOT_MIN_INSTANCES
+    #[cfg(not(feature = "blood"))]
+    let eligible = instance_count >= VARIANT_SNAPSHOT_MIN_INSTANCES
         && !has_inline_only_override
-        && !needs_live_backdrop
-        && fits_snapshot_budget()
+        && !needs_live_backdrop;
+    #[cfg(feature = "blood")]
+    let eligible = crate::blood::checked(|| unsafe {
+        crystal_resource_snapshot_group(
+            instance_count,
+            VARIANT_SNAPSHOT_MIN_INSTANCES,
+            has_inline_only_override,
+            needs_live_backdrop,
+        )
+    });
+    eligible && fits_snapshot_budget()
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_resource_snapshot_group(
+        count: u32,
+        minimum: u32,
+        inline_override: bool,
+        live_backdrop: bool,
+    ) -> bool;
+    fn crystal_resource_snapshot_budget(
+        wanted_step: f32,
+        bake_step: f32,
+        w: usize,
+        h: usize,
+        device_bytes: usize,
+        fraction: f32,
+    ) -> bool;
+    fn crystal_resource_snapshot_priority(
+        rect: *const [f32; 4],
+        view: *const [f32; 4],
+        blit: *const [f32; 4],
+        pointer_x: f32,
+        pointer_y: f32,
+        factor: f32,
+        step: f32,
+        tile: f32,
+        score: *mut f32,
+    ) -> bool;
 }
 
 /// Whether one variant's snapshot is worth its VRAM at this bake step.
@@ -329,13 +368,29 @@ fn snapshot_fits_budget(
     let Some((factor, surf_w, surf_h)) = variant_snapshot_size(variant, bake, step) else {
         return false;
     };
-    if factor < step {
-        return false;
+    #[cfg(not(feature = "blood"))]
+    {
+        if factor < step {
+            return false;
+        }
+        let bytes = (surf_w as usize)
+            .saturating_mul(surf_h as usize)
+            .saturating_mul(4);
+        bytes <= (cap_bytes as f32 * crate::budget::SNAPSHOT_VARIANT_MAX_CAP_FRACTION) as usize
     }
-    let bytes = (surf_w as usize)
-        .saturating_mul(surf_h as usize)
-        .saturating_mul(4);
-    bytes <= (cap_bytes as f32 * crate::budget::SNAPSHOT_VARIANT_MAX_CAP_FRACTION) as usize
+    #[cfg(feature = "blood")]
+    {
+        crate::blood::checked(|| unsafe {
+            crystal_resource_snapshot_budget(
+                step,
+                factor,
+                surf_w as usize,
+                surf_h as usize,
+                cap_bytes,
+                crate::budget::SNAPSHOT_VARIANT_MAX_CAP_FRACTION,
+            )
+        })
+    }
 }
 
 /// The LOCAL rect a variant's snapshot occupies: its box plus the reach its
@@ -569,7 +624,6 @@ pub(super) fn snapshot_referenced_variants(
     let groups = prepare_instance_groups(state);
     let group_instances = &groups.members;
     let instance_hashes = groups.hashes.clone();
-    let variant_facts = &state.variant_facts;
 
     let step = band_snapshot_step(state);
     let frame = state.frame_counter;
@@ -609,7 +663,7 @@ pub(super) fn snapshot_referenced_variants(
     // stable order so a narrow time slice serves the most useful copies first.
     let visible_groups =
         selected_visible_groups(state, &groups, step, &state.resource_needs.candidates);
-    let mut ranked: Vec<_> = visible_groups
+    let ranked: Vec<_> = visible_groups
         .into_iter()
         .filter_map(|(key, ids)| {
             let owner = selected_group_representative(group_instances, key.0, key.1);
@@ -626,178 +680,212 @@ pub(super) fn snapshot_referenced_variants(
             Some((priority, key, ids, bake))
         })
         .collect();
-    ranked.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-    for (_, (vid, h), visible_instances, bake) in ranked {
-        let representative = selected_group_representative(group_instances, vid, h);
-        let key = SnapshotKey::ResolvedInstance {
-            variant_id: vid,
-            props_hash: h,
-        };
-        // An uncached instance is already drawn at full quality by the tile
-        // walk. Do not wake the host solely to populate an optional cache.
-        let was_valid = state.snapshot_pool.is_valid(key, step, 0);
-        if !was_valid
-            && (snapshot_bakes_this_frame() >= MAX_SNAPSHOT_BAKES_PER_FRAME || !may_start())
-        {
-            continue;
-        }
-        // Never retain a placeholder in a reusable snapshot. The same resolved
-        // dependencies that drive uploads decide readiness, including overrides.
-        let text_ready = state.resource_needs.complete
-            && !state.resource_needs.failed
-            && visible_instances
-                .iter()
-                .copied()
-                .chain(representative)
-                .all(|id| {
-                    state
-                        .resource_needs
-                        .text
-                        .root_ready(id, &state.text_override_layout)
-                });
-        let resources_ready = text_ready
-            && visible_instances.iter().all(|id| {
-                state.resource_needs.users.get(id).is_none_or(|assets| {
-                    assets.iter().all(|asset| {
+    let mut bake_one =
+        |(_, (vid, h), visible_instances, bake): (f32, (u32, u64), Vec<u32>, Rect)| {
+            let representative = selected_group_representative(group_instances, vid, h);
+            let key = SnapshotKey::ResolvedInstance {
+                variant_id: vid,
+                props_hash: h,
+            };
+            // An uncached instance is already drawn at full quality by the tile
+            // walk. Do not wake the host solely to populate an optional cache.
+            let was_valid = state.snapshot_pool.is_valid(key, step, 0);
+            if !was_valid
+                && (snapshot_bakes_this_frame() >= MAX_SNAPSHOT_BAKES_PER_FRAME || !may_start())
+            {
+                return;
+            }
+            // Never retain a placeholder in a reusable snapshot. The same resolved
+            // dependencies that drive uploads decide readiness, including overrides.
+            let text_ready = state.resource_needs.complete
+                && !state.resource_needs.failed
+                && visible_instances
+                    .iter()
+                    .copied()
+                    .chain(representative)
+                    .all(|id| {
                         state
-                            .assets
-                            .get(asset)
-                            .is_some_and(|entry| entry.gpu_texture.is_some())
+                            .resource_needs
+                            .text
+                            .root_ready(id, &state.text_override_layout)
+                    });
+            let resources_ready = text_ready
+                && visible_instances.iter().all(|id| {
+                    state.resource_needs.users.get(id).is_none_or(|assets| {
+                        assets.iter().all(|asset| {
+                            state
+                                .assets
+                                .get(asset)
+                                .is_some_and(|entry| entry.gpu_texture.is_some())
+                        })
                     })
-                })
-            });
-        if !was_valid && !resources_ready {
-            continue;
-        }
-        // TEXT GATE, a snapshot is CACHED, so baking a variant whose caption has
-        // not been measured yet would outlive the frame that dropped it: the
-        // instances would keep blitting a blank card long after the layout
-        // landed. The text pre-pass works to a deadline and defers what does not
-        // fit, so this is a normal frame, not an error. The bake waits instead,
-        // and the pending id keeps the frame Partial so the loop comes back.
-        // A missing layout, unlike an optional cache miss, still needs a wake.
-        // The `text.is_some()` half is the pre-pass's own admission predicate,
-        // asked here so the two sides share one definition of "text this frame
-        // will measure". A node the pass would never admit must not hold a bake.
-        if variant_facts.get(&vid).is_some_and(|facts| {
-            facts.text_ids.iter().any(|&t| {
-                !state.text_layout.contains_key(&t)
-                    && state.pool.get(t).is_some_and(|node| node.text.is_some())
-            })
-        }) {
-            state.deferred_bake_ids.push(vid);
-            continue;
-        }
-        let Some(variant) = state.pool.get(vid) else {
-            continue; // stale variant id: the subtree left the scene
-        };
-        // Selection already checked the padded bounds at exactly this step.
-        let blit = snapshot_blit_rect(variant, bake);
-        let (vx, vy) = (bake.left, bake.top);
-        let Some((factor, surf_w, surf_h)) = variant_snapshot_size(variant, bake, step) else {
-            continue;
-        };
-        // Do not allocate a texture larger than the screen to display a
-        // small part of a zoomed-in component. The tile walk clips it.
-        if surf_w as f32 > state.viewport.surface_w || surf_h as f32 > state.viewport.surface_h {
-            continue;
-        }
-        // Leave the tile pool its normal share even with many cheap-to-bake,
-        // large components. A missed allocation is always safe to draw live.
-        let bytes = (surf_w as usize) * (surf_h as usize) * 4;
-        if !was_valid
-            && (state.snapshot_pool.byte_usage().saturating_add(bytes)
-                > state
-                    .budget
-                    .cap_bytes()
-                    .saturating_sub(state.budget.tile_pool_bytes())
-                || !state.budget.admits_gpu_allocation(
-                    state.ctx.resource_cache_usage().resource_bytes,
-                    state.ctx.resource_cache_purgeable_bytes(),
-                    bytes,
-                )
-                || !may_start())
-        {
-            continue;
-        }
-        // Borrow the representative only inside the cache's bake closure. A
-        // cache hit must not clone component values or normalized paint payloads.
-
-        // Split the borrow (see the C.7 note): `get_or_bake` needs `&mut
-        // snapshot_pool`; the closure needs `&mut ctx` + `&pool`/`&assets`.
-        let program_frame = state.program_frame();
-        let RenderState {
-            ctx,
-            snapshot_pool,
-            pool,
-            assets,
-            modifiers,
-            text_layout,
-            text_override_layout,
-            variant_bounds,
-            programs,
-            program_effect_occurrences,
-            program_live_content,
-            ..
-        } = state;
-        // Program fills inside the variant draw as they do on the canvas. A
-        // variant holding a program EFFECT is kept off this path (registry
-        // `RequiresLiveFrame`); should one reach it anyway, its occurrences
-        // bake within the render's shared budget, and a bake that had to leave
-        // one out is not kept (below).
-        let programs = crate::render::programs::LivePrograms::new(programs, program_frame)
-            .with_occurrence_bakes(program_effect_occurrences)
-            .with_live_content(program_live_content);
-        // The layouts this frame's text pre-pass produced: the same ones a tile
-        // paint reads. The pre-pass runs FIRST for exactly this reason.
-        let text = TextLayouts(text_layout, text_override_layout, Some(variant_bounds));
-        let image = snapshot_pool
-            .get_or_bake(key, step, 0, frame, || {
-                let mut surface = alloc_render_target(ctx, surf_w, surf_h)?;
-                let images = DecodedAssets(assets);
-                // B.1a: apply THIS group's override lens to the bake so the
-                // snapshot honors its hidden children (None = the shared bake).
-                let overrides = representative.and_then(|id| pool.get(id)).map(|instance| {
-                    OverrideContext::from_parts(
-                        instance.id,
-                        instance.component_props.as_deref().unwrap_or(&[]),
-                        instance
-                            .instance_overrides
-                            .as_ref()
-                            .map(|overrides| overrides.records.as_slice())
-                            .unwrap_or(&[]),
-                    )
                 });
-                snapshot_variant(
-                    surface.canvas(),
-                    pool,
-                    modifiers,
-                    &images,
-                    vid,
-                    vx,
-                    vy,
-                    factor,
-                    overrides.as_ref(),
-                    &text,
-                    &programs,
-                );
-                let snapshot = surface.image_snapshot();
-                crate::metrics::bump_instance_rebakes();
-                Some((snapshot, bytes))
-            })
-            .cloned();
-        // An effect occurrence the bake could not include within budget:
-        // draw this snapshot now, but do not keep it. It bakes again on the
-        // next render (which the frame is kept `Partial` for).
-        let incomplete = !programs.take_deferred_effect_regions().is_empty();
-        drop(programs);
-        if incomplete {
-            snapshot_pool.invalidate(key);
-            state.program_effect_compose_deferred = true;
-        }
+            if !was_valid && !resources_ready {
+                return;
+            }
+            // TEXT GATE, a snapshot is CACHED, so baking a variant whose caption has
+            // not been measured yet would outlive the frame that dropped it: the
+            // instances would keep blitting a blank card long after the layout
+            // landed. The text pre-pass works to a deadline and defers what does not
+            // fit, so this is a normal frame, not an error. The bake waits instead,
+            // and the pending id keeps the frame Partial so the loop comes back.
+            // A missing layout, unlike an optional cache miss, still needs a wake.
+            // The `text.is_some()` half is the pre-pass's own admission predicate,
+            // asked here so the two sides share one definition of "text this frame
+            // will measure". A node the pass would never admit must not hold a bake.
+            if state.variant_facts.get(&vid).is_some_and(|facts| {
+                facts.text_ids.iter().any(|&t| {
+                    !state.text_layout.contains_key(&t)
+                        && state.pool.get(t).is_some_and(|node| node.text.is_some())
+                })
+            }) {
+                state.deferred_bake_ids.push(vid);
+                return;
+            }
+            let Some(variant) = state.pool.get(vid) else {
+                return; // stale variant id: the subtree left the scene
+            };
+            // Selection already checked the padded bounds at exactly this step.
+            let blit = snapshot_blit_rect(variant, bake);
+            let (vx, vy) = (bake.left, bake.top);
+            let Some((factor, surf_w, surf_h)) = variant_snapshot_size(variant, bake, step) else {
+                return;
+            };
+            // Do not allocate a texture larger than the screen to display a
+            // small part of a zoomed-in component. The tile walk clips it.
+            if surf_w as f32 > state.viewport.surface_w || surf_h as f32 > state.viewport.surface_h
+            {
+                return;
+            }
+            // Leave the tile pool its normal share even with many cheap-to-bake,
+            // large components. A missed allocation is always safe to draw live.
+            let bytes = (surf_w as usize) * (surf_h as usize) * 4;
+            if !was_valid
+                && (state.snapshot_pool.byte_usage().saturating_add(bytes)
+                    > state
+                        .budget
+                        .cap_bytes()
+                        .saturating_sub(state.budget.tile_pool_bytes())
+                    || !state.budget.admits_gpu_allocation(
+                        state.ctx.resource_cache_usage().resource_bytes,
+                        state.ctx.resource_cache_purgeable_bytes(),
+                        bytes,
+                    )
+                    || !may_start())
+            {
+                return;
+            }
+            // Borrow the representative only inside the cache's bake closure. A
+            // cache hit must not clone component values or normalized paint payloads.
 
-        if let Some(image) = image {
-            out.insert((vid, h), (image, blit));
+            // Split the borrow (see the C.7 note): `get_or_bake` needs `&mut
+            // snapshot_pool`; the closure needs `&mut ctx` + `&pool`/`&assets`.
+            let program_frame = state.program_frame();
+            let RenderState {
+                ctx,
+                snapshot_pool,
+                pool,
+                assets,
+                modifiers,
+                text_layout,
+                text_override_layout,
+                variant_bounds,
+                programs,
+                program_effect_occurrences,
+                program_live_content,
+                ..
+            } = state;
+            // Program fills inside the variant draw as they do on the canvas. A
+            // variant holding a program EFFECT is kept off this path (registry
+            // `RequiresLiveFrame`); should one reach it anyway, its occurrences
+            // bake within the render's shared budget, and a bake that had to leave
+            // one out is not kept (below).
+            let programs = crate::render::programs::LivePrograms::new(programs, program_frame)
+                .with_occurrence_bakes(program_effect_occurrences)
+                .with_live_content(program_live_content);
+            // The layouts this frame's text pre-pass produced: the same ones a tile
+            // paint reads. The pre-pass runs FIRST for exactly this reason.
+            let text = TextLayouts(text_layout, text_override_layout, Some(variant_bounds));
+            let image = snapshot_pool
+                .get_or_bake(key, step, 0, frame, || {
+                    let mut surface = alloc_render_target(ctx, surf_w, surf_h)?;
+                    let images = DecodedAssets(assets);
+                    // B.1a: apply THIS group's override lens to the bake so the
+                    // snapshot honors its hidden children (None = the shared bake).
+                    let overrides = representative.and_then(|id| pool.get(id)).map(|instance| {
+                        OverrideContext::from_parts(
+                            instance.id,
+                            instance.component_props.as_deref().unwrap_or(&[]),
+                            instance
+                                .instance_overrides
+                                .as_ref()
+                                .map(|overrides| overrides.records.as_slice())
+                                .unwrap_or(&[]),
+                        )
+                    });
+                    snapshot_variant(
+                        surface.canvas(),
+                        pool,
+                        modifiers,
+                        &images,
+                        vid,
+                        vx,
+                        vy,
+                        factor,
+                        overrides.as_ref(),
+                        &text,
+                        &programs,
+                    );
+                    let snapshot = surface.image_snapshot();
+                    crate::metrics::bump_instance_rebakes();
+                    Some((snapshot, bytes))
+                })
+                .cloned();
+            // An effect occurrence the bake could not include within budget:
+            // draw this snapshot now, but do not keep it. It bakes again on the
+            // next render (which the frame is kept `Partial` for).
+            let incomplete = !programs.take_deferred_effect_regions().is_empty();
+            drop(programs);
+            if incomplete {
+                snapshot_pool.invalidate(key);
+                state.program_effect_compose_deferred = true;
+            }
+
+            if let Some(image) = image {
+                out.insert((vid, h), (image, blit));
+            }
+        };
+
+    #[cfg(feature = "blood")]
+    {
+        let mut priorities: Vec<_> = ranked
+            .iter()
+            .enumerate()
+            .map(
+                |(index, &(priority, (id, props), _, _))| DiscoverySnapshotPriority {
+                    priority,
+                    id,
+                    props,
+                    index,
+                },
+            )
+            .collect();
+        let mut ranked: Vec<_> = ranked.into_iter().map(Some).collect();
+        super::resources::discovery_host::index_queue(
+            |index| bake_one(ranked[index].take().expect("unique ranked snapshot")),
+            |handle| {
+                crate::blood::checked(|| unsafe {
+                    crystal_discovery_snapshots(handle, priorities.as_mut_ptr(), priorities.len())
+                });
+            },
+        );
+    }
+    #[cfg(not(feature = "blood"))]
+    {
+        let mut ranked = ranked;
+        ranked.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        for candidate in ranked {
+            bake_one(candidate);
         }
     }
 
@@ -805,6 +893,24 @@ pub(super) fn snapshot_referenced_variants(
     // already invalidate all affected instances at their source. Reindexing
     // them here would dirty the sharp tiles just painted by the inline walk.
     (out, instance_hashes)
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct DiscoverySnapshotPriority {
+    priority: f32,
+    id: u32,
+    props: u64,
+    index: usize,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_discovery_snapshots(
+        host: usize,
+        priorities: *mut DiscoverySnapshotPriority,
+        len: usize,
+    );
 }
 
 /// Prefer a large visible body near the pointer, or the centre of the view
@@ -828,31 +934,53 @@ fn copy_priority(state: &RenderState, ids: &[u32], blit: Rect, step: f32) -> Opt
                 return None;
             }
             let (left, top) = world.map_point(blit.left, blit.top);
-            if !crate::render::instances::aligned_origin(left, top, step) {
-                return None;
-            }
-            let rect = world.map_rect_aabb(local.w, local.h);
-            let l = rect.x.max(view.x);
-            let t = rect.y.max(view.y);
-            let r = (rect.x + rect.w).min(view.x + view.w);
-            let b = (rect.y + rect.h).min(view.y + view.h);
-            if !(l < r && t < b) {
-                return None;
-            }
-            // At high magnification a sliver of a component can fill a tile.
-            // Draw the clipped content there instead of caching its unseen body.
-            if (blit.width().max(blit.height()) * step > crate::tiles::grid::TILE_SIZE)
-                && (left < view.x
-                    || top < view.y
-                    || left + blit.width() > view.x + view.w
-                    || top + blit.height() > view.y + view.h)
+            #[cfg(not(feature = "blood"))]
             {
-                return None;
+                if !crate::render::instances::aligned_origin(left, top, step) {
+                    return None;
+                }
+                let rect = world.map_rect_aabb(local.w, local.h);
+                let l = rect.x.max(view.x);
+                let t = rect.y.max(view.y);
+                let r = (rect.x + rect.w).min(view.x + view.w);
+                let b = (rect.y + rect.h).min(view.y + view.h);
+                if !(l < r && t < b) {
+                    return None;
+                }
+                // At high magnification a sliver of a component can fill a tile.
+                // Draw the clipped content there instead of caching its unseen body.
+                if (blit.width().max(blit.height()) * step > crate::tiles::grid::TILE_SIZE)
+                    && (left < view.x
+                        || top < view.y
+                        || left + blit.width() > view.x + view.w
+                        || top + blit.height() > view.y + view.h)
+                {
+                    return None;
+                }
+                let dx = (x - x.clamp(l, r)) * factor;
+                let dy = (y - y.clamp(t, b)) * factor;
+                let area = (r - l) * (b - t) * factor * factor;
+                Some(area / (1. + (dx * dx + dy * dy) / crate::tiles::grid::TILE_SIZE.powi(2)))
             }
-            let dx = (x - x.clamp(l, r)) * factor;
-            let dy = (y - y.clamp(t, b)) * factor;
-            let area = (r - l) * (b - t) * factor * factor;
-            Some(area / (1. + (dx * dx + dy * dy) / crate::tiles::grid::TILE_SIZE.powi(2)))
+            #[cfg(feature = "blood")]
+            {
+                let rect = world.map_rect_aabb(local.w, local.h);
+                let mut score = 0.;
+                let included = crate::blood::checked(|| unsafe {
+                    crystal_resource_snapshot_priority(
+                        &[rect.x, rect.y, rect.w, rect.h],
+                        &[view.x, view.y, view.w, view.h],
+                        &[left, top, blit.width(), blit.height()],
+                        x,
+                        y,
+                        factor,
+                        step,
+                        crate::tiles::grid::TILE_SIZE,
+                        &mut score,
+                    )
+                });
+                included.then_some(score)
+            }
         })
         .max_by(f32::total_cmp)
 }

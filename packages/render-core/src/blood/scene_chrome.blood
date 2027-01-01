@@ -1,0 +1,123 @@
+namespace crystal
+
+@repr(C)
+pub struct SceneChromeBox {
+    x: f32
+    y: f32
+    w: f32
+    h: f32
+    rotation: f32
+    skew: f32
+}
+
+@export("crystal_scene_chrome_box")
+pub fn scene_chrome_box(bytes: [u8], offsets: [u64], mut out: SceneChromeBox) {
+    out.x = scene_read_f32(bytes, offsets[0])
+    out.y = scene_read_f32(bytes, offsets[1])
+    out.w = std.f32.max(scene_read_f32(bytes, offsets[2]), 0.0)
+    out.h = std.f32.max(scene_read_f32(bytes, offsets[3]), 0.0)
+    out.rotation = if offsets[4] == std.u64.MAX { 0.0 } else { scene_read_f32(bytes, offsets[4]) }
+    out.skew = if offsets[5] == std.u64.MAX { 0.0 } else { scene_read_f32(bytes, offsets[5]) }
+}
+
+@repr(C)
+pub struct SceneChromeVertex {
+    ax: f32
+    ay: f32
+    in_x: f32
+    in_y: f32
+    out_x: f32
+    out_y: f32
+    has_in: bool
+    has_out: bool
+    starts_sub_path: bool
+}
+
+@export("crystal_scene_chrome_contour")
+pub fn scene_chrome_contour(bytes: [u8], mut out: [SceneChromeVertex]) -> bool {
+    for index in 0..out.len() {
+        let at = index * 28
+        let ax = scene_read_f32(bytes, at)
+        let ay = scene_read_f32(bytes, at + 4)
+        let in_x = scene_read_f32(bytes, at + 8)
+        let in_y = scene_read_f32(bytes, at + 12)
+        let out_x = scene_read_f32(bytes, at + 16)
+        let out_y = scene_read_f32(bytes, at + 20)
+        let flags = bytes[at + 24]
+        // A cleared handle flag does not permit a non-finite endpoint.
+        if !(std.f32.is_finite(ax) && std.f32.is_finite(ay) && std.f32.is_finite(in_x)
+            && std.f32.is_finite(in_y) && std.f32.is_finite(out_x) && std.f32.is_finite(out_y)) {
+            return false
+        }
+        out[index] = SceneChromeVertex {
+            ax, ay, in_x, in_y, out_x, out_y,
+            has_in: flags & 1 != 0,
+            has_out: flags & 2 != 0,
+            starts_sub_path: flags & 4 != 0
+        }
+    }
+    true
+}
+
+@repr(C)
+pub struct SceneChromeLabel {
+    anchor_x: f32
+    anchor_y: f32
+    tangent_x: f32
+    tangent_y: f32
+    normal_x: f32
+    normal_y: f32
+    gap: f32
+    font_size: f32
+    color: u32
+    pill_background: u32
+    pill_border: u32
+    pill_pad_x: f32
+    pill_pad_y: f32
+    pill_radius: f32
+    byte_len: u16
+    align: u8
+    fit_based_visibility: bool
+    has_pill: bool
+    usable: bool
+}
+
+@export("crystal_scene_chrome_label")
+pub fn scene_chrome_label(bytes: [u8], mut out: SceneChromeLabel) {
+    out.anchor_x = scene_read_f32(bytes, 0)
+    out.anchor_y = scene_read_f32(bytes, 4)
+    out.tangent_x = scene_read_f32(bytes, 8)
+    out.tangent_y = scene_read_f32(bytes, 12)
+    out.normal_x = scene_read_f32(bytes, 16)
+    out.normal_y = scene_read_f32(bytes, 20)
+    out.gap = scene_read_f32(bytes, 24)
+    out.font_size = scene_read_f32(bytes, 28)
+    out.color = scene_read_u32(bytes, 32)
+    out.fit_based_visibility = bytes[36] == 1
+    let align = bytes[37]
+    out.align = if align == 1 || align == 2 { align } else { 0 }
+    out.byte_len = scene_read_u16(bytes, 40)
+    let values = [out.anchor_x, out.anchor_y, out.tangent_x, out.tangent_y,
+        out.normal_x, out.normal_y, out.gap, out.font_size]
+    let finite = true
+    for value in values {
+        finite = finite && std.f32.is_finite(value)
+    }
+    // A finite vector has positive hypot precisely when a component is
+    // nonzero, including a subnormal whose squared length would underflow.
+    out.usable = finite && (out.tangent_x != 0.0 || out.tangent_y != 0.0)
+        && (out.normal_x != 0.0 || out.normal_y != 0.0)
+    if bytes[38] == 1 {
+        out.pill_background = scene_read_u32(bytes, 44)
+        out.pill_border = scene_read_u32(bytes, 48)
+        out.pill_pad_x = scene_read_f32(bytes, 52)
+        out.pill_pad_y = scene_read_f32(bytes, 56)
+        out.pill_radius = scene_read_f32(bytes, 60)
+        let metrics = [out.pill_pad_x, out.pill_pad_y, out.pill_radius]
+        let valid = true
+        for metric in metrics {
+            valid = valid && std.f32.is_finite(metric) && metric >= 0.0
+        }
+        out.has_pill = valid
+    }
+}

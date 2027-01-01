@@ -14,12 +14,73 @@ use objc2::runtime::ProtocolObject;
 #[cfg(target_os = "macos")]
 use objc2_metal::{MTLDevice, MTLResource};
 use skia_safe::{
-    Canvas, ClipOp, Color, Contains, FilterMode, Image, Paint, QuickReject, Rect, SamplingOptions,
-    Surface,
+    Canvas, ClipOp, Color, FilterMode, Image, Paint, QuickReject, Rect, SamplingOptions, Surface,
 };
 use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
+
+#[cfg(feature = "blood")]
+use super::tile_space::BloodView;
+#[cfg(feature = "blood")]
+use crate::tiles::grid::BloodTile;
+#[cfg(not(feature = "blood"))]
+use skia_safe::Contains;
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct BloodPreviewRank {
+    tile: BloodTile,
+    visit: u64,
+    distance: u32,
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct BloodPreviewCell {
+    rank: BloodPreviewRank,
+    factor: f32,
+}
+
+#[cfg(feature = "blood")]
+impl BloodPreviewCell {
+    fn new((Reverse(distance), visit, tile): Priority, factor: f32) -> Self {
+        Self {
+            rank: BloodPreviewRank {
+                tile: tile.into(),
+                visit,
+                distance,
+            },
+            factor,
+        }
+    }
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_tiles_overview_rect(view: &BloodView, scale: f32, x: f32, y: f32) -> Rect;
+    fn crystal_tiles_keep_overview(view: &BloodView, rect: &Rect) -> bool;
+    #[cfg(test)]
+    fn crystal_tiles_preview_budget(pool: u64, tile_bytes: u64, limit: u64) -> u64;
+    fn crystal_tiles_preview_quota(
+        pool: u64,
+        tile_bytes: u64,
+        limit: u64,
+        interest: &TileRange,
+        pictures: u64,
+    ) -> u64;
+    fn crystal_tiles_preview_capacity(free: u64, tile_bytes: u64, limit: u64) -> u64;
+    fn crystal_tiles_preview_rank(tile: &BloodTile, center: &BloodTile) -> u32;
+    fn crystal_tiles_preview_victim(entries: *const BloodPreviewCell, entries_len: usize) -> i64;
+    fn crystal_tiles_preview_admit(
+        entries: *const BloodPreviewCell,
+        entries_len: usize,
+        candidate: &BloodPreviewCell,
+        factor: f32,
+        same_surface: bool,
+        capacity: u64,
+    ) -> i64;
+}
 
 // Metal shares its texture with a second thread. For a Skia-only presenter
 // the image stays on the render thread, so only its pose needs a lease.
@@ -32,6 +93,15 @@ struct WideView {
 }
 
 impl WideView {
+    #[cfg(feature = "blood")]
+    fn rect(&self, view: &Viewport) -> Option<Rect> {
+        let [scale, x, y] = self.overview.projection(CameraPose::from_viewport(*view))?;
+        Some(crate::blood::checked(|| unsafe {
+            crystal_tiles_overview_rect(&view.into(), scale, x, y)
+        }))
+    }
+
+    #[cfg(not(feature = "blood"))]
     fn rect(&self, view: &Viewport) -> Option<Rect> {
         let [scale, x, y] = self.overview.projection(CameraPose::from_viewport(*view))?;
         Some(Rect::from_xywh(
@@ -42,6 +112,14 @@ impl WideView {
         ))
     }
 
+    #[cfg(feature = "blood")]
+    fn keep_for(&self, view: &Viewport) -> bool {
+        self.rect(view).is_some_and(|rect| {
+            crate::blood::checked(|| unsafe { crystal_tiles_keep_overview(&view.into(), &rect) })
+        })
+    }
+
+    #[cfg(not(feature = "blood"))]
     fn keep_for(&self, view: &Viewport) -> bool {
         self.rect(view).is_some_and(|rect| {
             rect.width() >= view.surface_w
@@ -54,6 +132,14 @@ impl WideView {
 }
 const MAX_TILES: usize = 48;
 
+#[cfg(all(feature = "blood", test))]
+fn preview_budget(tile_pool_bytes: usize) -> usize {
+    crate::blood::checked(|| unsafe {
+        crystal_tiles_preview_budget(tile_pool_bytes as u64, TILE_BYTES as u64, MAX_TILES as u64)
+    }) as usize
+}
+
+#[cfg(not(feature = "blood"))]
 fn preview_budget(tile_pool_bytes: usize) -> usize {
     (tile_pool_bytes / 4).min(MAX_TILES * TILE_BYTES)
 }
@@ -61,6 +147,22 @@ fn preview_budget(tile_pool_bytes: usize) -> usize {
 /// What is left for retained tiles or for one more picture. The preview is
 /// charged to the tile pool. New pictures leave room for the current interest
 /// range, which can grow while a picture is still in use.
+#[cfg(feature = "blood")]
+fn preview_quota(state: &mut RenderState, interest: TileRange) -> usize {
+    let pool = state.budget.tile_pool_bytes();
+    let pictures = state.zoom_overview_leases.live_bytes() + state.zoom_rim_bytes();
+    crate::blood::checked(|| unsafe {
+        crystal_tiles_preview_quota(
+            pool as u64,
+            TILE_BYTES as u64,
+            MAX_TILES as u64,
+            &interest,
+            pictures as u64,
+        )
+    }) as usize
+}
+
+#[cfg(not(feature = "blood"))]
 fn preview_quota(state: &mut RenderState, interest: TileRange) -> usize {
     let pool = state.budget.tile_pool_bytes();
     let pictures = state.zoom_overview_leases.live_bytes() + state.zoom_rim_bytes();
@@ -143,17 +245,71 @@ impl ZoomPreview {
         self.tiles.iter().filter(|t| t.surface.is_some()).count() * TILE_BYTES
     }
 
+    #[cfg(feature = "blood")]
+    fn least_valuable(&self) -> Option<usize> {
+        let entries = self.preview_cells();
+        let victim = crate::blood::checked(|| unsafe {
+            crystal_tiles_preview_victim(entries.as_ptr(), entries.len())
+        });
+        (victim >= 0).then_some(victim as usize)
+    }
+
+    #[cfg(not(feature = "blood"))]
     fn least_valuable(&self) -> Option<usize> {
         (0..self.tiles.len()).min_by_key(|&i| self.tiles[i].priority)
     }
 
+    #[cfg(feature = "blood")]
+    fn preview_cells(&self) -> Vec<BloodPreviewCell> {
+        self.tiles
+            .iter()
+            .map(|t| BloodPreviewCell::new(t.priority, t.factor))
+            .collect()
+    }
+
     fn set_tile_capacity(&mut self, free_bytes: usize) {
-        self.capacity = (free_bytes / TILE_BYTES).min(MAX_TILES);
+        #[cfg(not(feature = "blood"))]
+        let capacity = (free_bytes / TILE_BYTES).min(MAX_TILES);
+        #[cfg(feature = "blood")]
+        let capacity = crate::blood::checked(|| unsafe {
+            crystal_tiles_preview_capacity(free_bytes as u64, TILE_BYTES as u64, MAX_TILES as u64)
+        }) as usize;
+        self.capacity = capacity;
         while self.tiles.len() > self.capacity {
             self.tiles.remove(self.least_valuable().unwrap());
         }
     }
 
+    #[cfg(feature = "blood")]
+    fn admit(
+        &mut self,
+        tile: Tile,
+        factor: f32,
+        surface: Option<&mut Surface>,
+    ) -> Option<Candidate> {
+        let candidate = self.candidates.remove(&tile)?;
+        let entries = self.preview_cells();
+        let decision = crate::blood::checked(|| unsafe {
+            crystal_tiles_preview_admit(
+                entries.as_ptr(),
+                entries.len(),
+                &BloodPreviewCell::new(candidate.priority, candidate.factor),
+                factor,
+                candidate.generation == surface.map(Surface::generation_id),
+                self.capacity as u64,
+            )
+        });
+        match decision {
+            -2 => return None,
+            -1 => {}
+            victim => {
+                self.tiles.remove(victim as usize);
+            }
+        }
+        Some(candidate)
+    }
+
+    #[cfg(not(feature = "blood"))]
     fn admit(
         &mut self,
         tile: Tile,
@@ -304,6 +460,11 @@ pub(super) fn prepare(
         {
             continue;
         }
+        #[cfg(feature = "blood")]
+        let distance = crate::blood::checked(|| unsafe {
+            crystal_tiles_preview_rank(&tile.into(), &center.into())
+        });
+        #[cfg(not(feature = "blood"))]
         let distance = tile.0.abs_diff(center.0).max(tile.1.abs_diff(center.1));
         let exact = state
             .tile_content_versions

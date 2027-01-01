@@ -26,6 +26,10 @@ use super::cull::{is_subpixel_leaf, rects_touch};
 use super::walk::{paint_subtree, ActivePath, PaintWalkError, RootPaintScope};
 use super::PaintPass;
 
+#[cfg(feature = "blood")]
+#[path = "entry_blood.rs"]
+mod blood;
+
 pub(crate) struct ViewportPaintPlan {
     tree: Recycled<super::tree::PaintTree>,
     /// World-space padding matching the admitted blur sampling region.
@@ -694,34 +698,21 @@ fn paint_regular_units(
 ) -> usize {
     let identity = Matrix::new_identity();
     let cost_start = super::save_layer_count();
-    let mut next = range.start;
-    // One path-local cycle set is enough for the whole ordered walk: every
-    // completed subtree removes the ids it inserted. Reusing its allocation
-    // avoids one HashSet allocation per root (thousands for flat documents).
+    // Reuse the path-local set and ancestor vector across authored units.
     let mut active = ActivePath::default();
     let mut ancestor_ids = crate::scratch::ID_VECS.acquire();
-    for index in range {
-        if pass.backdrop_capture.is_some_and(|capture| capture.done()) {
-            break;
-        }
-        // The cursor represents consumed authored-order work, including units
-        // that culling can prove need no pixels. Advance before any early skip
-        // so an all-subpixel slice still makes forward progress.
-        next = index + 1;
+    let mut paint = |index| {
         let (root, root_scope, _) = region_unit_at(plan, pass.pool, index, &mut ancestor_ids);
-        // SUB-PIXEL LEAF SKIP (8c.2); mirrors the per-child prune in
-        // `paint_subtree`: a root-level leaf below one device pixel is dropped
-        // before it's visited.
-        if let Some(root_shape) = pass.pool.get(root) {
-            if is_subpixel_leaf(
-                root_shape,
+        if pass.pool.get(root).is_some_and(|shape| {
+            is_subpixel_leaf(
+                shape,
                 pass.pool,
                 pass.factor,
                 pass.modifiers,
                 pass.text_layout,
-            ) {
-                continue;
-            }
+            )
+        }) {
+            return false;
         }
         let _ = paint_region_unit(
             canvas,
@@ -733,12 +724,40 @@ fn paint_regular_units(
             root_scope,
         );
         debug_assert!(active.is_empty());
-        if super::save_layer_count().saturating_sub(cost_start) >= max_save_layers {
-            break;
+        true
+    };
+    let stopped = || pass.backdrop_capture.is_some_and(|capture| capture.done());
+    #[cfg(not(feature = "blood"))]
+    {
+        let mut next = range.start;
+        for index in range {
+            if stopped() {
+                break;
+            }
+            next = index + 1;
+            if paint(index)
+                && super::save_layer_count().saturating_sub(cost_start) >= max_save_layers
+            {
+                break;
+            }
         }
+        next
     }
-
-    next
+    #[cfg(feature = "blood")]
+    {
+        blood::regular_units(
+            range,
+            Some((cost_start, max_save_layers)),
+            stopped,
+            |index| {
+                if paint(index) {
+                    blood::UnitResult::Drawn
+                } else {
+                    blood::UnitResult::Culled
+                }
+            },
+        )
+    }
 }
 
 fn region_world(
@@ -947,24 +966,38 @@ fn paint_viewport_roots(canvas: &Canvas, pass: &PaintPass<'_>) {
         .expect("viewport has a paint tree")
         .children_of(ROOT_PARENT);
     let mut active = ActivePath::default();
-    for &root in roots {
-        if pass.backdrop_capture.is_some_and(|capture| capture.done()) {
-            break;
-        }
-        if let Some(root_shape) = pass.pool.get(root) {
-            if is_subpixel_leaf(
-                root_shape,
+    let mut paint = |root| {
+        if pass.pool.get(root).is_some_and(|shape| {
+            is_subpixel_leaf(
+                shape,
                 pass.pool,
                 pass.factor,
                 pass.modifiers,
                 pass.text_layout,
-            ) {
-                continue;
-            }
+            )
+        }) {
+            return false;
         }
         let _ = paint_subtree(canvas, pass, root, &identity, 1.0, 0, &mut active);
         debug_assert!(active.is_empty());
+        true
+    };
+    let stopped = || pass.backdrop_capture.is_some_and(|capture| capture.done());
+    #[cfg(not(feature = "blood"))]
+    for &root in roots {
+        if stopped() {
+            break;
+        }
+        paint(root);
     }
+    #[cfg(feature = "blood")]
+    blood::regular_units(0..roots.len(), None, stopped, |index| {
+        if paint(roots[index]) {
+            blood::UnitResult::Drawn
+        } else {
+            blood::UnitResult::Culled
+        }
+    });
 }
 
 /// Render ONE variant subtree into `canvas` for an instance snapshot (C.7,
@@ -1441,13 +1474,30 @@ fn try_paint_root_slice_scope(
     // CTM positions the paint.
     let mut active = ActivePath::default();
     let mut result = Ok(None);
-    for &id in roots {
+    let mut paint = |id| {
         result =
             super::walk::paint_subtree_scope(canvas, &pass, id, base, 1.0, 0, &mut active, scope);
-        if result.is_err() {
+        result.is_ok()
+    };
+    #[cfg(not(feature = "blood"))]
+    for &id in roots {
+        if !paint(id) {
             break;
         }
     }
+    #[cfg(feature = "blood")]
+    blood::regular_units(
+        0..roots.len(),
+        None,
+        || false,
+        |index| {
+            if paint(roots[index]) {
+                blood::UnitResult::Drawn
+            } else {
+                blood::UnitResult::Stop
+            }
+        },
+    );
     canvas.restore();
     result
 }
@@ -1455,6 +1505,7 @@ fn try_paint_root_slice_scope(
 /// One authored-order stream serves all native inputs. Batches can only join
 /// adjacent compatible Gaussian sources; ordinary/backdrop work stays ordered.
 #[allow(clippy::too_many_arguments)]
+#[cfg(not(feature = "blood"))]
 fn paint_filtered_units(
     canvas: &Canvas,
     pass: &PaintPass<'_>,
@@ -1593,6 +1644,9 @@ fn paint_filtered_units(
     }
     next
 }
+
+#[cfg(feature = "blood")]
+use blood::filtered_units as paint_filtered_units;
 
 #[cfg(test)]
 impl ViewportPaintPlan {

@@ -1,0 +1,312 @@
+namespace crystal
+
+const PAINT_CORNER_EPSILON: f64 = 1e-9
+
+
+struct PaintCornerFrame {
+    incoming: (f64, f64)
+    outgoing: (f64, f64)
+    alpha: f64
+    tan_half_alpha: f64
+    sin_alpha: f64
+}
+
+@repr(C)
+@derive(Copy)
+pub struct PaintVertex {
+    x: f32
+    y: f32
+    in_x: f32
+    in_y: f32
+    out_x: f32
+    out_y: f32
+    handles: u8
+}
+
+fn paint_usable_length(value: f64) -> bool {
+    std.f64.is_finite(value) && value > PAINT_CORNER_EPSILON
+}
+
+fn paint_radius(value: f64) -> f64 {
+    if std.f64.is_finite(value) { std.f64.max(value, 0.0) } else { 0.0 }
+}
+
+fn paint_corner_frame(previous: (f64, f64), current: (f64, f64), next: (f64, f64)) -> Option<PaintCornerFrame> needs { PaintNativeMath } {
+    let incoming = (previous.0 - current.0, previous.1 - current.1)
+    let outgoing = (next.0 - current.0, next.1 - current.1)
+    let incoming_length = PaintNativeMath.hypot64(incoming.0, incoming.1)
+    let outgoing_length = PaintNativeMath.hypot64(outgoing.0, outgoing.1)
+    if !paint_usable_length(incoming_length) || !paint_usable_length(outgoing_length) {
+        return .None
+    }
+
+    let e_in = (incoming.0 / incoming_length, incoming.1 / incoming_length)
+    let e_out = (outgoing.0 / outgoing_length, outgoing.1 / outgoing_length)
+    let cosine = std.f64.clamp(e_in.0 * e_out.0 + e_in.1 * e_out.1, -1.0, 1.0)
+    let alpha = PaintNativeMath.acos64(cosine)
+    if alpha < PAINT_CORNER_EPSILON || std.f64.PI - alpha < PAINT_CORNER_EPSILON {
+        return .None
+    }
+
+    let sin_alpha = std.f64.abs(e_in.0 * e_out.1 - e_in.1 * e_out.0)
+    .Some(PaintCornerFrame { incoming: e_in, outgoing: e_out, alpha, tan_half_alpha: sin_alpha / (1.0 + cosine), sin_alpha })
+}
+
+fn paint_corner_combine(frame: PaintCornerFrame, along: f64, across: f64) -> (f64, f64) {
+    (
+        frame.incoming.0 * along + frame.outgoing.0 * across,
+        frame.incoming.1 * along + frame.outgoing.1 * across,
+    )
+}
+
+fn paint_corner_at(frame: PaintCornerFrame, current: (f64, f64), along: f64, across: f64) -> (f64, f64) {
+    let offset = paint_corner_combine(frame, along, across)
+    (current.0 + offset.0, current.1 + offset.1)
+}
+
+fn paint_make_vertex(position: (f64, f64), in_handle: Option<(f64, f64)>, out_handle: Option<(f64, f64)>) -> PaintVertex {
+    let (in_x, in_y) = in_handle ?? (0.0f64, 0.0f64)
+    let (out_x, out_y) = out_handle ?? (0.0f64, 0.0f64)
+    let handles = (if in_handle.is_some() { 1u8 } else { 0u8 }) | (if out_handle.is_some() { 2u8 } else { 0u8 })
+    PaintVertex {
+        x: position.0.to_f32(), y: position.1.to_f32(),
+        in_x: in_x.to_f32(), in_y: in_y.to_f32(),
+        out_x: out_x.to_f32(), out_y: out_y.to_f32(),
+        handles,
+    }
+}
+
+// Spend the tangent setback first, then use the remaining edge share for smoothing.
+fn paint_rounded_corner(
+    previous: (f64, f64),
+    current: (f64, f64),
+    next: (f64, f64),
+    radius: f64,
+    smoothing: f64,
+    edge_budget: f64,
+    mut output: [PaintVertex],
+    offset: u64,
+) -> u64 needs { PaintNativeMath } {
+    let .Some(frame) = paint_corner_frame(previous, current, next) else {
+        return 0
+    }
+
+    let budget = paint_radius(edge_budget)
+    let setback = std.f64.min(paint_radius(radius) / frame.tan_half_alpha, budget)
+    if !paint_usable_length(setback) {
+        return 0
+    }
+
+    let effective_radius = setback * frame.tan_half_alpha
+    let turn = std.f64.PI - frame.alpha
+    let unit_smoothing = if std.f64.is_finite(smoothing) { std.f64.clamp(smoothing, 0.0, 1.0) } else { 0.0 }
+    let smoothing = std.f64.min(unit_smoothing, budget / setback - 1.0)
+    let tilt = if smoothing > 0.0 { turn * smoothing / 2.0 } else { 0.0 }
+    let reach = setback * (1.0 + std.f64.max(smoothing, 0.0))
+
+    let arc_measure = turn - 2.0 * tilt
+    let kappa = (4.0 / 3.0) * PaintNativeMath.tan64(arc_measure / 4.0) * effective_radius
+    let along_arc_end = effective_radius * (1.0 + PaintNativeMath.cos64(frame.alpha + tilt)) / frame.sin_alpha
+    let across_arc_end = effective_radius * (1.0 - PaintNativeMath.cos64(tilt)) / frame.sin_alpha
+    let tangent_along = -PaintNativeMath.sin64(frame.alpha + tilt) / frame.sin_alpha
+    let tangent_across = PaintNativeMath.sin64(tilt) / frame.sin_alpha
+    let e_in = frame.incoming
+    let e_out = frame.outgoing
+
+    if tilt <= PAINT_CORNER_EPSILON {
+        let entering = paint_corner_at(frame, current, setback, 0.0)
+        let leaving = paint_corner_at(frame, current, 0.0, setback)
+        output[offset] = paint_make_vertex(entering, .None, .Some((-e_in.0 * kappa, -e_in.1 * kappa)))
+        output[offset + 1] = paint_make_vertex(leaving, .Some((-e_out.0 * kappa, -e_out.1 * kappa)), .None)
+        return 2
+    }
+
+    let bridge_along = effective_radius * PaintNativeMath.tan64(tilt / 2.0) * -tangent_along
+    let transition = std.f64.max((reach - along_arc_end - bridge_along) * 2.0 / 3.0, 0.0)
+    let onset = paint_corner_at(frame, current, reach, 0.0)
+    let outset = paint_corner_at(frame, current, 0.0, reach)
+    let arc_start = paint_corner_at(frame, current, along_arc_end, across_arc_end)
+    let arc_end = paint_corner_at(frame, current, across_arc_end, along_arc_end)
+    let onset_handle = (-e_in.0 * transition, -e_in.1 * transition)
+    let outset_handle = (-e_out.0 * transition, -e_out.1 * transition)
+    let arc_start_in = paint_corner_combine(frame, bridge_along, -across_arc_end)
+    let arc_end_out = paint_corner_combine(frame, -across_arc_end, bridge_along)
+    let arc_start_out = paint_corner_combine(frame, tangent_along * kappa, tangent_across * kappa)
+    let arc_end_in = paint_corner_combine(frame, tangent_across * kappa, tangent_along * kappa)
+
+    output[offset] = paint_make_vertex(onset, .None, .Some(onset_handle))
+    if arc_measure <= PAINT_CORNER_EPSILON {
+        output[offset + 1] = paint_make_vertex(arc_start, .Some(arc_start_in), .Some(arc_end_out))
+        output[offset + 2] = paint_make_vertex(outset, .Some(outset_handle), .None)
+        return 3
+    }
+
+    output[offset + 1] = paint_make_vertex(arc_start, .Some(arc_start_in), .Some(arc_start_out))
+    output[offset + 2] = paint_make_vertex(arc_end, .Some(arc_end_in), .Some(arc_end_out))
+    output[offset + 3] = paint_make_vertex(outset, .Some(outset_handle), .None)
+    4
+}
+
+fn paint_corner_radius_at(radii: [f64], index: u64) -> f64 {
+    if index < radii.len() { radii[index] } else { 0.0 }
+}
+
+// An edge gives its ends proportional shares of their requests, or half each
+// with no requests. Each corner is limited by the smaller of its two shares.
+fn paint_allocate_edges(points: [(f64, f64)], radii: [f64]) -> (Vec<f64>, Vec<f64>) needs { PaintNativeMath } {
+    let count = points.len()
+    let demands = Vec.filled<f64>(count, 0.0)
+    let budgets = Vec.filled<f64>(count, 0.0)
+    if count < 3 {
+        return (move demands, move budgets)
+    }
+
+    let edge_lengths = Vec.filled<f64>(count, 0.0)
+    for index in 0..count {
+        let previous = points[(index + count - 1) % count]
+        let current = points[index]
+        let next = points[(index + 1) % count]
+        if paint_corner_frame(previous, current, next) is .Some(frame) {
+            demands[index] = paint_radius(paint_corner_radius_at(radii, index)) / frame.tan_half_alpha
+        }
+        edge_lengths[index] = PaintNativeMath.hypot64(next.0 - current.0, next.1 - current.1)
+    }
+
+    let shares = Vec.filled<f64>(count, 0.0)
+    for index in 0..count {
+        let here = demands[index]
+        let total = here + demands[(index + 1) % count]
+        shares[index] = if total > 0.0 { (here / total) * edge_lengths[index] } else { edge_lengths[index] / 2.0 }
+    }
+    for index in 0..count {
+        let previous_edge = (index + count - 1) % count
+        budgets[index] = std.f64.min(edge_lengths[previous_edge] - shares[previous_edge], shares[index])
+    }
+    (move demands, move budgets)
+}
+
+fn paint_ring(coords: [f64]) -> Vec<(f64, f64)> {
+    let points = Vec.with_capacity<(f64, f64)>(coords.len() / 2)
+    for index in 0..coords.len() / 2 {
+        points.push((coords[index * 2], coords[index * 2 + 1]))
+    }
+    move points
+}
+
+@export("crystal_paint_contour_radii")
+pub fn paint_contour_radii(coords: [f64], radii: [f64], mut output: [f64]) needs { PaintNativeMath } {
+    let points = paint_ring(coords)
+    let (demands, budgets) = paint_allocate_edges(points, radii)
+    for index in 0..points.len() {
+        let demand = demands[index]
+        let setback = std.f64.min(demand, paint_radius(budgets[index]))
+        output[index] = if paint_usable_length(demand) && paint_usable_length(setback) {
+            paint_radius(paint_corner_radius_at(radii, index)) * (setback / demand)
+        } else {
+            0.0
+        }
+    }
+}
+
+fn paint_round_ring(points: [(f64, f64)], radii: [f64], smoothing: f64, mut output: [PaintVertex]) -> u64 needs { PaintNativeMath } {
+    let count = points.len()
+    if count < 3 {
+        for index in 0..count {
+            output[index] = paint_make_vertex(points[index], .None, .None)
+        }
+        return count
+    }
+
+    let (_, budgets) = paint_allocate_edges(points, radii)
+    let written: u64 = 0
+    for index in 0..count {
+        let previous = points[(index + count - 1) % count]
+        let current = points[index]
+        let next = points[(index + 1) % count]
+        let rounded = paint_rounded_corner(previous, current, next, paint_corner_radius_at(radii, index), smoothing, budgets[index], mut output, written)
+        if rounded == 0 {
+            output[written] = paint_make_vertex(current, .None, .None)
+            written += 1
+        } else {
+            written += rounded
+        }
+    }
+    written
+}
+
+@export("crystal_paint_round_contour")
+pub fn paint_round_contour(coords: [f64], radii: [f64], smoothing: f64, mut output: [PaintVertex]) -> u64 needs { PaintNativeMath } {
+    let points = paint_ring(coords)
+    paint_round_ring(points, radii, smoothing, mut output)
+}
+
+fn paint_radial_auxiliary_values(radius: f32, smoothing: f32) -> (f32, f32) {
+    let radius = if std.f32.is_finite(radius) { std.f32.max(radius, 0.0) } else { 0.0 }
+    let smoothing = if std.f32.is_finite(smoothing) { std.f32.clamp(smoothing, 0.0, 1.0) } else { 0.0 }
+    (if radius == 0.0 { 0.0 } else { radius }, if smoothing == 0.0 { 0.0 } else { smoothing })
+}
+
+@export("crystal_paint_radial_auxiliary")
+pub fn paint_radial_auxiliary(radius: f32, smoothing: f32, mut out_radius: f32, mut out_smoothing: f32) {
+    let (radius, smoothing) = paint_radial_auxiliary_values(radius, smoothing)
+    out_radius = radius
+    out_smoothing = smoothing
+}
+
+@export("crystal_paint_radial")
+pub fn paint_radial(
+    point_count: u16,
+    is_star: bool,
+    inner_ratio: f32,
+    width: f32,
+    height: f32,
+    corner_radius: f32,
+    corner_smoothing: f32,
+    mut output: [PaintVertex],
+) -> u64 needs { PaintNativeMath } {
+    if !std.f32.is_finite(width) || !std.f32.is_finite(height) || point_count < 3 || point_count > 60 {
+        return 0
+    }
+    if is_star && (!std.f32.is_finite(inner_ratio) || inner_ratio < 0.0 || inner_ratio > 1.0) {
+        return 0
+    }
+
+    let vertex_count = point_count.to_u64() * if is_star { 2u64 } else { 1u64 }
+    let points = Vec.with_capacity<(f64, f64)>(vertex_count)
+    let step = 2.0 * std.f64.PI / point_count.to_f64()
+    for index in 0..point_count.to_u64() {
+        let outer_theta = -std.f64.PI / 2.0 + index.to_f64() * step
+        points.push((PaintNativeMath.cos64(outer_theta), PaintNativeMath.sin64(outer_theta)))
+        if is_star {
+            let inner_theta = outer_theta + step / 2.0
+            points.push((PaintNativeMath.cos64(inner_theta) * inner_ratio.to_f64(), PaintNativeMath.sin64(inner_theta) * inner_ratio.to_f64()))
+        }
+    }
+
+    let min_x = std.f64.INFINITY
+    let min_y = std.f64.INFINITY
+    let max_x = std.f64.NEG_INFINITY
+    let max_y = std.f64.NEG_INFINITY
+    for point in points {
+        min_x = std.f64.min(min_x, point.0)
+        min_y = std.f64.min(min_y, point.1)
+        max_x = std.f64.max(max_x, point.0)
+        max_y = std.f64.max(max_y, point.1)
+    }
+    let dx = std.f64.max(max_x - min_x, PAINT_CORNER_EPSILON)
+    let dy = std.f64.max(max_y - min_y, PAINT_CORNER_EPSILON)
+    for index in 0..vertex_count {
+        let point = points[index]
+        points[index] = (((point.0 - min_x) / dx) * width.to_f64(), ((point.1 - min_y) / dy) * height.to_f64())
+    }
+
+    let (radius, smoothing) = paint_radial_auxiliary_values(corner_radius, corner_smoothing)
+    if radius <= 0.0 {
+        for index in 0..vertex_count {
+            output[index] = paint_make_vertex(points[index], .None, .None)
+        }
+        return vertex_count
+    }
+    let radii = Vec.filled<f64>(vertex_count, radius.to_f64())
+    paint_round_ring(points, radii, smoothing.to_f64(), mut output)
+}

@@ -15,14 +15,17 @@ use skia_safe::{
 
 use crate::scene::paint_data::ProgramUse;
 
+#[cfg(not(feature = "blood"))]
+use super::{reads_pointer_builtin, reads_time_builtin};
 use super::{
-    reads_pointer_builtin, reads_time_builtin, BuiltinInputs, ProgramDef, ProgramDiagnostic, Role,
-    Skeleton, BUILTIN_NAMES, MAX_BLEED, MAX_DIAGNOSTICS, MAX_DIAGNOSTICS_JSON_BYTES, MAX_INPUTS,
-    MAX_SOURCE_BYTES, MAX_STATE_BYTES, MAX_STATE_SIDE,
+    BuiltinInputs, ProgramDef, ProgramDiagnostic, Role, Skeleton, BUILTIN_NAMES, MAX_BLEED,
+    MAX_DIAGNOSTICS, MAX_DIAGNOSTICS_JSON_BYTES, MAX_INPUTS, MAX_SOURCE_BYTES, MAX_STATE_BYTES,
+    MAX_STATE_SIDE,
 };
 
 /// Where `pointer` / `prevPointer` read when there is no pointer: far outside
 /// any layer, so a distance test never fires.
+#[cfg(not(feature = "blood"))]
 const NO_POINTER: [f32; 2] = [-1.0e6, -1.0e6];
 
 /// One compiled source and the skeleton it was compiled under.
@@ -254,11 +257,11 @@ impl ProgramStore {
         state: Option<&Image>,
     ) -> Option<Shader> {
         let program = self.usable(wire_id, Role::Fill, knobs)?;
-        let mut values = builtin_values(inputs);
+        let mut buffer = None;
         let mut children = Vec::new();
         if program.pass.is_some() {
             let state = state?;
-            values.push(("bufSize", vec![state.width() as f32, state.height() as f32]));
+            buffer = Some((state.width(), state.height()));
             let sampling = SamplingOptions::new(FilterMode::Linear, MipmapMode::None);
             children.push(ChildPtr::Shader(state.to_shader(
                 (TileMode::Clamp, TileMode::Clamp),
@@ -266,7 +269,14 @@ impl ProgramStore {
                 None,
             )?));
         }
-        let uniforms = pack_uniforms(&program.main.effect, &values, &program.inputs, knobs);
+        let uniforms = shader_uniforms(
+            &program.main.effect,
+            inputs,
+            buffer,
+            None,
+            &program.inputs,
+            knobs,
+        );
         program.main.effect.make_shader(uniforms, &children, None)
     }
 
@@ -280,8 +290,14 @@ impl ProgramStore {
         content: Shader,
     ) -> Option<Shader> {
         let program = self.usable(wire_id, Role::Effect, knobs)?;
-        let values = builtin_values(inputs);
-        let uniforms = pack_uniforms(&program.main.effect, &values, &program.inputs, knobs);
+        let uniforms = shader_uniforms(
+            &program.main.effect,
+            inputs,
+            None,
+            None,
+            &program.inputs,
+            knobs,
+        );
         program
             .main
             .effect
@@ -316,20 +332,52 @@ impl ProgramStore {
         let dims = state_dims(inputs.size, *scale);
 
         let key = (node_id, wire_id);
-        let reuse = self
-            .states
-            .get(&key)
-            .filter(|s| s.state_key == state_key && s.dims == dims && s.layer_size == inputs.size);
-        if let Some(state) = reuse {
-            if state.last_frame == frame {
-                return Some(state.current.clone());
+        #[cfg(not(feature = "blood"))]
+        let first = {
+            let reuse = self.states.get(&key).filter(|s| {
+                s.state_key == state_key && s.dims == dims && s.layer_size == inputs.size
+            });
+            if let Some(state) = reuse {
+                if state.last_frame == frame {
+                    return Some(state.current.clone());
+                }
             }
-        }
-        let first = reuse.is_none();
+            reuse.is_none()
+        };
+        #[cfg(feature = "blood")]
+        let first = {
+            use super::blood_runtime::{state_action, StateAction, StateStamp};
+            let want = StateStamp {
+                key: state_key,
+                frame,
+                layer: inputs.size,
+                dims: [dims.0, dims.1],
+            };
+            if let Some(state) = self.states.get(&key) {
+                let held = StateStamp {
+                    key: state.state_key,
+                    frame: state.last_frame,
+                    layer: state.layer_size,
+                    dims: [state.dims.0, state.dims.1],
+                };
+                match state_action(&held, &want) {
+                    StateAction::Reuse => return Some(state.current.clone()),
+                    StateAction::Step => false,
+                    StateAction::Restart => true,
+                }
+            } else {
+                true
+            }
+        };
         if first {
             self.states.remove(&key);
             let cap = self.state_byte_cap.unwrap_or(MAX_STATE_BYTES);
-            if self.state_bytes() + state_bytes(dims) > cap {
+            #[cfg(not(feature = "blood"))]
+            let admitted = self.state_bytes() + state_bytes(dims) <= cap;
+            #[cfg(feature = "blood")]
+            let admitted =
+                super::blood_runtime::state_admitted(self.state_bytes(), state_bytes(dims), cap);
+            if !admitted {
                 let message = format!(
                     "state buffers would exceed {} MiB together; the state is not allocated",
                     cap >> 20
@@ -357,10 +405,14 @@ impl ProgramStore {
             );
         }
 
-        let mut values = builtin_values(inputs);
-        values.push(("bufSize", vec![dims.0 as f32, dims.1 as f32]));
-        values.push(("firstFrame", vec![if first { 1.0 } else { 0.0 }]));
-        let uniforms = pack_uniforms(&pass.effect, &values, &program.inputs, knobs);
+        let uniforms = shader_uniforms(
+            &pass.effect,
+            inputs,
+            Some(dims),
+            Some(first),
+            &program.inputs,
+            knobs,
+        );
 
         let state = self.states.get_mut(&key).expect("allocated above");
         let prev = state.buffers[state.front].image_snapshot().to_shader(
@@ -407,10 +459,14 @@ impl ProgramStore {
         prev.canvas().clear(Color::TRANSPARENT);
         out.canvas().clear(Color::TRANSPARENT);
 
-        let mut values = builtin_values(inputs);
-        values.push(("bufSize", vec![dims.0 as f32, dims.1 as f32]));
-        values.push(("firstFrame", vec![1.0]));
-        let uniforms = pack_uniforms(&pass.effect, &values, &program.inputs, knobs);
+        let uniforms = shader_uniforms(
+            &pass.effect,
+            inputs,
+            Some(dims),
+            Some(true),
+            &program.inputs,
+            knobs,
+        );
         let prev = prev.image_snapshot().to_shader(
             (TileMode::Clamp, TileMode::Clamp),
             SamplingOptions::default(),
@@ -513,6 +569,7 @@ impl ProgramStore {
     /// first, until at least `need` bytes are freed. A released state starts
     /// again (`firstFrame`) when its node is next drawn. Returns the bytes
     /// freed and how many states were released.
+    #[cfg(not(feature = "blood"))]
     pub fn evict_states(&mut self, before: u64, need: usize) -> (usize, u32) {
         let mut cold: Vec<((u32, u32), u64, usize)> = self
             .states
@@ -531,6 +588,24 @@ impl ProgramStore {
             dropped += 1;
         }
         (freed, dropped)
+    }
+
+    #[cfg(feature = "blood")]
+    pub fn evict_states(&mut self, before: u64, need: usize) -> (usize, u32) {
+        use super::blood_runtime::{state_victims, StateVictim};
+        let mut cold: Vec<_> = self
+            .states
+            .iter()
+            .filter(|(_, s)| s.last_frame < before)
+            .map(|(&key, s)| StateVictim::new(key, s.last_frame, s.bytes()))
+            .collect();
+        let mut freed = 0;
+        let victims = state_victims(&mut cold, need);
+        for victim in victims {
+            self.states.remove(&victim.key());
+            freed += victim.bytes;
+        }
+        (freed, victims.len() as u32)
     }
 
     /// The bytes every held state's buffers take together.
@@ -663,11 +738,23 @@ impl ProgramStore {
             }
         }
 
-        let reads = |test: fn(&str) -> bool| {
-            test(&def.source) || def.pass.as_ref().is_some_and(|p| test(&p.source))
+        #[cfg(not(feature = "blood"))]
+        let (reads_time, reads_pointer) = {
+            let reads = |test: fn(&str) -> bool| {
+                test(&def.source) || def.pass.as_ref().is_some_and(|p| test(&p.source))
+            };
+            (reads(reads_time_builtin), reads(reads_pointer_builtin))
         };
-        let reads_time = reads(reads_time_builtin);
-        let reads_pointer = reads(reads_pointer_builtin);
+        #[cfg(feature = "blood")]
+        let (reads_time, reads_pointer) = {
+            use super::blood_runtime::read_builtins;
+            let flags = read_builtins(&def.source)
+                | def
+                    .pass
+                    .as_ref()
+                    .map_or(0, |pass| read_builtins(&pass.source));
+            (flags & 1 != 0, flags & 2 != 0)
+        };
         let mut hasher = DefaultHasher::new();
         main.full.hash(&mut hasher);
         if let Some((pass, _)) = &pass {
@@ -765,6 +852,7 @@ fn state_bytes(dims: (i32, i32)) -> usize {
 
 /// A state buffer's pixel dims for a layer of `size` at `scale` buffer pixels
 /// per layer unit.
+#[cfg(not(feature = "blood"))]
 fn state_dims(size: [f32; 2], scale: f32) -> (i32, i32) {
     let side = |v: f32| {
         let px = (v * scale).round();
@@ -775,6 +863,11 @@ fn state_dims(size: [f32; 2], scale: f32) -> (i32, i32) {
         }
     };
     (side(size[0]), side(size[1]))
+}
+
+#[cfg(feature = "blood")]
+fn state_dims(size: [f32; 2], scale: f32) -> (i32, i32) {
+    super::blood_runtime::state_size(size[0], size[1], scale, MAX_STATE_SIDE)
 }
 
 fn is_child(name: &str) -> bool {
@@ -835,6 +928,29 @@ fn validate_limits(def: &ProgramDef) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(feature = "blood")]
+use super::blood_runtime::shader_uniforms;
+
+#[cfg(not(feature = "blood"))]
+fn shader_uniforms(
+    effect: &RuntimeEffect,
+    builtins: &BuiltinInputs,
+    buffer: Option<(i32, i32)>,
+    first_frame: Option<bool>,
+    inputs: &[(String, u8)],
+    knobs: &[f32],
+) -> Data {
+    let mut values = builtin_values(builtins);
+    if let Some((w, h)) = buffer {
+        values.push(("bufSize", vec![w as f32, h as f32]));
+    }
+    if let Some(first) = first_frame {
+        values.push(("firstFrame", vec![if first { 1.0 } else { 0.0 }]));
+    }
+    pack_uniforms(effect, &values, inputs, knobs)
+}
+
+#[cfg(not(feature = "blood"))]
 fn builtin_values(inputs: &BuiltinInputs) -> Vec<(&'static str, Vec<f32>)> {
     let inside = inputs
         .pointer
@@ -860,6 +976,7 @@ fn builtin_values(inputs: &BuiltinInputs) -> Vec<(&'static str, Vec<f32>)> {
 /// floats mapped onto `inputs` in order. A name the effect does not declare is
 /// skipped; anything left unwritten is zero. Sizes were checked at
 /// registration, so a value never spills past its uniform.
+#[cfg(not(feature = "blood"))]
 fn pack_uniforms(
     effect: &RuntimeEffect,
     engine: &[(&str, Vec<f32>)],

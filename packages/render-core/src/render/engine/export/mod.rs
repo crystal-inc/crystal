@@ -31,6 +31,88 @@ use crate::scene::shapes_pool::{
     local_affine, SceneWalk, SceneWalkEvent, SceneWalkOptions, ShapeSource,
 };
 
+#[cfg(feature = "blood")]
+use crate::export::blood::{ExportBoundsUnion, ExportRect, ExportSize};
+
+#[cfg(feature = "blood")]
+#[derive(Default)]
+#[repr(C)]
+struct BloodRegion {
+    offset_x: f32,
+    offset_y: f32,
+    factor: f32,
+    size: ExportSize,
+}
+
+#[cfg(feature = "blood")]
+#[derive(Default)]
+#[repr(C)]
+struct BloodSlice {
+    clip_w: f32,
+    clip_h: f32,
+    size: ExportSize,
+}
+
+#[cfg(feature = "blood")]
+#[derive(Default)]
+#[repr(C)]
+struct BloodDeviceRect {
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+}
+
+#[cfg(feature = "blood")]
+impl From<BloodDeviceRect> for (i32, i32, i32, i32) {
+    fn from(rect: BloodDeviceRect) -> Self {
+        (rect.x, rect.y, rect.w, rect.h)
+    }
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_export_region_geometry(
+        x: f32,
+        y: f32,
+        scale: f32,
+        w: f32,
+        h: f32,
+        dpr: f32,
+        cap: i32,
+        out: &mut BloodRegion,
+    ) -> bool;
+    fn crystal_export_slice_geometry(
+        w: f32,
+        h: f32,
+        scale: f32,
+        cap: i32,
+        out: &mut BloodSlice,
+    ) -> bool;
+    fn crystal_export_outward_geometry(
+        rect: &ExportRect,
+        scale: f32,
+        cap: i32,
+        out: &mut BloodDeviceRect,
+    ) -> bool;
+    fn crystal_export_selection_geometry(
+        rect: &ExportRect,
+        scale: f32,
+        cap: i32,
+        has_preview: bool,
+        window: &BloodDeviceRect,
+        out: &mut BloodDeviceRect,
+    ) -> bool;
+    fn crystal_export_selection_roots(ids: *const u32, ids_len: usize, cap: u64) -> bool;
+    fn crystal_export_selection_parent(
+        selected: *const u32,
+        selected_len: usize,
+        parents: *const u32,
+        parents_len: usize,
+        cyclic: bool,
+    ) -> bool;
+}
+
 /// Format code as it crosses the FFI: `0` = PNG, `1` = JPEG, `2` = raw RGBA.
 pub(super) const EXPORT_FORMAT_PNG: u32 = 0;
 pub(super) const EXPORT_FORMAT_JPEG: u32 = 1;
@@ -81,6 +163,30 @@ struct RegionExportGeometry {
     device: (i32, i32),
 }
 
+#[cfg(feature = "blood")]
+fn region_export_geometry(request: RegionExportRequest) -> Option<RegionExportGeometry> {
+    let mut out = BloodRegion::default();
+    crate::blood::checked(|| unsafe {
+        crystal_export_region_geometry(
+            request.viewport_x,
+            request.viewport_y,
+            request.scale,
+            request.width,
+            request.height,
+            request.dpr,
+            MAX_EXPORT_PX,
+            &mut out,
+        )
+    })
+    .then_some(RegionExportGeometry {
+        offset_x: out.offset_x,
+        offset_y: out.offset_y,
+        factor: out.factor,
+        device: out.size.into(),
+    })
+}
+
+#[cfg(not(feature = "blood"))]
 fn region_export_geometry(request: RegionExportRequest) -> Option<RegionExportGeometry> {
     let RegionExportRequest {
         viewport_x,
@@ -139,6 +245,15 @@ pub(super) fn export_encoded_format(format: u32) -> Option<EncodedImageFormat> {
 }
 
 /// Whether a raster request may ask for `format`: an encoded image or raw RGBA.
+#[cfg(feature = "blood")]
+pub(super) fn raster_export_format_supported(format: u32) -> bool {
+    unsafe extern "C" {
+        fn crystal_export_raster_format(format: u32) -> bool;
+    }
+    crate::blood::checked(|| unsafe { crystal_export_raster_format(format) })
+}
+
+#[cfg(not(feature = "blood"))]
 pub(super) fn raster_export_format_supported(format: u32) -> bool {
     format == EXPORT_FORMAT_RGBA || export_encoded_format(format).is_some()
 }
@@ -180,6 +295,9 @@ pub(super) fn export_bounds(
             visible_only: !root_only,
         },
     );
+    #[cfg(feature = "blood")]
+    let mut union = ExportBoundsUnion::default();
+    #[cfg(not(feature = "blood"))]
     let mut union: Option<(f32, f32, f32, f32)> = None;
     while let Some(event) = walk.next_event().ok()? {
         let SceneWalkEvent::Enter(nid) = event else {
@@ -209,6 +327,17 @@ pub(super) fn export_bounds(
         let variant = variant
             .map(|rect| world.map_rect_aabb_ltrb(rect.left, rect.top, rect.right, rect.bottom));
         for aabb in std::iter::once(body).chain(variant) {
+            #[cfg(feature = "blood")]
+            union.add(
+                ExportRect {
+                    x: aabb.x,
+                    y: aabb.y,
+                    w: aabb.w,
+                    h: aabb.h,
+                },
+                false,
+            );
+            #[cfg(not(feature = "blood"))]
             if aabb.w > 0.0 && aabb.h > 0.0 {
                 union = Some(match union {
                     None => (aabb.x, aabb.y, aabb.x + aabb.w, aabb.y + aabb.h),
@@ -222,15 +351,27 @@ pub(super) fn export_bounds(
             }
         }
         if root_only {
+            #[cfg(feature = "blood")]
+            return union.bounds();
+            #[cfg(not(feature = "blood"))]
             return union.map(|(l, t, r, b)| (l, t, r - l, b - t));
         }
     }
+    #[cfg(feature = "blood")]
+    return union.bounds();
+    #[cfg(not(feature = "blood"))]
     union.map(|(l, t, r, b)| (l, t, r - l, b - t))
 }
 
 /// The offscreen device size `(dw, dh) = ceil(bounds × scale)`. `None` when the
 /// result is non-positive OR exceeds the texture cap in either axis (over-cap →
 /// empty export, never a truncated/wrong-scale image).
+#[cfg(all(feature = "blood", test))]
+pub(super) fn export_device_size(w: f32, h: f32, scale: f32) -> Option<(i32, i32)> {
+    crate::export::blood::device_size(w, h, scale, MAX_EXPORT_PX)
+}
+
+#[cfg(not(feature = "blood"))]
 pub(super) fn export_device_size(w: f32, h: f32, scale: f32) -> Option<(i32, i32)> {
     let dw = (w * scale).ceil() as i32;
     let dh = (h * scale).ceil() as i32;
@@ -242,6 +383,22 @@ pub(super) fn export_device_size(w: f32, h: f32, scale: f32) -> Option<(i32, i32
 
 /// Outward-align world bounds to the exact integer device rectangle used by
 /// raster export, preserving fractional origins and edge pixels.
+#[cfg(feature = "blood")]
+fn outward_device_geometry(
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    scale: f32,
+) -> Option<(i32, i32, i32, i32)> {
+    let mut out = BloodDeviceRect::default();
+    crate::blood::checked(|| unsafe {
+        crystal_export_outward_geometry(&(x, y, w, h).into(), scale, MAX_EXPORT_PX, &mut out)
+    })
+    .then_some(out.into())
+}
+
+#[cfg(not(feature = "blood"))]
 fn outward_device_geometry(
     x: f32,
     y: f32,
@@ -286,6 +443,48 @@ fn outward_device_geometry(
 /// Bound selection admission before any subtree preparation or root copying.
 pub const MAX_SELECTION_EXPORT_ROOTS: usize = 32;
 
+#[cfg(feature = "blood")]
+pub(super) fn selection_export_bounds(
+    pool: &dyn ShapeSource,
+    modifiers: &Modifiers,
+    text_layout: &dyn TextLayoutProvider,
+    ids: &[u32],
+    contents_only: bool,
+) -> Option<(f32, f32, f32, f32)> {
+    if !crate::blood::checked(|| unsafe {
+        crystal_export_selection_roots(ids.as_ptr(), ids.len(), MAX_SELECTION_EXPORT_ROOTS as u64)
+    }) {
+        return None;
+    }
+    for &id in ids {
+        if ExportFraming::for_kind(&pool.get(id)?.kind) == ExportFraming::DocumentRegion {
+            return None;
+        }
+    }
+    let mut union = ExportBoundsUnion::default();
+    for &id in ids {
+        let mut chain = crate::scene::shapes_pool::parent_chain(pool, pool.get(id)?.parent);
+        let parents: Vec<_> = chain.by_ref().map(|shape| shape.id).collect();
+        if !crate::blood::checked(|| unsafe {
+            crystal_export_selection_parent(
+                ids.as_ptr(),
+                ids.len(),
+                parents.as_ptr(),
+                parents.len(),
+                chain.cyclic,
+            )
+        }) {
+            return None;
+        }
+        let rect = export_bounds(pool, modifiers, text_layout, id, contents_only)?;
+        if !union.add(rect.into(), true) {
+            return None;
+        }
+    }
+    union.bounds()
+}
+
+#[cfg(not(feature = "blood"))]
 pub(super) fn selection_export_bounds(
     pool: &dyn ShapeSource,
     modifiers: &Modifiers,
@@ -326,6 +525,30 @@ pub(super) fn selection_export_bounds(
 /// Keep the original device grid whenever the whole selection fits. Only fitted
 /// previews may discard off-picture pixels. Never clip each root independently:
 /// an unclipped child can paint in the gap between two selected roots.
+#[cfg(feature = "blood")]
+fn selection_device_geometry(
+    bounds: (f32, f32, f32, f32),
+    scale: f32,
+    preview_window: Option<[i32; 4]>,
+) -> Option<(i32, i32, i32, i32)> {
+    let mut out = BloodDeviceRect::default();
+    let window = preview_window.map_or_else(BloodDeviceRect::default, |[x, y, w, h]| {
+        BloodDeviceRect { x, y, w, h }
+    });
+    crate::blood::checked(|| unsafe {
+        crystal_export_selection_geometry(
+            &bounds.into(),
+            scale,
+            MAX_EXPORT_PX,
+            preview_window.is_some(),
+            &window,
+            &mut out,
+        )
+    })
+    .then_some(out.into())
+}
+
+#[cfg(not(feature = "blood"))]
 fn selection_device_geometry(
     bounds: (f32, f32, f32, f32),
     scale: f32,
@@ -371,6 +594,19 @@ pub(crate) struct SliceRasterGeometry {
 }
 
 /// Keep integer allocation and the exact authored crop together.
+#[cfg(feature = "blood")]
+pub(crate) fn slice_raster_geometry(w: f32, h: f32, scale: f32) -> Option<SliceRasterGeometry> {
+    let mut out = BloodSlice::default();
+    crate::blood::checked(|| unsafe {
+        crystal_export_slice_geometry(w, h, scale, MAX_EXPORT_PX, &mut out)
+    })
+    .then_some(SliceRasterGeometry {
+        device: out.size.into(),
+        exact_clip: (out.clip_w, out.clip_h),
+    })
+}
+
+#[cfg(not(feature = "blood"))]
 pub(crate) fn slice_raster_geometry(w: f32, h: f32, scale: f32) -> Option<SliceRasterGeometry> {
     let exact_clip = (w * scale, h * scale);
     if !exact_clip.0.is_finite() || !exact_clip.1.is_finite() {

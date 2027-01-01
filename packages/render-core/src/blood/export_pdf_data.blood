@@ -1,0 +1,194 @@
+namespace crystal
+
+priv const EXPORT_JPEG_START: u8 = 0xd8
+priv const EXPORT_JPEG_END: u8 = 0xd9
+priv const EXPORT_JPEG_SCAN: u8 = 0xda
+
+@derive(Copy)
+
+priv struct ExportJpegSegment { marker: u8, end: u64 }
+
+priv fn export_jpeg_segment(file: [u8], at: u64) -> Option<ExportJpegSegment> {
+    if at + 2 > file.len() || file[at] != 0xff { return .None }
+    let marker = file[at + 1]
+    let end = if marker == 0xff {
+        at + 1
+    } else if marker == 0x01 || (marker >= 0xd0 && marker <= EXPORT_JPEG_END) {
+        at + 2
+    } else {
+        if at + 4 > file.len() { return .None }
+        at + 2 + (file[at + 2].to_u64() << 8) + file[at + 3].to_u64()
+    }
+    if end <= file.len() { .Some(ExportJpegSegment { marker, end }) } else { .None }
+}
+
+priv fn export_jpeg_components(header: [u8]) -> u8 {
+    if header.len() < 10 || header[4] != 8 ||
+        (header[5] == 0 && header[6] == 0) || (header[7] == 0 && header[8] == 0) { return 0 }
+    let components = header[9]
+    if components == 1 { return 1 }
+    if components == 3 && header.len() >= 17 &&
+        !(header[10] == 82 && header[13] == 71 && header[16] == 66) { return 3 }
+    0
+}
+
+priv fn export_jpeg_scan_end(file: [u8], start: u64) -> Option<u64> {
+    let at = start
+    while at < file.len() {
+        if file[at] != 0xff {
+            at += 1
+        } else {
+            if at + 1 >= file.len() { return .None }
+            let next = file[at + 1]
+            if next == 0 || (next >= 0xd0 && next <= 0xd7) { at += 2 }
+            else if next == 0xff { at += 1 }
+            else { return .Some(at) }
+        }
+    }
+    .None
+}
+
+priv fn export_jpeg_copy(file: [u8], start: u64, end: u64, mut out: [u8], mut count: u64) {
+    // When the caller only validates, it leaves the destination empty.
+    if out.len() != 0 {
+        for i in start..end {
+            out[count + i - start] = file[i]
+        }
+    }
+    count += end - start
+}
+
+@export("crystal_export_pdf_jpeg")
+pub fn export_pdf_jpeg(file: [u8], mut out: [u8]) -> u64 {
+    let .Some(first) = export_jpeg_segment(file, 0) else { return 0 }
+    if first.marker != EXPORT_JPEG_START { return 0 }
+    let count: u64 = 0
+    export_jpeg_copy(file, 0, 2, mut out, mut count)
+    let at: u64 = 2
+    let components: u8 = 0
+    let quantized = false
+    let coded = false
+    let scanned = false
+    let unmixed = false
+    loop {
+        let .Some(segment) = export_jpeg_segment(file, at) else { return 0 }
+        let marker = segment.marker
+        let end = segment.end
+        let draws = true
+        if marker >= 0xc0 && marker <= 0xc2 && components == 0 {
+            components = export_jpeg_components(file[at..end])
+            if components == 0 { return 0 }
+        } else if marker == 0xc4 {
+            coded = true
+        } else if marker == 0xdb {
+            quantized = true
+        } else if marker == 0xdd {
+            draws = true
+        } else if marker == EXPORT_JPEG_SCAN && quantized && coded && (components == 1 || (components == 3 && !unmixed)) {
+            scanned = true
+            let .Some(next) = export_jpeg_scan_end(file, end) else { return 0 }
+            end = next
+        } else if marker == EXPORT_JPEG_END && scanned {
+            export_jpeg_copy(file, at, end, mut out, mut count)
+            return count
+        } else if (marker >= 0xe0 && marker <= 0xef) || marker == 0xfe {
+            if end - at >= 16 && file[at + 4] == 65 && file[at + 5] == 100 &&
+                file[at + 6] == 111 && file[at + 7] == 98 && file[at + 8] == 101 && file[at + 15] == 0 {
+                unmixed = true
+            }
+            draws = false
+        } else if marker == 0xff {
+            draws = false
+        } else {
+            return 0
+        }
+        if draws { export_jpeg_copy(file, at, end, mut out, mut count) }
+        at = end
+    }
+}
+
+priv const EXPORT_DEFLATE_BLOCK: u64 = 16384
+priv const EXPORT_PDF_OBJECT_BYTES: u64 = 1024
+
+priv fn export_pdf_stream_bytes(raw: u64) -> u64 fails { std.Overflow } {
+    let blocks = std.u64.checked_add(raw, EXPORT_DEFLATE_BLOCK - 1)? / EXPORT_DEFLATE_BLOCK
+    let headers = std.u64.checked_mul(std.num.max(blocks, 1), 5)?
+    std.u64.checked_add(std.u64.checked_add(6, headers)?, raw)?
+}
+
+priv fn export_pdf_written_bytes(pixels: u64) -> u64 fails { std.Overflow } {
+    let rgb = export_pdf_stream_bytes(std.u64.checked_mul(pixels, 3)?)?
+    let alpha = export_pdf_stream_bytes(pixels)?
+    let streams = std.u64.checked_add(std.u64.checked_add(rgb, alpha)?, EXPORT_PDF_OBJECT_BYTES)?
+    std.u64.checked_mul(streams, 3)?
+}
+
+priv fn export_pdf_image_charge(pixels: u64) -> u64 fails { std.Overflow } {
+    let rgba = std.u64.checked_mul(pixels, 4)?
+    let bake_peak = std.u64.checked_add(std.u64.checked_mul(rgba, 3)?, EXPORT_PDF_OBJECT_BYTES)?
+    let output_peak = std.u64.checked_add(std.u64.checked_mul(rgba, 2)?, export_pdf_written_bytes(pixels)?)?
+    std.num.max(bake_peak, output_peak)
+}
+
+@export("crystal_export_pdf_image_bytes")
+pub fn export_pdf_image_bytes(width: i32, height: i32, retained: bool) -> u64 {
+    if width < 0 || height < 0 { return 0 }
+    let pixels = width.to_u64() * height.to_u64()
+    if retained {
+        if pixels == 0 { return 0 }
+        export_pdf_image_charge(pixels) ?? 0
+    } else {
+        export_pdf_written_bytes(pixels) ?? 0
+    }
+}
+
+@export("crystal_export_pdf_jpeg_bytes")
+pub fn export_pdf_jpeg_bytes(len: u64) -> u64 {
+    std.u64.saturating_mul(std.u64.saturating_add(len, EXPORT_PDF_OBJECT_BYTES), 3)
+}
+
+priv fn export_pdf_rgba_pixel_count(width: u32, height: u32, len: u64) -> u64 fails { std.Overflow } {
+    let pixels = width.to_u64() * height.to_u64()
+    if std.u64.checked_mul(pixels, 4)? == len { pixels } else { 0 }
+}
+
+@export("crystal_export_pdf_rgba_pixels")
+pub fn export_pdf_rgba_pixels(width: u32, height: u32, len: u64) -> u64 {
+    export_pdf_rgba_pixel_count(width, height, len) ?? 0
+}
+
+@repr(C) @derive(Copy)
+pub struct ExportImageFingerprint { first: u64, second: u64 }
+
+@export("crystal_export_pdf_split_rgba")
+@overflow(wrap)
+pub fn export_pdf_split_rgba(rgba: [u8], mut rgb: [u8], mut alpha: [u8]) -> ExportImageFingerprint {
+    let first: u64 = 0xcbf29ce484222325
+    let second: u64 = 0x9e3779b97f4a7c15
+    for pixel in 0..alpha.len() {
+        let src = pixel * 4
+        let dst = pixel * 3
+        for offset in 0..4 {
+            let byte = rgba[src + offset]
+            if offset < 3 { rgb[dst + offset] = byte } else { alpha[pixel] = byte }
+            first = (first ^ byte.to_u64()) * 0x00000100000001b3
+            second = (std.u64.rotate_left(second, 7) + byte.to_u64()) * 0x9e3779b185ebca87
+        }
+    }
+    ExportImageFingerprint { first, second }
+}
+
+priv fn export_pdf_sfnt_charge(table_sizes: [u64], copies: u64) -> u64 fails { std.Overflow } {
+    let directory = std.u64.checked_add(12, std.u64.checked_mul(table_sizes.len(), 16)?)?
+    let total = directory
+    for size in table_sizes {
+        let aligned = std.u64.checked_add(size, 3)? & 0xfffffffffffffffc
+        total = std.u64.checked_add(total, aligned)?
+    }
+    std.u64.checked_mul(total, copies)?
+}
+
+@export("crystal_export_pdf_font_bytes")
+pub fn export_pdf_font_bytes(table_sizes: [u64], copies: u64) -> u64 {
+    export_pdf_sfnt_charge(table_sizes, copies) ?? 0
+}

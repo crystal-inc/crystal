@@ -1,0 +1,70 @@
+namespace crystal
+
+@repr(C) @derive(Copy)
+pub struct TilesPaintBatch {
+    origin: TilesCoord,
+    width: u8,
+    height: u8,
+    resumable: bool,
+    has_executor: bool,
+    has_effects: bool
+}
+
+@repr(C) @derive(Copy)
+pub struct TilesPaintRegion { bucket: i32, empty: bool }
+
+extern service TilesPaintHost {
+    fn measure(host: u64, mut facts: TilesPaintRegion) -> bool = "crystal_tiles_host_measure_region"
+    fn paint(host: u64, action: u8, tile: TilesCoord) -> u8 = "crystal_tiles_host_paint_batch"
+}
+
+priv const TILES_PAINT_FILTERED: u8 = 0
+priv const TILES_PAINT_SINGLE: u8 = 1
+priv const TILES_PAINT_TRANSPARENT: u8 = 2
+priv const TILES_PAINT_SHARED: u8 = 3
+priv const TILES_PAINT_SHARED_SLICE: u8 = 4
+priv const TILES_PAINT_INDIVIDUAL: u8 = 5
+priv const TILES_SURFACE_UNAVAILABLE: u8 = 1
+priv const TILES_PAINT_COMPLETE: u8 = 0
+
+@overflow(wrap)
+priv fn tiles_paint_cells(host: u64, batch: TilesPaintBatch, action: u8) needs { TilesPaintHost } {
+    let end_col = batch.origin.col + batch.width.to_i32()
+    let end_row = batch.origin.row + batch.height.to_i32()
+    for col in batch.origin.col.to_i64()..end_col.to_i64() {
+        for row in batch.origin.row.to_i64()..end_row.to_i64() {
+            if TilesPaintHost.paint(host, action, TilesCoord { col: col.to_i32(), row: row.to_i32() }) != TILES_PAINT_COMPLETE {
+                return
+            }
+        }
+    }
+}
+
+// Commit to an owned continuation only once its render target exists. A shared
+// target failure still permits the original per-tile path for the same cells.
+@export("crystal_tiles_paint_batch")
+pub fn tiles_paint_batch(host: u64, batch: TilesPaintBatch) needs { TilesPaintHost } {
+    let facts = TilesPaintRegion { bucket: 0, empty: false }
+    let measured = batch.resumable && batch.has_executor && batch.has_effects
+    if measured {
+        if !TilesPaintHost.measure(host, mut facts) { return }
+        if facts.bucket > 0 && TilesPaintHost.paint(host, TILES_PAINT_FILTERED, batch.origin) != TILES_SURFACE_UNAVAILABLE {
+            return
+        }
+    }
+    if batch.width != 2 || batch.height != 2 {
+        TilesPaintHost.paint(host, TILES_PAINT_SINGLE, batch.origin)
+        return
+    }
+
+    if !measured && !TilesPaintHost.measure(host, mut facts) { return }
+    if facts.empty {
+        tiles_paint_cells(host, batch, TILES_PAINT_TRANSPARENT)
+        return
+    }
+    if facts.bucket > 0 {
+        let action = if batch.resumable { TILES_PAINT_SHARED_SLICE } else { TILES_PAINT_SHARED }
+        if TilesPaintHost.paint(host, action, batch.origin) != TILES_SURFACE_UNAVAILABLE { return }
+    }
+    tiles_paint_cells(host, batch, TILES_PAINT_INDIVIDUAL)
+}

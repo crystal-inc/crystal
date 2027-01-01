@@ -18,6 +18,37 @@
 //   boundary belongs to the tile it opens. A degenerate (zero-size) box still
 //   covers the single tile containing its origin.
 
+#[cfg(feature = "blood")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
+pub(crate) struct BloodTile {
+    pub col: i32,
+    pub row: i32,
+}
+
+#[cfg(feature = "blood")]
+impl From<Tile> for BloodTile {
+    fn from((col, row): Tile) -> Self {
+        Self { col, row }
+    }
+}
+
+#[cfg(feature = "blood")]
+impl From<BloodTile> for Tile {
+    fn from(tile: BloodTile) -> Self {
+        (tile.col, tile.row)
+    }
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_tiles_world_range(bounds: &Bounds, scale: f32, dpr: f32) -> TileRange;
+    fn crystal_tiles_world_bounds(col: i32, row: i32, bake_factor: f32) -> Bounds;
+    fn crystal_tiles_bounds_overlap(a: &Bounds, b: &Bounds) -> bool;
+    fn crystal_tiles_range_intersection(a: &TileRange, b: &TileRange) -> TileRange;
+    fn crystal_tiles_range_contains(range: &TileRange, col: i32, row: i32) -> bool;
+}
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Tile edge length in device pixels. A shape's device-space AABB is divided by
@@ -36,6 +67,7 @@ pub type Tile = (i32, i32);
 
 /// A world-space axis-aligned bounding box. Kept standalone (rather than reusing
 /// the shape record) so the grid stays a pure spatial primitive.
+#[cfg_attr(feature = "blood", repr(C))]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bounds {
     pub x: f32,
@@ -46,6 +78,7 @@ pub struct Bounds {
 
 /// The inclusive rect of tiles a bounds covers. A shape spanning a tile boundary
 /// covers multiple tiles; the range iterates every `(col, row)` it touches.
+#[cfg_attr(feature = "blood", repr(C))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TileRange {
     pub min_col: i32,
@@ -80,6 +113,12 @@ impl TileRange {
     }
 
     /// The tiles both ranges cover; empty when they do not overlap.
+    #[cfg(feature = "blood")]
+    pub fn intersection(&self, other: &TileRange) -> TileRange {
+        crate::blood::checked(|| unsafe { crystal_tiles_range_intersection(self, other) })
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub fn intersection(&self, other: &TileRange) -> TileRange {
         let range = TileRange {
             min_col: self.min_col.max(other.min_col),
@@ -95,6 +134,12 @@ impl TileRange {
     }
 
     /// Whether `tile` falls inside this inclusive range.
+    #[cfg(feature = "blood")]
+    pub fn contains(&self, tile: Tile) -> bool {
+        crate::blood::checked(|| unsafe { crystal_tiles_range_contains(self, tile.0, tile.1) })
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub fn contains(&self, tile: Tile) -> bool {
         let (col, row) = tile;
         col >= self.min_col && col <= self.max_col && row >= self.min_row && row <= self.max_row
@@ -102,6 +147,7 @@ impl TileRange {
 }
 
 /// Lower tile index for a near (inclusive) device coordinate.
+#[cfg(not(feature = "blood"))]
 fn floor_tile(coord: f32) -> i32 {
     (coord / TILE_SIZE).floor() as i32
 }
@@ -110,6 +156,7 @@ fn floor_tile(coord: f32) -> i32 {
 /// exactly on a boundary belongs to the lower tile, so we take the tile
 /// containing `far - epsilon`. We never return below `min` (handled by the
 /// caller via `max`), so a degenerate box collapses onto its near tile.
+#[cfg(not(feature = "blood"))]
 fn ceil_exclusive_tile(near: f32, far: f32) -> i32 {
     if far <= near {
         // Degenerate / zero-size on this axis: just the near tile.
@@ -125,6 +172,12 @@ fn ceil_exclusive_tile(near: f32, far: f32) -> i32 {
 /// Map a world-space bounds to the inclusive tile range it covers, in DEVICE
 /// space (`world × scale × dpr`, NO pan). `scale` and `dpr` both multiply and
 /// compose; they are kept distinct in the signature but combined in the formula.
+#[cfg(feature = "blood")]
+pub fn world_to_tiles(bounds: &Bounds, scale: f32, dpr: f32) -> TileRange {
+    crate::blood::checked(|| unsafe { crystal_tiles_world_range(bounds, scale, dpr) })
+}
+
+#[cfg(not(feature = "blood"))]
 pub fn world_to_tiles(bounds: &Bounds, scale: f32, dpr: f32) -> TileRange {
     // Fail safe on garbage input: a non-finite (±inf / NaN) coordinate would
     // saturate `(coord / TILE_SIZE).floor() as i32` to i32::{MIN,MAX} (or 0 for
@@ -171,6 +224,12 @@ pub fn world_to_tiles(bounds: &Bounds, scale: f32, dpr: f32) -> TileRange {
 /// a pure helper so the C.8 step-3 stale-texture invalidation can reconstruct a
 /// baked tile's world footprint without Skia. A non-positive factor (never with a
 /// real dpr/scale) yields a degenerate zero rect at the origin.
+#[cfg(feature = "blood")]
+pub fn tile_baked_world_rect(tile: Tile, bake_factor: f32) -> Bounds {
+    crate::blood::checked(|| unsafe { crystal_tiles_world_bounds(tile.0, tile.1, bake_factor) })
+}
+
+#[cfg(not(feature = "blood"))]
 pub fn tile_baked_world_rect(tile: Tile, bake_factor: f32) -> Bounds {
     if bake_factor <= 0.0 {
         return Bounds {
@@ -194,6 +253,12 @@ pub fn tile_baked_world_rect(tile: Tile, bake_factor: f32) -> Bounds {
 /// overlap; a deliberate one-sided superset, matching the paint cull's
 /// `rects_touch`: invalidating one extra edge-adjacent tile is harmless, missing
 /// one would leave stale content). Used by C.8 step-3 stale-texture invalidation.
+#[cfg(feature = "blood")]
+pub fn bounds_overlap(a: &Bounds, b: &Bounds) -> bool {
+    crate::blood::checked(|| unsafe { crystal_tiles_bounds_overlap(a, b) })
+}
+
+#[cfg(not(feature = "blood"))]
 pub fn bounds_overlap(a: &Bounds, b: &Bounds) -> bool {
     a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h
 }

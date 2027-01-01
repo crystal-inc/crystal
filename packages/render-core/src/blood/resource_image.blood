@@ -1,0 +1,293 @@
+namespace crystal
+
+// Fit and alignment cross the ABI as their existing scene wire codes.
+priv const RESOURCE_CONTAIN: u8 = 1
+priv const RESOURCE_COVER: u8 = 2
+priv const RESOURCE_CROP: u8 = 3
+priv const RESOURCE_TILE: u8 = 4
+priv const RESOURCE_NEAR_ONE: f32 = 1.1
+priv const RESOURCE_ONE_SLACK: f32 = 0.001
+
+@repr(C) @derive(Copy)
+pub struct ResourceImageRect {
+    pub edges: [f32; 4]
+}
+
+@repr(C) @derive(Copy)
+pub struct ResourceCrop {
+    transform: [f32; 6]
+}
+
+@repr(C) @derive(Copy)
+pub struct ResourcePixelSize {
+    pub width: u32
+    pub height: u32
+}
+
+@repr(C) @derive(Copy)
+pub struct ResourceFloatSize {
+    pub width: f32
+    pub height: f32
+}
+
+priv fn resource_rect(left: f32, top: f32, right: f32, bottom: f32) -> ResourceImageRect {
+    ResourceImageRect { edges: [left, top, right, bottom] }
+}
+
+priv fn resource_clamp01(v: f32) -> f32 {
+    if v < 0.0 { 0.0 } else if v > 1.0 { 1.0 } else { v }
+}
+
+priv fn resource_fit(fit: u8, w: f32, h: f32, iw: f32, ih: f32) -> ResourceImageRect {
+    if (fit != RESOURCE_CONTAIN && fit != RESOURCE_COVER) || iw <= 0.0 || ih <= 0.0 {
+        return resource_rect(0.0, 0.0, w, h)
+    }
+    let sx = w / iw
+    let sy = h / ih
+    let scale = if fit == RESOURCE_CONTAIN { std.f32.min(sx, sy) } else { std.f32.max(sx, sy) }
+    let dw = iw * scale
+    let dh = ih * scale
+    let x = (w - dw) * 0.5
+    let y = (h - dh) * 0.5
+    resource_rect(x, y, x + dw, y + dh)
+}
+
+priv fn resource_crop_normalized(crop: ResourceCrop, mut out: ResourceImageRect) -> bool {
+    let t = crop.transform
+    for i in 0..6 {
+        if !std.f32.is_finite(t[i]) {
+            return false
+        }
+    }
+    let x = [t[2], t[0] + t[2], t[1] + t[2], t[0] + t[1] + t[2]]
+    let y = [t[5], t[3] + t[5], t[4] + t[5], t[3] + t[4] + t[5]]
+    let left = x[0]
+    let right = x[0]
+    let top = y[0]
+    let bottom = y[0]
+    for i in 1..4 {
+        left = std.f32.min(left, x[i])
+        right = std.f32.max(right, x[i])
+        top = std.f32.min(top, y[i])
+        bottom = std.f32.max(bottom, y[i])
+    }
+    out = resource_rect(resource_clamp01(left), resource_clamp01(top), resource_clamp01(right), resource_clamp01(bottom))
+    true
+}
+
+priv fn resource_tile_scale(value: f32) -> f32 {
+    if std.f32.is_finite(value) && value > 0.0 { value } else { 1.0 }
+}
+
+priv fn resource_tile_axis(native: f32, resident: f32, authored: f32) -> f32 {
+    if std.f32.is_finite(native) && std.f32.is_finite(resident) && native > 0.0 && resident > 0.0 {
+        authored * native / resident
+    } else {
+        authored
+    }
+}
+
+priv fn resource_u32(pixel: f32) -> u32 {
+    if !(pixel > 0.0) { 0 }
+    else if pixel >= std.u32.MAX.to_f32() { std.u32.MAX }
+    else { pixel.to_u32() }
+}
+
+priv fn resource_pixel_clamp(pixel: u32, limit: u32) -> u32 {
+    if pixel < 1 { 1 } else if pixel > limit { limit } else { pixel }
+}
+
+@export("crystal_resource_image_fit")
+pub fn resource_image_fit(fit: u8, w: f32, h: f32, iw: f32, ih: f32, mut out: ResourceImageRect) {
+    out = resource_fit(fit, w, h, iw, ih)
+}
+
+@export("crystal_resource_image_crop")
+pub fn resource_image_crop(iw: f32, ih: f32, crop: ResourceCrop, mut out: ResourceImageRect) {
+    if !resource_crop_normalized(crop, mut out) {
+        out = resource_rect(0.0, 0.0, iw, ih)
+        return
+    }
+    let l = out.edges[0] * iw
+    let t = out.edges[1] * ih
+    let r = out.edges[2] * iw
+    let b = out.edges[3] * ih
+    // Keep wholly outside and degenerate crops valid for strict Skia sampling.
+    if r <= l {
+        l = std.f32.min(l, std.f32.max(iw - 1.0, 0.0))
+        r = std.f32.min(l + 1.0, std.f32.max(iw, 1.0))
+    }
+    if b <= t {
+        t = std.f32.min(t, std.f32.max(ih - 1.0, 0.0))
+        b = std.f32.min(t + 1.0, std.f32.max(ih, 1.0))
+    }
+    out = resource_rect(l, t, r, b)
+}
+
+@export("crystal_resource_source_footprint")
+pub fn resource_source_footprint(
+    fit: u8,
+    local: ResourceFloatSize,
+    device: ResourceFloatSize,
+    native: ResourcePixelSize,
+    crop: ResourceCrop,
+    tile_scale: f32,
+    mut out: ResourceFloatSize,
+) {
+    let nw = native.width.to_f32()
+    let nh = native.height.to_f32()
+    out = ResourceFloatSize { width: nw, height: nh }
+    for edge in [local.width, local.height, device.width, device.height] {
+        if !std.f32.is_finite(edge) || edge <= 0.0 {
+            return
+        }
+    }
+    let w = nw
+    let h = nh
+    if fit == RESOURCE_CROP {
+        let area = resource_rect(0.0, 0.0, 0.0, 0.0)
+        if !resource_crop_normalized(crop, mut area)
+            || area.edges[2] <= area.edges[0] || area.edges[3] <= area.edges[1] {
+            return
+        }
+        w = device.width / (area.edges[2] - area.edges[0])
+        h = device.height / (area.edges[3] - area.edges[1])
+    } else if fit == RESOURCE_TILE {
+        let scale = resource_tile_scale(tile_scale)
+        w = nw * scale * device.width / local.width
+        h = nh * scale * device.height / local.height
+    } else {
+        let dst = resource_fit(fit, device.width, device.height, nw, nh)
+        w = dst.edges[2] - dst.edges[0]
+        h = dst.edges[3] - dst.edges[1]
+    }
+    if std.f32.is_finite(w) && std.f32.is_finite(h) {
+        out = ResourceFloatSize { width: w, height: h }
+    }
+}
+
+priv fn resource_footprint_texels(footprint: f32) -> u32 {
+    if !std.f32.is_finite(footprint) || footprint <= 1.0 {
+        return 1
+    }
+    std.f32.ceil(std.f32.min(footprint, 1073741824.0)).to_u32()
+}
+
+@export("crystal_resource_upload_target")
+pub fn resource_upload_target(dw: f32, dh: f32, nw: u32, nh: u32, cap: u32, mut out: ResourcePixelSize) -> bool {
+    if nw == 0 || nh == 0 {
+        return false
+    }
+    let w_cap = if nw < cap { nw } else { cap }
+    let h_cap = if nh < cap { nh } else { cap }
+    let wx = resource_pixel_clamp(resource_footprint_texels(dw), w_cap)
+    let hy = resource_pixel_clamp(resource_footprint_texels(dh), h_cap)
+    let factor = std.f32.min(std.f32.min(wx.to_f32() / nw.to_f32(), hy.to_f32() / nh.to_f32()), 1.0)
+    out = ResourcePixelSize {
+        width: resource_pixel_clamp(resource_u32(std.f32.round(nw.to_f32() * factor)), nw),
+        height: resource_pixel_clamp(resource_u32(std.f32.round(nh.to_f32() * factor)), nh),
+    }
+    true
+}
+
+priv fn resource_export_axis(want: f32, native: u32) -> u32 {
+    if !std.f32.is_finite(want) || want >= native.to_f32() {
+        native
+    } else {
+        resource_pixel_clamp(resource_u32(std.f32.ceil(want)), native)
+    }
+}
+
+@export("crystal_resource_export_target")
+pub fn resource_export_target(dw: f32, dh: f32, nw: u32, nh: u32, mut out: ResourcePixelSize) -> bool {
+    if nw == 0 || nh == 0 {
+        return false
+    }
+    out = ResourcePixelSize { width: resource_export_axis(dw, nw), height: resource_export_axis(dh, nh) }
+    true
+}
+
+@export("crystal_resource_image_sampling")
+pub fn resource_image_sampling(mipmapped: bool, texels: f32, hard_edges: bool) -> u8 {
+    if hard_edges && texels <= 1.0 + RESOURCE_ONE_SLACK { 0 }
+    else if texels >= 1.0 / RESOURCE_NEAR_ONE && texels <= RESOURCE_NEAR_ONE { 1 }
+    else if mipmapped && texels > 1.0 { 2 }
+    else { 3 }
+}
+
+@export("crystal_resource_image_period")
+pub fn resource_image_period(w: u32, h: u32, tile_scale: f32, mut out: ResourceFloatSize) {
+    let scale = resource_tile_scale(tile_scale)
+    out = ResourceFloatSize { width: w.to_f32() * scale, height: h.to_f32() * scale }
+}
+
+@export("crystal_resource_image_tile_matrix")
+pub fn resource_image_tile_matrix(w: u32, h: u32, iw: f32, ih: f32, tile_scale: f32, mut out: ResourceFloatSize) {
+    let scale = resource_tile_scale(tile_scale)
+    out = ResourceFloatSize {
+        width: resource_tile_axis(w.to_f32(), iw, scale),
+        height: resource_tile_axis(h.to_f32(), ih, scale),
+    }
+}
+
+@repr(C) @derive(Copy)
+pub struct ResourceDetailPlan {
+    area: [u32; 4]
+    size: ResourcePixelSize
+    resolution: f32
+}
+
+priv fn resource_detail_plan(area: ResourceImageRect, resolution: f32, native: ResourcePixelSize, cap: u32, mut out: ResourceDetailPlan) -> bool {
+    let left = resource_u32(std.f32.floor(area.edges[0]))
+    let top = resource_u32(std.f32.floor(area.edges[1]))
+    let right = resource_u32(std.f32.ceil(area.edges[2]))
+    let bottom = resource_u32(std.f32.ceil(area.edges[3]))
+    let r = if right < native.width { right } else { native.width }
+    let b = if bottom < native.height { bottom } else { native.height }
+    if r <= left || b <= top {
+        return false
+    }
+    let w = r - left
+    let h = b - top
+    let edge = if w > h { w } else { h }
+    let texels = std.f32.min(std.f32.min(resolution, 1.0), cap.to_f32() / edge.to_f32())
+    if !(texels > 0.0) {
+        return false
+    }
+    out = ResourceDetailPlan {
+        area: [left, top, r, b],
+        size: ResourcePixelSize {
+            width: resource_pixel_clamp(resource_u32(std.f32.ceil(w.to_f32() * texels)), w),
+            height: resource_pixel_clamp(resource_u32(std.f32.ceil(h.to_f32() * texels)), h),
+        },
+        resolution: texels,
+    }
+    true
+}
+
+@export("crystal_resource_image_detail_plan")
+pub fn resource_image_detail_plan(area: ResourceImageRect, resolution: f32, native: ResourcePixelSize, cap: u32, mut out: ResourceDetailPlan) -> bool {
+    resource_detail_plan(area, resolution, native, cap, mut out)
+}
+
+@export("crystal_resource_image_detail_serves")
+pub fn resource_image_detail_serves(
+    held: ResourceImageRect,
+    held_resolution: f32,
+    area: ResourceImageRect,
+    resolution: f32,
+    native: ResourcePixelSize,
+    cap: u32,
+    hard_edges: bool,
+    slack: f32,
+) -> bool {
+    let plan = ResourceDetailPlan { area: [0; 4], size: ResourcePixelSize { width: 0, height: 0 }, resolution: 0.0 }
+    if !resource_detail_plan(area, resolution, native, cap, mut plan) {
+        return true
+    }
+    let covers = held.edges[0] <= plan.area[0].to_f32() && held.edges[1] <= plan.area[1].to_f32()
+        && held.edges[2] >= plan.area[2].to_f32() && held.edges[3] >= plan.area[3].to_f32()
+    let fine = if hard_edges { held_resolution >= plan.resolution }
+        else { held_resolution <= plan.resolution * slack && plan.resolution <= held_resolution * slack }
+    covers && fine
+}

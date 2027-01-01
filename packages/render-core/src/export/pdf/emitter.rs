@@ -58,6 +58,20 @@ use super::report::{ExportReport, PdfExportError, PdfExportFailure};
 use super::walk::{emit_nodes, MAX_SCENE_WALK_VISITS};
 use super::{EmitCtx, IdentityPdfNodeIds, PdfNodeIds, PdfTextLayouts};
 
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_export_pdf_font_bytes(tables: *const u64, tables_len: usize, copies: u64) -> u64;
+}
+
+#[cfg(feature = "blood")]
+fn font_table_bytes(table_sizes: &[usize], copies: u64) -> Option<usize> {
+    let sizes: Vec<_> = table_sizes.iter().map(|&size| size as u64).collect();
+    let bytes = crate::blood::checked(|| unsafe {
+        crystal_export_pdf_font_bytes(sizes.as_ptr(), sizes.len(), copies)
+    });
+    (bytes != 0).then_some(bytes as usize)
+}
+
 const PDF_DOCUMENT_FIXED_BOUND: usize = 256 * 1024;
 const PDF_NODE_FIXED_BOUND: usize = 64 * 1024;
 const PDF_NODE_PAYLOAD_BOUND: usize = 64;
@@ -85,6 +99,15 @@ fn emit_roots_pdf(
 ) -> Result<(Vec<u8>, ExportReport), PdfExportFailure> {
     let size = Size::from_wh(page_w, page_h).ok_or(PdfExportError::EmptyBounds)?;
     let estimated = estimate_vector_pdf_working_bytes(pool, roots, text_layouts, framing)?;
+    #[cfg(feature = "blood")]
+    let output_budget = {
+        let mut budget = max_memory_bytes as u64;
+        if !crate::export::blood::reserve_bytes(&mut budget, estimated as u64) {
+            return Err(PdfExportError::ResourceBytes.into());
+        }
+        budget as usize
+    };
+    #[cfg(not(feature = "blood"))]
     let output_budget = max_memory_bytes
         .checked_sub(estimated)
         .ok_or(PdfExportError::ResourceBytes)?;
@@ -171,17 +194,41 @@ fn estimate_vector_pdf_working_bytes(
         if super::walk::transform_only_container(shape, framing) {
             // Only the walk frame, affine and visited IDs stay live. This
             // conservative allowance includes spare vector/hash capacity.
-            bytes = bytes
-                .checked_add(1024)
-                .ok_or(PdfExportError::ResourceBytes)?;
+            #[cfg(feature = "blood")]
+            {
+                bytes = crate::export::blood::pdf_vector_charge(bytes, 0, 1024, 0)
+                    .ok_or(PdfExportError::ResourceBytes)?;
+            }
+            #[cfg(not(feature = "blood"))]
+            {
+                bytes = bytes
+                    .checked_add(1024)
+                    .ok_or(PdfExportError::ResourceBytes)?;
+            }
             continue;
         }
-        bytes = bytes
-            .checked_add(PDF_NODE_FIXED_BOUND)
-            .and_then(|total| {
-                total.checked_add(shape_payload_bytes(shape)?.checked_mul(PDF_NODE_PAYLOAD_BOUND)?)
-            })
+        #[cfg(feature = "blood")]
+        {
+            let payload = shape_payload_bytes(shape).ok_or(PdfExportError::ResourceBytes)?;
+            bytes = crate::export::blood::pdf_vector_charge(
+                bytes,
+                payload,
+                PDF_NODE_FIXED_BOUND,
+                PDF_NODE_PAYLOAD_BOUND,
+            )
             .ok_or(PdfExportError::ResourceBytes)?;
+        }
+        #[cfg(not(feature = "blood"))]
+        {
+            bytes = bytes
+                .checked_add(PDF_NODE_FIXED_BOUND)
+                .and_then(|total| {
+                    total.checked_add(
+                        shape_payload_bytes(shape)?.checked_mul(PDF_NODE_PAYLOAD_BOUND)?,
+                    )
+                })
+                .ok_or(PdfExportError::ResourceBytes)?;
+        }
     }
     bytes = bytes
         .checked_add(estimate_text_and_font_working_bytes(text_layouts)?)
@@ -202,12 +249,25 @@ fn estimate_text_and_font_working_bytes(
                     return;
                 };
                 let count = info.count();
-                bytes = bytes
-                    .checked_add(PDF_TEXT_RUN_FIXED_BOUND)
-                    .and_then(|total| {
-                        total.checked_add(count.checked_mul(PDF_GLYPH_PIPELINE_BOUND)?)
-                    })
+                #[cfg(feature = "blood")]
+                {
+                    bytes = crate::export::blood::pdf_vector_charge(
+                        bytes,
+                        count,
+                        PDF_TEXT_RUN_FIXED_BOUND,
+                        PDF_GLYPH_PIPELINE_BOUND,
+                    )
                     .unwrap_or(usize::MAX);
+                }
+                #[cfg(not(feature = "blood"))]
+                {
+                    bytes = bytes
+                        .checked_add(PDF_TEXT_RUN_FIXED_BOUND)
+                        .and_then(|total| {
+                            total.checked_add(count.checked_mul(PDF_GLYPH_PIPELINE_BOUND)?)
+                        })
+                        .unwrap_or(usize::MAX);
+                }
                 let typeface = info.font().typeface();
                 if typefaces.insert(typeface.unique_id()) {
                     let table_sizes: Vec<_> = typeface
@@ -232,6 +292,12 @@ fn estimate_text_and_font_working_bytes(
     Ok(bytes)
 }
 
+#[cfg(all(feature = "blood", test))]
+fn sfnt_serialized_size(table_sizes: &[usize]) -> Option<usize> {
+    font_table_bytes(table_sizes, 1)
+}
+
+#[cfg(not(feature = "blood"))]
 fn sfnt_serialized_size(table_sizes: &[usize]) -> Option<usize> {
     let directory = 12usize.checked_add(table_sizes.len().checked_mul(16)?)?;
     table_sizes.iter().try_fold(directory, |total, size| {
@@ -240,6 +306,12 @@ fn sfnt_serialized_size(table_sizes: &[usize]) -> Option<usize> {
     })
 }
 
+#[cfg(feature = "blood")]
+fn sfnt_pdf_working_bytes(table_sizes: &[usize]) -> Option<usize> {
+    font_table_bytes(table_sizes, FONT_PIPELINE_COPY_BOUND as u64)
+}
+
+#[cfg(not(feature = "blood"))]
 fn sfnt_pdf_working_bytes(table_sizes: &[usize]) -> Option<usize> {
     sfnt_serialized_size(table_sizes)?.checked_mul(FONT_PIPELINE_COPY_BOUND)
 }

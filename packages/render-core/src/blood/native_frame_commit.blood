@@ -1,0 +1,211 @@
+namespace crystal
+
+fn native_frame_u16(bytes: [u8], at: u64) -> u16 {
+    bytes[at].to_u16() | (bytes[at + 1].to_u16() << 8)
+}
+
+fn native_frame_u32(bytes: [u8], at: u64) -> u32 {
+    bytes[at].to_u32() | (bytes[at + 1].to_u32() << 8) | (bytes[at + 2].to_u32() << 16) | (bytes[at + 3].to_u32() << 24)
+}
+
+fn native_frame_u64(bytes: [u8], at: u64) -> u64 {
+    native_frame_u32(bytes, at).to_u64() | (native_frame_u32(bytes, at + 4).to_u64() << 32)
+}
+
+fn native_frame_f32(bytes: [u8], at: u64) -> f32 {
+    std.f32.from_bits(native_frame_u32(bytes, at))
+}
+
+@repr(C)
+pub struct NativeFrameHeader {
+    offset: u64
+    count: u16
+    has_context: bool
+}
+
+// Rust owns the generated trace context decoder. Validate framing in two
+// phases so a rejected context still wins over a later malformed record.
+@export("crystal_native_frame_header")
+pub fn native_frame_header(bytes: [u8], mut header: NativeFrameHeader) -> i32 {
+    if bytes.len() < 12 {
+        return -22
+    }
+    if native_frame_u32(bytes, 0) != 0x465a4c47 {
+        return -20
+    }
+    let version = native_frame_u16(bytes, 4)
+    let context_len = native_frame_u32(bytes, 8).to_u64()
+    let offset = 12 + context_len
+    if offset > bytes.len() {
+        return -25
+    }
+    match version {
+        1 => {
+            if context_len != 0 {
+                return -25
+            }
+        }
+        2 => {
+            if context_len == 0 {
+                return -25
+            }
+        }
+        _ => return -21
+    }
+    header.offset = offset
+    header.count = native_frame_u16(bytes, 6)
+    header.has_context = version == 2
+    0
+}
+
+@export("crystal_native_frame_validate_records")
+pub fn native_frame_validate_records(records: [u8], count: u16) -> i32 {
+    let at: u64 = 0
+    for _ in 0..count.to_u64() {
+        if records.len() - at < 8 {
+            return -22
+        }
+        let tag = records[at]
+        let size = native_frame_u32(records, at + 4).to_u64()
+        let body = at + 8
+        let valid = match tag {
+            1 | 3 => true
+            2 => size == 24 || size == 48
+            4 | 5 | 11 => size == 12
+            6 => size == 32
+            7 => size == 20
+            8 => size == 0
+            9 => {
+                if size < 16 || (size - 12) % 4 != 0 {
+                    return -24
+                }
+                if records.len() - body < 4 {
+                    return -22
+                }
+                size == 12 + native_frame_u32(records, body).to_u64() * 4
+            }
+            10 => size == 8
+            _ => return -23
+        }
+        if !valid {
+            return -24
+        }
+        if records.len() - body < size {
+            return -22
+        }
+        at = body + size
+    }
+    if at == records.len() { 0 } else { -22 }
+}
+
+@repr(C)
+pub struct NativeFrameOperation {
+    values: [f32; 6]
+    activation: u64
+    intent: u64
+    event_ms: f64
+    primary: u32
+    secondary: u32
+    flags: u32
+    tag: u8
+    has_event_ms: bool
+}
+
+@repr(C)
+pub struct NativeAppliedFrame {
+    status: i32
+    visual_changed: bool
+}
+
+extern service NativeFrameMutations {
+    fn apply(state: u64, operation: NativeFrameOperation, blob: [u8], ids: [u32], mut status: i32, mut changed: bool) -> bool = "crystal_native_apply_frame_operation"
+}
+
+// The producer validated the whole buffer before enqueuing it. Replay each
+// operation exactly once and keep processing independent operations after a
+// rejected scene delta.
+@export("crystal_native_frame_apply")
+pub fn native_frame_apply(state: u64, bytes: [u8], mut result: NativeAppliedFrame) {
+    provide { NativeFrameMutations } {
+        let count = native_frame_u16(bytes, 6).to_u64()
+        let at = 12 + native_frame_u32(bytes, 8).to_u64()
+        for _ in 0..count {
+            let tag = bytes[at]
+            let size = native_frame_u32(bytes, at + 4).to_u64()
+            let body = bytes[at + 8..at + 8 + size]
+            at += 8 + size
+            let operation = NativeFrameOperation {
+                values: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                activation: 0, intent: 0, event_ms: 0.0,
+                primary: 0, secondary: 0, flags: 0, tag, has_event_ms: false
+            }
+            let ids = Vec.new<u32>()
+            match tag {
+                1 | 3 | 8 => {}
+                2 => {
+                    for index in 0..6 {
+                        operation.values[index] = native_frame_f32(body, index * 4)
+                    }
+                    if size == 48 {
+                        operation.intent = native_frame_u64(body, 24)
+                        operation.activation = native_frame_u64(body, 40)
+                        let event_ms = std.f64.from_bits(native_frame_u64(body, 32))
+                        operation.event_ms = event_ms
+                        operation.has_event_ms = std.f64.is_finite(event_ms) && event_ms > 0.0
+                    }
+                }
+                4 => {
+                    operation.primary = native_frame_u32(body, 0)
+                    operation.secondary = native_frame_u32(body, 4)
+                    operation.flags = native_frame_u32(body, 8)
+                }
+                5 => {
+                    operation.primary = native_frame_u32(body, 0)
+                    operation.values[0] = native_frame_f32(body, 4)
+                    operation.values[1] = native_frame_f32(body, 8)
+                }
+                6 => {
+                    operation.primary = native_frame_u32(body, 0)
+                    operation.flags = native_frame_u32(body, 4)
+                    for index in 0..6 {
+                        operation.values[index] = native_frame_f32(body, 8 + index * 4)
+                    }
+                }
+                7 => {
+                    operation.primary = native_frame_u32(body, 0)
+                    for index in 0..4 {
+                        operation.values[index] = native_frame_f32(body, 4 + index * 4)
+                    }
+                }
+                9 => {
+                    operation.values[0] = native_frame_f32(body, 4)
+                    operation.values[1] = native_frame_f32(body, 8)
+                    let count = native_frame_u32(body, 0).to_u64()
+                    for index in 0..count {
+                        ids.push(native_frame_u32(body, 12 + index * 4))
+                    }
+                }
+                10 | 11 => {
+                    operation.values[0] = native_frame_f32(body, 0)
+                    operation.values[1] = native_frame_f32(body, 4)
+                    if tag == 11 {
+                        operation.flags = native_frame_u32(body, 8)
+                    }
+                }
+                _ => {
+                    result.status = -23
+                    return
+                }
+            }
+            let status: i32 = 0
+            let changed = false
+            if !NativeFrameMutations.apply(state, operation, body, ids, mut status, mut changed) {
+                return
+            }
+            if status < 0 && result.status == 0 {
+                result.status = status
+            }
+            result.visual_changed = result.visual_changed || changed
+        }
+    }
+}

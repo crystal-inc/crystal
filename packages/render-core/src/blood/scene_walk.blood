@@ -1,0 +1,121 @@
+namespace crystal
+
+@repr(C)
+pub struct SceneWalkFrame {
+    next_child: u64
+    id: u32
+    scope_instance: u32
+    scope_variant: u32
+    has_scope: bool
+    entered: bool
+    variant_scheduled: bool
+}
+
+@repr(C)
+pub struct SceneWalkCursor {
+    next_root: u64
+    remaining: u64
+    visits: u64
+    follow_variants: bool
+    visible_only: bool
+}
+
+@repr(C)
+pub struct SceneWalkNode {
+    child_count: u64
+    has_variant: bool
+}
+
+extern service SceneWalkHost {
+    fn top(state: u64, mut out: SceneWalkFrame) -> bool = "crystal_scene_walk_top"
+    fn push(state: u64, id: u32, has_scope: bool, scope_instance: u32, scope_variant: u32) = "crystal_scene_walk_push"
+    fn pop(state: u64) = "crystal_scene_walk_pop"
+    fn node(state: u64, frame: SceneWalkFrame, visible_only: bool, follow_variants: bool, mut out: SceneWalkNode) -> bool = "crystal_scene_walk_node"
+    fn seen(state: u64, id: u32) -> u8 = "crystal_scene_walk_seen"
+    fn enter(state: u64, id: u32) = "crystal_scene_walk_enter"
+    fn child(state: u64, id: u32, index: u64) -> u64 = "crystal_scene_walk_child"
+    fn advance_child(state: u64) = "crystal_scene_walk_advance_child"
+    fn schedule_variant(state: u64, id: u32, follow_variants: bool) -> u64 = "crystal_scene_walk_schedule_variant"
+    fn exit(state: u64, id: u32) = "crystal_scene_walk_exit"
+}
+
+fn scene_walk_charge_allowed(remaining: u64, pending: u64, fanout: u64) -> bool {
+    remaining != 0 && pending < remaining && fanout < remaining - pending
+}
+
+@export("crystal_scene_walk_charge")
+pub fn scene_walk_charge(pending: u64, fanout: u64, mut remaining: u64, mut visits: u64) -> bool {
+    if !scene_walk_charge_allowed(remaining, pending, fanout) {
+        return false
+    }
+    remaining -= 1
+    visits += 1
+    true
+}
+
+@export("crystal_scene_walk_next_event")
+pub fn scene_walk_next_event(state: u64, roots: [u32], mut cursor: SceneWalkCursor, mut out_id: u32) -> u8 {
+    provide { SceneWalkHost } {
+        loop {
+            let frame = SceneWalkFrame {
+                next_child: 0, id: 0, scope_instance: 0, scope_variant: 0,
+                has_scope: false, entered: false, variant_scheduled: false
+            }
+            if !SceneWalkHost.top(state, mut frame) {
+                if cursor.next_root >= roots.len() {
+                    return 0
+                }
+                let root = roots[cursor.next_root]
+                cursor.next_root += 1
+                SceneWalkHost.push(state, root, false, 0, 0)
+                continue
+            }
+            let id = frame.id
+            if !frame.entered {
+                let node = SceneWalkNode { child_count: 0, has_variant: false }
+                if !SceneWalkHost.node(state, frame, cursor.visible_only, cursor.follow_variants, mut node) {
+                    SceneWalkHost.pop(state)
+                    continue
+                }
+                // Validate fanout before touching a single child or charging a visit.
+                let virtual_child: u64 = if node.has_variant { 1 } else { 0 }
+                if !scene_walk_charge_allowed(cursor.remaining, virtual_child, node.child_count) {
+                    return 3
+                }
+                cursor.remaining -= 1
+                cursor.visits += 1
+                let seen = SceneWalkHost.seen(state, id)
+                if seen == 1 {
+                    return 4
+                }
+                if seen == 2 {
+                    SceneWalkHost.pop(state)
+                    continue
+                }
+                SceneWalkHost.enter(state, id)
+                out_id = id
+                return 1
+            }
+
+            let child = SceneWalkHost.child(state, id, frame.next_child)
+            if child != 0 {
+                SceneWalkHost.advance_child(state)
+                let child_id = (child & 0xFFFFFFFF).to_u32()
+                SceneWalkHost.push(state, child_id, frame.has_scope, frame.scope_instance, frame.scope_variant)
+                continue
+            }
+            if !frame.variant_scheduled {
+                let variant = SceneWalkHost.schedule_variant(state, id, cursor.follow_variants)
+                if variant != 0 {
+                    let variant_id = (variant & 0xFFFFFFFF).to_u32()
+                    SceneWalkHost.push(state, variant_id, true, id, variant_id)
+                    continue
+                }
+            }
+
+            SceneWalkHost.exit(state, id)
+            out_id = id
+            return 2
+        }
+    }
+}

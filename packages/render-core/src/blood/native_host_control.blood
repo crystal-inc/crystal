@@ -1,0 +1,191 @@
+namespace crystal
+
+@repr(C)
+pub struct NativeCyclePolicy {
+    has_presentations: bool
+    waiting_ticket: bool
+    private_progress: bool
+    demand: u8
+}
+
+extern service NativeFrameCycle {
+    fn start(host: u64) = "crystal_native_cycle_start"
+    fn begin(host: u64) -> bool = "crystal_native_cycle_begin"
+    fn render(host: u64, budget_ms: f64) -> bool = "crystal_native_cycle_render"
+    fn submit(host: u64) -> bool = "crystal_native_cycle_submit"
+    fn render_returned(host: u64) = "crystal_native_cycle_render_returned"
+    fn private_raster(host: u64) -> bool = "crystal_native_cycle_private_raster"
+    fn covered(host: u64) -> bool = "crystal_native_cycle_covered"
+    fn finish_private(host: u64) -> bool = "crystal_native_cycle_finish_private"
+    fn note_private(host: u64) = "crystal_native_cycle_note_private"
+    fn acquire(host: u64) -> bool = "crystal_native_cycle_acquire"
+    fn acquired(host: u64) = "crystal_native_cycle_acquired"
+    fn present(host: u64, full: bool) -> bool = "crystal_native_cycle_present"
+    fn record_present(host: u64, full: bool) = "crystal_native_cycle_record_present"
+    fn miss(host: u64) = "crystal_native_cycle_miss"
+}
+
+@export("crystal_native_drive_frame_cycle")
+pub fn native_drive_frame_cycle(host: u64, budget_ms: f64, policy: NativeCyclePolicy) -> u8 {
+    provide { NativeFrameCycle } {
+        NativeFrameCycle.start(host)
+        if !NativeFrameCycle.begin(host) {
+            NativeFrameCycle.miss(host)
+            return 0
+        }
+        let full = NativeFrameCycle.render(host, budget_ms)
+        if !NativeFrameCycle.submit(host) {
+            NativeFrameCycle.miss(host)
+            return 0
+        }
+        NativeFrameCycle.render_returned(host)
+        // Private continuations and hidden opening passes spend no display
+        // credit. A visible Full or a pending ticket must use a drawable.
+        if !full && policy.has_presentations && !policy.waiting_ticket {
+            let private_pass = match policy.demand {
+                1 => NativeFrameCycle.covered(host)
+                3 => (!policy.private_progress && NativeFrameCycle.private_raster(host)) || NativeFrameCycle.covered(host)
+                _ => false
+            }
+            if private_pass && NativeFrameCycle.finish_private(host) {
+                NativeFrameCycle.note_private(host)
+                return 1
+            }
+        }
+        if !NativeFrameCycle.acquire(host) {
+            NativeFrameCycle.miss(host)
+            return 0
+        }
+        NativeFrameCycle.acquired(host)
+        if !NativeFrameCycle.present(host, full) {
+            return 2
+        }
+        NativeFrameCycle.record_present(host, full)
+        if full { 4 } else { 3 }
+    }
+}
+
+extern service NativeIdleReceiver {
+    fn receive(host: u64, mode: u8) -> u8 = "crystal_native_idle_receive"
+    fn step(host: u64) -> bool = "crystal_native_idle_step"
+    fn clear_deadline(host: u64) = "crystal_native_idle_clear_deadline"
+}
+
+@export("crystal_native_receive_between_idle_steps")
+pub fn native_receive_between_idle_steps(host: u64, has_deadline: bool) {
+    provide { NativeIdleReceiver } {
+        if has_deadline {
+            // 0 aborts or disconnects, 1 is a message, 2 is a timeout.
+            if NativeIdleReceiver.receive(host, 1) != 2 {
+                return
+            }
+            loop {
+                // Timeout can race with input. Poll before starting every step.
+                if NativeIdleReceiver.receive(host, 0) != 2 {
+                    return
+                }
+                if !NativeIdleReceiver.step(host) {
+                    NativeIdleReceiver.clear_deadline(host)
+                    break
+                }
+            }
+        }
+        let _ = NativeIdleReceiver.receive(host, 2)
+    }
+}
+
+extern service NativeOverviewReceiver {
+    fn has_pose(host: u64) -> bool = "crystal_native_overview_has_pose"
+    fn poll(host: u64) -> u8 = "crystal_native_overview_poll"
+    fn prepare(host: u64) -> bool = "crystal_native_overview_prepare"
+}
+
+@export("crystal_native_drain_idle_overview")
+pub fn native_drain_idle_overview(host: u64) -> u8 {
+    provide { NativeOverviewReceiver } {
+        while NativeOverviewReceiver.has_pose(host) {
+            let input = NativeOverviewReceiver.poll(host)
+            if input == 0 {
+                return 2
+            }
+            if input == 1 {
+                return 1
+            }
+            if !NativeOverviewReceiver.prepare(host) {
+                break
+            }
+        }
+        0
+    }
+}
+
+@repr(C)
+pub struct NativeSettleEvidence {
+    elapsed_ms: f64
+    frames: u32
+    full: bool
+}
+
+extern service NativeSettleHost {
+    fn now(host: u64) -> f64 = "crystal_native_settle_now"
+    fn running(host: u64) -> bool = "crystal_native_settle_running"
+    fn present(host: u64, budget_ms: f64) -> u8 = "crystal_native_settle_present"
+    fn settle_due(host: u64, mut deadline_ms: f64) -> bool = "crystal_native_settle_deadline"
+    fn wait_quiet(host: u64, duration_ms: f64) = "crystal_native_settle_wait_quiet"
+    fn waiting_effect(host: u64) -> bool = "crystal_native_settle_waiting_effect"
+    fn wait_effect(host: u64, duration_ms: f64) = "crystal_native_settle_wait_effect"
+    fn wait_image(host: u64, duration_ms: f64) -> bool = "crystal_native_settle_wait_image"
+}
+
+// Keep all reads of the platform clock at their original phase boundaries.
+// The Rust host performs waits and actual rendering under its normal guards.
+@export("crystal_native_drain_until_full")
+pub fn native_drain_until_full(host: u64, frame_budget_ms: f64, max_frames: u32, max_wall_ms: f64, mut evidence: NativeSettleEvidence) -> bool {
+    provide { NativeSettleHost } {
+        let started = NativeSettleHost.now(host)
+        let frames: u32 = 0
+        loop {
+            if !NativeSettleHost.running(host) {
+                return false
+            }
+            let elapsed = std.f64.max(NativeSettleHost.now(host) - started, 0.0)
+            if frames >= max_frames || elapsed >= max_wall_ms {
+                evidence = NativeSettleEvidence { elapsed_ms: std.f64.min(elapsed, max_wall_ms), frames, full: false }
+                return true
+            }
+            let frame = NativeSettleHost.present(host, std.f64.min(frame_budget_ms, max_wall_ms - elapsed))
+            if frame == 0 {
+                evidence = NativeSettleEvidence { elapsed_ms: std.f64.min(elapsed, max_wall_ms), frames, full: false }
+                return true
+            }
+            frames += 1
+            if frame == 2 {
+                let deadline: f64 = 0.0
+                if NativeSettleHost.settle_due(host, mut deadline) {
+                    let left = max_wall_ms - std.f64.max(NativeSettleHost.now(host) - started, 0.0)
+                    let wait_ms = std.f64.min(deadline - NativeSettleHost.now(host), left)
+                    if wait_ms > 0.0 {
+                        NativeSettleHost.wait_quiet(host, wait_ms)
+                    }
+                    continue
+                }
+                let elapsed = std.f64.max(NativeSettleHost.now(host) - started, 0.0)
+                evidence = NativeSettleEvidence { elapsed_ms: std.f64.min(elapsed, max_wall_ms), frames, full: true }
+                return true
+            }
+            if frames < max_frames && NativeSettleHost.waiting_effect(host) {
+                let left = max_wall_ms - std.f64.max(NativeSettleHost.now(host) - started, 0.0)
+                if left > 0.0 {
+                    NativeSettleHost.wait_effect(host, left)
+                }
+            }
+            while frames < max_frames && NativeSettleHost.running(host) {
+                let left = max_wall_ms - std.f64.max(NativeSettleHost.now(host) - started, 0.0)
+                let slice = if left < 0.0 { 0.0 } else if left > 50.0 { 50.0 } else { left }
+                if slice == 0.0 || NativeSettleHost.wait_image(host, slice) {
+                    break
+                }
+            }
+        }
+    }
+}

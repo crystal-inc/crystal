@@ -1,0 +1,197 @@
+namespace crystal
+
+@repr(C)
+pub struct SceneSectionList {
+    count: u32
+    header_len: u32
+    first: u8
+    second: u8
+}
+
+fn scene_section_list(bytes: [u8], field: u16, header_len: u32, mut out: SceneSectionList) -> u32 {
+    if field != 65535 {
+        out.count = field.to_u32()
+        out.header_len = header_len
+    } else {
+        if bytes.len() - header_len.to_u64() < 4 {
+            return scene_wire_error(5, 0)
+        }
+        out.count = scene_read_u32(bytes, header_len.to_u64())
+        out.header_len = header_len + 4
+    }
+    0
+}
+
+@export("crystal_scene_points_header")
+pub fn scene_points_header(bytes: [u8], mut out: SceneSectionList) -> u32 {
+    if bytes.len() < 4 {
+        return scene_wire_error(5, 0)
+    }
+    let start = bytes[2]
+    let end = bytes[3]
+    if start > 3 {
+        return scene_wire_error(4, start.to_u32())
+    }
+    if end > 3 {
+        return scene_wire_error(4, end.to_u32())
+    }
+    out.first = start
+    out.second = end
+    let status = scene_section_list(bytes, scene_read_u16(bytes, 0), 4, mut out)
+    if status != 0 {
+        return status
+    }
+    if out.count.to_u64() > (bytes.len() - out.header_len.to_u64()) / 8 {
+        return scene_wire_error(5, 0)
+    }
+    0
+}
+
+@repr(C)
+pub struct ScenePoint {
+    x: f32
+    y: f32
+}
+
+@export("crystal_scene_points")
+pub fn scene_points(bytes: [u8], mut out: [ScenePoint]) {
+    for index in 0..out.len() {
+        let at = index * 8
+        out[index] = ScenePoint { x: scene_read_f32(bytes, at), y: scene_read_f32(bytes, at + 4) }
+    }
+}
+
+@export("crystal_scene_path_header")
+pub fn scene_path_header(bytes: [u8], mut out: SceneSectionList) -> u32 {
+    if bytes.len() == 0 {
+        return scene_wire_error(5, 0)
+    }
+    let rule = bytes[0]
+    if rule > 1 {
+        return scene_wire_error(4, rule.to_u32())
+    }
+    if bytes.len() < 4 {
+        return scene_wire_error(5, 0)
+    }
+    out.first = rule
+    scene_section_list(bytes, scene_read_u16(bytes, 2), 4, mut out)
+}
+
+@export("crystal_scene_subpath_header")
+pub fn scene_subpath_header(bytes: [u8], mut out: SceneSectionList) -> u32 {
+    if bytes.len() < 4 {
+        return scene_wire_error(5, 0)
+    }
+    out.first = bytes[0]
+    scene_section_list(bytes, scene_read_u16(bytes, 2), 4, mut out)
+}
+
+@repr(C)
+pub struct SceneVertex {
+    x: f32
+    y: f32
+    in_x: f32
+    in_y: f32
+    out_x: f32
+    out_y: f32
+    kind: u8
+    has_in: bool
+    has_out: bool
+}
+
+@export("crystal_scene_path_vertices")
+pub fn scene_path_vertices(bytes: [u8], count: u32, mut out: [SceneVertex]) -> u32 {
+    let count = count.to_u64()
+    for index in 0..count {
+        let at = index * 28
+        // The reference rejects a present invalid kind before checking the
+        // trailing flag and padding of the same (possibly incomplete) vertex.
+        if bytes.len() - at < 25 {
+            return scene_wire_error(5, 0)
+        }
+        let kind = bytes[at + 24]
+        if kind > 3 {
+            return scene_wire_error(4, kind.to_u32())
+        }
+        if bytes.len() - at < 28 {
+            return scene_wire_error(5, 0)
+        }
+        let flags = bytes[at + 25]
+        out[index] = SceneVertex {
+            x: scene_read_f32(bytes, at),
+            y: scene_read_f32(bytes, at + 4),
+            in_x: scene_read_f32(bytes, at + 8),
+            in_y: scene_read_f32(bytes, at + 12),
+            out_x: scene_read_f32(bytes, at + 16),
+            out_y: scene_read_f32(bytes, at + 20),
+            kind,
+            has_in: flags & 1 != 0,
+            has_out: flags & 2 != 0
+        }
+    }
+    0
+}
+
+@repr(C)
+pub struct SceneImageRef {
+    asset_id: u32
+    byte_len: u32
+    fit: u8
+    has_adjust: bool
+    has_crop: bool
+    has_tile: bool
+    pixelated: bool
+    adjust: [f32; 7]
+    crop: [f32; 6]
+    tile: f32
+}
+
+@export("crystal_scene_image")
+pub fn scene_image(bytes: [u8], mut out: SceneImageRef) -> u32 {
+    scene_decode_image(bytes, mut out)
+}
+
+fn scene_decode_image(bytes: [u8], mut out: SceneImageRef) -> u32 {
+    if bytes.len() < 5 {
+        return scene_wire_error(5, 0)
+    }
+    let fit = bytes[4]
+    if fit > 4 {
+        return scene_wire_error(4, fit.to_u32())
+    }
+    if bytes.len() < 8 {
+        return scene_wire_error(5, 0)
+    }
+    let flags = bytes[5]
+    let has_adjust = flags & 1 != 0
+    let has_crop = flags & 2 != 0
+    let has_tile = flags & 4 != 0
+    let at: u64 = 8
+    let byte_len = at + (if has_adjust { 28 } else { 0 }) + (if has_crop { 24 } else { 0 }) + (if has_tile { 4 } else { 0 })
+    if bytes.len() < byte_len {
+        return scene_wire_error(5, 0)
+    }
+    if has_adjust {
+        for index in 0..7 {
+            out.adjust[index] = scene_read_f32(bytes, at)
+            at += 4
+        }
+    }
+    if has_crop {
+        for index in 0..6 {
+            out.crop[index] = scene_read_f32(bytes, at)
+            at += 4
+        }
+    }
+    if has_tile {
+        out.tile = scene_read_f32(bytes, at)
+    }
+    out.asset_id = scene_read_u32(bytes, 0)
+    out.byte_len = byte_len.to_u32()
+    out.fit = fit
+    out.has_adjust = has_adjust
+    out.has_crop = has_crop
+    out.has_tile = has_tile
+    out.pixelated = flags & 8 != 0
+    0
+}

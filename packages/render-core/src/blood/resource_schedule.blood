@@ -1,0 +1,103 @@
+namespace crystal
+
+// Keep the low 32 bits for the root ID, and order all visible roots first.
+@export("crystal_resource_prioritize_roots")
+pub fn resource_prioritize_roots(mut visible_keys: [u64], mut roots: [u32]) {
+    std.slice.sort_u64(mut visible_keys)
+    for i in 0..visible_keys.len() {
+        roots[i] = (visible_keys[i] & 4294967295).to_u32()
+    }
+}
+
+@repr(C) @derive(Copy)
+pub struct ResourceTrimEntry {
+    index: u64
+    order: u64
+    bytes: u64
+    eligible: bool
+    expired: bool
+}
+
+// Keep input order for equal LRU stamps. First drop expired results in that
+// order, then evict the oldest eligible results under either budget.
+@export("crystal_resource_trim")
+pub fn resource_trim(
+    entries: [ResourceTrimEntry],
+    current_bytes: u64,
+    max_bytes: u64,
+    max_count: u64,
+    mut victims: [u64],
+) -> u64 {
+    let bytes = current_bytes
+    let count = entries.len()
+    let dropped: u64 = 0
+    let oldest: Vec<ResourceTrimEntry> = []
+    for entry in entries {
+        if entry.eligible && entry.expired {
+            victims[dropped] = entry.index
+            dropped += 1
+            bytes = std.u64.saturating_sub(bytes, entry.bytes)
+            count -= 1
+        } else if entry.eligible {
+            oldest.push(entry)
+        }
+    }
+    if bytes <= max_bytes && count <= max_count {
+        return dropped
+    }
+    oldest.sort_by_key() { entry => (entry.order, entry.index) }
+    for entry in oldest {
+        if bytes <= max_bytes && count <= max_count {
+            break
+        }
+        victims[dropped] = entry.index
+        dropped += 1
+        bytes = std.u64.saturating_sub(bytes, entry.bytes)
+        count -= 1
+    }
+    dropped
+}
+
+@export("crystal_resource_free_snapshots")
+pub fn resource_free_snapshots(entries: [ResourceTrimEntry], need: u64, mut victims: [u64]) -> u64 {
+    let order = entries.to_vec()
+    order.sort_by_key() { entry => (entry.order, entry.index) }
+    let freed: u64 = 0
+    let count: u64 = 0
+    for entry in order {
+        if freed >= need {
+            break
+        }
+        if entry.eligible {
+            victims[count] = entry.index
+            count += 1
+            freed += entry.bytes
+        }
+    }
+    count
+}
+
+@export("crystal_resource_evictable_preparation")
+pub fn resource_evictable_preparation(batch: u64, latest: u64, previous: u64, wanted: u64, epoch: u64) -> bool {
+    !((batch == latest && batch > previous) || wanted == epoch)
+}
+
+@export("crystal_resource_prepare_request")
+pub fn resource_prepare_request(
+    in_flight_current: bool,
+    in_flight_count: u64,
+    max_in_flight: u64,
+) -> bool {
+    !in_flight_current && in_flight_count < max_in_flight
+}
+
+@export("crystal_resource_upgrade_exhausted")
+pub fn resource_upgrade_exhausted(now_ms: f64, start_ms: f64, budget_ms: f64) -> bool {
+    now_ms - start_ms >= budget_ms
+}
+
+@export("crystal_resource_text_admit")
+pub fn resource_text_admit(spent: u32, max_work: u32, min_progress: u32, now: f64, deadline: f64, extra: f64) -> bool {
+    !(spent >= max_work || (spent >= min_progress && now >= deadline)
+        || (spent >= 1 && now >= deadline + extra))
+}

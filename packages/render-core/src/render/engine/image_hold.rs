@@ -13,11 +13,16 @@
 
 use std::collections::HashSet;
 
-use crate::tiles::grid::{tile_baked_world_rect, Bounds, Tile, TileGrid, TileRange};
+#[cfg(not(feature = "blood"))]
+use crate::tiles::grid::Bounds;
+#[cfg(any(not(feature = "blood"), test))]
+use crate::tiles::grid::{tile_baked_world_rect, TileGrid};
+use crate::tiles::grid::{Tile, TileRange};
 
 use super::reveal_hold::MAX_HELD_FRAMES;
 
 #[derive(Default)]
+#[cfg_attr(feature = "blood", repr(C))]
 pub(super) struct ImageHold {
     /// The bake factor the frames are counted at.
     factor: f32,
@@ -38,6 +43,43 @@ impl ImageHold {
     /// user of an image in `awaiting` paints into (`user_ranges`, in index
     /// space) and that `covered` reports the previous generation still shows.
     /// Nothing waits once the frame allowance at `factor` is spent.
+    #[cfg(feature = "blood")]
+    pub(super) fn held_tiles(
+        &mut self,
+        factor: f32,
+        window: TileRange,
+        user_ranges: &[TileRange],
+        covered: impl Fn(f32, f32) -> bool,
+    ) -> HashSet<Tile> {
+        unsafe extern "C" {
+            fn crystal_image_hold(
+                state: &mut ImageHold,
+                factor: f32,
+                window: &TileRange,
+                users: *const TileRange,
+                len: usize,
+                max_frames: u32,
+                host: usize,
+            );
+        }
+        let mut host = HoldHost::new((&covered, HashSet::new()));
+        // SAFETY: the C-layout state, ranges, and callback host are disjoint.
+        // Blood calls back synchronously without retaining their addresses.
+        crate::blood::checked(|| unsafe {
+            crystal_image_hold(
+                self,
+                factor,
+                &window,
+                user_ranges.as_ptr(),
+                user_ranges.len(),
+                MAX_HELD_FRAMES,
+                std::ptr::from_mut(&mut host) as usize,
+            )
+        });
+        host.finish().1
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(super) fn held_tiles(
         &mut self,
         factor: f32,
@@ -73,6 +115,7 @@ impl ImageHold {
 
 /// Whether `covered` holds across `world`: its centre and four points near its
 /// corners, the samples the blank-tile count uses.
+#[cfg(not(feature = "blood"))]
 fn fully_covered(world: &Bounds, covered: &impl Fn(f32, f32) -> bool) -> bool {
     const SAMPLES: [(f32, f32); 5] = [
         (0.5, 0.5),
@@ -84,6 +127,27 @@ fn fully_covered(world: &Bounds, covered: &impl Fn(f32, f32) -> bool) -> bool {
     SAMPLES
         .iter()
         .all(|&(fx, fy)| covered(world.x + fx * world.w, world.y + fy * world.h))
+}
+
+#[cfg(feature = "blood")]
+type HoldHost<'a> = crate::blood::CallbackHost<(&'a dyn Fn(f32, f32) -> bool, HashSet<Tile>)>;
+
+#[cfg(feature = "blood")]
+#[no_mangle]
+extern "C" fn crystal_image_previous_at(handle: usize, x: f32, y: f32) -> bool {
+    // SAFETY: held_tiles lends this host for one callback at a time.
+    let host = unsafe { &mut *(handle as *mut HoldHost<'_>) };
+    host.invoke(|(covered, _)| covered(x, y))
+}
+
+#[cfg(feature = "blood")]
+#[no_mangle]
+extern "C" fn crystal_image_hold_tile(handle: usize, col: i32, row: i32) {
+    // SAFETY: held_tiles lends this host for one callback at a time.
+    let host = unsafe { &mut *(handle as *mut HoldHost<'_>) };
+    host.invoke(|(_, tiles)| {
+        tiles.insert((col, row));
+    });
 }
 
 #[cfg(test)]

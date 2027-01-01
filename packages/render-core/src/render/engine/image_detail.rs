@@ -150,6 +150,7 @@ fn prepare(state: &mut RenderState, asset: u32, want: DetailWant) -> Step {
 /// The source region (whole source pixels), texture size and resolution a
 /// detail for `want` is prepared at, or `None` when it would hold nothing
 /// finer than the source itself already is.
+#[cfg(not(feature = "blood"))]
 fn plan(want: DetailWant, native: (u32, u32)) -> Option<([u32; 4], (u32, u32), f32)> {
     let left = want.region.left.floor().max(0.0) as u32;
     let top = want.region.top.floor().max(0.0) as u32;
@@ -172,6 +173,13 @@ fn plan(want: DetailWant, native: (u32, u32)) -> Option<([u32; 4], (u32, u32), f
         ((h as f32 * texels).ceil() as u32).clamp(1, h),
     );
     Some(([left, top, right, bottom], size, texels))
+}
+
+#[cfg(feature = "blood")]
+fn plan(want: DetailWant, native: (u32, u32)) -> Option<([u32; 4], (u32, u32), f32)> {
+    use crate::render::images::blood_image;
+    let plan = blood_image::detail_plan(want, native, MAX_DETAIL_EDGE)?;
+    Some((plan.area, plan.size(), plan.resolution))
 }
 
 /// Whether the whole-image texture the asset is being brought to is coarser
@@ -199,6 +207,7 @@ fn serves(detail: &DetailTexture, want: &DetailWant, native: (u32, u32)) -> bool
     serves_region(detail.region, detail.texels_per_source_px, want, native)
 }
 
+#[cfg(not(feature = "blood"))]
 fn serves_region(
     region: skia_safe::Rect,
     texels_per_source_px: f32,
@@ -218,6 +227,23 @@ fn serves_region(
         same_resolution(texels_per_source_px, texels)
     };
     covers && fine_enough
+}
+
+#[cfg(feature = "blood")]
+fn serves_region(
+    region: skia_safe::Rect,
+    texels_per_source_px: f32,
+    want: &DetailWant,
+    native: (u32, u32),
+) -> bool {
+    crate::render::images::blood_image::detail_serves(
+        region,
+        texels_per_source_px,
+        want,
+        native,
+        MAX_DETAIL_EDGE,
+        RESOLUTION_SLACK,
+    )
 }
 
 fn same_resolution(a: f32, b: f32) -> bool {

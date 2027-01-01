@@ -1,0 +1,131 @@
+namespace crystal
+
+@repr(C)
+pub struct PaintGroupNode {
+    child_count: u64
+    fill_count: u64
+    stroke_count: u64
+    opacity: f32
+    visible: bool
+    has_blend: bool
+    is_text: bool
+    has_image: bool
+    has_instance: bool
+}
+
+extern service PaintShapeSource {
+    fn shape(context: u64, id: u32, mut node: PaintGroupNode) -> bool = "crystal_paint_group_node"
+    fn child(context: u64, id: u32, index: u64) -> u32 = "crystal_paint_group_child"
+    fn fill(context: u64, id: u32, index: u64) -> bool = "crystal_paint_group_fill_visible"
+    fn stroke(context: u64, id: u32, index: u64, mut width: f32) -> bool = "crystal_paint_group_stroke"
+}
+
+fn paint_group_node() -> PaintGroupNode {
+    PaintGroupNode {
+        child_count: 0, fill_count: 0, stroke_count: 0, opacity: 0.0, visible: false,
+        has_blend: false, is_text: false, has_image: false, has_instance: false,
+    }
+}
+
+fn paint_own_drawables(context: u64, id: u32, node: PaintGroupNode) -> u32 needs { PaintShapeSource } {
+    if node.is_text {
+        return 2
+    }
+    let count = (if node.has_image { 1u32 } else { 0u32 }) + (if node.has_instance { 1u32 } else { 0u32 })
+    if count >= 2 {
+        return 2
+    }
+    for i in 0..node.fill_count {
+        if PaintShapeSource.fill(context, id, i) {
+            count += 1
+            if count >= 2 {
+                return 2
+            }
+        }
+    }
+    for i in 0..node.stroke_count {
+        let width = 0.0f32
+        if PaintShapeSource.stroke(context, id, i, mut width) && width > 0.0 {
+            count += 1
+            if count >= 2 {
+                return 2
+            }
+        }
+    }
+    count
+}
+
+@derive(Copy)
+struct PaintGroupFrame {
+    id: u32
+    next: u64
+    count: u64
+}
+
+// Stop after two overlapping drawables, and count an already isolated child once.
+// A malformed cycle is conservatively counted as overlapping.
+@export("crystal_paint_effective_drawables")
+pub fn paint_effective_drawables(context: u64, root: u32) -> u32 needs { PaintShapeSource } {
+    let node = paint_group_node()
+    if !PaintShapeSource.shape(context, root, mut node) || !node.visible {
+        return 0
+    }
+    let count = paint_own_drawables(context, root, node)
+    if count >= 2 {
+        return 2
+    }
+    let current = PaintGroupFrame { id: root, next: 0, count: node.child_count }
+    let parents = Vec.new<PaintGroupFrame>()
+    let deep = Set.new<u32>()
+    loop {
+        if current.next == current.count {
+            let parent = parents.pop() ?? { return count }
+            if deep.len() != 0 {
+                deep.remove(current.id)
+                if parents.len() < 32 {
+                    deep = Set.new<u32>()
+                }
+            }
+            current = parent
+            continue
+        }
+
+        let child = PaintShapeSource.child(context, current.id, current.next)
+        current.next += 1
+        if !PaintShapeSource.shape(context, child, mut node) || !node.visible {
+            continue
+        }
+        if node.opacity < 1.0 || node.has_blend {
+            count += 1
+        } else {
+            count += paint_own_drawables(context, child, node)
+            if count < 2 && node.child_count != 0 {
+                if parents.len() < 31 {
+                    if current.id == child {
+                        return 2
+                    }
+                    for frame in parents {
+                        if frame.id == child {
+                            return 2
+                        }
+                    }
+                } else {
+                    if deep.len() == 0 {
+                        for frame in parents {
+                            deep.insert(frame.id)
+                        }
+                        deep.insert(current.id)
+                    }
+                    if !deep.insert(child) {
+                        return 2
+                    }
+                }
+                parents.push(current)
+                current = PaintGroupFrame { id: child, next: 0, count: node.child_count }
+            }
+        }
+        if count >= 2 {
+            return 2
+        }
+    }
+}

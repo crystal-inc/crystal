@@ -49,6 +49,7 @@ use crate::scene::modifiers::EffectiveLocal;
 /// Evaluating the Y axis at the summed angle `θ + 90 − s` instead would
 /// re-round every rotation by ~1e-8; see the same reasoning in the TS twin
 /// `geometry/affine.ts::transformAffine`.
+#[cfg(any(not(feature = "blood"), test))]
 #[inline]
 fn skew_matrix(skew_deg: f32) -> Matrix {
     let (sin, cos) = skew_deg.to_radians().sin_cos();
@@ -73,6 +74,7 @@ fn skew_matrix(skew_deg: f32) -> Matrix {
 ///
 /// `#[inline]`: called once per node in the paint walk; inlined so the cross-module
 /// extraction adds ZERO call overhead vs the pre-refactor in-file version.
+#[cfg(not(feature = "blood"))]
 #[inline]
 pub(crate) fn local_matrix(eff: &EffectiveLocal) -> Matrix {
     if eff.rotation == 0.0 && eff.skew == 0.0 && !eff.flip_horizontal {
@@ -103,6 +105,148 @@ pub(crate) fn instance_source_pose_base_matrix(eff: &EffectiveLocal) -> Matrix {
     let [a, b, c, d, tx, ty] =
         crate::scene::shapes_pool::instance_source_pose_base(eff).coefficients();
     Matrix::new_all(a, c, tx, b, d, ty, 0.0, 0.0, 1.0)
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct BloodLocalTransform {
+    center_x: f32,
+    center_y: f32,
+    origin_x: f32,
+    origin_y: f32,
+    skew_sin: f32,
+    skew_cos: f32,
+    flip_x: f32,
+    translation_only: bool,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_paint_local_transform(
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        rotation: f32,
+        skew: f32,
+        flip: bool,
+    ) -> BloodLocalTransform;
+}
+
+/// Keep the same native trig as the reference when preparing float matrices.
+#[cfg(feature = "blood")]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn crystal_paint_native_sin_cos(radians: f32, sine: *mut f32, cosine: *mut f32) {
+    let (sin, cos) = radians.sin_cos();
+    // SAFETY: Blood's extern service passes two disjoint scalar out-pointers.
+    unsafe {
+        sine.write(sin);
+        cosine.write(cos);
+    }
+}
+
+// Keep libm rounding at the rendering boundary while Blood composes the geometry.
+#[cfg(feature = "blood")]
+#[unsafe(no_mangle)]
+extern "C" fn crystal_paint_native_hypot64(x: f64, y: f64) -> f64 {
+    x.hypot(y)
+}
+
+#[cfg(feature = "blood")]
+#[unsafe(no_mangle)]
+extern "C" fn crystal_paint_native_acos64(value: f64) -> f64 {
+    value.acos()
+}
+
+#[cfg(feature = "blood")]
+#[unsafe(no_mangle)]
+extern "C" fn crystal_paint_native_sin64(value: f64) -> f64 {
+    value.sin()
+}
+
+#[cfg(feature = "blood")]
+#[unsafe(no_mangle)]
+extern "C" fn crystal_paint_native_cos64(value: f64) -> f64 {
+    value.cos()
+}
+
+#[cfg(feature = "blood")]
+#[unsafe(no_mangle)]
+extern "C" fn crystal_paint_native_tan64(value: f64) -> f64 {
+    value.tan()
+}
+
+#[cfg(feature = "blood")]
+#[unsafe(no_mangle)]
+extern "C" fn crystal_paint_native_exp64(value: f64) -> f64 {
+    value.exp()
+}
+
+#[cfg(feature = "blood")]
+#[unsafe(no_mangle)]
+extern "C" fn crystal_paint_native_hypot32(x: f32, y: f32) -> f32 {
+    x.hypot(y)
+}
+
+#[cfg(feature = "blood")]
+#[unsafe(no_mangle)]
+extern "C" fn crystal_paint_native_atan2_32(y: f32, x: f32) -> f32 {
+    y.atan2(x)
+}
+
+#[cfg(feature = "blood")]
+#[unsafe(no_mangle)]
+extern "C" fn crystal_paint_native_exp32(value: f32) -> f32 {
+    value.exp()
+}
+
+#[cfg(feature = "blood")]
+#[unsafe(no_mangle)]
+extern "C" fn crystal_paint_native_log2_32(value: f32) -> f32 {
+    value.log2()
+}
+
+#[cfg(feature = "blood")]
+#[unsafe(no_mangle)]
+extern "C" fn crystal_paint_native_pow32(base: f32, exponent: f32) -> f32 {
+    base.powf(exponent)
+}
+
+#[cfg(feature = "blood")]
+#[inline]
+pub(crate) fn local_matrix(eff: &EffectiveLocal) -> Matrix {
+    // SAFETY: this export accepts only scalar values.
+    let factors = crate::blood::checked(|| unsafe {
+        crystal_paint_local_transform(
+            eff.x,
+            eff.y,
+            eff.w,
+            eff.h,
+            eff.rotation,
+            eff.skew,
+            eff.flip_horizontal,
+        )
+    });
+    let center = Matrix::translate((factors.center_x, factors.center_y));
+    if factors.translation_only {
+        return center;
+    }
+    let skew = Matrix::new_all(
+        1.0,
+        factors.skew_sin,
+        0.0,
+        0.0,
+        factors.skew_cos,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+    );
+    center
+        * Matrix::rotate_deg(eff.rotation)
+        * skew
+        * Matrix::scale((factors.flip_x, 1.0))
+        * Matrix::translate((factors.origin_x, factors.origin_y))
 }
 
 #[cfg(test)]

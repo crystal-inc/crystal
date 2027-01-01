@@ -21,6 +21,11 @@ impl ProgramPointer {
     /// The pointer `set_program_pointer(world_x, world_y, flags)` describes.
     /// A non-finite position reads as no pointer.
     pub fn from_wire(world_x: f32, world_y: f32, flags: u32) -> Self {
+        #[cfg(feature = "blood")]
+        let flags = super::blood_runtime::pointer_bits(world_x, world_y, flags);
+        #[cfg(feature = "blood")]
+        let present = flags & PROGRAM_POINTER_PRESENT != 0;
+        #[cfg(not(feature = "blood"))]
         let present =
             flags & PROGRAM_POINTER_PRESENT != 0 && world_x.is_finite() && world_y.is_finite();
         Self {
@@ -55,7 +60,20 @@ impl ProgramPointerFrame {
     /// anything this one does not: a move, a press, or `prevPointer` still
     /// catching up with a pointer that stopped.
     pub fn changes_with(self, input: ProgramPointer) -> bool {
-        self.next(input) != self
+        #[cfg(feature = "blood")]
+        {
+            super::blood_runtime::pointer_changed(
+                self.prev,
+                self.current,
+                input.world,
+                self.pressed,
+                input.pressed,
+            )
+        }
+        #[cfg(not(feature = "blood"))]
+        {
+            self.next(input) != self
+        }
     }
 }
 

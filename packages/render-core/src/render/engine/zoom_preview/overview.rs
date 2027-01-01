@@ -11,6 +11,12 @@ use crate::scene::shapes_pool::{
 };
 use std::collections::HashSet;
 
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_tiles_overview_view(view: &BloodView, expand: bool) -> BloodView;
+    fn crystal_tiles_overview_size(w: f32, h: f32) -> BloodTile;
+}
+
 pub(super) struct Capture {
     pub(super) bytes: usize,
     surface: Surface,
@@ -24,6 +30,12 @@ pub(super) struct Capture {
 
 // Cover four zoom doublings without increasing the texture allocation.
 // At very low zoom preserve the existing one-to-one field of view.
+#[cfg(feature = "blood")]
+fn overview_view(view: Viewport, expand: bool) -> Viewport {
+    crate::blood::checked(|| unsafe { crystal_tiles_overview_view(&(&view).into(), expand) }).into()
+}
+
+#[cfg(not(feature = "blood"))]
 fn overview_view(mut view: Viewport, expand: bool) -> Viewport {
     if expand {
         let span = (view.scale * 16.).clamp(1., 16.);
@@ -89,11 +101,19 @@ impl RenderState {
         {
             return None;
         }
-        let scale = (1024. / view.surface_w.max(view.surface_h)).min(1.);
-        let size = (
-            (view.surface_w * scale).round().max(1.) as i32,
-            (view.surface_h * scale).round().max(1.) as i32,
-        );
+        #[cfg(feature = "blood")]
+        let size = crate::blood::checked(|| unsafe {
+            crystal_tiles_overview_size(view.surface_w, view.surface_h)
+        })
+        .into();
+        #[cfg(not(feature = "blood"))]
+        let size = {
+            let scale = (1024. / view.surface_w.max(view.surface_h)).min(1.);
+            (
+                (view.surface_w * scale).round().max(1.) as i32,
+                (view.surface_h * scale).round().max(1.) as i32,
+            )
+        };
         let view = overview_view(view, !self.pool.is_empty());
         #[cfg(target_os = "macos")]
         let pose = CameraPose::from_viewport(view);

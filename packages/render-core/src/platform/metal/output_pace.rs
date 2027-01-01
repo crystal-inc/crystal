@@ -5,14 +5,24 @@
 //!
 //! All times are milliseconds on the `CACurrentMediaTime` clock.
 
-use crate::native_api::{PresentClock, MAX_DISPLAY_DEPTH};
+use crate::native_api::PresentClock;
+#[cfg(not(feature = "blood"))]
+use crate::native_api::MAX_DISPLAY_DEPTH;
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_metal_output_depth(late: u32) -> usize;
+}
 
 /// A picture handed over later than this before a refresh misses it.
+#[cfg(any(test, not(feature = "blood")))]
 const LATEST_MS: f64 = 3.;
 /// A picture that only repeats known pixels leaves a fresh scene the time until here.
+#[cfg(any(test, not(feature = "blood")))]
 const PATIENT_MS: f64 = 6.;
 /// Moved pictures in a row that a display shows late when it always takes that
 /// long. A busy moment delays only some of so many.
+#[cfg(any(test, not(feature = "blood")))]
 const SLOW_DISPLAY: u32 = 16;
 
 #[derive(Default)]
@@ -42,9 +52,16 @@ impl OutputPace {
 
     /// A moved picture handed over at `from` was seen at `at`.
     pub(super) fn answered(&mut self, from: f64, at: f64) {
-        let interval = self.display.interval();
-        let late = interval.is_some_and(|interval| at - from >= 2. * interval);
-        self.late = if late { self.late.saturating_add(1) } else { 0 };
+        #[cfg(feature = "blood")]
+        {
+            self.late = self.display.output_answer(from, at, self.late);
+        }
+        #[cfg(not(feature = "blood"))]
+        {
+            let interval = self.display.interval();
+            let late = interval.is_some_and(|interval| at - from >= 2. * interval);
+            self.late = if late { self.late.saturating_add(1) } else { 0 };
+        }
     }
 
     /// Pictures on their way at once that show one on every refresh. Two, and the
@@ -52,16 +69,24 @@ impl OutputPace {
     /// than two refreshes after its hand-over needs three. Behind two others every
     /// picture takes that long, so three for a passing delay would keep themselves.
     pub(super) fn depth(&self) -> usize {
-        if self.late < SLOW_DISPLAY {
-            MAX_DISPLAY_DEPTH - 1
-        } else {
-            MAX_DISPLAY_DEPTH
+        #[cfg(feature = "blood")]
+        {
+            crate::blood::checked(|| unsafe { crystal_metal_output_depth(self.late) })
+        }
+        #[cfg(not(feature = "blood"))]
+        {
+            if self.late < SLOW_DISPLAY {
+                MAX_DISPLAY_DEPTH - 1
+            } else {
+                MAX_DISPLAY_DEPTH
+            }
         }
     }
 
     /// The moment the next picture is due, `now` at the earliest, or `None`
     /// when the display's rhythm is unknown. `patient` pictures wait for a
     /// newer camera or scene as long as the refresh allows.
+    #[cfg(not(feature = "blood"))]
     pub(super) fn due(&self, now: f64, patient: bool) -> Option<f64> {
         let interval = self.interval()?;
         let latest = LATEST_MS.min(interval * 0.3);
@@ -78,6 +103,13 @@ impl OutputPace {
         Some(now.max(refresh - before))
     }
 
+    #[cfg(feature = "blood")]
+    pub(super) fn due(&self, now: f64, patient: bool) -> Option<f64> {
+        self.display
+            .output_due(self.fastest_ms?, self.handed_over, now, patient)
+    }
+
+    #[cfg(not(feature = "blood"))]
     fn interval(&self) -> Option<f64> {
         let fastest = self.fastest_ms?;
         let seen = self.display.interval().unwrap_or(fastest);

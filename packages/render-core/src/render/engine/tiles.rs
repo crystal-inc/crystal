@@ -3,10 +3,45 @@ use super::tile_space::{clamped_bake_scale, mark_bake_tile_dirty, tile_on_screen
 use super::RenderState;
 use crate::render::instances::subtree_painted_outset_per_side;
 use crate::render::paint_extent::body_paint_extent;
-use crate::tiles::grid::{
-    bounds_overlap, tile_baked_world_rect, world_to_tiles, Bounds, Tile, TileRange,
-};
+#[cfg(not(feature = "blood"))]
+use crate::tiles::grid::{bounds_overlap, tile_baked_world_rect};
+use crate::tiles::grid::{world_to_tiles, Bounds, Tile, TileRange};
 use skia_safe::Surface;
+
+#[cfg(feature = "blood")]
+use super::tile_space::{BloodStampedTile, BloodView};
+#[cfg(feature = "blood")]
+use crate::tiles::grid::BloodTile;
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct BloodEdgeCandidate {
+    tile: BloodTile,
+    same_factor: bool,
+    fast: bool,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_tiles_invalidation(
+        cached: *const BloodStampedTile,
+        cached_len: usize,
+        regions: *const Bounds,
+        regions_len: usize,
+        view: &BloodView,
+        actions: *mut u8,
+        actions_len: usize,
+    );
+    fn crystal_tiles_restore_edges(
+        candidates: *const BloodEdgeCandidate,
+        candidates_len: usize,
+        whole_view: bool,
+        repainting: *const BloodTile,
+        repainting_len: usize,
+        selected: *mut BloodTile,
+        selected_len: usize,
+    ) -> u64;
+}
 
 /// Drop the cached texture and its companion bake metadata. VRAM eviction
 /// uses the returned surface to account for the freed bytes.
@@ -28,6 +63,44 @@ pub(super) fn drop_tile(state: &mut RenderState, tile: Tile) -> Option<Surface> 
 /// one in a paint that spans several frames is being repainted already. A background
 /// blur reads as far as the batch its tile was painted in, so a page that has one is
 /// repainted as one view when the motion ends.
+#[cfg(feature = "blood")]
+pub(super) fn restore_edges(state: &mut RenderState, visible: TileRange, bake_factor: f32) {
+    let whole_view = state.was_interacting && state.pool.has_backdrop_or_spatial_filter();
+    if !whole_view && state.fast_baked_tiles.is_empty() {
+        return;
+    }
+    let candidates: Vec<_> = visible
+        .tiles()
+        .map(|tile| BloodEdgeCandidate {
+            tile: tile.into(),
+            same_factor: state.bake_factors.get(&tile) == Some(&bake_factor),
+            fast: state.fast_baked_tiles.contains(&tile),
+        })
+        .collect();
+    let repainting: Vec<_> = state
+        .inflight_metatile
+        .as_ref()
+        .map_or_else(Vec::new, |job| {
+            job.batch().tiles().map(BloodTile::from).collect()
+        });
+    let mut selected = vec![BloodTile::default(); candidates.len()];
+    let count = crate::blood::checked(|| unsafe {
+        crystal_tiles_restore_edges(
+            candidates.as_ptr(),
+            candidates.len(),
+            whole_view,
+            repainting.as_ptr(),
+            repainting.len(),
+            selected.as_mut_ptr(),
+            selected.len(),
+        )
+    });
+    for &tile in &selected[..count as usize] {
+        mark_bake_tile_dirty(&mut state.rebake_tiles, tile.into(), bake_factor);
+    }
+}
+
+#[cfg(not(feature = "blood"))]
 pub(super) fn restore_edges(state: &mut RenderState, visible: TileRange, bake_factor: f32) {
     let whole_view = state.was_interacting && state.pool.has_backdrop_or_spatial_filter();
     if !whole_view && state.fast_baked_tiles.is_empty() {
@@ -92,6 +165,46 @@ pub(super) fn update_subtrees_tiles_and_invalidate(state: &mut RenderState, root
     invalidate_projected_textures(state, &regions);
 }
 
+#[cfg(feature = "blood")]
+fn invalidate_projected_textures(state: &mut RenderState, regions: &[Bounds]) {
+    if regions.is_empty() {
+        return;
+    }
+    let cached: Vec<_> = state
+        .bake_factors
+        .iter()
+        .map(|(&tile, &factor)| BloodStampedTile {
+            tile: tile.into(),
+            factor,
+        })
+        .collect();
+    let mut actions = vec![0u8; cached.len()];
+    let view = state.content_viewport();
+    crate::blood::checked(|| unsafe {
+        crystal_tiles_invalidation(
+            cached.as_ptr(),
+            cached.len(),
+            regions.as_ptr(),
+            regions.len(),
+            &(&view).into(),
+            actions.as_mut_ptr(),
+            actions.len(),
+        )
+    });
+    for (entry, action) in cached.into_iter().zip(actions) {
+        let tile = entry.tile.into();
+        match action {
+            0 => {}
+            1 => mark_bake_tile_dirty(&mut state.rebake_tiles, tile, entry.factor),
+            2 => {
+                drop_tile(state, tile);
+            }
+            _ => unreachable!("invalid tile invalidation action"),
+        }
+    }
+}
+
+#[cfg(not(feature = "blood"))]
 fn invalidate_projected_textures(state: &mut RenderState, regions: &[Bounds]) {
     if regions.is_empty() {
         return;

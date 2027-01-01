@@ -88,6 +88,43 @@ const MAX_SANE_SURFACE_PX: f32 = 1.0e5;
 /// device mapping and has no legitimate caller, so it is rejected too.
 const MAX_SANE_DPR: f32 = 32.0;
 
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct ViewportInput {
+    x: f32,
+    y: f32,
+    scale: f32,
+    width: f32,
+    height: f32,
+    dpr: f32,
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct ViewportLimits {
+    max_scale: f32,
+    max_surface_size: f32,
+    max_dpr: f32,
+    min_dpr: f32,
+    significant_pan: f32,
+    significant_zoom: f32,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_scene_viewport_change(
+        previous: *const ViewportInput,
+        next: *const ViewportInput,
+        limits: *const ViewportLimits,
+    ) -> u8;
+}
+
+#[cfg(feature = "blood")]
+#[no_mangle]
+extern "C" fn crystal_scene_platform_ln(value: f32) -> f32 {
+    value.ln()
+}
+
 impl RenderState {
     /// Composition demand is independent of tile completion/explicit settles.
     /// An animating program on screen (see `program_live_visible`) asks for a
@@ -331,84 +368,123 @@ impl RenderState {
     /// moving for `SETTLE_FRAMES` consecutive calls the gesture is considered
     /// settled and the next `render` sharpens the view.
     pub fn set_viewport(&mut self, x: f32, y: f32, scale: f32, w: f32, h: f32, dpr: f32) -> bool {
-        // FAIL-SAFE on non-finite / absurd input (P0 #15), symmetric to
-        // `world_to_tiles`'s existing NaN/inf guard (`tiles/grid.rs`). This
-        // crate's other tile-space fail-safe for exactly this class of garbage.
-        // `set_viewport` had NO such guard: an `inf`/`NaN` `scale` (or
-        // `x`/`y`/`w`/`h`/`dpr`) saturates the downstream
-        // `(coord / TILE_SIZE).floor() as i32` casts in `visible_interest_rects`;
-        // worse, an `inf` pan can make `min_x` and `max_x` BOTH collapse to
-        // `-inf` (or `+inf`), which cast to DIFFERENT i32 extremes (`i32::MIN`
-        // vs `i32::MAX`) once `ceil_exclusive_tile`'s `- 1` is folded in,
-        // producing a `TileRange` spanning ~i32::MIN..=i32::MAX: `range.tiles()`
-        // would then try to iterate ~i32² tiles on the very next `render()`,
-        // wedging the render thread (confirmed:
-        // docs/render-core-audit/03-tiling.md, finding under "Luki i edge case'y").
-        // `scale` and `w`/`h` are ALSO checked for a sane range, not just
-        // finiteness; a huge but technically-finite value (the audit's own
-        // `1e30` test case) drives the SAME tile-space casts to the SAME i32
-        // extremes without ever tripping `is_finite()` (confirmed while writing
-        // the P0 #15 regression test: `scale = 1e30` panics `tile_space.rs`'s
-        // range math with "attempt to subtract with overflow"; an absurd `w`/`h`
-        // alone doesn't panic post-fix, but still produces a `TileRange`
-        // spanning ~2 BILLION tiles; see `MAX_SANE_SURFACE_PX`'s doc comment
-        // for why that vector needs its OWN gate, not just `scale`'s). Reject
-        // the whole bad frame at this single entry point and KEEP the previous
-        // (last-known-good) viewport, rather than chase every downstream call
-        // site individually: the same "malformed push keeps the previous"
-        // contract `set_chrome` already uses for its own wire boundary.
-        // (`visible_interest_rects` is ALSO hardened with saturating arithmetic
-        // as defense-in-depth, so an extreme pan alone, without triggering
-        // either sanity gate here, still can't panic; see its doc comment.)
-        // `Range::contains` on `f32` uses plain `PartialOrd` comparisons, which
-        // are always `false` against NaN, so `!(0.0..=MAX).contains(&w)` alone
-        // already rejects NaN and (being upper-bounded) `+inf` too; no separate
-        // `is_finite()` check needed for `w`/`h`.
-        if !x.is_finite()
-            || !y.is_finite()
-            || !scale.is_finite()
-            || scale <= 0.0
-            || scale > MAX_SANE_SCALE
-            || !(0.0..=MAX_SANE_SURFACE_PX).contains(&w)
-            || !(0.0..=MAX_SANE_SURFACE_PX).contains(&h)
-            || !(f32::EPSILON..=MAX_SANE_DPR).contains(&dpr)
+        #[cfg(feature = "blood")]
         {
-            return false;
+            let previous = ViewportInput {
+                x: self.pushed_pan.0,
+                y: self.pushed_pan.1,
+                scale: self.viewport.scale,
+                width: self.viewport.surface_w,
+                height: self.viewport.surface_h,
+                dpr: self.viewport.dpr,
+            };
+            let next = ViewportInput {
+                x,
+                y,
+                scale,
+                width: w,
+                height: h,
+                dpr,
+            };
+            let limits = ViewportLimits {
+                max_scale: MAX_SANE_SCALE,
+                max_surface_size: MAX_SANE_SURFACE_PX,
+                max_dpr: MAX_SANE_DPR,
+                min_dpr: f32::EPSILON,
+                significant_pan: FAST_MODE_PAN_DEVICE_PX,
+                significant_zoom: FAST_MODE_ZOOM_RATIO,
+            };
+            // SAFETY: all three C-layout records are read-only borrows.
+            match crate::blood::checked(|| unsafe {
+                crystal_scene_viewport_change(&previous, &next, &limits)
+            }) {
+                0 => return false,
+                1 => {}
+                2 => self.fast_viewport_motion_this_frame = true,
+                status => unreachable!("unknown Blood viewport status {status}"),
+            }
         }
-
-        if (
-            self.pushed_pan.0,
-            self.pushed_pan.1,
-            self.viewport.scale,
-            self.viewport.surface_w,
-            self.viewport.surface_h,
-            self.viewport.dpr,
-        ) == (x, y, scale, w, h, dpr)
+        #[cfg(not(feature = "blood"))]
         {
-            return false;
-        }
+            // FAIL-SAFE on non-finite / absurd input (P0 #15), symmetric to
+            // `world_to_tiles`'s existing NaN/inf guard (`tiles/grid.rs`). This
+            // crate's other tile-space fail-safe for exactly this class of garbage.
+            // `set_viewport` had NO such guard: an `inf`/`NaN` `scale` (or
+            // `x`/`y`/`w`/`h`/`dpr`) saturates the downstream
+            // `(coord / TILE_SIZE).floor() as i32` casts in `visible_interest_rects`;
+            // worse, an `inf` pan can make `min_x` and `max_x` BOTH collapse to
+            // `-inf` (or `+inf`), which cast to DIFFERENT i32 extremes (`i32::MIN`
+            // vs `i32::MAX`) once `ceil_exclusive_tile`'s `- 1` is folded in,
+            // producing a `TileRange` spanning ~i32::MIN..=i32::MAX: `range.tiles()`
+            // would then try to iterate ~i32² tiles on the very next `render()`,
+            // wedging the render thread (confirmed:
+            // docs/render-core-audit/03-tiling.md, finding under "Luki i edge case'y").
+            // `scale` and `w`/`h` are ALSO checked for a sane range, not just
+            // finiteness; a huge but technically-finite value (the audit's own
+            // `1e30` test case) drives the SAME tile-space casts to the SAME i32
+            // extremes without ever tripping `is_finite()` (confirmed while writing
+            // the P0 #15 regression test: `scale = 1e30` panics `tile_space.rs`'s
+            // range math with "attempt to subtract with overflow"; an absurd `w`/`h`
+            // alone doesn't panic post-fix, but still produces a `TileRange`
+            // spanning ~2 BILLION tiles; see `MAX_SANE_SURFACE_PX`'s doc comment
+            // for why that vector needs its OWN gate, not just `scale`'s). Reject
+            // the whole bad frame at this single entry point and KEEP the previous
+            // (last-known-good) viewport, rather than chase every downstream call
+            // site individually: the same "malformed push keeps the previous"
+            // contract `set_chrome` already uses for its own wire boundary.
+            // (`visible_interest_rects` is ALSO hardened with saturating arithmetic
+            // as defense-in-depth, so an extreme pan alone, without triggering
+            // either sanity gate here, still can't panic; see its doc comment.)
+            // `Range::contains` on `f32` uses plain `PartialOrd` comparisons, which
+            // are always `false` against NaN, so `!(0.0..=MAX).contains(&w)` alone
+            // already rejects NaN and (being upper-bounded) `+inf` too; no separate
+            // `is_finite()` check needed for `w`/`h`.
+            if !x.is_finite()
+                || !y.is_finite()
+                || !scale.is_finite()
+                || scale <= 0.0
+                || scale > MAX_SANE_SCALE
+                || !(0.0..=MAX_SANE_SURFACE_PX).contains(&w)
+                || !(0.0..=MAX_SANE_SURFACE_PX).contains(&h)
+                || !(f32::EPSILON..=MAX_SANE_DPR).contains(&dpr)
+            {
+                return false;
+            }
 
-        // INTERACTION FAST-MODE (B1, flicker fix): latch viewport motion ONLY when
-        // it is SIGNIFICANT this frame; a large enough pan or zoom that the user is
-        // plainly sweeping the view, not a 1px nudge / a hair of scroll. A tiny
-        // movement must NOT drop effects (that was the 64 `saveLayers` flips). The
-        // latch is read by `render`, which additionally requires the motion to be
-        // SUSTAINED for a couple of frames before engaging (hysteresis), so even a
-        // single significant-but-brief frame doesn't flip. Pan is stored in WORLD
-        // units, so the device-px delta is `world_delta · factor` (scale·dpr); a
-        // mid-zoom factor is fine here since the threshold is generous.
-        let factor = (scale * dpr).max(f32::EPSILON);
-        let pan_device_dx = (x - self.pushed_pan.0).abs() * factor;
-        let pan_device_dy = (y - self.pushed_pan.1).abs() * factor;
-        let pan_significant =
-            pan_device_dx >= FAST_MODE_PAN_DEVICE_PX || pan_device_dy >= FAST_MODE_PAN_DEVICE_PX;
-        let zoom_significant = if self.viewport.scale > 0.0 && scale > 0.0 {
-            (scale / self.viewport.scale).ln().abs() >= FAST_MODE_ZOOM_RATIO
-        } else {
-            (scale - self.viewport.scale).abs() >= FAST_MODE_ZOOM_RATIO
-        };
-        if pan_significant || zoom_significant {
-            self.fast_viewport_motion_this_frame = true;
+            if (
+                self.pushed_pan.0,
+                self.pushed_pan.1,
+                self.viewport.scale,
+                self.viewport.surface_w,
+                self.viewport.surface_h,
+                self.viewport.dpr,
+            ) == (x, y, scale, w, h, dpr)
+            {
+                return false;
+            }
+
+            // INTERACTION FAST-MODE (B1, flicker fix): latch viewport motion ONLY when
+            // it is SIGNIFICANT this frame; a large enough pan or zoom that the user is
+            // plainly sweeping the view, not a 1px nudge / a hair of scroll. A tiny
+            // movement must NOT drop effects (that was the 64 `saveLayers` flips). The
+            // latch is read by `render`, which additionally requires the motion to be
+            // SUSTAINED for a couple of frames before engaging (hysteresis), so even a
+            // single significant-but-brief frame doesn't flip. Pan is stored in WORLD
+            // units, so the device-px delta is `world_delta · factor` (scale·dpr); a
+            // mid-zoom factor is fine here since the threshold is generous.
+            let factor = (scale * dpr).max(f32::EPSILON);
+            let pan_device_dx = (x - self.pushed_pan.0).abs() * factor;
+            let pan_device_dy = (y - self.pushed_pan.1).abs() * factor;
+            let pan_significant = pan_device_dx >= FAST_MODE_PAN_DEVICE_PX
+                || pan_device_dy >= FAST_MODE_PAN_DEVICE_PX;
+            let zoom_significant = if self.viewport.scale > 0.0 && scale > 0.0 {
+                (scale / self.viewport.scale).ln().abs() >= FAST_MODE_ZOOM_RATIO
+            } else {
+                (scale - self.viewport.scale).abs() >= FAST_MODE_ZOOM_RATIO
+            };
+            if pan_significant || zoom_significant {
+                self.fast_viewport_motion_this_frame = true;
+            }
         }
 
         self.scene_presentation.invalidate();

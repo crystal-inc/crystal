@@ -4,16 +4,27 @@
 //! path is unchanged. Strategy searches are bounded in line count and iterations.
 use skia_safe::textlayout::Paragraph;
 
+#[cfg(not(feature = "blood"))]
 use crate::scene::paint_data::{ListStyle, TextAlign};
+#[cfg(not(feature = "blood"))]
 use crate::text::doc::{TextParagraph, TextWrapStrategy};
 
 use super::textcase::apply_text_case;
 
+#[cfg(feature = "blood")]
+#[path = "wrapping_blood.rs"]
+mod blood_wrapping;
+#[cfg(feature = "blood")]
+pub(super) use blood_wrapping::layout_paragraph;
+
+#[cfg(not(feature = "blood"))]
 const CSS_LAYOUT_QUANTUM: f32 = 1.0 / 64.0;
+#[cfg(not(feature = "blood"))]
 const MAX_SEARCH_STEPS: usize = 16;
 
 /// Lay out and return the inline-origin correction from the final paragraph
 /// width to the authored full column. Neither the node box nor glyphs scale.
+#[cfg(not(feature = "blood"))]
 pub(super) fn layout_paragraph(
     paragraph: &mut Paragraph,
     source: &TextParagraph,
@@ -116,6 +127,7 @@ pub(super) fn layout_paragraph(
     }
 }
 
+#[cfg(not(feature = "blood"))]
 fn smallest_width_for_lines(paragraph: &mut Paragraph, width: f32, lines: usize) -> f32 {
     let mut low = paragraph.min_intrinsic_width().min(width).max(1.0);
     let mut high = width;
@@ -134,6 +146,7 @@ fn smallest_width_for_lines(paragraph: &mut Paragraph, width: f32, lines: usize)
     high
 }
 
+#[cfg(not(feature = "blood"))]
 fn largest_width_without_orphan(
     paragraph: &mut Paragraph,
     text: &str,

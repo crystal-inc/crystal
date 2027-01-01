@@ -1,7 +1,10 @@
 use super::providers::{DecodedAssets, RenderedInstances, TextLayouts};
 use super::snapshot_variants::{InstancePropsHashes, ResolvedSnapshots};
+#[cfg(not(feature = "blood"))]
 use super::tile_layers::{source_of, TileLayers};
-use super::tile_space::{device_pan, screen_world_rect, tile_device_rect};
+#[cfg(not(feature = "blood"))]
+use super::tile_space::device_pan;
+use super::tile_space::{screen_world_rect, tile_device_rect};
 use super::{alloc_render_target, BleedScratches, RenderState};
 use crate::render::animations::paint::Atlases;
 use crate::render::background::paint_background;
@@ -200,42 +203,6 @@ fn acquire_tile_surface(
 /// An empty/absent bucket yields an empty `relevant`, so a tile with no
 /// candidate paints nothing (the prune skips every root).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn paint_one_tile(
-    ctx: &mut gpu::DirectContext,
-    textures: &mut TexturePool<Surface>,
-    pool: &ShapesPool,
-    grid: &TileGrid,
-    modifiers: &Modifiers,
-    viewport: &Viewport,
-    images: &dyn ImageProvider,
-    instances: &dyn InstanceProvider,
-    text_layout: &dyn TextLayoutProvider,
-    programs: &dyn ProgramProvider,
-    bleed: &mut BleedScratches,
-    lod: LodFlags,
-    fast_mode: bool,
-    tile: Tile,
-) {
-    paint_one_tile_region(
-        ctx,
-        textures,
-        pool,
-        grid,
-        modifiers,
-        viewport,
-        images,
-        instances,
-        text_layout,
-        programs,
-        bleed,
-        lod,
-        fast_mode,
-        tile,
-        None,
-    );
-}
-
-#[allow(clippy::too_many_arguments)]
 fn paint_one_tile_region(
     ctx: &mut gpu::DirectContext,
     textures: &mut TexturePool<Surface>,
@@ -341,215 +308,369 @@ pub(super) fn paint_tile_batch_with_effects(
     allow_resume: bool,
     effects: &mut Option<Box<dyn crate::render::effects::executor::EffectExecutor>>,
 ) -> TileBatchPaint {
-    let mut prepared_region = None;
-    if allow_resume && effects.is_some() && pool.effect_node_count() > 0 {
-        let factor = viewport.factor();
-        let (w, h) = batch.dimensions();
-        let mut world = crate::tiles::grid::tile_baked_world_rect(batch.origin(), factor);
-        world.w *= w as f32;
-        world.h *= h as f32;
-        let region = query_paint_region(grid, pool, world, factor, modifiers);
-        if region.bucket > 0 {
-            if let Some(scratch) = alloc_render_target(
-                ctx,
-                w as i32 * TILE_SIZE as i32 + 2 * region.bucket,
-                h as i32 * TILE_SIZE as i32 + 2 * region.bucket,
-            ) {
-                return paint_filtered_batch(
-                    ctx,
-                    textures,
-                    pool,
-                    modifiers,
-                    viewport,
-                    images,
-                    instances,
-                    text_layout,
-                    programs,
-                    lod,
-                    fast_mode,
-                    batch,
-                    key,
-                    region,
-                    scratch,
-                    effects.as_deref_mut().unwrap(),
-                );
-            }
-            // An unavailable owned target must not mark an unpainted tile done.
-            // Keep the discovered region and use the established scratch path.
-        }
-        prepared_region = Some(region);
-    }
-    let (tiles_w, tiles_h) = batch.dimensions();
-    if (tiles_w, tiles_h) != (2, 2) {
-        paint_one_tile_region(
-            ctx,
-            textures,
-            pool,
-            grid,
-            modifiers,
-            viewport,
-            images,
-            instances,
-            text_layout,
-            programs,
-            bleed,
-            lod,
-            fast_mode,
-            batch.origin(),
-            prepared_region,
-        );
-        return TileBatchPaint::Complete;
-    }
-
-    let factor = viewport.factor();
-    let origin = batch.origin();
-    let mut world = crate::tiles::grid::tile_baked_world_rect(origin, factor);
-    world.w *= tiles_w as f32;
-    world.h *= tiles_h as f32;
-    let region =
-        prepared_region.unwrap_or_else(|| query_paint_region(grid, pool, world, factor, modifiers));
-    if region.candidates().is_empty() {
-        for tile in batch.tiles() {
-            textures.mark_transparent(tile);
-        }
-        return TileBatchPaint::Complete;
-    }
-
-    let bucket = region.bucket;
-    // A group without blur has no scratch work to share. Four direct 512²
-    // targets avoid introducing a 1024² intermediate and four copies into the
-    // overwhelmingly common plain-content path.
-    if bucket == 0 {
-        for tile in batch.tiles() {
-            paint_one_tile(
-                ctx,
-                textures,
-                pool,
-                grid,
-                modifiers,
-                viewport,
-                images,
-                instances,
-                text_layout,
-                programs,
-                bleed,
-                lod,
-                fast_mode,
-                tile,
-            );
-        }
-        return TileBatchPaint::Complete;
-    }
-
-    let relevant = region.into_relevant(pool);
-    let Some(scratch) = bleed.get_2x2(ctx, bucket) else {
-        for tile in batch.tiles() {
-            paint_one_tile(
-                ctx,
-                textures,
-                pool,
-                grid,
-                modifiers,
-                viewport,
-                images,
-                instances,
-                text_layout,
-                programs,
-                bleed,
-                lod,
-                fast_mode,
-                tile,
-            );
-        }
-        return TileBatchPaint::Complete;
-    };
-
-    #[cfg(debug_assertions)]
-    let _metatile_scope = crate::diagnostics::functions::Scope::enter(
-        crate::diagnostics::functions::Function::MetatilePaint,
-    );
-
-    if !allow_resume {
-        for tile in batch.tiles() {
-            let _ = acquire_tile_surface(ctx, textures, tile);
-        }
-        bake_region_with_bleed(
-            scratch,
-            bucket,
-            tiles_w as u32,
-            tiles_h as u32,
-            |canvas| {
-                paint_region(
-                    canvas,
-                    origin,
-                    tiles_w as u32,
-                    tiles_h as u32,
-                    bucket,
-                    pool,
-                    modifiers,
-                    viewport,
-                    images,
-                    instances,
-                    text_layout,
-                    programs,
-                    lod,
-                    fast_mode,
-                    Some(&relevant),
-                );
-            },
-            |col, row, image, src| {
-                let tile = (origin.0 + col as i32, origin.1 + row as i32);
-                if let Some(surface) = textures.get_mut(tile) {
-                    crate::render::bleed::copy_bleed_cell(image, src, surface);
-                }
-            },
-        );
-        return TileBatchPaint::Complete;
-    }
-
-    let plan = RegionPaintPlan::for_tile(
-        &relevant,
+    let mut painter = TileBatchPainter {
+        ctx,
+        textures,
         pool,
-        modifiers,
-        origin,
-        (tiles_w as u32, tiles_h as u32),
-        bucket,
-        factor,
-    );
-    prepare_region_with_bleed(scratch, bucket, true);
-    let next_unit = paint_region_root_slice(
-        scratch.canvas(),
-        origin,
-        tiles_w as u32,
-        tiles_h as u32,
-        bucket,
-        pool,
+        grid,
         modifiers,
         viewport,
         images,
         instances,
         text_layout,
         programs,
+        bleed,
         lod,
         fast_mode,
-        Some(&plan),
-        0..METATILE_UNITS_PER_SLICE,
-        REGION_SAVE_LAYERS_PER_SLICE,
-        false,
-    );
-    if next_unit < plan.unit_count() {
-        return TileBatchPaint::Partial(InflightMetatile {
-            key,
-            batch,
-            bucket,
-            plan,
-            next_unit,
-            scratch: None,
+        batch,
+        key,
+        effects,
+        region: None,
+    };
+    #[cfg(feature = "blood")]
+    {
+        let (width, height) = batch.dimensions();
+        let input = BloodPaintBatch {
+            origin: batch.origin().into(),
+            width,
+            height,
+            resumable: allow_resume,
+            has_executor: painter.effects.is_some(),
+            has_effects: pool.effect_node_count() > 0,
+        };
+        let mut host = TilePaintHost {
+            painter: &mut painter,
+            outcome: None,
+            panic: None,
+        };
+        // SAFETY: the painter, inputs and callbacks are used only during this export.
+        crate::blood::checked(|| unsafe {
+            crystal_tiles_paint_batch(std::ptr::from_mut(&mut host) as usize, &input)
         });
+        if let Some(payload) = host.panic {
+            std::panic::resume_unwind(payload);
+        }
+        host.outcome.unwrap_or(TileBatchPaint::Complete)
+    }
+    #[cfg(not(feature = "blood"))]
+    painter.paint_reference(allow_resume)
+}
+
+struct TileBatchPainter<'a> {
+    ctx: &'a mut gpu::DirectContext,
+    textures: &'a mut TexturePool<Surface>,
+    pool: &'a ShapesPool,
+    grid: &'a TileGrid,
+    modifiers: &'a Modifiers,
+    viewport: &'a Viewport,
+    images: &'a dyn ImageProvider,
+    instances: &'a dyn InstanceProvider,
+    text_layout: &'a dyn TextLayoutProvider,
+    programs: &'a dyn ProgramProvider,
+    bleed: &'a mut BleedScratches,
+    lod: LodFlags,
+    fast_mode: bool,
+    batch: TileBatch,
+    key: MetatilePaintKey,
+    effects: &'a mut Option<Box<dyn crate::render::effects::executor::EffectExecutor>>,
+    region: Option<PaintRegion>,
+}
+
+impl TileBatchPainter<'_> {
+    fn measure(&mut self) -> (i32, bool) {
+        let factor = self.viewport.factor();
+        let (w, h) = self.batch.dimensions();
+        let mut world = crate::tiles::grid::tile_baked_world_rect(self.batch.origin(), factor);
+        world.w *= f32::from(w);
+        world.h *= f32::from(h);
+        let region = query_paint_region(self.grid, self.pool, world, factor, self.modifiers);
+        let facts = (region.bucket, region.candidates().is_empty());
+        self.region = Some(region);
+        facts
     }
 
-    publish_metatile(ctx, textures, scratch, batch, bucket);
-    TileBatchPaint::Complete
+    fn paint_one(&mut self, tile: Tile, reuse_region: bool) {
+        let region = if reuse_region {
+            self.region.take()
+        } else {
+            None
+        };
+        paint_one_tile_region(
+            self.ctx,
+            self.textures,
+            self.pool,
+            self.grid,
+            self.modifiers,
+            self.viewport,
+            self.images,
+            self.instances,
+            self.text_layout,
+            self.programs,
+            self.bleed,
+            self.lod,
+            self.fast_mode,
+            tile,
+            region,
+        );
+    }
+
+    fn try_filtered(&mut self) -> Option<TileBatchPaint> {
+        let bucket = self.region.as_ref().expect("measured filter region").bucket;
+        let (w, h) = self.batch.dimensions();
+        let scratch = alloc_render_target(
+            self.ctx,
+            i32::from(w) * TILE_SIZE as i32 + 2 * bucket,
+            i32::from(h) * TILE_SIZE as i32 + 2 * bucket,
+        )?;
+        let region = self.region.take().expect("measured filter region");
+        Some(paint_filtered_batch(
+            self.ctx,
+            self.textures,
+            self.pool,
+            self.modifiers,
+            self.viewport,
+            self.images,
+            self.instances,
+            self.text_layout,
+            self.programs,
+            self.lod,
+            self.fast_mode,
+            self.batch,
+            self.key,
+            region,
+            scratch,
+            self.effects.as_deref_mut().expect("filtered executor"),
+        ))
+    }
+
+    fn try_shared(&mut self, allow_resume: bool) -> Option<TileBatchPaint> {
+        let region = self.region.take().expect("measured metatile region");
+        let bucket = region.bucket;
+        let relevant = region.into_relevant(self.pool);
+        let scratch = self.bleed.get_2x2(self.ctx, bucket)?;
+        let ctx = &mut *self.ctx;
+        let textures = &mut *self.textures;
+        let (pool, modifiers, viewport) = (self.pool, self.modifiers, self.viewport);
+        let (images, instances, text_layout, programs) =
+            (self.images, self.instances, self.text_layout, self.programs);
+        let (lod, fast_mode, batch, key) = (self.lod, self.fast_mode, self.batch, self.key);
+        let factor = viewport.factor();
+        let origin = batch.origin();
+        let (tiles_w, tiles_h) = batch.dimensions();
+        #[cfg(debug_assertions)]
+        let _metatile_scope = crate::diagnostics::functions::Scope::enter(
+            crate::diagnostics::functions::Function::MetatilePaint,
+        );
+
+        if !allow_resume {
+            for tile in batch.tiles() {
+                let _ = acquire_tile_surface(ctx, textures, tile);
+            }
+            bake_region_with_bleed(
+                scratch,
+                bucket,
+                tiles_w as u32,
+                tiles_h as u32,
+                |canvas| {
+                    paint_region(
+                        canvas,
+                        origin,
+                        tiles_w as u32,
+                        tiles_h as u32,
+                        bucket,
+                        pool,
+                        modifiers,
+                        viewport,
+                        images,
+                        instances,
+                        text_layout,
+                        programs,
+                        lod,
+                        fast_mode,
+                        Some(&relevant),
+                    );
+                },
+                |col, row, image, src| {
+                    let tile = (origin.0 + col as i32, origin.1 + row as i32);
+                    if let Some(surface) = textures.get_mut(tile) {
+                        crate::render::bleed::copy_bleed_cell(image, src, surface);
+                    }
+                },
+            );
+            return Some(TileBatchPaint::Complete);
+        }
+
+        let plan = RegionPaintPlan::for_tile(
+            &relevant,
+            pool,
+            modifiers,
+            origin,
+            (tiles_w as u32, tiles_h as u32),
+            bucket,
+            factor,
+        );
+        prepare_region_with_bleed(scratch, bucket, true);
+        let next_unit = paint_region_root_slice(
+            scratch.canvas(),
+            origin,
+            tiles_w as u32,
+            tiles_h as u32,
+            bucket,
+            pool,
+            modifiers,
+            viewport,
+            images,
+            instances,
+            text_layout,
+            programs,
+            lod,
+            fast_mode,
+            Some(&plan),
+            0..METATILE_UNITS_PER_SLICE,
+            REGION_SAVE_LAYERS_PER_SLICE,
+            false,
+        );
+        if !slice_ready_to_publish(next_unit, plan.unit_count()) {
+            return Some(TileBatchPaint::Partial(InflightMetatile {
+                key,
+                batch,
+                bucket,
+                plan,
+                next_unit,
+                scratch: None,
+            }));
+        }
+
+        publish_metatile(ctx, textures, scratch, batch, bucket);
+        Some(TileBatchPaint::Complete)
+    }
+
+    #[cfg(not(feature = "blood"))]
+    fn paint_reference(&mut self, allow_resume: bool) -> TileBatchPaint {
+        let mut facts = None;
+        if allow_resume && self.effects.is_some() && self.pool.effect_node_count() > 0 {
+            let measured = self.measure();
+            facts = Some(measured);
+            if measured.0 > 0 {
+                if let Some(outcome) = self.try_filtered() {
+                    return outcome;
+                }
+            }
+        }
+        let batch = self.batch;
+        if batch.dimensions() != (2, 2) {
+            self.paint_one(batch.origin(), true);
+            return TileBatchPaint::Complete;
+        }
+        let (bucket, empty) = facts.unwrap_or_else(|| self.measure());
+        if empty {
+            for tile in batch.tiles() {
+                self.textures.mark_transparent(tile);
+            }
+            return TileBatchPaint::Complete;
+        }
+        if bucket > 0 {
+            if let Some(outcome) = self.try_shared(allow_resume) {
+                return outcome;
+            }
+        }
+        for tile in batch.tiles() {
+            self.paint_one(tile, false);
+        }
+        TileBatchPaint::Complete
+    }
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct BloodPaintBatch {
+    origin: crate::tiles::grid::BloodTile,
+    width: u8,
+    height: u8,
+    resumable: bool,
+    has_executor: bool,
+    has_effects: bool,
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct BloodPaintRegion {
+    bucket: i32,
+    empty: bool,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_tiles_paint_batch(host: usize, batch: &BloodPaintBatch);
+}
+
+#[cfg(feature = "blood")]
+struct TilePaintHost<'call, 'resources> {
+    painter: &'call mut TileBatchPainter<'resources>,
+    outcome: Option<TileBatchPaint>,
+    panic: Option<Box<dyn std::any::Any + Send>>,
+}
+
+#[cfg(feature = "blood")]
+fn invoke_tile_painter<T>(
+    handle: usize,
+    callback: impl FnOnce(&mut TilePaintHost<'_, '_>) -> T,
+) -> Option<T> {
+    // SAFETY: only the synchronous Blood batch passes this handle. Calls never
+    // overlap and they cannot retain the borrowed painter.
+    let host = unsafe { &mut *(handle as *mut TilePaintHost<'_, '_>) };
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| callback(host))) {
+        Ok(value) => Some(value),
+        Err(payload) => {
+            host.panic = Some(payload);
+            None
+        }
+    }
+}
+
+#[cfg(feature = "blood")]
+#[no_mangle]
+extern "C" fn crystal_tiles_host_measure_region(
+    handle: usize,
+    facts: &mut BloodPaintRegion,
+) -> bool {
+    invoke_tile_painter(handle, |host| {
+        let (bucket, empty) = host.painter.measure();
+        *facts = BloodPaintRegion { bucket, empty };
+    })
+    .is_some()
+}
+
+#[cfg(feature = "blood")]
+#[no_mangle]
+extern "C" fn crystal_tiles_host_paint_batch(
+    handle: usize,
+    action: u8,
+    tile: &crate::tiles::grid::BloodTile,
+) -> u8 {
+    invoke_tile_painter(handle, |host| {
+        let painter = &mut host.painter;
+        match action {
+            0 => host.outcome = painter.try_filtered(),
+            1 => {
+                painter.paint_one((*tile).into(), true);
+                return 0;
+            }
+            2 => {
+                painter.textures.mark_transparent((*tile).into());
+                return 0;
+            }
+            3 => host.outcome = painter.try_shared(false),
+            4 => host.outcome = painter.try_shared(true),
+            5 => {
+                painter.paint_one((*tile).into(), false);
+                return 0;
+            }
+            _ => unreachable!("invalid tile batch command"),
+        }
+        u8::from(host.outcome.is_none())
+    })
+    .unwrap_or(2)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -597,7 +718,7 @@ pub(super) fn continue_metatile_with_effects(
             ctx,
             executor,
         );
-        if job.next_unit < job.plan.unit_count() {
+        if !slice_ready_to_publish(job.next_unit, job.plan.unit_count()) {
             return false;
         }
         publish_metatile(ctx, textures, scratch, job.batch, job.bucket);
@@ -628,11 +749,23 @@ pub(super) fn continue_metatile_with_effects(
         REGION_SAVE_LAYERS_PER_SLICE,
         false,
     );
-    if job.next_unit < job.plan.unit_count() {
+    if !slice_ready_to_publish(job.next_unit, job.plan.unit_count()) {
         return false;
     }
     publish_metatile(ctx, textures, scratch, job.batch, job.bucket);
     true
+}
+
+#[cfg(feature = "blood")]
+fn slice_ready_to_publish(cursor: usize, unit_count: usize) -> bool {
+    crate::blood::checked(|| unsafe {
+        crystal_tiles_publish_slice(cursor as u64, unit_count as u64)
+    })
+}
+
+#[cfg(not(feature = "blood"))]
+fn slice_ready_to_publish(cursor: usize, unit_count: usize) -> bool {
+    cursor >= unit_count
 }
 
 fn publish_metatile(
@@ -712,6 +845,60 @@ pub(super) fn query_paint_region_including(
     })
 }
 
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct BloodBleedSample {
+    x_x: f32,
+    x_y: f32,
+    y_x: f32,
+    y_y: f32,
+    ancestor_x: f32,
+    ancestor_y: f32,
+    support_x: f32,
+    support_y: f32,
+    passes_support: bool,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_tiles_expand_paint_region(
+        host: usize,
+        world: &crate::tiles::grid::Bounds,
+        factor: f32,
+        minimum: i32,
+    ) -> i32;
+    fn crystal_tiles_bleed_need(
+        samples: *const BloodBleedSample,
+        samples_len: usize,
+        factor: f32,
+    ) -> f32;
+    fn crystal_tiles_publish_slice(cursor: u64, unit_count: u64) -> bool;
+}
+
+#[cfg(feature = "blood")]
+struct RegionQueryHost<'a> {
+    query: &'a mut dyn FnMut(&crate::tiles::grid::Bounds) -> i32,
+    panic: Option<Box<dyn std::any::Any + Send>>,
+}
+
+#[cfg(feature = "blood")]
+#[no_mangle]
+extern "C" fn crystal_tiles_host_query_paint_region(
+    handle: usize,
+    bounds: &crate::tiles::grid::Bounds,
+) -> i32 {
+    // SAFETY: the Blood expansion loop lends the rect for this call and does
+    // not retain or alias the Rust host it was given.
+    let host = unsafe { &mut *(handle as *mut RegionQueryHost<'_>) };
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (host.query)(bounds))) {
+        Ok(required) => required,
+        Err(payload) => {
+            host.panic = Some(payload);
+            -1
+        }
+    }
+}
+
 pub(super) fn query_paint_region_with(
     grid: &TileGrid,
     pool: &ShapesPool,
@@ -726,36 +913,80 @@ pub(super) fn query_paint_region_with(
         crate::diagnostics::functions::Function::RegionQuery,
     );
     let mut candidates = super::region_scratch::RegionScratch::acquire();
-    let mut bucket = minimum_bucket;
-    let mut bounds = world;
-    if bucket > 0 {
-        bounds = padded_region(world, bucket as f32 / factor);
+    #[cfg(feature = "blood")]
+    {
+        let mut relevant = None;
+        let bucket = {
+            let mut query = |bounds: &crate::tiles::grid::Bounds| {
+                // Return the previous candidate closure before expanding again.
+                drop(relevant.take());
+                candidates.query(grid, bounds, pool);
+                include(bounds, &mut |id| candidates.insert(pool, id));
+                if pool.effect_node_count() == 0 {
+                    return -1;
+                }
+                let measured = relevant_from_ids(candidates.ids.iter().copied(), pool);
+                let required = tile_bleed_bucket(pool, &measured, factor, modifiers);
+                relevant = Some(measured);
+                required
+            };
+            let mut host = RegionQueryHost {
+                query: &mut query,
+                panic: None,
+            };
+            let bucket = crate::blood::checked(|| unsafe {
+                crystal_tiles_expand_paint_region(
+                    std::ptr::from_mut(&mut host) as usize,
+                    &world,
+                    factor,
+                    minimum_bucket,
+                )
+            });
+            if let Some(payload) = host.panic {
+                std::panic::resume_unwind(payload);
+            }
+            bucket
+        };
+        PaintRegion {
+            candidates,
+            relevant,
+            bucket,
+        }
     }
-    loop {
-        candidates.query(grid, &bounds, pool);
-        include(&bounds, &mut |id| candidates.insert(pool, id));
-        if pool.effect_node_count() == 0 {
-            return PaintRegion {
-                candidates,
-                relevant: None,
-                bucket,
-            };
+    #[cfg(not(feature = "blood"))]
+    {
+        let mut bucket = minimum_bucket;
+        let mut bounds = world;
+        if bucket > 0 {
+            bounds = padded_region(world, bucket as f32 / factor);
         }
-        let relevant = relevant_from_ids(candidates.ids.iter().copied(), pool);
-        let required = tile_bleed_bucket(pool, &relevant, factor, modifiers);
-        if required <= bucket {
-            return PaintRegion {
-                candidates,
-                relevant: Some(relevant),
-                bucket,
-            };
+        loop {
+            candidates.query(grid, &bounds, pool);
+            include(&bounds, &mut |id| candidates.insert(pool, id));
+            if pool.effect_node_count() == 0 {
+                return PaintRegion {
+                    candidates,
+                    relevant: None,
+                    bucket,
+                };
+            }
+            let relevant = relevant_from_ids(candidates.ids.iter().copied(), pool);
+            let required = tile_bleed_bucket(pool, &relevant, factor, modifiers);
+            if required <= bucket {
+                return PaintRegion {
+                    candidates,
+                    relevant: Some(relevant),
+                    bucket,
+                };
+            }
+            // Each repeat advances to a strictly larger finite bleed bucket.
+            bucket = required;
+            bounds = padded_region(world, bucket as f32 / factor);
         }
-        // Each repeat advances to a strictly larger finite bleed bucket.
-        bucket = required;
-        bounds = padded_region(world, bucket as f32 / factor);
     }
 }
 
+#[cfg(not(feature = "blood"))]
 fn padded_region(world: crate::tiles::grid::Bounds, pad: f32) -> crate::tiles::grid::Bounds {
     crate::tiles::grid::Bounds {
         x: world.x - pad,
@@ -791,6 +1022,9 @@ pub(crate) fn tile_bleed_bucket(
     // ancestor passes down, so that ancestor accounts for every such
     // descendant inside the set. Projecting the rest of the region (thousands
     // of nodes per tile when zoomed out) cannot change the answer.
+    #[cfg(feature = "blood")]
+    let mut samples = Vec::new();
+    #[cfg(not(feature = "blood"))]
     let mut need: f32 = 0.0;
     let mut contexts = super::paint_bounds::ContextMemo::new(pool, modifiers);
     for &id in relevant {
@@ -820,15 +1054,39 @@ pub(crate) fn tile_bleed_bucket(
         let x = node.world.map_vector(local, 0.0);
         let y = node.world.map_vector(0.0, local);
         let [ancestor_x, ancestor_y] = node.parent_filter_support;
-        need = need
-            .max(x.0.abs() + y.0.abs() + 2.0 * ancestor_x)
-            .max(x.1.abs() + y.1.abs() + 2.0 * ancestor_y);
-        if passes_support {
+        #[cfg(feature = "blood")]
+        {
             let [support_x, support_y] = node.filter_support;
-            need = need.max(2.0 * support_x).max(2.0 * support_y);
+            samples.push(BloodBleedSample {
+                x_x: x.0,
+                x_y: x.1,
+                y_x: y.0,
+                y_y: y.1,
+                ancestor_x,
+                ancestor_y,
+                support_x,
+                support_y,
+                passes_support,
+            });
+        }
+        #[cfg(not(feature = "blood"))]
+        {
+            need = need
+                .max(x.0.abs() + y.0.abs() + 2.0 * ancestor_x)
+                .max(x.1.abs() + y.1.abs() + 2.0 * ancestor_y);
+            if passes_support {
+                let [support_x, support_y] = node.filter_support;
+                need = need.max(2.0 * support_x).max(2.0 * support_y);
+            }
         }
     }
-    bleed_bucket_for(need * factor)
+    #[cfg(feature = "blood")]
+    let need_px = crate::blood::checked(|| unsafe {
+        crystal_tiles_bleed_need(samples.as_ptr(), samples.len(), factor)
+    });
+    #[cfg(not(feature = "blood"))]
+    let need_px = need * factor;
+    bleed_bucket_for(need_px)
 }
 
 /// The bleed margin one shape's own visible effects claim, in local units.
@@ -894,6 +1152,65 @@ pub(super) enum VisibleRaster {
     Ready,
 }
 
+enum ComposeMode {
+    Reveal,
+    ReplayHandoff,
+    RecordHandoff,
+    DrawHandoff,
+    Tiles,
+}
+
+#[cfg(feature = "blood")]
+fn compose_mode(state: &RenderState, canonical_ready: bool) -> ComposeMode {
+    let code = crate::blood::checked(|| unsafe {
+        crystal_tiles_compose_mode(
+            !state
+                .animation_player
+                .growth
+                .reveals(&state.chrome.scene_reveals)
+                .is_empty(),
+            state.scene_presentation.is_pending(),
+            state.modifiers.is_empty(),
+            canonical_ready,
+            state.scene_presentation.has_picture(),
+            state.scene_presentation.needs_capture(),
+        )
+    });
+    match code {
+        0 => ComposeMode::Reveal,
+        1 => ComposeMode::ReplayHandoff,
+        2 => ComposeMode::RecordHandoff,
+        3 => ComposeMode::DrawHandoff,
+        4 => ComposeMode::Tiles,
+        _ => unreachable!("invalid compose mode"),
+    }
+}
+
+#[cfg(not(feature = "blood"))]
+fn compose_mode(state: &RenderState, canonical_ready: bool) -> ComposeMode {
+    if !state
+        .animation_player
+        .growth
+        .reveals(&state.chrome.scene_reveals)
+        .is_empty()
+    {
+        ComposeMode::Reveal
+    } else if state.scene_presentation.is_pending()
+        && state.modifiers.is_empty()
+        && !canonical_ready
+    {
+        if state.scene_presentation.has_picture() {
+            ComposeMode::ReplayHandoff
+        } else if state.scene_presentation.needs_capture() {
+            ComposeMode::RecordHandoff
+        } else {
+            ComposeMode::DrawHandoff
+        }
+    } else {
+        ComposeMode::Tiles
+    }
+}
+
 /// Run and time the passes every painted frame ends with: the design with the
 /// background of the canvas, the overlay and the submission to the GPU.
 pub(super) fn time_compose_passes(
@@ -916,72 +1233,64 @@ pub(super) fn time_compose_passes(
         .get()
         .expect("render host must supply background before composition");
     paint_background(state.screen.canvas(), background, &vp);
-    if !state
-        .animation_player
-        .growth
-        .reveals(&state.chrome.scene_reveals)
-        .is_empty()
-    {
-        state.scene_presentation.clear();
-        let mut region = std::mem::take(&mut state.scene_reveal_region);
-        let composed = region.compose(
-            state,
-            instance_images,
-            instance_hashes,
-            fast_mode,
-            readiness != VisibleRaster::Incomplete,
-        );
-        state.scene_reveal_region = region;
-        if !composed {
-            let reveal = SceneRevealPlan::new(
-                &state.pool,
-                state
-                    .animation_player
-                    .growth
-                    .reveals(&state.chrome.scene_reveals),
+    match compose_mode(state, canonical_tiles_ready) {
+        ComposeMode::Reveal => {
+            state.scene_presentation.clear();
+            let mut region = std::mem::take(&mut state.scene_reveal_region);
+            let composed = region.compose(
+                state,
+                instance_images,
+                instance_hashes,
+                fast_mode,
+                readiness != VisibleRaster::Incomplete,
             );
-            if needs_reveal_paint(state, canonical_tiles_ready, &reveal) {
-                let _ = paint_direct_scene(
-                    state,
-                    instance_images,
-                    instance_hashes,
-                    fast_mode,
-                    None,
-                    Some(&reveal),
+            state.scene_reveal_region = region;
+            if !composed {
+                let reveal = SceneRevealPlan::new(
+                    &state.pool,
+                    state
+                        .animation_player
+                        .growth
+                        .reveals(&state.chrome.scene_reveals),
                 );
-            } else {
-                blit_visible(state, instance_images, instance_hashes, fast_mode);
+                if needs_reveal_paint(state, canonical_tiles_ready, &reveal) {
+                    let _ = paint_direct_scene(
+                        state,
+                        instance_images,
+                        instance_hashes,
+                        fast_mode,
+                        None,
+                        Some(&reveal),
+                    );
+                } else {
+                    blit_visible(state, instance_images, instance_hashes, fast_mode);
+                }
             }
         }
-    } else if state.scene_presentation.is_pending()
-        && state.modifiers.is_empty()
-        && !canonical_tiles_ready
-    {
-        if !state.scene_presentation.has_picture() {
-            // The final canonical scene is painted atomically once. The same
-            // ordered painter handles partial selections and an unrendered final
-            // pointer update; subsequent partial frames replay its bounded result.
-            if state.scene_presentation.needs_capture() {
-                record_scene(state, instance_images, instance_hashes, fast_mode);
-            } else {
-                // Over the command byte cap, draw through the same ordered
-                // painter without repeatedly allocating a rejected picture.
-                let _ = paint_direct_scene(
-                    state,
-                    instance_images,
-                    instance_hashes,
-                    fast_mode,
-                    None,
-                    None,
-                );
-            }
+        ComposeMode::ReplayHandoff => state.scene_presentation.replay(state.screen.canvas()),
+        ComposeMode::RecordHandoff => {
+            // Paint the final canonical scene atomically once. While the tile
+            // schedule is partial, compose replays its bounded recording.
+            record_scene(state, instance_images, instance_hashes, fast_mode);
             state.discard_direct_paint();
-        } else {
-            state.scene_presentation.replay(state.screen.canvas());
         }
-    } else {
-        state.scene_presentation.clear();
-        blit_visible(state, instance_images, instance_hashes, fast_mode);
+        ComposeMode::DrawHandoff => {
+            // Over the command cap, draw through the same ordered painter
+            // without repeatedly allocating a rejected picture.
+            let _ = paint_direct_scene(
+                state,
+                instance_images,
+                instance_hashes,
+                fast_mode,
+                None,
+                None,
+            );
+            state.discard_direct_paint();
+        }
+        ComposeMode::Tiles => {
+            state.scene_presentation.clear();
+            blit_visible(state, instance_images, instance_hashes, fast_mode);
+        }
     }
     crate::metrics::with_metrics(|m| m.blit_visible_us = crate::metrics::elapsed_us(t));
 
@@ -1550,15 +1859,274 @@ pub(super) fn blit_visible(
     });
 }
 
+#[cfg_attr(feature = "blood", repr(C))]
 pub(super) struct Blitted {
     all: u32,
     stale: u32,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_tiles_compose_mode(
+        revealing: bool,
+        handoff: bool,
+        modifiers_empty: bool,
+        ready: bool,
+        picture: bool,
+        capture: bool,
+    ) -> u8;
+    fn crystal_tiles_traverse_compose(
+        host: usize,
+        frame: &BloodComposeFrame,
+        entries: *const BloodComposeEntry,
+        entries_len: usize,
+        held_end: u64,
+        live_end: u64,
+        waiting: *const crate::tiles::grid::BloodTile,
+        waiting_len: usize,
+    ) -> Blitted;
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct BloodComposeEntry {
+    tile: crate::tiles::grid::BloodTile,
+    factor: f32,
+    width: i32,
+    height: i32,
+    generation: u64,
+    source: u8,
+    blocked: bool,
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct BloodComposeFrame {
+    view: super::tile_space::BloodView,
+    bake_factor: f32,
+    dx: f32,
+    dy: f32,
+    outdated: bool,
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct BloodDrawPart {
+    dest: Rect,
+    source: Rect,
+    cropped: bool,
+}
+
+#[cfg(feature = "blood")]
+#[derive(Clone, Copy)]
+enum ComposeSource<'a> {
+    Empty,
+    Pinned(&'a Image),
+    Texture(Tile, i32, i32),
+}
+
+#[cfg(feature = "blood")]
+#[derive(Default)]
+struct ComposeInputs<'a> {
+    entries: Vec<BloodComposeEntry>,
+    sources: Vec<ComposeSource<'a>>,
+}
+
+#[cfg(feature = "blood")]
+impl<'a> ComposeInputs<'a> {
+    fn push(
+        &mut self,
+        tile: Tile,
+        factor: f32,
+        generation: usize,
+        blocked: bool,
+        source: ComposeSource<'a>,
+    ) {
+        let (kind, width, height) = match source {
+            ComposeSource::Empty => (0, 0, 0),
+            ComposeSource::Pinned(image) => (1, image.width(), image.height()),
+            ComposeSource::Texture(_, width, height) => (2, width, height),
+        };
+        self.entries.push(BloodComposeEntry {
+            tile: tile.into(),
+            factor,
+            width,
+            height,
+            generation: generation as u64,
+            source: kind,
+            blocked,
+        });
+        self.sources.push(source);
+    }
+
+    fn len(&self) -> u64 {
+        self.entries.len() as u64
+    }
+}
+
+#[cfg(feature = "blood")]
+struct ComposeDrawHost<'a> {
+    draw: &'a mut dyn FnMut(usize, &[BloodDrawPart], bool),
+    panic: Option<Box<dyn std::any::Any + Send>>,
+}
+
+#[cfg(feature = "blood")]
+#[no_mangle]
+extern "C" fn crystal_tiles_host_draw_parts(
+    host: usize,
+    index: u64,
+    parts: *const BloodDrawPart,
+    parts_len: usize,
+    nearest: bool,
+) -> bool {
+    // SAFETY: the synchronous compose export retains neither the host nor the
+    // slice. Each command borrows a nonempty Blood-owned slice for one draw.
+    let host = unsafe { &mut *(host as *mut ComposeDrawHost<'_>) };
+    let parts = unsafe { std::slice::from_raw_parts(parts, parts_len) };
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        (host.draw)(index as usize, parts, nearest);
+    })) {
+        Ok(()) => true,
+        Err(payload) => {
+            host.panic = Some(payload);
+            false
+        }
+    }
+}
+
+#[cfg(feature = "blood")]
+pub(super) fn blit_tiles(
+    state: &mut RenderState,
+    canvas: &Canvas,
+    vp: &Viewport,
+    around: bool,
+) -> Blitted {
+    let stretched = SamplingOptions::from(FilterMode::Linear);
+    #[cfg(desktop_zoom_preview)]
+    if around || state.zoom_preview.fills_view() {
+        super::zoom_preview::draw(state, canvas, vp, stretched);
+    }
+    let factor = vp.factor();
+    let (gesture_x, gesture_y) = state.compositor_translation.unwrap_or_default();
+    let frame = BloodComposeFrame {
+        view: vp.into(),
+        bake_factor: state.bake_viewport().factor(),
+        dx: gesture_x * factor,
+        dy: gesture_y * factor,
+        outdated: state.retained_prev.is_outdated(),
+    };
+    let mut waiting = Vec::new();
+    if around {
+        waiting.extend(
+            state
+                .pending
+                .iter()
+                .flat_map(|pending| pending.tiles())
+                .map(crate::tiles::grid::BloodTile::from),
+        );
+        if let Some(job) = &state.inflight_metatile {
+            waiting.extend(job.batch().tiles().map(crate::tiles::grid::BloodTile::from));
+        }
+    }
+    let RenderState {
+        textures,
+        retained_prev,
+        bake_factors,
+        reveal_hold,
+        ..
+    } = state;
+    let mut inputs = ComposeInputs::default();
+    for (tile, factor, image) in reveal_hold.tiles() {
+        inputs.push(
+            tile,
+            factor,
+            0,
+            bake_factors.contains_key(&tile),
+            ComposeSource::Pinned(image),
+        );
+    }
+    let held_end = inputs.len();
+    for (&tile, &factor) in bake_factors.iter() {
+        if textures.contains(tile) {
+            let source = match reveal_hold.image(tile, factor) {
+                Some(Some(image)) => ComposeSource::Pinned(image),
+                Some(None) => ComposeSource::Empty,
+                None => textures.get(tile).map_or(ComposeSource::Empty, |surface| {
+                    ComposeSource::Texture(tile, surface.width(), surface.height())
+                }),
+            };
+            inputs.push(tile, factor, 0, false, source);
+        }
+    }
+    let live_end = inputs.len();
+    for (index, generation) in retained_prev.generations().iter().enumerate() {
+        for (&tile, image) in &generation.tiles {
+            let source = image
+                .as_ref()
+                .map_or(ComposeSource::Empty, ComposeSource::Pinned);
+            inputs.push(tile, generation.factor, index, false, source);
+        }
+    }
+
+    let paint = Paint::default();
+    let mut draw = |index: usize, parts: &[BloodDrawPart], nearest: bool| {
+        let snapshot;
+        let image = match inputs.sources[index] {
+            ComposeSource::Pinned(image) => image,
+            ComposeSource::Texture(tile, _, _) => {
+                // A live image stays pinned just for this draw, never into the next frame.
+                snapshot = textures
+                    .get_mut(tile)
+                    .expect("planned live texture")
+                    .image_snapshot();
+                &snapshot
+            }
+            ComposeSource::Empty => unreachable!("a transparent tile only contributes coverage"),
+        };
+        let sampling = if nearest {
+            SamplingOptions::from(FilterMode::Nearest)
+        } else {
+            stretched
+        };
+        for part in parts {
+            canvas.draw_image_rect_with_sampling_options(
+                image,
+                part.cropped
+                    .then_some((&part.source, SrcRectConstraint::Fast)),
+                part.dest,
+                sampling,
+                &paint,
+            );
+        }
+    };
+    let mut host = ComposeDrawHost {
+        draw: &mut draw,
+        panic: None,
+    };
+    // SAFETY: the metadata and host are lent exclusively for the synchronous export.
+    let blitted = crate::blood::checked(|| unsafe {
+        crystal_tiles_traverse_compose(
+            std::ptr::from_mut(&mut host) as usize,
+            &frame,
+            inputs.entries.as_ptr(),
+            inputs.entries.len(),
+            held_end,
+            live_end,
+            waiting.as_ptr(),
+            waiting.len(),
+        )
+    });
+    if let Some(payload) = host.panic {
+        std::panic::resume_unwind(payload);
+    }
+    blitted
 }
 
 /// Put the painted tiles on `canvas` as `vp` sees them: the view itself, or with
 /// `around` more than the view, whose spare pictures the frame did not look at.
 /// Out there an edit may not have reached every tile, and nobody would see it
 /// happen: such a tile stays empty.
+#[cfg(not(feature = "blood"))]
 pub(super) fn blit_tiles(
     state: &mut RenderState,
     canvas: &Canvas,
@@ -1573,8 +2141,7 @@ pub(super) fn blit_tiles(
     let mut blitted_count = 0u32;
     let mut stale_blitted_count = 0u32;
     // Pan offset in DEVICE pixels: world pan × current factor.
-    let screen_w = vp.surface_w;
-    let screen_h = vp.surface_h;
+    let (screen_w, screen_h) = (vp.surface_w, vp.surface_h);
     let (gesture_tx, gesture_ty) = state.compositor_translation.unwrap_or((0.0, 0.0));
     let gesture_dx = gesture_tx * current_factor;
     let gesture_dy = gesture_ty * current_factor;
@@ -1592,8 +2159,10 @@ pub(super) fn blit_tiles(
     }
     // A tile at its own scale is copied: no filter, one texel per pixel. A camera in
     // motion or a gesture that carries the tiles by a fraction of a pixel filters them.
-    let (pan_dx, pan_dy) = device_pan(current_factor, vp);
-    let on_pixels = (pan_dx + gesture_dx).fract() == 0.0 && (pan_dy + gesture_dy).fract() == 0.0;
+    let on_pixels = {
+        let (pan_dx, pan_dy) = device_pan(current_factor, vp);
+        (pan_dx + gesture_dx).fract() == 0.0 && (pan_dy + gesture_dy).fract() == 0.0
+    };
     let sampling_at = |factor: f32| {
         if factor == current_factor && on_pixels {
             SamplingOptions::from(FilterMode::Nearest)
@@ -1640,13 +2209,17 @@ pub(super) fn blit_tiles(
     layers.next_layer();
 
     // `bake_factors` holds exactly the pool's live keys (kept in lockstep).
-    let mut live: Vec<(Tile, f32, Rect)> = bake_factors
+    let live: Vec<(Tile, f32, Rect)> = bake_factors
         .iter()
         .filter(|(&tile, _)| textures.contains(tile))
         .filter_map(|(&tile, &factor)| Some((tile, factor, on_screen(tile, factor)?)))
         .collect();
-    let age = |factor: f32| (factor / bake_factor).ln().abs();
-    live.sort_by(|a, b| age(a.1).total_cmp(&age(b.1)).then(a.1.total_cmp(&b.1)));
+    let live = {
+        let mut live = live;
+        let age = |factor: f32| (factor / bake_factor).ln().abs();
+        live.sort_by(|a, b| age(a.1).total_cmp(&age(b.1)).then(a.1.total_cmp(&b.1)));
+        live
+    };
     for standing_in in [false, true] {
         for generation in live.chunk_by(|a, b| a.1 == b.1).filter(|generation| {
             retained_prev.stands_in(generation[0].1, current_factor) == standing_in
@@ -1715,6 +2288,7 @@ pub(super) fn blit_tiles(
 }
 
 /// Draw `parts` of a tile whose whole image is stretched over `dest`.
+#[cfg(not(feature = "blood"))]
 fn draw_tile_parts(
     canvas: &Canvas,
     image: &Image,
@@ -2253,7 +2827,7 @@ fn paint_filtered_batch(
         ctx,
         executor,
     );
-    if next < plan.unit_count() {
+    if !slice_ready_to_publish(next, plan.unit_count()) {
         return TileBatchPaint::Partial(InflightMetatile {
             key,
             batch,

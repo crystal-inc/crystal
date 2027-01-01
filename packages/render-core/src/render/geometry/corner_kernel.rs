@@ -36,17 +36,20 @@
 //! because a rectangle painted as a Skia `RRect` carries per-corner radii
 //! rather than a contour and has to arrive at the same ones.
 
+#[cfg(not(feature = "blood"))]
 use std::f64::consts::PI;
 
 use crate::scene::paint_data::{PathVertex, VertexType};
 
 /// Lengths and angles below this are indistinguishable from zero.
+#[cfg(not(feature = "blood"))]
 const EPSILON: f64 = 1e-9;
 
 /// The corner's local frame: unit directions back along each edge, the interior
 /// angle they meet at, and the two derived quantities the construction needs.
 /// `None` for a degenerate corner (a zero-length edge, collinear neighbours or
 /// a collapsed spike) none of which has a corner to round.
+#[cfg(not(feature = "blood"))]
 struct CornerFrame {
     e_in: (f64, f64),
     e_out: (f64, f64),
@@ -58,10 +61,12 @@ struct CornerFrame {
 /// A length the construction can work with: finite, and long enough to be told
 /// apart from zero. Anything else, including a NaN that fails every
 /// comparison, leaves the corner sharp.
+#[cfg(not(feature = "blood"))]
 fn is_usable_length(value: f64) -> bool {
     value.is_finite() && value > EPSILON
 }
 
+#[cfg(not(feature = "blood"))]
 fn corner_frame(
     previous: (f64, f64),
     current: (f64, f64),
@@ -95,6 +100,7 @@ fn corner_frame(
     })
 }
 
+#[cfg(not(feature = "blood"))]
 fn as_radius(value: f64) -> f64 {
     if value.is_finite() {
         value.max(0.0)
@@ -103,6 +109,7 @@ fn as_radius(value: f64) -> f64 {
     }
 }
 
+#[cfg(not(feature = "blood"))]
 fn as_unit_interval(value: f64) -> f64 {
     if value.is_finite() {
         value.clamp(0.0, 1.0)
@@ -113,6 +120,7 @@ fn as_unit_interval(value: f64) -> f64 {
 
 /// How far back along each edge a corner of `radius` wants to start before any
 /// budget applies: the tangent setback `radius / tan(alpha/2)`.
+#[cfg(not(feature = "blood"))]
 fn corner_setback_demand(
     previous: (f64, f64),
     current: (f64, f64),
@@ -130,6 +138,7 @@ fn corner_setback_demand(
 /// No smoothing gives the two tangent points of the arc; partial smoothing
 /// gives a zero-curvature onset, the arc's two ends and the outset; full
 /// smoothing gives three, the arc having closed to a single apex.
+#[cfg(not(feature = "blood"))]
 fn rounded_corner_vertices(
     previous: (f64, f64),
     current: (f64, f64),
@@ -235,6 +244,7 @@ fn rounded_corner_vertices(
 /// corner's own budget is the smaller of its two shares, so it can never
 /// outgrow either edge it sits on. A ring too short to have corners asks for
 /// and budgets nothing.
+#[cfg(not(feature = "blood"))]
 fn allocate_contour_edges(points: &[(f64, f64)], radii: &[f64]) -> (Vec<f64>, Vec<f64>) {
     let count = points.len();
     if count < 3 {
@@ -293,6 +303,7 @@ fn allocate_contour_edges(points: &[(f64, f64)], radii: &[f64]) -> (Vec<f64>, Ve
 /// this is derived as the FRACTION of its demand the corner can afford rather
 /// than by re-deriving the corner's frame: the fraction is the same in either
 /// unit.
+#[cfg(not(feature = "blood"))]
 pub(super) fn contour_corner_radii(points: &[(f64, f64)], radii: &[f64]) -> Vec<f64> {
     let (demands, budgets) = allocate_contour_edges(points, radii);
     demands
@@ -314,6 +325,7 @@ pub(super) fn contour_corner_radii(points: &[(f64, f64)], radii: &[f64]) -> Vec<
 /// Round every corner of a closed ring, giving each its proportional share of
 /// the two edges it sits between. Corners that cannot be rounded come back as
 /// single sharp vertices, so the ring always survives as a closed contour.
+#[cfg(not(feature = "blood"))]
 pub(super) fn round_contour_corners(
     points: &[(f64, f64)],
     radii: &[f64],
@@ -348,6 +360,7 @@ pub(super) fn round_contour_corners(
     vertices
 }
 
+#[cfg(not(feature = "blood"))]
 fn vertex(
     position: (f64, f64),
     handle_in: Option<(f64, f64)>,
@@ -362,6 +375,7 @@ fn vertex(
     }
 }
 
+#[cfg(not(feature = "blood"))]
 pub(super) fn straight_vertex(x: f64, y: f64) -> PathVertex {
     PathVertex {
         x: x as f32,
@@ -370,4 +384,117 @@ pub(super) fn straight_vertex(x: f64, y: f64) -> PathVertex {
         handle_out: None,
         vertex_type: VertexType::Straight,
     }
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub(super) struct BloodVertex {
+    x: f32,
+    y: f32,
+    in_x: f32,
+    in_y: f32,
+    out_x: f32,
+    out_y: f32,
+    handles: u8,
+}
+
+#[cfg(feature = "blood")]
+impl From<BloodVertex> for PathVertex {
+    fn from(v: BloodVertex) -> Self {
+        Self {
+            x: v.x,
+            y: v.y,
+            handle_in: (v.handles & 1 != 0).then_some((v.in_x, v.in_y)),
+            handle_out: (v.handles & 2 != 0).then_some((v.out_x, v.out_y)),
+            vertex_type: if v.handles == 0 {
+                VertexType::Straight
+            } else {
+                VertexType::Asymmetric
+            },
+        }
+    }
+}
+
+#[cfg(feature = "blood")]
+impl From<&PathVertex> for BloodVertex {
+    fn from(v: &PathVertex) -> Self {
+        let (in_x, in_y) = v.handle_in.unwrap_or_default();
+        let (out_x, out_y) = v.handle_out.unwrap_or_default();
+        Self {
+            x: v.x,
+            y: v.y,
+            in_x,
+            in_y,
+            out_x,
+            out_y,
+            handles: u8::from(v.handle_in.is_some()) | (u8::from(v.handle_out.is_some()) << 1),
+        }
+    }
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_paint_contour_radii(
+        coords: *const f64,
+        coords_len: usize,
+        radii: *const f64,
+        radii_len: usize,
+        output: *mut f64,
+        output_len: usize,
+    );
+    fn crystal_paint_round_contour(
+        coords: *const f64,
+        coords_len: usize,
+        radii: *const f64,
+        radii_len: usize,
+        smoothing: f64,
+        output: *mut BloodVertex,
+        output_len: usize,
+    ) -> u64;
+}
+
+#[cfg(feature = "blood")]
+pub(super) fn contour_corner_radii(points: &[(f64, f64)], radii: &[f64]) -> Vec<f64> {
+    let coords: Vec<_> = points.iter().flat_map(|&(x, y)| [x, y]).collect();
+    let mut output = vec![0.0; points.len()];
+    // SAFETY: all buffers span their stated lengths and output is disjoint.
+    crate::blood::checked(|| unsafe {
+        crystal_paint_contour_radii(
+            coords.as_ptr(),
+            coords.len(),
+            radii.as_ptr(),
+            radii.len(),
+            output.as_mut_ptr(),
+            output.len(),
+        )
+    });
+    output
+}
+
+#[cfg(feature = "blood")]
+pub(super) fn round_contour_corners(
+    points: &[(f64, f64)],
+    radii: &[f64],
+    smoothing: f64,
+) -> Vec<PathVertex> {
+    let coords: Vec<_> = points.iter().flat_map(|&(x, y)| [x, y]).collect();
+    let mut output = vec![BloodVertex::default(); points.len() * 4];
+    // SAFETY: all buffers span their stated lengths and output is disjoint.
+    let count = crate::blood::checked(|| unsafe {
+        crystal_paint_round_contour(
+            coords.as_ptr(),
+            coords.len(),
+            radii.as_ptr(),
+            radii.len(),
+            smoothing,
+            output.as_mut_ptr(),
+            output.len(),
+        )
+    });
+    output[..count as usize]
+        .iter()
+        .copied()
+        .map(Into::into)
+        .collect()
 }

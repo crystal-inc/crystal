@@ -39,6 +39,7 @@ use crate::scene::shape::{Kind, Shape};
 /// A Gaussian blur's write extent past the silhouette: 3σ at σ = radius/2 (see
 /// `shadow_sigma`: kept in lockstep by the `blur_write_reach_is_three_sigma`
 /// test so the two can't drift).
+#[cfg(not(feature = "blood"))]
 #[inline]
 fn blur_write_reach(radius: f32) -> f32 {
     radius * 1.5
@@ -149,6 +150,7 @@ impl PaintReach<'_> {
     }
 }
 
+#[cfg(not(feature = "blood"))]
 fn painted_outset_per_side_where(
     shape: &PaintReach,
     include_effect: impl Fn(&Effect) -> bool,
@@ -274,6 +276,119 @@ fn painted_outset_per_side_where(
 pub fn painted_outset(shape: &Shape) -> f32 {
     let [l, t, r, b] = painted_outset_per_side(shape);
     l.max(t).max(r).max(b)
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct BloodReachStroke {
+    width: f32,
+    position: u8,
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct BloodReachEffect {
+    radius: f32,
+    spread: f32,
+    x: f32,
+    y: f32,
+    bleed: f32,
+    contribution: u8,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_paint_effect_blur_reach(radius: f32) -> f32;
+    fn crystal_paint_effect_reach(
+        strokes: *const BloodReachStroke,
+        strokes_len: usize,
+        effects: *const BloodReachEffect,
+        effects_len: usize,
+        include_body: bool,
+        is_text: bool,
+        arrowhead_reach: f32,
+        result: *mut f32,
+        result_len: usize,
+    );
+}
+
+#[cfg(feature = "blood")]
+fn blur_write_reach(radius: f32) -> f32 {
+    // SAFETY: this export accepts only a scalar.
+    crate::blood::checked(|| unsafe { crystal_paint_effect_blur_reach(radius) })
+}
+
+#[cfg(feature = "blood")]
+fn painted_outset_per_side_where(
+    shape: &PaintReach,
+    include_effect: impl Fn(&Effect) -> bool,
+    include_body_reach: bool,
+) -> [f32; 4] {
+    if shape.strokes.is_empty() && shape.effects.is_empty() {
+        return [0.0; 4];
+    }
+    let strokes: Vec<_> = shape
+        .strokes
+        .iter()
+        .filter(|s| s.visible)
+        .map(|s| BloodReachStroke {
+            width: s.width,
+            position: match s.position {
+                StrokePosition::Inside => 0,
+                StrokePosition::Center => 1,
+                StrokePosition::Outside => 2,
+            },
+        })
+        .collect();
+    let is_text = matches!(shape.kind, Kind::Text);
+    let effects: Vec<_> = shape
+        .effects
+        .iter()
+        .filter(|e| e.visible && include_effect(e))
+        .map(|e| {
+            let spread = if is_text && shadows_text_glyphs(e) {
+                0.0
+            } else {
+                e.spread
+            };
+            BloodReachEffect {
+                radius: e.radius,
+                spread,
+                x: e.offset.0,
+                y: e.offset.1,
+                bleed: e.program.as_ref().map_or(0.0, |p| p.bleed),
+                contribution: match reach_contribution(e) {
+                    ReachContribution::None => 0,
+                    ReachContribution::OffsetShadowTail => 1,
+                    ReachContribution::UniformBlurTail => 2,
+                    ReachContribution::DeclaredBleed => 3,
+                },
+            }
+        })
+        .collect();
+    let arrowhead_reach = if shape.points.is_some_and(|p| {
+        p.start_endpoint != EndpointKind::None || p.end_endpoint != EndpointKind::None
+    }) {
+        ARROWHEAD_LENGTH
+    } else {
+        0.0
+    };
+    let mut result = [0.0; 4];
+    // SAFETY: each buffer is live and initialized for its length, and result is exclusive.
+    crate::blood::checked(|| unsafe {
+        crystal_paint_effect_reach(
+            strokes.as_ptr(),
+            strokes.len(),
+            effects.as_ptr(),
+            effects.len(),
+            include_body_reach,
+            is_text,
+            arrowhead_reach,
+            result.as_mut_ptr(),
+            result.len(),
+        )
+    });
+    result
 }
 
 #[cfg(test)]

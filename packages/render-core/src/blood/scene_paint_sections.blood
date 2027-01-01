@@ -1,0 +1,253 @@
+namespace crystal
+
+@repr(C)
+pub struct SceneProgramPayload {
+    wire_id: u32
+    count: u16
+}
+
+fn scene_program_payload(bytes: [u8], mut out: SceneProgramPayload) -> u32 {
+    if bytes.len() < 8 {
+        return scene_wire_error(5, 0)
+    }
+    let count = scene_read_u16(bytes, 4)
+    if count.to_u64() > (bytes.len() - 8) / 4 {
+        return scene_wire_error(5, 0)
+    }
+    out.wire_id = scene_read_u32(bytes, 0)
+    out.count = count
+    0
+}
+
+@repr(C)
+pub struct ScenePaintRecord {
+    byte_len: u32
+    rgba: u32
+    stop_count: u16
+    kind: u8
+    has_transform: bool
+    geometry: [f32; 4]
+    transform: [f32; 6]
+    image: SceneImageRef
+    program: SceneProgramPayload
+}
+
+@export("crystal_scene_paint_record")
+pub fn scene_paint_record(bytes: [u8], mut out: ScenePaintRecord) -> u32 {
+    if bytes.len() == 0 {
+        return scene_wire_error(5, 0)
+    }
+    let kind = bytes[0]
+    out.kind = kind
+    match kind {
+        1 => {
+            if bytes.len() < 5 {
+                return scene_wire_error(5, 0)
+            }
+            out.rgba = scene_read_u32(bytes, 1)
+            out.byte_len = 5
+            return 0
+        }
+        6 => {
+            let status = scene_decode_image(bytes[1..], mut out.image)
+            if status != 0 {
+                return status
+            }
+            out.byte_len = 1 + out.image.byte_len
+            return 0
+        }
+        7 => {
+            let status = scene_program_payload(bytes[1..], mut out.program)
+            if status != 0 {
+                return status
+            }
+            out.byte_len = 9 + out.program.count.to_u32() * 4
+            return 0
+        }
+        2 | 3 | 4 | 5 => {}
+        _ => return scene_wire_error(4, kind.to_u32())
+    }
+
+    if bytes.len() < 3 {
+        return scene_wire_error(5, 0)
+    }
+    let stop_count = scene_read_u16(bytes, 1)
+    let geometry_at = 3 + stop_count.to_u64() * 8
+    let geometry_len: u64 = if kind == 2 { 1 } else if kind == 4 { 3 } else { 4 }
+    let transform_at = geometry_at + geometry_len * 4
+    if bytes.len() <= transform_at {
+        return scene_wire_error(5, 0)
+    }
+    let has_transform = bytes[transform_at] != 0
+    let byte_len = transform_at + 1 + (if has_transform { 24 } else { 0 })
+    if bytes.len() < byte_len {
+        return scene_wire_error(5, 0)
+    }
+    for index in 0..geometry_len {
+        out.geometry[index] = scene_read_f32(bytes, geometry_at + index * 4)
+    }
+    if has_transform {
+        for index in 0..6 {
+            out.transform[index] = scene_read_f32(bytes, transform_at + 1 + index * 4)
+        }
+    }
+    out.stop_count = stop_count
+    out.has_transform = has_transform
+    out.byte_len = byte_len.to_u32()
+    0
+}
+
+@repr(C)
+pub struct SceneGradientStop {
+    position: f32
+    rgba: u32
+}
+
+@export("crystal_scene_gradient_stops")
+pub fn scene_gradient_stops(bytes: [u8], mut stops: [SceneGradientStop]) {
+    for index in 0..stops.len() {
+        let at = index * 8
+        stops[index] = SceneGradientStop {
+            position: scene_read_f32(bytes, at),
+            rgba: scene_read_u32(bytes, at + 4)
+        }
+    }
+}
+
+@export("crystal_scene_float_values")
+pub fn scene_float_values(bytes: [u8], mut values: [f32]) {
+    for index in 0..values.len() {
+        values[index] = scene_read_f32(bytes, index * 4)
+    }
+}
+
+@repr(C)
+pub struct SceneFillRecord {
+    opacity: f32
+    blend: u8
+    visible: bool
+}
+
+@export("crystal_scene_fill_record")
+pub fn scene_fill_record(bytes: [u8], mut out: SceneFillRecord) -> u32 {
+    if bytes.len() < 2 {
+        return scene_wire_error(5, 0)
+    }
+    let blend = bytes[1]
+    if blend > 18 {
+        return scene_wire_error(4, blend.to_u32())
+    }
+    if bytes.len() < 8 {
+        return scene_wire_error(5, 0)
+    }
+    out.opacity = scene_read_f32(bytes, 4)
+    out.blend = blend
+    out.visible = bytes[0] != 0
+    0
+}
+
+@repr(C)
+pub struct SceneStrokeRecord {
+    opacity: f32
+    width: f32
+    phase: f32
+    dash_count: u16
+    blend: u8
+    position: u8
+    cap: u8
+    visible: bool
+    per_side: bool
+}
+
+@export("crystal_scene_stroke_record")
+pub fn scene_stroke_record(bytes: [u8], mut out: SceneStrokeRecord) -> u32 {
+    if bytes.len() < 2 {
+        return scene_wire_error(5, 0)
+    }
+    let blend = bytes[1]
+    if blend > 18 {
+        return scene_wire_error(4, blend.to_u32())
+    }
+    if bytes.len() < 3 {
+        return scene_wire_error(5, 0)
+    }
+    let position = bytes[2]
+    if position > 2 {
+        return scene_wire_error(4, position.to_u32())
+    }
+    if bytes.len() < 4 {
+        return scene_wire_error(5, 0)
+    }
+    let cap = bytes[3]
+    if cap > 2 {
+        return scene_wire_error(4, cap.to_u32())
+    }
+    if bytes.len() < 20 {
+        return scene_wire_error(5, 0)
+    }
+    let dash_count = scene_read_u16(bytes, 16)
+    if dash_count.to_u64() > (bytes.len() - 20) / 4 {
+        return scene_wire_error(5, 0)
+    }
+    out.opacity = scene_read_f32(bytes, 4)
+    out.width = scene_read_f32(bytes, 8)
+    out.phase = scene_read_f32(bytes, 12)
+    out.dash_count = dash_count
+    out.blend = blend
+    out.position = position
+    out.cap = cap
+    out.visible = bytes[0] != 0
+    out.per_side = bytes[18] != 0
+    0
+}
+
+@repr(C)
+pub struct SceneEffectRecord {
+    rgba: u32
+    dx: f32
+    dy: f32
+    radius: f32
+    spread: f32
+    program: SceneProgramPayload
+    kind: u8
+    blend: u8
+    visible: bool
+    has_program: bool
+}
+
+@export("crystal_scene_effect_record")
+pub fn scene_effect_record(bytes: [u8], mut out: SceneEffectRecord) -> u32 {
+    if bytes.len() == 0 {
+        return scene_wire_error(5, 0)
+    }
+    let kind = bytes[0]
+    if kind < 1 || kind > 5 {
+        return scene_wire_error(4, kind.to_u32())
+    }
+    if bytes.len() < 3 {
+        return scene_wire_error(5, 0)
+    }
+    let blend = bytes[2]
+    if blend > 18 {
+        return scene_wire_error(4, blend.to_u32())
+    }
+    if bytes.len() < 24 {
+        return scene_wire_error(5, 0)
+    }
+    if kind == 5 {
+        let status = scene_program_payload(bytes[24..], mut out.program)
+        if status != 0 {
+            return status
+        }
+    }
+    out.rgba = scene_read_u32(bytes, 4)
+    out.dx = scene_read_f32(bytes, 8)
+    out.dy = scene_read_f32(bytes, 12)
+    out.radius = scene_read_f32(bytes, 16)
+    out.spread = scene_read_f32(bytes, 20)
+    out.kind = kind
+    out.blend = blend
+    out.visible = bytes[1] != 0
+    out.has_program = kind == 5
+    0
+}

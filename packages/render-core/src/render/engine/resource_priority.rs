@@ -1,8 +1,35 @@
 //! Visible resources are admitted before interest-only resources. Resolve each
 //! root's visibility once: membership lookup must not scale with sort comparisons.
 
+#[cfg(not(feature = "blood"))]
 pub(super) fn prioritize_roots(roots: &mut [u32], mut is_visible: impl FnMut(u32) -> bool) {
     roots.sort_by_cached_key(|id| (!is_visible(*id), *id));
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_resource_prioritize_roots(
+        keys: *mut u64,
+        keys_len: usize,
+        roots: *mut u32,
+        roots_len: usize,
+    );
+}
+
+#[cfg(feature = "blood")]
+pub(super) fn prioritize_roots(roots: &mut [u32], mut is_visible: impl FnMut(u32) -> bool) {
+    let mut keys: Vec<u64> = roots
+        .iter()
+        .map(|&id| (u64::from(!is_visible(id)) << 32) | u64::from(id))
+        .collect();
+    crate::blood::checked(|| unsafe {
+        crystal_resource_prioritize_roots(
+            keys.as_mut_ptr(),
+            keys.len(),
+            roots.as_mut_ptr(),
+            roots.len(),
+        )
+    });
 }
 
 #[cfg(test)]

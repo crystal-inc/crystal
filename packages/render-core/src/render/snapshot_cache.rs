@@ -37,6 +37,12 @@ use skia_safe::Image;
 /// whose device size exceeds this in either axis falls back to the live filter.
 pub const MAX_SNAPSHOT_TEXTURE_PX: f32 = 4096.0;
 
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_resource_snapshot_step(scale: f32, dpr: f32) -> f32;
+    fn crystal_resource_snapshot_cap(w: f32, h: f32, factor: f32, cap: f32) -> bool;
+}
+
 /// The device factor a snapshot bakes at for a view at `scale` and `dpr`: exactly the
 /// one it is drawn at, so it is copied and never resampled. A larger picture thins out
 /// the detail it is drawn over just as a smaller one blurs it. The caller passes the
@@ -47,6 +53,7 @@ pub const MAX_SNAPSHOT_TEXTURE_PX: f32 = 4096.0;
 /// whose picture would not fit is painted inline.
 ///
 /// The entry stores this number as its `step` and is baked again when it changes.
+#[cfg(not(feature = "blood"))]
 pub fn stepped_snapshot_step(scale: f32, dpr: f32) -> f32 {
     let dpr = if dpr > 0.0 { dpr } else { 1.0 };
     if !scale.is_finite() || scale <= 0.0 {
@@ -55,15 +62,28 @@ pub fn stepped_snapshot_step(scale: f32, dpr: f32) -> f32 {
     scale * dpr
 }
 
+#[cfg(feature = "blood")]
+pub fn stepped_snapshot_step(scale: f32, dpr: f32) -> f32 {
+    crate::blood::checked(|| unsafe { crystal_resource_snapshot_step(scale, dpr) })
+}
+
 /// Would a padded box of `padded_w × padded_h` local units, baked at device
 /// `step`, stay within the GPU texture cap? The device dimension is `padded × step`, and above
 /// `MAX_SNAPSHOT_TEXTURE_PX` in either axis Skia clamps/fails, so the consumer
 /// falls back to the live path. The caller passes the box ALREADY padded by the
 /// effect reach on every side (`+ painted_outset × 2`).
+#[cfg(not(feature = "blood"))]
 pub fn fits_cap(padded_w: f32, padded_h: f32, step: f32) -> bool {
     let dev_w = padded_w * step;
     let dev_h = padded_h * step;
     dev_w <= MAX_SNAPSHOT_TEXTURE_PX && dev_h <= MAX_SNAPSHOT_TEXTURE_PX
+}
+
+#[cfg(feature = "blood")]
+pub fn fits_cap(padded_w: f32, padded_h: f32, step: f32) -> bool {
+    crate::blood::checked(|| unsafe {
+        crystal_resource_snapshot_cap(padded_w, padded_h, step, MAX_SNAPSHOT_TEXTURE_PX)
+    })
 }
 
 /// The key identifying a cached snapshot. One variant per consumer of the pool;
@@ -358,6 +378,7 @@ impl SnapshotPool {
     /// visible node this frame). Returns the bytes freed + the count dropped. The
     /// 8b.2 cross-pool eviction calls this at the `Level2Layers`/snapshot priority
     /// slot. A `keep` filter that excludes nothing makes it a pure LRU sweep.
+    #[cfg(not(feature = "blood"))]
     pub fn evict_lru(
         &mut self,
         need: usize,
@@ -383,6 +404,43 @@ impl SnapshotPool {
             if self.entries.remove(&key).is_some() {
                 self.bytes -= bytes;
                 freed += bytes;
+                dropped += 1;
+            }
+        }
+        (freed, dropped)
+    }
+
+    #[cfg(feature = "blood")]
+    pub fn evict_lru(
+        &mut self,
+        need: usize,
+        keep: impl Fn(&SnapshotKey) -> bool,
+        frame: u64,
+    ) -> (usize, u32) {
+        use crate::render::engine::resources::blood_eviction::{self, Candidate};
+
+        let mut keys = Vec::new();
+        let mut candidates = Vec::new();
+        for (&key, entry) in self
+            .entries
+            .iter()
+            .filter(|(key, entry)| !keep(key) && entry.last_used != frame)
+        {
+            candidates.push(Candidate {
+                index: keys.len(),
+                order: entry.last_used,
+                bytes: entry.bytes,
+                eligible: true,
+                expired: false,
+            });
+            keys.push(key);
+        }
+        let mut freed = 0;
+        let mut dropped = 0;
+        for index in blood_eviction::free(&candidates, need) {
+            if let Some(entry) = self.entries.remove(&keys[index]) {
+                self.bytes -= entry.bytes;
+                freed += entry.bytes;
                 dropped += 1;
             }
         }

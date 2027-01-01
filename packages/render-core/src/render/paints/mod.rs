@@ -39,6 +39,9 @@ pub use blend::{apply_user_blend, skia_blend};
 pub(crate) use color::{rgba_color, unpack_color4f};
 pub(crate) use gradient::clamped_straight_gradient;
 
+#[cfg(feature = "blood")]
+use gradient::average_color;
+
 use shaders::{angular_shader, diamond_shader, linear_shader, radial_shader};
 
 /// Attach a gradient shader + the fill-level opacity. `set_alpha_f` SETS the
@@ -68,6 +71,7 @@ fn apply_gradient(paint: &mut Paint, shader: Option<Shader>, stops: &[GradientSt
 /// The average colour of a ramp, straight alpha: what a gradient too small to
 /// show its ramp looks like. `outward` weighs by the ring a stop fills (radial,
 /// diamond), otherwise every part of the ramp counts the same.
+#[cfg(not(feature = "blood"))]
 fn average_color(stops: &[GradientStop], outward: bool) -> Option<Color4f> {
     let (first, last) = (stops.first()?, stops.last()?);
     let mut sum = [0.0_f32; 4];

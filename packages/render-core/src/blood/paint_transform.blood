@@ -1,0 +1,71 @@
+namespace crystal
+
+@repr(C)
+pub struct PaintLocalTransform {
+    center_x: f32
+    center_y: f32
+    origin_x: f32
+    origin_y: f32
+    skew_sin: f32
+    skew_cos: f32
+    flip_x: f32
+    translation_only: bool
+}
+
+// Skia still composes the factors so its identity handling and rounding apply
+// to the same factors, in the same order, even for signed zero and infinities.
+@export("crystal_paint_local_transform")
+pub fn paint_local_transform(x: f32, y: f32, w: f32, h: f32, rotation: f32, skew: f32, flip: bool) -> PaintLocalTransform needs { PaintNativeMath } {
+    let half_w = w * 0.5
+    let half_h = h * 0.5
+    let center_x = x + half_w
+    let center_y = y + half_h
+    let translation_only = rotation == 0.0 && skew == 0.0 && !flip
+        && paint_regular_translation(half_w) && paint_regular_translation(half_h)
+        && paint_regular_translation(center_x) && paint_regular_translation(center_y)
+    if translation_only {
+        return PaintLocalTransform {
+            center_x: center_x + -half_w, center_y: center_y + -half_h,
+            origin_x: 0.0, origin_y: 0.0,
+            skew_sin: 0.0, skew_cos: 1.0, flip_x: 1.0, translation_only: true,
+        }
+    }
+
+    let (skew_sin, skew_cos) = paint_sin_cos(paint_radians(skew))
+    PaintLocalTransform {
+        center_x, center_y, origin_x: -w * 0.5, origin_y: -h * 0.5,
+        skew_sin, skew_cos, flip_x: if flip { -1.0 } else { 1.0 },
+        translation_only: false,
+    }
+}
+
+fn paint_regular_translation(value: f32) -> bool {
+    std.f32.is_finite(value) && value != 0.0
+}
+
+fn paint_radians(degrees: f32) -> f32 {
+    degrees * (std.f32.PI / 180.0)
+}
+
+extern service PaintNativeMath {
+    fn hypot64(x: f64, y: f64) -> f64 = "crystal_paint_native_hypot64"
+    fn acos64(value: f64) -> f64 = "crystal_paint_native_acos64"
+    fn sin64(value: f64) -> f64 = "crystal_paint_native_sin64"
+    fn cos64(value: f64) -> f64 = "crystal_paint_native_cos64"
+    fn tan64(value: f64) -> f64 = "crystal_paint_native_tan64"
+    fn exp64(value: f64) -> f64 = "crystal_paint_native_exp64"
+    fn hypot32(x: f32, y: f32) -> f32 = "crystal_paint_native_hypot32"
+    fn atan2_32(y: f32, x: f32) -> f32 = "crystal_paint_native_atan2_32"
+    fn exp32(value: f32) -> f32 = "crystal_paint_native_exp32"
+    fn log2_32(value: f32) -> f32 = "crystal_paint_native_log2_32"
+    fn pow32(base: f32, exponent: f32) -> f32 = "crystal_paint_native_pow32"
+    fn sin_cos(radians: f32, mut sine: f32, mut cosine: f32) = "crystal_paint_native_sin_cos"
+}
+
+// Retain the native float trig used by the transform and gradient reference.
+fn paint_sin_cos(radians: f32) -> (f32, f32) needs { PaintNativeMath } {
+    let sine = 0.0f32
+    let cosine = 0.0f32
+    PaintNativeMath.sin_cos(radians, mut sine, mut cosine)
+    (sine, cosine)
+}

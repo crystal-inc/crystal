@@ -1,0 +1,135 @@
+namespace crystal
+
+@repr(C)
+@derive(Copy)
+pub struct PaintGradientStop {
+    position: f32
+    rgba: u32
+}
+
+@repr(C)
+@derive(Copy)
+pub struct PaintColor {
+    r: f32
+    g: f32
+    b: f32
+    a: f32
+}
+
+fn paint_unpack_color(rgba: u32) -> PaintColor {
+    PaintColor {
+        r: ((rgba >> 24) & 255).to_f32() / 255.0,
+        g: ((rgba >> 16) & 255).to_f32() / 255.0,
+        b: ((rgba >> 8) & 255).to_f32() / 255.0,
+        a: (rgba & 255).to_f32() / 255.0,
+    }
+}
+
+@export("crystal_paint_unpack_color")
+pub fn paint_color(rgba: u32) -> PaintColor {
+    paint_unpack_color(rgba)
+}
+
+fn paint_stop_order(stop: PaintGradientStop) -> u32 {
+    let bits = std.f32.to_bits(stop.position)
+    // Only the two zeroes can have different encodings at the same position.
+    if bits == std.f32.SIGN { 0u32 } else { bits + 1 }
+}
+
+@export("crystal_paint_gradient_ramp")
+pub fn paint_gradient_ramp(mut stops: [PaintGradientStop], mut colors: [PaintColor], mut positions: [f32]) {
+    for stop in mut stops {
+        stop.position = if std.f32.is_finite(stop.position) { std.f32.clamp(stop.position, 0.0, 1.0) } else { 0.0 }
+    }
+    std.sort.sort_by_key(mut stops, |stop| paint_stop_order(stop))
+    for index in 0..stops.len() {
+        colors[index] = paint_unpack_color(stops[index].rgba)
+        positions[index] = stops[index].position
+    }
+}
+
+fn paint_gradient_mix(x: f32, y: f32, at: f32) -> f32 {
+    x + (y - x) * at
+}
+
+fn paint_integrate_gradient(
+    mut sum: PaintColor, from: f32, a: PaintColor, to: f32, b: PaintColor, outward: bool,
+) {
+    let width = to - from
+    if width <= 0.0 {
+        return
+    }
+
+    // Simpson's rule on the premultiplied color and the optional ring weight.
+    let samples: [(f32, f32); 3] = [(1.0, 0.0), (4.0, 0.5), (1.0, 1.0)]
+    for (part, at) in samples {
+        let alpha = paint_gradient_mix(a.a, b.a, at)
+        let weight = part / 6.0 * width * if outward { 2.0 * (from + width * at) } else { 1.0 }
+        sum.r += (paint_gradient_mix(a.r, b.r, at) * alpha) * weight
+        sum.g += (paint_gradient_mix(a.g, b.g, at) * alpha) * weight
+        sum.b += (paint_gradient_mix(a.b, b.b, at) * alpha) * weight
+        sum.a += alpha * weight
+    }
+}
+
+@export("crystal_paint_gradient_average")
+pub fn paint_gradient_average(stops: [PaintGradientStop], outward: bool, mut result: PaintColor) -> bool {
+    if stops.len() == 0 {
+        return false
+    }
+
+    let first = stops[0]
+    let last = stops[stops.len() - 1]
+    let first_color = paint_unpack_color(first.rgba)
+    let last_color = paint_unpack_color(last.rgba)
+    let sum = PaintColor { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
+    paint_integrate_gradient(mut sum, 0.0, first_color, std.f32.clamp(first.position, 0.0, 1.0), first_color, outward)
+    for index in 1..stops.len() {
+        let a = stops[index - 1]
+        let b = stops[index]
+        paint_integrate_gradient(
+            mut sum, std.f32.clamp(a.position, 0.0, 1.0), paint_unpack_color(a.rgba),
+            std.f32.clamp(b.position, 0.0, 1.0), paint_unpack_color(b.rgba), outward,
+        )
+    }
+    paint_integrate_gradient(mut sum, std.f32.clamp(last.position, 0.0, 1.0), last_color, 1.0, last_color, outward)
+    let straight = if sum.a > 0.0 { 1.0 / sum.a } else { 0.0 }
+    result = PaintColor { r: sum.r * straight, g: sum.g * straight, b: sum.b * straight, a: sum.a }
+    true
+}
+
+@repr(C)
+pub struct PaintShaderGeometry {
+    x: f32
+    y: f32
+    a: f32
+    b: f32
+}
+
+fn paint_guard_radius(radius: f32, fallback: f32) -> f32 {
+    if std.f32.is_finite(radius) && radius > 0.0 { radius } else { fallback }
+}
+
+@export("crystal_paint_linear_geometry")
+pub fn paint_linear_geometry(angle: f32, w: f32, h: f32) -> PaintShaderGeometry needs { PaintNativeMath } {
+    let (sin, cos) = paint_sin_cos(paint_radians(angle))
+    PaintShaderGeometry { x: (0.5 - cos * 0.5) * w, y: (0.5 - sin * 0.5) * h,
+        a: (0.5 + cos * 0.5) * w, b: (0.5 + sin * 0.5) * h }
+}
+
+@export("crystal_paint_radial_geometry")
+pub fn paint_radial_geometry(cx: f32, cy: f32, rx: f32, ry: f32, w: f32, h: f32) -> PaintShaderGeometry {
+    let radius = paint_guard_radius(rx, 0.001) * w
+    PaintShaderGeometry { x: cx * w, y: cy * h, a: radius, b: (paint_guard_radius(ry, 0.001) * h) / radius }
+}
+
+@export("crystal_paint_angular_geometry")
+pub fn paint_angular_geometry(cx: f32, cy: f32, angle: f32, w: f32, h: f32) -> PaintShaderGeometry {
+    PaintShaderGeometry { x: cx * w, y: cy * h, a: angle - 90.0, b: 0.0 }
+}
+
+@export("crystal_paint_diamond_geometry")
+pub fn paint_diamond_geometry(cx: f32, cy: f32, rx: f32, ry: f32, w: f32, h: f32) -> PaintShaderGeometry {
+    PaintShaderGeometry { x: cx * w, y: cy * h,
+        a: 1.0 / paint_guard_radius(rx * w, 1.0), b: 1.0 / paint_guard_radius(ry * h, 1.0) }
+}

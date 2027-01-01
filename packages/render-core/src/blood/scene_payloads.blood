@@ -1,0 +1,313 @@
+namespace crystal
+
+@repr(C)
+pub struct SceneTextHeader {
+    paragraph_count: u32
+    header_len: u32
+    max_lines: u32
+    has_max_lines: bool
+    auto_resize: u8
+    alignment: u8
+    truncation: u8
+}
+
+@export("crystal_scene_text_header")
+pub fn scene_text_header(bytes: [u8], mut out: SceneTextHeader) -> u32 {
+    if bytes.len() < 12 {
+        return scene_wire_error(5, 0)
+    }
+    let auto_resize = bytes[0]
+    let alignment = bytes[1]
+    let truncation = bytes[2]
+    if auto_resize > 3 {
+        return scene_wire_error(4, auto_resize.to_u32())
+    }
+    if alignment > 2 {
+        return scene_wire_error(4, alignment.to_u32())
+    }
+    if truncation > 1 {
+        return scene_wire_error(4, truncation.to_u32())
+    }
+    let count = SceneSectionList { count: 0, header_len: 0, first: 0, second: 0 }
+    let status = scene_section_list(bytes, scene_read_u16(bytes, 8), 12, mut count)
+    if status != 0 {
+        return status
+    }
+    if count.count.to_u64() > (bytes.len() - count.header_len.to_u64()) / 16 {
+        return scene_wire_error(5, 0)
+    }
+    out.paragraph_count = count.count
+    out.header_len = count.header_len
+    out.max_lines = scene_read_u32(bytes, 4)
+    out.has_max_lines = out.max_lines <= 2147483647
+    out.auto_resize = auto_resize
+    out.alignment = alignment
+    out.truncation = truncation
+    0
+}
+
+@repr(C)
+pub struct SceneTextParagraph {
+    span_count: u32
+    header_len: u32
+    spacing: f32
+    indent: f32
+    level: u16
+    align: u8
+    list: u8
+    wrap: u8
+}
+
+@export("crystal_scene_text_paragraph")
+pub fn scene_text_paragraph(bytes: [u8], mut out: SceneTextParagraph) -> u32 {
+    if bytes.len() < 16 {
+        return scene_wire_error(5, 0)
+    }
+    let align = bytes[2]
+    let list = bytes[3]
+    let wrap = scene_read_u16(bytes, 14)
+    if align > 3 {
+        return scene_wire_error(4, align.to_u32())
+    }
+    if list > 8 {
+        return scene_wire_error(4, list.to_u32())
+    }
+    if wrap > 2 {
+        return scene_wire_error(4, if wrap > 255 { 255 } else { wrap.to_u32() })
+    }
+    let count = SceneSectionList { count: 0, header_len: 0, first: 0, second: 0 }
+    let status = scene_section_list(bytes, scene_read_u16(bytes, 0), 16, mut count)
+    if status != 0 {
+        return status
+    }
+    if count.count.to_u64() > (bytes.len() - count.header_len.to_u64()) / 52 {
+        return scene_wire_error(5, 0)
+    }
+    out.span_count = count.count
+    out.header_len = count.header_len
+    out.spacing = scene_read_f32(bytes, 4)
+    out.indent = scene_read_f32(bytes, 8)
+    out.level = scene_read_u16(bytes, 12)
+    out.align = align
+    out.list = list
+    out.wrap = wrap.to_u8()
+    0
+}
+
+@repr(C)
+pub struct SceneTextSpan {
+    font_id: u32
+    pm_start: u32
+    text_len: u32
+    font_size: f32
+    font_weight_bits: u32
+    fill_len: u32
+    letter_spacing: f32
+    line_height: f32
+    decoration_color: u32
+    decoration_thickness: f32
+    decoration_offset: f32
+    line_height_unit: u8
+    letter_spacing_unit: u8
+    text_case: u8
+    decoration: u8
+    decoration_style: u8
+    italic: bool
+}
+
+@export("crystal_scene_text_span")
+pub fn scene_text_span(bytes: [u8], mut out: SceneTextSpan) -> u32 {
+    if bytes.len() < 52 {
+        return scene_wire_error(5, 0)
+    }
+    let line_height_unit = bytes[32]
+    let letter_spacing_unit = bytes[33]
+    let text_case = bytes[35]
+    let decoration = bytes[36]
+    if line_height_unit > 2 {
+        return scene_wire_error(4, line_height_unit.to_u32())
+    }
+    if letter_spacing_unit > 1 {
+        return scene_wire_error(4, letter_spacing_unit.to_u32())
+    }
+    if text_case > 4 {
+        return scene_wire_error(4, text_case.to_u32())
+    }
+    if decoration > 3 {
+        return scene_wire_error(4, decoration.to_u32())
+    }
+    let fill_len = scene_read_u32(bytes, 20)
+    if bytes.len() - 52 < fill_len.to_u64() {
+        return scene_wire_error(5, 0)
+    }
+    out.font_id = scene_read_u32(bytes, 0)
+    out.pm_start = scene_read_u32(bytes, 4)
+    out.text_len = scene_read_u32(bytes, 8)
+    out.font_size = scene_read_f32(bytes, 12)
+    out.font_weight_bits = scene_read_u32(bytes, 16)
+    out.fill_len = fill_len
+    out.letter_spacing = scene_read_f32(bytes, 24)
+    out.line_height = scene_read_f32(bytes, 28)
+    out.decoration_color = scene_read_u32(bytes, 40)
+    out.decoration_thickness = scene_read_f32(bytes, 44)
+    out.decoration_offset = scene_read_f32(bytes, 48)
+    out.line_height_unit = line_height_unit
+    out.letter_spacing_unit = letter_spacing_unit
+    out.text_case = text_case
+    out.decoration = decoration
+    out.decoration_style = bytes[37]
+    out.italic = bytes[34] == 1
+    0
+}
+
+fn scene_is_utf8(bytes: [u8]) -> bool {
+    try {
+        std.bytes.validate_utf8(bytes)?
+        true
+    } catch { std.Malformed { .. } => false }
+}
+
+@export("crystal_scene_text_utf8")
+pub fn scene_text_utf8(bytes: [u8]) -> bool {
+    scene_is_utf8(bytes)
+}
+
+@repr(C)
+pub struct SceneComponentProps {
+    refs: [u32; 3]
+    count: u16
+    header_len: u8
+}
+
+@export("crystal_scene_component_props")
+pub fn scene_component_props(bytes: [u8], instance: bool, mut out: SceneComponentProps) -> u32 {
+    let header_len: u64 = if instance { 14 } else { 12 }
+    if bytes.len() < header_len {
+        return scene_wire_error(5, 0)
+    }
+    for index in 0..3 {
+        out.refs[index] = scene_read_u32(bytes, index * 4)
+    }
+    out.count = if instance { scene_read_u16(bytes, 12) } else { 0 }
+    out.header_len = header_len.to_u8()
+    0
+}
+
+@repr(C)
+pub struct SceneComponentValue {
+    def_id: u32
+    ref_id: u32
+    text_len: u32
+    kind: u8
+    boolean: bool
+}
+
+@export("crystal_scene_component_value")
+pub fn scene_component_value(bytes: [u8], mut out: SceneComponentValue) -> u32 {
+    if bytes.len() < 5 {
+        return scene_wire_error(5, 0)
+    }
+    let kind = bytes[4]
+    match kind {
+        0 => {
+            if bytes.len() < 6 {
+                return scene_wire_error(5, 0)
+            }
+            out.boolean = bytes[5] != 0
+        }
+        1 => {
+            if bytes.len() < 9 {
+                return scene_wire_error(5, 0)
+            }
+            let text_len = scene_read_u32(bytes, 5)
+            if text_len.to_u64() > bytes.len() - 9 {
+                return scene_wire_error(5, 0)
+            }
+            if !scene_is_utf8(bytes[9..9 + text_len.to_u64()]) {
+                return scene_wire_error(5, 0)
+            }
+            out.text_len = text_len
+        }
+        2 => {
+            if bytes.len() < 9 {
+                return scene_wire_error(5, 0)
+            }
+            out.ref_id = scene_read_u32(bytes, 5)
+        }
+        _ => return scene_wire_error(4, kind.to_u32())
+    }
+    out.def_id = scene_read_u32(bytes, 0)
+    out.kind = kind
+    0
+}
+
+@repr(C)
+pub struct SceneOverrideHeader {
+    hash: u64
+    count: u16
+}
+
+@export("crystal_scene_override_header")
+pub fn scene_override_header(bytes: [u8], mut out: SceneOverrideHeader) -> u32 {
+    if bytes.len() < 10 {
+        return scene_wire_error(5, 0)
+    }
+    out.hash = (scene_read_u32(bytes, 0).to_u64() << 32) | scene_read_u32(bytes, 4).to_u64()
+    out.count = scene_read_u16(bytes, 8)
+    0
+}
+
+@repr(C)
+pub struct SceneOverrideCore {
+    source_id: u32
+    instance_variant: u32
+    opacity: f32
+    corners: [f32; 4]
+    smoothing: f32
+    width: f32
+    height: f32
+    x: f32
+    y: f32
+    core_mask: u16
+    section_mask: u16
+    scope_count: u16
+    blend: u8
+    visible: bool
+    clip_content: bool
+}
+
+@export("crystal_scene_override_core")
+pub fn scene_override_core(bytes: [u8], mut out: SceneOverrideCore) -> u32 {
+    if bytes.len() < 19 {
+        return scene_wire_error(5, 0)
+    }
+    let blend = bytes[18]
+    if blend > 18 {
+        return scene_wire_error(4, blend.to_u32())
+    }
+    if bytes.len() < 60 {
+        return scene_wire_error(5, 0)
+    }
+    let scope_count = scene_read_u16(bytes, 8)
+    if scope_count.to_u64() > (bytes.len() - 60) / 4 {
+        return scene_wire_error(5, 0)
+    }
+    out.source_id = scene_read_u32(bytes, 0)
+    out.instance_variant = scene_read_u32(bytes, 20)
+    out.opacity = scene_read_f32(bytes, 12)
+    for index in 0..4 {
+        out.corners[index] = scene_read_f32(bytes, 24 + index * 4)
+    }
+    out.smoothing = scene_read_f32(bytes, 40)
+    out.width = scene_read_f32(bytes, 44)
+    out.height = scene_read_f32(bytes, 48)
+    out.x = scene_read_f32(bytes, 52)
+    out.y = scene_read_f32(bytes, 56)
+    out.core_mask = scene_read_u16(bytes, 4)
+    out.section_mask = scene_read_u16(bytes, 6)
+    out.scope_count = scope_count
+    out.blend = blend
+    out.visible = bytes[16] != 0
+    out.clip_content = bytes[17] != 0
+    0
+}

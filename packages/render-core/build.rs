@@ -122,9 +122,10 @@ fn hash_part(hasher: &mut Sha256, label: &str, bytes: &[u8]) {
     hasher.update(bytes);
 }
 
-fn visit_rust_sources(
+fn visit_renderer_sources(
     root: &Path,
     directory: &Path,
+    blood: bool,
     output: &mut Vec<PathBuf>,
 ) -> Result<(), String> {
     let mut entries = fs::read_dir(directory)
@@ -142,8 +143,14 @@ fn visit_rust_sources(
     for entry in entries {
         let path = entry.path();
         if path.is_dir() {
-            visit_rust_sources(root, &path, output)?;
-        } else if path.extension().and_then(|value| value.to_str()) == Some("rs") {
+            if !blood && path == root.join("src/blood") {
+                continue;
+            }
+            visit_renderer_sources(root, &path, blood, output)?;
+        } else if path
+            .extension()
+            .is_some_and(|ext| ext == "rs" || (blood && ext == "blood"))
+        {
             output.push(
                 path.strip_prefix(root)
                     .map_err(|_| "render-core build identity: invalid source path")?
@@ -156,7 +163,12 @@ fn visit_rust_sources(
 
 fn compiled_source_paths(manifest_dir: &Path) -> Result<Vec<PathBuf>, String> {
     let mut paths = Vec::new();
-    visit_rust_sources(manifest_dir, &manifest_dir.join("src"), &mut paths)?;
+    visit_renderer_sources(
+        manifest_dir,
+        &manifest_dir.join("src"),
+        env::var_os("CARGO_FEATURE_BLOOD").is_some(),
+        &mut paths,
+    )?;
     paths.push(PathBuf::from(INTER_FONT_PATH));
     paths.sort();
     Ok(paths)
@@ -260,9 +272,51 @@ fn emit_rerun_inputs(manifest_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn build_blood(manifest: &Path) -> Result<(), String> {
+    if required_env("TARGET")? != "aarch64-apple-darwin" {
+        return Err("the Blood renderer requires an Apple Silicon Mac".into());
+    }
+    let out = PathBuf::from(required_env("OUT_DIR")?);
+    let compiler = env::var_os("BLOOD").unwrap_or_else(|| "blood".into());
+    println!("cargo:rerun-if-env-changed=BLOOD");
+    println!("cargo:rerun-if-changed=src/blood");
+    let version = Command::new(&compiler)
+        .arg("--version")
+        .output()
+        .map_err(|error| format!("set BLOOD to the absolute path of Blood 0.0.30: {error}"))?;
+    if !version.status.success() || !version.stdout.starts_with(b"blood 0.0.30 ") {
+        return Err("the renderer requires Blood 0.0.30".into());
+    }
+    let status = Command::new(compiler)
+        .current_dir(manifest.join("src/blood"))
+        .args([
+            "build",
+            "crystal",
+            "--emit",
+            "staticlib",
+            "--release",
+            "--offline",
+        ])
+        .arg("--emit-header")
+        .arg(out.join("crystal.h"))
+        .arg("-o")
+        .arg(out.join("libcrystal_blood.a"))
+        .status()
+        .map_err(|e| format!("Blood build: {e}"))?;
+    if !status.success() {
+        return Err(format!("Blood build failed with {status}"));
+    }
+    println!("cargo:rustc-link-search=native={}", out.display());
+    println!("cargo:rustc-link-lib=static=crystal_blood");
+    Ok(())
+}
+
 fn run() -> Result<(), String> {
     let manifest_dir = PathBuf::from(required_env("CARGO_MANIFEST_DIR")?);
     emit_rerun_inputs(&manifest_dir)?;
+    if env::var_os("CARGO_FEATURE_BLOOD").is_some() {
+        build_blood(&manifest_dir)?;
+    }
     let environment = NativeEnvironment::current()?;
     let target_os = required_env("CARGO_CFG_TARGET_OS")?;
     let build_id = if target_os == "emscripten" {

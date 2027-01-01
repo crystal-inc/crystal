@@ -1,0 +1,99 @@
+namespace crystal
+
+extern service ProgramWireSink {
+    fn knob(handle: u64, start: u64, length: u64, floats: u8) = "crystal_program_receive_knob"
+}
+
+@repr(C) @derive(Copy)
+pub struct ProgramWireDefinition {
+    id: u32
+    bleed: f32
+    source_start: u64
+    source_len: u64
+    pass_start: u64
+    pass_len: u64
+    diagnostic_offset: u64
+    scale: f32
+    role: u8
+    flags: u8
+    diagnostic_field: u8
+}
+
+priv fn program_wire_utf8(bytes: [u8]) -> bool {
+    try {
+        std.bytes.validate_utf8(bytes)?
+        true
+    } catch { std.Malformed { .. } => false }
+}
+
+// Field numbers name the established wire diagnostics. The callback keeps
+// knob ownership on the host and is called only after a complete name/value.
+@export("crystal_program_decode_definition")
+pub fn program_decode_definition(bytes: [u8], handle: u64, mut out: ProgramWireDefinition) -> u8 {
+    provide { ProgramWireSink } {
+        let reader = std.bytes.Reader.new(bytes)
+        let .Some(id) = reader.u32_le() else { return 1 }
+        out.id = id
+        out.diagnostic_field = 1
+        out.diagnostic_offset = reader.pos()
+        let .Some(role) = reader.u8() else { return 1 }
+        out.role = role
+        if role > 1 { return 2 }
+        out.diagnostic_field = 2
+        out.diagnostic_offset = reader.pos()
+        let .Some(flags) = reader.u8() else { return 1 }
+        out.flags = flags
+        if flags & 254 != 0 { return 3 }
+        out.diagnostic_field = 3
+        out.diagnostic_offset = reader.pos()
+        let .Some(_) = reader.u16_le() else { return 1 }
+        out.diagnostic_field = 4
+        out.diagnostic_offset = reader.pos()
+        let .Some(bleed) = reader.u32_le() else { return 1 }
+        out.bleed = std.f32.from_bits(bleed)
+        out.diagnostic_field = 5
+        out.diagnostic_offset = reader.pos()
+        let .Some(length) = reader.u32_le() else { return 1 }
+        out.diagnostic_field = 6
+        out.diagnostic_offset = reader.pos()
+        out.source_start = reader.pos()
+        out.source_len = length.to_u64()
+        let .Some(source) = reader.take(length.to_u64()) else { return 1 }
+        if !program_wire_utf8(source) { return 4 }
+        out.diagnostic_field = 7
+        out.diagnostic_offset = reader.pos()
+        let .Some(count) = reader.u16_le() else { return 1 }
+        for _ in 0..count.to_u64() {
+            out.diagnostic_field = 8
+            out.diagnostic_offset = reader.pos()
+            let .Some(length) = reader.u16_le() else { return 1 }
+            out.diagnostic_field = 9
+            out.diagnostic_offset = reader.pos()
+            let start = reader.pos()
+            let .Some(name) = reader.take(length.to_u64()) else { return 1 }
+            if !program_wire_utf8(name) { return 4 }
+            out.diagnostic_field = 10
+            out.diagnostic_offset = reader.pos()
+            let .Some(floats) = reader.u8() else { return 1 }
+            ProgramWireSink.knob(handle, start, length.to_u64(), floats)
+        }
+        if flags & 1 != 0 {
+            out.diagnostic_field = 11
+            out.diagnostic_offset = reader.pos()
+            let .Some(length) = reader.u32_le() else { return 1 }
+            out.diagnostic_field = 12
+            out.diagnostic_offset = reader.pos()
+            out.pass_start = reader.pos()
+            out.pass_len = length.to_u64()
+            let .Some(source) = reader.take(length.to_u64()) else { return 1 }
+            if !program_wire_utf8(source) { return 4 }
+            out.diagnostic_field = 13
+            out.diagnostic_offset = reader.pos()
+            let .Some(scale) = reader.u32_le() else { return 1 }
+            out.scale = std.f32.from_bits(scale)
+        }
+        out.diagnostic_offset = reader.pos()
+        if !reader.is_empty() { return 5 }
+        0
+    }
+}

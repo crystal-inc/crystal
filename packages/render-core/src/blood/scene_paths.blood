@@ -1,0 +1,271 @@
+namespace crystal
+
+@repr(C)
+pub struct SceneContourVertex {
+    x: f32
+    y: f32
+    in_x: f32
+    in_y: f32
+    out_x: f32
+    out_y: f32
+    has_in: bool
+    has_out: bool
+}
+
+@repr(C)
+pub struct SceneContourPart {
+    vertices: u64
+    closed: bool
+}
+
+struct SceneContourBounds {
+    valid: bool
+    seen: bool
+    left: f64
+    top: f64
+    right: f64
+    bottom: f64
+}
+
+fn scene_contour_add_point(mut bounds: SceneContourBounds, x: f64, y: f64) {
+    if !std.f64.is_finite(x) || !std.f64.is_finite(y) {
+        bounds.valid = false
+        return
+    }
+    if bounds.seen {
+        bounds.left = std.f64.min(bounds.left, x)
+        bounds.top = std.f64.min(bounds.top, y)
+        bounds.right = std.f64.max(bounds.right, x)
+        bounds.bottom = std.f64.max(bounds.bottom, y)
+    } else {
+        bounds.seen = true
+        bounds.left = x
+        bounds.top = y
+        bounds.right = x
+        bounds.bottom = y
+    }
+}
+
+fn scene_cubic_at(points: [f64; 4], t: f64) -> f64 {
+    let u = 1.0 - t
+    u * u * u * points[0] + 3.0 * u * u * t * points[1] + 3.0 * u * t * t * points[2] + t * t * t * points[3]
+}
+
+fn scene_cubic_extrema(points: [f64; 4]) -> [f64; 2] {
+    let a = -points[0] + 3.0 * points[1] - 3.0 * points[2] + points[3]
+    let b = 2.0 * (points[0] - 2.0 * points[1] + points[2])
+    let c = points[1] - points[0]
+    if std.f64.abs(a) < 1e-12 {
+        if std.f64.abs(b) < 1e-12 {
+            return [0.0, 0.0]
+        }
+        return [-c / b, 0.0]
+    }
+    let discriminant = b * b - 4.0 * a * c
+    if discriminant < 0.0 {
+        return [0.0, 0.0]
+    }
+    let root = std.f64.sqrt(discriminant)
+    [(-b + root) / (2.0 * a), (-b - root) / (2.0 * a)]
+}
+
+fn scene_contour_extrema(mut bounds: SceneContourBounds, candidates: [f64; 2], xs: [f64; 4], ys: [f64; 4]) {
+    for t in candidates {
+        if t > 0.0 && t < 1.0 {
+            scene_contour_add_point(mut bounds, scene_cubic_at(xs, t), scene_cubic_at(ys, t))
+        }
+    }
+}
+
+fn scene_contour_add_segment(mut bounds: SceneContourBounds, first: SceneContourVertex, last: SceneContourVertex) {
+    let x3 = last.x.to_f64()
+    let y3 = last.y.to_f64()
+    scene_contour_add_point(mut bounds, x3, y3)
+    if !first.has_out && !last.has_in {
+        return
+    }
+    let x0 = first.x.to_f64()
+    let y0 = first.y.to_f64()
+    let ox = if first.has_out { first.out_x.to_f64() } else { 0.0 }
+    let oy = if first.has_out { first.out_y.to_f64() } else { 0.0 }
+    let ix = if last.has_in { last.in_x.to_f64() } else { 0.0 }
+    let iy = if last.has_in { last.in_y.to_f64() } else { 0.0 }
+    let xs = [x0, x0 + ox, x3 + ix, x3]
+    let ys = [y0, y0 + oy, y3 + iy, y3]
+    scene_contour_extrema(mut bounds, scene_cubic_extrema(xs), xs, ys)
+    scene_contour_extrema(mut bounds, scene_cubic_extrema(ys), xs, ys)
+}
+
+// Round toward the outside of the exact f64 bounds when narrowing to f32.
+fn scene_bound_down(exact: f64) -> f32 {
+    let value = exact.to_f32()
+    if value.to_f64() <= exact {
+        return value
+    }
+    let bits = std.f32.to_bits(value)
+    std.f32.from_bits(if value > 0.0 { bits - 1 } else { bits + 1 })
+}
+
+fn scene_bound_up(exact: f64) -> f32 {
+    let value = exact.to_f32()
+    if value.to_f64() >= exact { value } else { -scene_bound_down(-exact) }
+}
+
+@export("crystal_scene_contour_bounds")
+pub fn scene_contour_bounds(parts: [SceneContourPart], vertices: [SceneContourVertex], mut out: [f32]) -> bool {
+    let bounds = SceneContourBounds { valid: true, seen: false, left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }
+    let start: u64 = 0
+    for part in parts {
+        let count = part.vertices
+        if count == 0 {
+            continue
+        }
+        let first = vertices[start]
+        scene_contour_add_point(mut bounds, first.x.to_f64(), first.y.to_f64())
+        for index in 1..count {
+            scene_contour_add_segment(mut bounds, vertices[start + index - 1], vertices[start + index])
+        }
+        if part.closed && count > 1 {
+            scene_contour_add_segment(mut bounds, vertices[start + count - 1], first)
+        }
+        start += count
+    }
+    if !bounds.valid || !bounds.seen {
+        return false
+    }
+    out[0] = scene_bound_down(bounds.left)
+    out[1] = scene_bound_down(bounds.top)
+    out[2] = scene_bound_up(bounds.right)
+    out[3] = scene_bound_up(bounds.bottom)
+    true
+}
+
+fn scene_total_area_key(value: f32) -> u32 {
+    let bits = std.f32.to_bits(value)
+    if bits & 0x80000000 != 0 { std.u32.MAX - bits } else { bits | 0x80000000 }
+}
+
+fn scene_area_from_key(key: u32) -> f32 {
+    std.f32.from_bits(if key & 0x80000000 == 0 { std.u32.MAX - key } else { key & 0x7FFFFFFF })
+}
+
+@derive(Copy, Eq, Ord)
+struct SceneAreaEntry {
+    inverse_area: u32
+    inverse_index: u64
+}
+
+fn scene_area_entry(area: f32, index: u64) -> SceneAreaEntry {
+    // The heap pops its greatest key. Reverse the f32 total order and the
+    // vertex index so that an equal area removes the earliest vertex first.
+    SceneAreaEntry { inverse_area: std.u32.MAX - scene_total_area_key(area), inverse_index: std.u64.MAX - index }
+}
+
+fn scene_doubled_area(a: ScenePoint, b: ScenePoint, c: ScenePoint) -> f32 {
+    std.f32.abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y))
+}
+
+struct SceneAreaNeighbor {
+    previous: u64
+    next: u64
+    alive: bool
+    area: f32
+}
+
+fn scene_current_area(points: [ScenePoint], neighbor: SceneAreaNeighbor, index: u64) -> f32 {
+    if neighbor.previous == std.u64.MAX || neighbor.next == std.u64.MAX {
+        return std.f32.INFINITY
+    }
+    scene_doubled_area(points[neighbor.previous], points[index], points[neighbor.next])
+}
+
+@export("crystal_scene_effective_areas")
+pub fn scene_effective_areas(points: [ScenePoint], closed: bool, mut weights: [f32]) {
+    let count = points.len()
+    for index in 0..count {
+        weights[index] = std.f32.INFINITY
+    }
+    if count < 3 {
+        return
+    }
+    let neighbors = Vec.with_capacity<SceneAreaNeighbor>(count)
+    let heap = std.BinaryHeap.with_capacity<SceneAreaEntry>(count)
+    for index in 0..count {
+        let previous = if closed { (index + count - 1) % count } else if index == 0 { std.u64.MAX } else { index - 1 }
+        let next = if closed { (index + 1) % count } else if index == count - 1 { std.u64.MAX } else { index + 1 }
+        let alive = index != 0 && (closed || index != count - 1)
+        let neighbor = SceneAreaNeighbor { previous, next, alive, area: std.f32.INFINITY }
+        if alive {
+            neighbor.area = scene_current_area(points, neighbor, index)
+            heap.push(scene_area_entry(neighbor.area, index))
+        }
+        neighbors.push(neighbor)
+    }
+
+    let last_area: f32 = 0.0
+    while heap.pop() is .Some(entry) {
+        let index = std.u64.MAX - entry.inverse_index
+        let area = scene_area_from_key(std.u32.MAX - entry.inverse_area)
+        // Lazy heap removal leaves outdated entries after a neighbor update.
+        if !neighbors[index].alive || area != neighbors[index].area {
+            continue
+        }
+        let recorded = std.f32.max(area, last_area)
+        weights[index] = recorded
+        last_area = recorded
+        let previous = neighbors[index].previous
+        let next = neighbors[index].next
+        if previous != std.u64.MAX {
+            neighbors[previous].next = next
+        }
+        if next != std.u64.MAX {
+            neighbors[next].previous = previous
+        }
+        neighbors[index].alive = false
+        for neighbor in [previous, next] {
+            if neighbor != std.u64.MAX && neighbors[neighbor].alive {
+                let area = scene_current_area(points, neighbors[neighbor], neighbor)
+                neighbors[neighbor].area = area
+                heap.push(scene_area_entry(area, neighbor))
+            }
+        }
+    }
+}
+
+@export("crystal_scene_simplified_indices")
+pub fn scene_simplified_indices(weights: [f32], threshold: f32, closed: bool, mut indices: [u64]) -> u64 {
+    let count = weights.len()
+    let kept: u64 = 0
+    for index in 0..count {
+        if weights[index] >= threshold {
+            indices[kept] = index
+            kept += 1
+        }
+    }
+    if !closed || kept >= 3 || count <= 3 {
+        return kept
+    }
+    // Preserve the stable order of equally heavy anchors before restoring
+    // contour order, matching the reference's stable ranking and index sort.
+    let heavy = [count, count, count]
+    for slot in 0..3 {
+        let best = count
+        let best_rank: u32 = 0
+        for index in 0..count {
+            let rank = scene_total_area_key(weights[index])
+            if index != heavy[0] && index != heavy[1] && (best == count || rank > best_rank) {
+                best = index
+                best_rank = rank
+            }
+        }
+        heavy[slot] = best
+    }
+    let written: u64 = 0
+    for index in 0..count {
+        if index == heavy[0] || index == heavy[1] || index == heavy[2] {
+            indices[written] = index
+            written += 1
+        }
+    }
+    written
+}

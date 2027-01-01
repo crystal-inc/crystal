@@ -1,0 +1,19 @@
+namespace crystal
+
+extern service DiscoveryRepaintHost {
+    fn step(host: u64, action: u8, root: u32) -> bool = "crystal_discovery_repaint_step"
+}
+
+// Read variant ownership while retained caches still describe the old
+// picture. Reindex the ordinary roots only after refreshing shared variants.
+@export("crystal_discovery_repaint")
+pub fn discovery_repaint(host: u64, roots: [u32], invalidate_commands: bool)
+needs { DiscoveryRepaintHost } {
+    if roots.is_empty() { return }
+    if invalidate_commands && !DiscoveryRepaintHost.step(host, 0, 0) { return }
+    for root in roots {
+        if !DiscoveryRepaintHost.step(host, 1, root) { return }
+    }
+    if !DiscoveryRepaintHost.step(host, 2, 0) { return }
+    let _ = DiscoveryRepaintHost.step(host, 3, 0)
+}

@@ -135,6 +135,18 @@ pub struct VramBudget {
     mobile: bool,
 }
 
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_device_budget(working_set: u64, fraction: f64, minimum: u64, maximum: u64) -> usize;
+    fn crystal_pool_budget(cap: usize, fraction: f32, minimum: usize, maximum: usize) -> usize;
+    fn crystal_admits_gpu_allocation(
+        resident: usize,
+        purgeable: usize,
+        additional: usize,
+        limit: usize,
+    ) -> bool;
+}
+
 impl VramBudget {
     /// The desktop budget sized to a device whose recommended GPU working set
     /// is `working_set_bytes`: `DEVICE_WORKING_SET_FRACTION` of it, never below
@@ -142,9 +154,24 @@ impl VramBudget {
     /// grows; the tile pool keeps its own ceiling (`TILE_POOL_BYTES`), so the
     /// room goes to image textures and instance snapshots.
     pub fn for_device(working_set_bytes: u64) -> Self {
-        let share = (working_set_bytes as f64 * DEVICE_WORKING_SET_FRACTION) as u64;
-        let cap = share.clamp(DESKTOP_VRAM_BYTES as u64, MAX_DEVICE_VRAM_BYTES);
-        Self::with_cap_bytes(usize::try_from(cap).unwrap_or(usize::MAX))
+        #[cfg(feature = "blood")]
+        {
+            // SAFETY: scalar C ABI, with 64-bit sizes on the supported target.
+            Self::with_cap_bytes(crate::blood::checked(|| unsafe {
+                crystal_device_budget(
+                    working_set_bytes,
+                    DEVICE_WORKING_SET_FRACTION,
+                    DESKTOP_VRAM_BYTES as u64,
+                    MAX_DEVICE_VRAM_BYTES,
+                )
+            }))
+        }
+        #[cfg(not(feature = "blood"))]
+        {
+            let share = (working_set_bytes as f64 * DEVICE_WORKING_SET_FRACTION) as u64;
+            let cap = share.clamp(DESKTOP_VRAM_BYTES as u64, MAX_DEVICE_VRAM_BYTES);
+            Self::with_cap_bytes(usize::try_from(cap).unwrap_or(usize::MAX))
+        }
     }
 
     /// What another context leaves of this budget when it holds `used` bytes.
@@ -220,18 +247,44 @@ impl VramBudget {
         purgeable: usize,
         additional: usize,
     ) -> bool {
-        let pinned = resident.saturating_sub(purgeable);
-        pinned
-            .checked_add(additional)
-            .is_some_and(|total| total <= self.skia_cache_limit_bytes().min(self.cap_bytes))
+        #[cfg(feature = "blood")]
+        {
+            // SAFETY: scalar C ABI, with 64-bit sizes on the supported target.
+            let limit = self.skia_cache_limit_bytes().min(self.cap_bytes);
+            crate::blood::checked(|| unsafe {
+                crystal_admits_gpu_allocation(resident, purgeable, additional, limit)
+            })
+        }
+        #[cfg(not(feature = "blood"))]
+        {
+            let pinned = resident.saturating_sub(purgeable);
+            pinned
+                .checked_add(additional)
+                .is_some_and(|total| total <= self.skia_cache_limit_bytes().min(self.cap_bytes))
+        }
     }
 
     /// The Skia resource-cache limit (`set_resource_cache_limit`): the cap minus
     /// the headroom margin, so Skia's LRU purges BEFORE the hard ceiling. Floored
     /// at one tile so a pathological tiny cap never yields a zero limit.
     pub fn skia_cache_limit_bytes(&self) -> usize {
-        let limit = (self.cap_bytes as f32 * (1.0 - SKIA_LIMIT_HEADROOM)) as usize;
-        limit.max(TILE_BYTES)
+        #[cfg(feature = "blood")]
+        {
+            // SAFETY: scalar C ABI, with 64-bit sizes on the supported target.
+            crate::blood::checked(|| unsafe {
+                crystal_pool_budget(
+                    self.cap_bytes,
+                    1.0 - SKIA_LIMIT_HEADROOM,
+                    TILE_BYTES,
+                    usize::MAX,
+                )
+            })
+        }
+        #[cfg(not(feature = "blood"))]
+        {
+            let limit = (self.cap_bytes as f32 * (1.0 - SKIA_LIMIT_HEADROOM)) as usize;
+            limit.max(TILE_BYTES)
+        }
     }
 
     /// The SOFT TARGET (phase 8b.2): `cap × SOFT_TARGET_FRACTION` (0.8). The
@@ -242,8 +295,18 @@ impl VramBudget {
     /// fires before Skia's age-based backstop. Floored at one tile so a
     /// pathological tiny cap never yields a zero target.
     pub fn soft_target_bytes(&self) -> usize {
-        let target = (self.cap_bytes as f32 * SOFT_TARGET_FRACTION) as usize;
-        target.max(TILE_BYTES)
+        #[cfg(feature = "blood")]
+        {
+            // SAFETY: scalar C ABI, with 64-bit sizes on the supported target.
+            crate::blood::checked(|| unsafe {
+                crystal_pool_budget(self.cap_bytes, SOFT_TARGET_FRACTION, TILE_BYTES, usize::MAX)
+            })
+        }
+        #[cfg(not(feature = "blood"))]
+        {
+            let target = (self.cap_bytes as f32 * SOFT_TARGET_FRACTION) as usize;
+            target.max(TILE_BYTES)
+        }
     }
 
     /// The tile-pool byte sub-budget, derived from the global cap: the MIN of
@@ -253,12 +316,27 @@ impl VramBudget {
     /// Floored at one tile so the pool always holds at least the tile being
     /// acquired. Always ≤ the global cap by construction (the 50% fraction).
     pub fn tile_pool_bytes(&self) -> usize {
-        let from_fraction = (self.cap_bytes as f32 * TILE_POOL_GLOBAL_FRACTION) as usize;
-        let mut budget = from_fraction.min(TILE_POOL_BYTES);
-        if self.mobile {
-            budget = budget.min(IPAD_TILE_POOL_BYTES);
+        #[cfg(feature = "blood")]
+        {
+            // SAFETY: scalar C ABI, with 64-bit sizes on the supported target.
+            let max = if self.mobile {
+                TILE_POOL_BYTES.min(IPAD_TILE_POOL_BYTES)
+            } else {
+                TILE_POOL_BYTES
+            };
+            crate::blood::checked(|| unsafe {
+                crystal_pool_budget(self.cap_bytes, TILE_POOL_GLOBAL_FRACTION, TILE_BYTES, max)
+            })
         }
-        budget.max(TILE_BYTES)
+        #[cfg(not(feature = "blood"))]
+        {
+            let from_fraction = (self.cap_bytes as f32 * TILE_POOL_GLOBAL_FRACTION) as usize;
+            let mut budget = from_fraction.min(TILE_POOL_BYTES);
+            if self.mobile {
+                budget = budget.min(IPAD_TILE_POOL_BYTES);
+            }
+            budget.max(TILE_BYTES)
+        }
     }
 }
 

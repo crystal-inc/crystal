@@ -20,7 +20,7 @@
 //! the group's opacity and blend).
 
 use skia_safe::{
-    Canvas, Color, FilterMode, ImageInfo, Matrix, MipmapMode, Paint, Rect, SamplingOptions,
+    Canvas, Color, FilterMode, ImageInfo, Matrix, MipmapMode, Paint, Rect, SamplingOptions, Shader,
     TileMode,
 };
 
@@ -299,89 +299,214 @@ pub(super) fn paint_through_program_effects(
         // Some of the stack draws; the rest is left out.
         pass.programs.effect_omitted(shape.id);
     }
-    let first_wire = uses.first().map_or(0, |p| p.wire_id);
-
-    canvas.save();
-    canvas.concat(local);
-    // The output's raster density: what `pixelScale` reports and what an
-    // on-demand bake aims for, so its image is as sharp as the pixels it feeds.
-    let pixel_scale = linear_scale(&canvas.local_to_device_as_3x3());
-    let request = ContentRequest {
-        id: shape.id,
+    let replacement = EffectReplacement {
+        canvas,
+        pass,
         shape,
         eff,
         local,
         world,
-        pixel_scale,
-        first_wire,
+        scope,
+        uses: &uses,
+        bleed,
+        depth,
+        first_wire: uses.first().map_or(0, |program| program.wire_id),
     };
-    let content = match effect_content(canvas, pass, &request, bleed, depth, active) {
-        Ok(content) => content,
-        Err(error) => {
-            canvas.restore();
-            return Some(Err(error));
-        }
-    };
-    let content = match content {
-        Content::Ready(content) => content,
-        Content::Culled | Content::Deferred => {
-            // Culled: nothing of it lands in this tile. Deferred: no bake of
-            // this occurrence exists yet and the budget is spent. It is NOT
-            // drawn without its effect; its region is painted again later.
-            canvas.restore();
-            return Some(Ok(()));
-        }
-        Content::Failed => {
-            canvas.restore();
-            pass.programs.refuse(
-                first_wire,
-                &format!(
-                    "node {}: its content could not be baked; drawn without the effect",
-                    shape.id
-                ),
-            );
-            pass.programs.effect_omitted(shape.id);
-            return None;
-        }
-    };
-    let output = content_extent(&content).with_outset((bleed, bleed));
-    let sampling = SamplingOptions::new(FilterMode::Linear, MipmapMode::None);
-    // Image pixels → node-local units.
-    let to_local = Matrix::translate((content.origin[0], content.origin[1]))
-        * Matrix::scale((1.0 / content.density, 1.0 / content.density));
-    let shader = content
-        .image
-        .to_shader((TileMode::Decal, TileMode::Decal), sampling, &to_local)
-        .and_then(|content_shader| {
-            pass.programs.effect_shader(
-                &ProgramEffectUse {
-                    node_id: shape.id,
-                    uses: &uses,
-                    size: [eff.w, eff.h],
-                    world,
-                    pixel_scale,
-                },
-                content_shader,
-            )
-        });
-    if let Some(shader) = shader {
+    #[cfg(not(feature = "blood"))]
+    {
+        replacement.draw_reference(active)
+    }
+    #[cfg(feature = "blood")]
+    {
+        replacement.draw_blood(active)
+    }
+}
+
+struct EffectReplacement<'call, 'scene> {
+    canvas: &'call Canvas,
+    pass: &'call PaintPass<'scene>,
+    shape: &'call Shape,
+    eff: &'call EffectiveLocal,
+    local: &'call Matrix,
+    world: &'call Matrix,
+    scope: &'call NodeScope,
+    uses: &'call [&'call ProgramUse],
+    bleed: f32,
+    depth: usize,
+    first_wire: u32,
+}
+
+impl EffectReplacement<'_, '_> {
+    fn save(&self) -> f32 {
+        self.canvas.save();
+        self.canvas.concat(self.local);
+        // Match the source bake density to the device transform of its output.
+        linear_scale(&self.canvas.local_to_device_as_3x3())
+    }
+
+    fn content(
+        &self,
+        pixel_scale: f32,
+        active: &mut ActivePath,
+    ) -> Result<Content, PaintWalkError> {
+        let request = ContentRequest {
+            id: self.shape.id,
+            shape: self.shape,
+            eff: self.eff,
+            local: self.local,
+            world: self.world,
+            pixel_scale,
+            first_wire: self.first_wire,
+        };
+        effect_content(
+            self.canvas,
+            self.pass,
+            &request,
+            self.bleed,
+            self.depth,
+            active,
+        )
+    }
+
+    fn output(&self, content: &EffectContent, pixel_scale: f32) -> Option<(Rect, Shader)> {
+        let output = content_extent(content).with_outset((self.bleed, self.bleed));
+        let sampling = SamplingOptions::new(FilterMode::Linear, MipmapMode::None);
+        // Image pixels → node-local units.
+        let to_local = Matrix::translate((content.origin[0], content.origin[1]))
+            * Matrix::scale((1.0 / content.density, 1.0 / content.density));
+        let content_shader =
+            content
+                .image
+                .to_shader((TileMode::Decal, TileMode::Decal), sampling, &to_local)?;
+        let shader = self.pass.programs.effect_shader(
+            &ProgramEffectUse {
+                node_id: self.shape.id,
+                uses: self.uses,
+                size: [self.eff.w, self.eff.h],
+                world: self.world,
+                pixel_scale,
+            },
+            content_shader,
+        )?;
+        Some((output, shader))
+    }
+
+    fn mark_outline(&self, content: &EffectContent) {
         if content.contains_component_set_outline {
-            if let Some(trace) = pass.component_set_outline_trace {
+            if let Some(trace) = self.pass.component_set_outline_trace {
                 trace.set(true);
             }
         }
-        let grouped = scope.begin_group(canvas);
+    }
+
+    fn draw(&self, output: Rect, shader: Shader) {
         let mut paint = Paint::default();
         paint.set_shader(shader);
-        paint.set_alpha_f(scope.body_opacity.clamp(0.0, 1.0));
-        paint.set_anti_alias(!pass.fast_mode);
-        canvas.draw_rect(output, &paint);
-        if grouped {
-            canvas.restore();
+        paint.set_alpha_f(self.scope.body_opacity.clamp(0.0, 1.0));
+        paint.set_anti_alias(!self.pass.fast_mode);
+        self.canvas.draw_rect(output, &paint);
+    }
+
+    fn note_failed_bake(&self) {
+        self.pass.programs.refuse(
+            self.first_wire,
+            &format!(
+                "node {}: its content could not be baked; drawn without the effect",
+                self.shape.id
+            ),
+        );
+        self.pass.programs.effect_omitted(self.shape.id);
+    }
+
+    #[cfg(not(feature = "blood"))]
+    fn draw_reference(&self, active: &mut ActivePath) -> Option<Result<(), PaintWalkError>> {
+        let pixel_scale = self.save();
+        let content = match self.content(pixel_scale, active) {
+            Ok(Content::Ready(content)) => content,
+            Ok(Content::Culled | Content::Deferred) => {
+                self.canvas.restore();
+                return Some(Ok(()));
+            }
+            Ok(Content::Failed) => {
+                self.canvas.restore();
+                self.note_failed_bake();
+                return None;
+            }
+            Err(error) => {
+                self.canvas.restore();
+                return Some(Err(error));
+            }
+        };
+        if let Some((output, shader)) = self.output(&content, pixel_scale) {
+            self.mark_outline(&content);
+            let grouped = self.scope.begin_group(self.canvas);
+            self.draw(output, shader);
+            if grouped {
+                self.canvas.restore();
+            }
+        }
+        self.canvas.restore();
+        Some(Ok(()))
+    }
+
+    #[cfg(feature = "blood")]
+    fn draw_blood(&self, active: &mut ActivePath) -> Option<Result<(), PaintWalkError>> {
+        use super::walk::blood::{program_sequence, DrawCommand, ProgramDraw};
+
+        let mut content = None;
+        let mut pixel_scale = None;
+        let mut output = None;
+        let mut error = None;
+        let result = program_sequence(|command| {
+            match command {
+                DrawCommand::SaveProgram => pixel_scale = Some(self.save()),
+                DrawCommand::ProgramContent => {
+                    return match self
+                        .content(pixel_scale.expect("program coordinate space"), active)
+                    {
+                        Err(cause) => {
+                            error = Some(cause);
+                            0
+                        }
+                        Ok(Content::Culled | Content::Deferred) => 1,
+                        Ok(Content::Failed) => 2,
+                        Ok(Content::Ready(bake)) => {
+                            content = Some(bake);
+                            3
+                        }
+                    };
+                }
+                DrawCommand::ProgramShader => {
+                    output = self.output(
+                        content.as_ref().expect("program effect bake"),
+                        pixel_scale.expect("program coordinate space"),
+                    );
+                    return u64::from(output.is_some());
+                }
+                DrawCommand::MarkProgramOutline => {
+                    self.mark_outline(content.as_ref().expect("program effect bake"))
+                }
+                DrawCommand::SaveProgramGroup => {
+                    return u64::from(self.scope.begin_group(self.canvas))
+                }
+                DrawCommand::DrawProgramOutput => {
+                    let (extent, shader) = output.take().expect("prepared program output");
+                    self.draw(extent, shader);
+                }
+                DrawCommand::Restore => {
+                    self.canvas.restore();
+                }
+                DrawCommand::ReportMissingProgramContent => self.note_failed_bake(),
+                _ => unreachable!("unexpected program paint command"),
+            }
+            0
+        });
+        match result {
+            ProgramDraw::Fallback => None,
+            ProgramDraw::Handled => Some(Ok(())),
+            ProgramDraw::Error => Some(Err(error.expect("program paint error"))),
         }
     }
-    canvas.restore();
-    Some(Ok(()))
 }
 
 struct ContentRequest<'a> {

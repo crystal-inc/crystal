@@ -54,6 +54,7 @@ pub const PATH_SIMPLIFY_DEVICE_AREA: f32 = 2.0;
 /// hysteresis) and read by the paint walk + chrome pass: the raw per-tile
 /// threshold checks are replaced by these HELD flags so a flip is stable across
 /// the dead-band (no glyphs↔bar / shadow on↔off / label show↔hide thrash).
+#[cfg_attr(feature = "blood", repr(C))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LodFlags {
     /// Render text glyphs. The renderer no longer greeks or LOD-culls text (it
@@ -121,6 +122,7 @@ impl Default for LodFlags {
 ///
 /// `ge` semantics: the flag means "scale >= threshold". For "scale < threshold"
 /// semantics (`simplify_paths`) the caller inverts (see `next_lod_flags`).
+#[cfg(not(feature = "blood"))]
 fn next_ge_flag(prev: bool, scale: f32, threshold: f32) -> bool {
     if prev {
         scale >= threshold * (1.0 - HYSTERESIS)
@@ -132,6 +134,7 @@ fn next_ge_flag(prev: bool, scale: f32, threshold: f32) -> bool {
 /// Derive LOD flags from a viewport scale with NO hysteresis (the first read /
 /// seed). Pure: the same scale always yields the same flags. Same thresholds +
 /// directions as `lodFlagsFor` in `lod.ts`.
+#[cfg(not(feature = "blood"))]
 pub fn lod_flags_for(scale: f32) -> LodFlags {
     LodFlags {
         show_shadows: scale >= LOD_SHADOWS,
@@ -148,6 +151,7 @@ pub fn lod_flags_for(scale: f32) -> LodFlags {
 /// flag instead of flipping every frame. Flags are derived from the RAW scale
 /// (not the coarse zoom ladder) so each threshold gets its own boundary: the
 /// ladder is for effect-cache / re-tile resolution stepping, not flag thresholds.
+#[cfg(not(feature = "blood"))]
 pub fn next_lod_flags(prev: LodFlags, scale: f32) -> LodFlags {
     LodFlags {
         show_shadows: next_ge_flag(prev.show_shadows, scale, LOD_SHADOWS),
@@ -168,6 +172,7 @@ pub fn next_lod_flags(prev: LodFlags, scale: f32) -> LodFlags {
 /// world triangle of doubled-area `A` projects to `A·factor²` device doubled-area,
 /// so this keeps the drop cut at a FIXED device-pixel size at every zoom. A
 /// non-positive factor (shouldn't occur with a real viewport) yields 0 (no-op).
+#[cfg(not(feature = "blood"))]
 pub fn path_simplify_threshold(flags: LodFlags, factor: f32) -> f32 {
     if !flags.simplify_paths || factor <= 0.0 {
         return 0.0;
@@ -197,6 +202,7 @@ impl EdgeAntiAlias {
     };
 
     /// The pass's rule at the world→device `factor`.
+    #[cfg(not(feature = "blood"))]
     pub fn for_pass(fast_mode: bool, factor: f32) -> Self {
         if fast_mode && factor > 0.0 {
             Self {
@@ -208,6 +214,7 @@ impl EdgeAntiAlias {
     }
 
     /// Whether a feature `thickness` local units thick is drawn anti-aliased.
+    #[cfg(not(feature = "blood"))]
     pub fn for_thickness(self, thickness: f32) -> bool {
         thickness.is_nan() || thickness < self.aliased_from
     }
@@ -227,6 +234,76 @@ fn path_simplify_device_area() -> f32 {
         return value;
     }
     PATH_SIMPLIFY_DEVICE_AREA
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_paint_lod_flags(
+        scale: f32,
+        text: f32,
+        shadows: f32,
+        labels: f32,
+        simplify: f32,
+        hysteresis: f32,
+        prev: *const LodFlags,
+        has_previous: bool,
+    ) -> LodFlags;
+    fn crystal_paint_lod_area(simplify: bool, factor: f32, device_area: f32) -> f32;
+    fn crystal_paint_lod_edge_threshold(fast: bool, factor: f32, min_device: f32) -> f32;
+    fn crystal_paint_lod_antialias(thickness: f32, aliased_from: f32) -> bool;
+}
+
+#[cfg(feature = "blood")]
+fn blood_lod_flags(scale: f32, prev: Option<LodFlags>) -> LodFlags {
+    // SAFETY: the previous value is initialized and lent read-only during the call.
+    crate::blood::checked(|| unsafe {
+        crystal_paint_lod_flags(
+            scale,
+            LOD_HIDE_TEXT,
+            LOD_SHADOWS,
+            LOD_MIN_LABEL,
+            LOD_PATH_SIMPLIFY,
+            HYSTERESIS,
+            &prev.unwrap_or_default(),
+            prev.is_some(),
+        )
+    })
+}
+
+#[cfg(feature = "blood")]
+pub fn lod_flags_for(scale: f32) -> LodFlags {
+    blood_lod_flags(scale, None)
+}
+
+#[cfg(feature = "blood")]
+pub fn next_lod_flags(prev: LodFlags, scale: f32) -> LodFlags {
+    blood_lod_flags(scale, Some(prev))
+}
+
+#[cfg(feature = "blood")]
+pub fn path_simplify_threshold(flags: LodFlags, factor: f32) -> f32 {
+    // SAFETY: this export accepts only scalar values.
+    crate::blood::checked(|| unsafe {
+        crystal_paint_lod_area(flags.simplify_paths, factor, path_simplify_device_area())
+    })
+}
+
+#[cfg(feature = "blood")]
+impl EdgeAntiAlias {
+    pub fn for_pass(fast_mode: bool, factor: f32) -> Self {
+        // SAFETY: this export accepts only scalar values.
+        let aliased_from = crate::blood::checked(|| unsafe {
+            crystal_paint_lod_edge_threshold(fast_mode, factor, ALIASED_MIN_DEVICE_PX)
+        });
+        Self { aliased_from }
+    }
+
+    pub fn for_thickness(self, thickness: f32) -> bool {
+        // SAFETY: this export accepts only scalar values.
+        crate::blood::checked(|| unsafe {
+            crystal_paint_lod_antialias(thickness, self.aliased_from)
+        })
+    }
 }
 
 #[cfg(test)]

@@ -685,7 +685,8 @@ export async function runNativeLifecycle(
   if (mode === 'e2e') {
     // The standalone build must use the same test stack as the CLI. The
     // provider opener parses this URL before React mounts, even without login.
-    const { origin } = resolveE2EApiServer(deps.env ?? process.env);
+    const env = deps.env ?? process.env;
+    const { origin } = resolveE2EApiServer(env);
     const artifact = resolveNativeE2EArtifact(repoRoot, {
       readFile,
       realpath: deps.realpath,
@@ -732,7 +733,7 @@ export async function runNativeLifecycle(
         'build',
         '--no-sign',
         '--features',
-        'e2e-runtime',
+        env.CRYSTAL_BLOOD === '1' ? 'e2e-runtime,blood' : 'e2e-runtime',
         '--config',
         JSON.stringify(e2eConfig),
       ],

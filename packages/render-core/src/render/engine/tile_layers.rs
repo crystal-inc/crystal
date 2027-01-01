@@ -5,9 +5,23 @@
 //! older tile goes. Layers are visited newest first, and each tile draws only
 //! what no newer layer holds: every screen region composes exactly one source.
 
+#[cfg(any(not(feature = "blood"), test))]
 use skia_safe::{ISize, Rect};
 
+#[cfg(all(feature = "blood", test))]
+unsafe extern "C" {
+    fn crystal_tiles_uncovered_parts(
+        rect: &Rect,
+        held: *const Rect,
+        held_len: usize,
+        result: *mut Rect,
+        result_len: usize,
+    ) -> u64;
+    fn crystal_tiles_image_source(part: &Rect, whole: &Rect, width: i32, height: i32) -> Rect;
+}
+
 /// The regions newer layers already hold.
+#[cfg(any(not(feature = "blood"), test))]
 #[derive(Default)]
 pub(super) struct TileLayers {
     held: Vec<Rect>,
@@ -16,6 +30,7 @@ pub(super) struct TileLayers {
     layer: usize,
 }
 
+#[cfg(any(not(feature = "blood"), test))]
 impl TileLayers {
     /// Every tile visited so far is newer than the ones that follow.
     pub(super) fn next_layer(&mut self) {
@@ -24,6 +39,32 @@ impl TileLayers {
 
     /// Take `rect` for the current layer. An empty tile is taken too: it knows
     /// that nothing is painted there. Returns the disjoint parts left to draw.
+    #[cfg(all(feature = "blood", test))]
+    pub(super) fn take(&mut self, rect: Rect) -> Vec<Rect> {
+        let held = &self.held[..self.layer];
+        let subtract = |out: &mut [Rect]| {
+            crate::blood::checked(|| unsafe {
+                crystal_tiles_uncovered_parts(
+                    &rect,
+                    held.as_ptr(),
+                    held.len(),
+                    out.as_mut_ptr(),
+                    out.len(),
+                )
+            }) as usize
+        };
+        let mut parts = vec![Rect::default(); 4];
+        let count = subtract(&mut parts);
+        if count > parts.len() {
+            parts.resize(count, Rect::default());
+            assert_eq!(count, subtract(&mut parts));
+        }
+        parts.truncate(count);
+        self.held.push(rect);
+        parts
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(super) fn take(&mut self, rect: Rect) -> Vec<Rect> {
         let mut parts = vec![rect];
         for held in &self.held[..self.layer] {
@@ -42,12 +83,14 @@ impl TileLayers {
     }
 }
 
+#[cfg(not(feature = "blood"))]
 fn overlaps(a: &Rect, b: &Rect) -> bool {
     a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
 }
 
 /// `part` minus `held`. The cuts reuse the exact edges of both rects, so a part
 /// meets the tile that cut it without a seam or a shared pixel.
+#[cfg(not(feature = "blood"))]
 fn without(part: Rect, held: &Rect) -> impl Iterator<Item = Rect> {
     let pieces = if overlaps(&part, held) {
         let top = part.top.max(held.top);
@@ -67,6 +110,14 @@ fn without(part: Rect, held: &Rect) -> impl Iterator<Item = Rect> {
 }
 
 /// The part of `image`, drawn over all of `whole`, that lands on `part`.
+#[cfg(all(feature = "blood", test))]
+pub(super) fn source_of(part: Rect, whole: Rect, size: ISize) -> Rect {
+    crate::blood::checked(|| unsafe {
+        crystal_tiles_image_source(&part, &whole, size.width, size.height)
+    })
+}
+
+#[cfg(not(feature = "blood"))]
 pub(super) fn source_of(part: Rect, whole: Rect, size: ISize) -> Rect {
     let x = size.width as f32 / whole.width();
     let y = size.height as f32 / whole.height();

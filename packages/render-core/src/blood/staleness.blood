@@ -1,0 +1,49 @@
+namespace crystal
+
+// The bake and the visible-tile scan must agree even if the scene storage
+// visits the shapes in a different order. Hash the id of a forward reference
+// even while its geometry is absent.
+@export("crystal_tile_sort_ids")
+pub fn tile_sort_ids(mut ids: [u32]) {
+    std.sort.sort_by_key(mut ids, { id => id })
+}
+
+@repr(C)
+pub struct TileFingerprintItem {
+    id: u32
+    present: bool
+    geometry: [f32; 9]
+}
+
+@export("crystal_tile_fingerprint")
+pub fn tile_fingerprint(seed: u64, items: [TileFingerprintItem]) -> u64 {
+    let h = seed
+    let prime: u64 = 0x00000100000001b3
+    for item in items {
+        h = std.u64.wrapping_mul(h ^ item.id.to_u64(), prime)
+        if item.present {
+            for value in item.geometry {
+                h = std.u64.wrapping_mul(h ^ std.f32.to_bits(value).to_u64(), prime)
+            }
+        }
+    }
+    h
+}
+
+// Compare unpremultiplied RGBA8 readbacks, counting one pixel at most once.
+@export("crystal_tile_mismatches")
+pub fn tile_mismatches(a: [u8], b: [u8], threshold: i32) -> u32 {
+    let count: u32 = 0
+    let end = std.num.min(a.len(), b.len()) / 4
+    for i in 0..end {
+        for channel in 0u64..4u64 {
+            let at = i * 4 + channel
+            let d = a[at].to_i32() - b[at].to_i32()
+            if d > threshold || -d > threshold {
+                count += 1
+                break
+            }
+        }
+    }
+    count
+}

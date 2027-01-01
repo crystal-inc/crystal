@@ -96,6 +96,28 @@ impl ContentHashCache {
     }
 }
 
+#[cfg(feature = "blood")]
+#[derive(Clone, Copy, Default)]
+#[repr(C)]
+struct FingerprintItem {
+    id: u32,
+    present: bool,
+    geometry: [f32; 9],
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_tile_sort_ids(ids: *mut u32, len: usize);
+    fn crystal_tile_fingerprint(seed: u64, items: *const FingerprintItem, len: usize) -> u64;
+    fn crystal_tile_mismatches(
+        a: *const u8,
+        a_len: usize,
+        b: *const u8,
+        b_len: usize,
+        threshold: i32,
+    ) -> u32;
+}
+
 /// CONTENT fingerprint of a BAKE tile: the node-set covering the tile's world
 /// footprint, each node's id + EFFECTIVE geometry (position / size / rotation /
 /// corner radii, with drag overlays applied) folded in (FNV-1a). Stamped at bake
@@ -112,28 +134,56 @@ pub(super) fn tile_content_hash(
     tile: Tile,
     bake_factor: f32,
 ) -> u64 {
-    const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
     let world_rect = tile_baked_world_rect(tile, bake_factor);
     let mut region = super::region_scratch::RegionScratch::acquire();
     region.query(grid, &world_rect, pool);
-    region.ids.sort_unstable();
     let mut h: u64 = 0xcbf2_9ce4_8422_2325; // FNV-1a offset basis
-    for &id in &region.ids {
-        h = (h ^ id as u64).wrapping_mul(FNV_PRIME);
-        if let Some(shape) = pool.get(id) {
-            let eff = modifiers.effective_local(shape);
-            for bits in [
-                eff.x.to_bits(),
-                eff.y.to_bits(),
-                eff.w.to_bits(),
-                eff.h.to_bits(),
-                eff.rotation.to_bits(),
-                eff.corner_radius[0].to_bits(),
-                eff.corner_radius[1].to_bits(),
-                eff.corner_radius[2].to_bits(),
-                eff.corner_radius[3].to_bits(),
-            ] {
-                h = (h ^ bits as u64).wrapping_mul(FNV_PRIME);
+    #[cfg(feature = "blood")]
+    {
+        // SAFETY: the query owns a contiguous, exclusively borrowed id buffer.
+        crate::blood::checked(|| unsafe {
+            crystal_tile_sort_ids(region.ids.as_mut_ptr(), region.ids.len())
+        });
+        // Bounded scratch even when the tile contains the entire document.
+        let mut batch = [FingerprintItem::default(); 64];
+        for ids in region.ids.chunks(batch.len()) {
+            for (&id, item) in ids.iter().zip(&mut batch) {
+                item.id = id;
+                item.present = false;
+                if let Some(shape) = pool.get(id) {
+                    let eff = modifiers.effective_local(shape);
+                    let [tl, tr, br, bl] = eff.corner_radius;
+                    item.geometry = [eff.x, eff.y, eff.w, eff.h, eff.rotation, tl, tr, br, bl];
+                    item.present = true;
+                }
+            }
+            // SAFETY: only the populated prefix is lent, in sorted id order.
+            h = crate::blood::checked(|| unsafe {
+                crystal_tile_fingerprint(h, batch.as_ptr(), ids.len())
+            });
+        }
+    }
+    #[cfg(not(feature = "blood"))]
+    {
+        const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+        region.ids.sort_unstable();
+        for &id in &region.ids {
+            h = (h ^ id as u64).wrapping_mul(FNV_PRIME);
+            if let Some(shape) = pool.get(id) {
+                let eff = modifiers.effective_local(shape);
+                for bits in [
+                    eff.x.to_bits(),
+                    eff.y.to_bits(),
+                    eff.w.to_bits(),
+                    eff.h.to_bits(),
+                    eff.rotation.to_bits(),
+                    eff.corner_radius[0].to_bits(),
+                    eff.corner_radius[1].to_bits(),
+                    eff.corner_radius[2].to_bits(),
+                    eff.corner_radius[3].to_bits(),
+                ] {
+                    h = (h ^ bits as u64).wrapping_mul(FNV_PRIME);
+                }
             }
         }
     }
@@ -360,6 +410,15 @@ pub(super) fn count_phantom_pixels(
 /// `threshold` (the AA tolerance). The pure core of the phantom-pixel diff: unit-
 /// tested directly with real byte buffers so a regression in the comparison is
 /// caught WITHOUT a GPU round-trip or any test-only injection into the scene.
+#[cfg(feature = "blood")]
+fn count_mismatched_pixels(a: &[u8], b: &[u8], threshold: i32) -> u32 {
+    // SAFETY: both immutable byte slices stay alive throughout the comparison.
+    crate::blood::checked(|| unsafe {
+        crystal_tile_mismatches(a.as_ptr(), a.len(), b.as_ptr(), b.len(), threshold)
+    })
+}
+
+#[cfg(not(feature = "blood"))]
 fn count_mismatched_pixels(a: &[u8], b: &[u8], threshold: i32) -> u32 {
     let n = a.len().min(b.len());
     let mut count = 0u32;

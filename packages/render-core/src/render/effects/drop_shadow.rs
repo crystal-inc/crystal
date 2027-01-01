@@ -44,6 +44,52 @@ enum ShadowGeometry {
     Morphology(Path, f32),
 }
 
+#[cfg(not(feature = "blood"))]
+fn shadow_box(eff: &EffectiveLocal, spread: f32) -> Option<(f32, f32, [f32; 4])> {
+    let w = eff.w + 2.0 * spread;
+    let h = eff.h + 2.0 * spread;
+    if w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    let radii = eff
+        .corner_radius
+        .map(|r| if r > 0.0 { (r + spread).max(0.0) } else { 0.0 });
+    Some((w, h, radii))
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_paint_grow_shadow_box(
+        width: f32,
+        height: f32,
+        spread: f32,
+        radii: *mut f32,
+        radii_len: usize,
+        w: *mut f32,
+        h: *mut f32,
+    ) -> bool;
+}
+
+#[cfg(feature = "blood")]
+fn shadow_box(eff: &EffectiveLocal, spread: f32) -> Option<(f32, f32, [f32; 4])> {
+    let mut w = 0.0;
+    let mut h = 0.0;
+    let mut radii = eff.corner_radius;
+    // SAFETY: outputs are initialized and disjoint, and the radii buffer spans its length.
+    let present = crate::blood::checked(|| unsafe {
+        crystal_paint_grow_shadow_box(
+            eff.w,
+            eff.h,
+            spread,
+            radii.as_mut_ptr(),
+            radii.len(),
+            &mut w,
+            &mut h,
+        )
+    });
+    present.then_some((w, h, radii))
+}
+
 /// Build the shadow silhouette for one drop shadow (D3 + the stroke-geometry
 /// re-baseline). `None` = this shape paints nothing that casts a shadow (or
 /// the spread shrank it away).
@@ -67,18 +113,7 @@ fn shadow_geometry(shape: &Shape, eff: &EffectiveLocal, spread: f32) -> Option<S
             | Kind::Slice
             | Kind::Instance
             | Kind::Group => {
-                let w = eff.w + 2.0 * spread;
-                let h = eff.h + 2.0 * spread;
-                if w <= 0.0 || h <= 0.0 {
-                    return None; // negative spread swallowed the whole shape
-                }
-                // CSS box-shadow corner rule: rounded
-                // corners grow by the spread, sharp corners stay sharp. The
-                // grown radii go through the normal corner budget
-                // inside `rounded_rect_path`, against the OUTSET box.
-                let radii =
-                    eff.corner_radius
-                        .map(|r| if r > 0.0 { (r + spread).max(0.0) } else { 0.0 });
+                let (w, h, radii) = shadow_box(eff, spread)?;
                 if shape.corner_smoothing <= 0.0 {
                     // Mask-filter fast path (see the variant doc). Same corner
                     // budget rounded_rect_path applies, same outset box.
@@ -97,11 +132,7 @@ fn shadow_geometry(shape: &Shape, eff: &EffectiveLocal, spread: f32) -> Option<S
                 Some(ShadowGeometry::Geometric(path))
             }
             Kind::Ellipse => {
-                let w = eff.w + 2.0 * spread;
-                let h = eff.h + 2.0 * spread;
-                if w <= 0.0 || h <= 0.0 {
-                    return None;
-                }
+                let (w, h, _) = shadow_box(eff, spread)?;
                 Some(ShadowGeometry::Geometric(
                     ellipse_path(w, h).with_offset((-spread, -spread)),
                 ))

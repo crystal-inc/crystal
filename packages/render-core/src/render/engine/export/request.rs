@@ -11,8 +11,27 @@ pub const DEFAULT_EXPORT_TEXT_WORKING_BYTES: usize = 32 * 1024 * 1024;
 /// The most text-layout working memory any caller may ask one export to admit.
 pub const MAX_EXPORT_TEXT_WORKING_BYTES: usize = 512 * 1024 * 1024;
 
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_export_text_budget(requested: u64, fallback: u64, minimum: u64, maximum: u64)
+        -> u64;
+}
+
 /// The text budget an export runs with: `0` asks for the default; anything
 /// else is clamped to `1 MiB ..= MAX_EXPORT_TEXT_WORKING_BYTES`.
+#[cfg(feature = "blood")]
+pub fn export_text_working_bytes(requested: usize) -> usize {
+    crate::blood::checked(|| unsafe {
+        crystal_export_text_budget(
+            requested as u64,
+            DEFAULT_EXPORT_TEXT_WORKING_BYTES as u64,
+            1024 * 1024,
+            MAX_EXPORT_TEXT_WORKING_BYTES as u64,
+        )
+    }) as usize
+}
+
+#[cfg(not(feature = "blood"))]
 pub fn export_text_working_bytes(requested: usize) -> usize {
     if requested == 0 {
         DEFAULT_EXPORT_TEXT_WORKING_BYTES

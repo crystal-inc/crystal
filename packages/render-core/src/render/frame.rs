@@ -160,7 +160,7 @@ pub fn run_frame_admitted<Work: FrameWork>(
     max_tiles: usize,
     max_cost: u32,
     read_cost: impl Fn() -> u32,
-    mut admit: impl FnMut(usize, f64) -> bool,
+    admit: impl FnMut(usize, f64) -> bool,
     mut paint_tile: impl FnMut(Work),
 ) -> FrameType {
     #[cfg(debug_assertions)]
@@ -168,58 +168,80 @@ pub fn run_frame_admitted<Work: FrameWork>(
         crate::diagnostics::functions::Function::TileBatch,
     );
 
-    let max_tiles = max_tiles.max(1);
-    let start = clock.now_ms();
-    let mut painted: usize = 0;
-    let mut items: usize = 0;
-
-    loop {
-        if !admit(items, start) {
-            return FrameType::Partial;
-        }
-        match pending.next() {
-            Some(work) => {
-                items += 1;
-                let tile_count = work.tile_count();
+    #[cfg(feature = "blood")]
+    {
+        crate::blood::frame::run(
+            budget_ms,
+            clock,
+            max_tiles,
+            max_cost,
+            read_cost,
+            admit,
+            || {
+                let work = pending.next()?;
+                let count = work.tile_count();
                 paint_tile(work);
-                painted += tile_count;
+                Some(count)
+            },
+        )
+    }
 
-                // BAKE-COUNT CAP. The TIME budget bounds CPU recording, but a tile's
-                // real cost lands at the GPU FLUSH of the batch, so a frame that
-                // records many cheap tiles still flushes them all (measured: 192
-                // tiles → ~34 ms flush on a band-cross / zoom-out re-bake). Cap the
-                // count so the flush stays bounded; the rest stream over the next
-                // frames (the stale-blit fills the screen meanwhile). Tests pass
-                // `usize::MAX` for "no count cap, time budget only".
-                if painted >= max_tiles {
-                    return FrameType::Partial;
-                }
+    #[cfg(not(feature = "blood"))]
+    {
+        let mut admit = admit;
+        let max_tiles = max_tiles.max(1);
+        let start = clock.now_ms();
+        let mut painted: usize = 0;
+        let mut items: usize = 0;
 
-                // BAKE-COST CAP. The tile COUNT is a poor proxy for flush cost when
-                // tiles carry layer blurs: each live `save_layer` blur is a heavy
-                // GPU filter (measured: 291 save_layers in one re-bake → 382 ms
-                // flush). `read_cost()` returns the cumulative per-frame save_layer
-                // tally; once it crosses `max_cost` we stop so a blur-heavy re-bake
-                // streams over frames (each bounded) instead of one freeze, while a
-                // cheap scene (no blur) never trips it and bakes its full count. At
-                // least one tile is always painted first (progress guaranteed).
-                if read_cost() >= max_cost {
-                    return FrameType::Partial;
-                }
-
-                // Check the clock after EVERY tile. The old batch-boundary
-                // cadence (every 16) let a heavy-scene frame record ~16 × the
-                // per-tile cost before the FIRST clock read: measured on
-                // heavy-mixed interaction as 50 ms of tile_paint inside a
-                // 16 ms budget (tiles there cost ~3 ms each: dense nodes +
-                // effects + text). One `now_ms` per tile is noise (≤ the tile
-                // cap per frame); the worst overshoot is now ONE tile's cost.
-                if clock.now_ms() - start >= budget_ms {
-                    return FrameType::Partial;
-                }
+        loop {
+            if !admit(items, start) {
+                return FrameType::Partial;
             }
-            // `pending` drained: everything scheduled was painted.
-            None => return FrameType::Full,
+            match pending.next() {
+                Some(work) => {
+                    items += 1;
+                    let tile_count = work.tile_count();
+                    paint_tile(work);
+                    painted += tile_count;
+
+                    // BAKE-COUNT CAP. The TIME budget bounds CPU recording, but a tile's
+                    // real cost lands at the GPU FLUSH of the batch, so a frame that
+                    // records many cheap tiles still flushes them all (measured: 192
+                    // tiles → ~34 ms flush on a band-cross / zoom-out re-bake). Cap the
+                    // count so the flush stays bounded; the rest stream over the next
+                    // frames (the stale-blit fills the screen meanwhile). Tests pass
+                    // `usize::MAX` for "no count cap, time budget only".
+                    if painted >= max_tiles {
+                        return FrameType::Partial;
+                    }
+
+                    // BAKE-COST CAP. The tile COUNT is a poor proxy for flush cost when
+                    // tiles carry layer blurs: each live `save_layer` blur is a heavy
+                    // GPU filter (measured: 291 save_layers in one re-bake → 382 ms
+                    // flush). `read_cost()` returns the cumulative per-frame save_layer
+                    // tally; once it crosses `max_cost` we stop so a blur-heavy re-bake
+                    // streams over frames (each bounded) instead of one freeze, while a
+                    // cheap scene (no blur) never trips it and bakes its full count. At
+                    // least one tile is always painted first (progress guaranteed).
+                    if read_cost() >= max_cost {
+                        return FrameType::Partial;
+                    }
+
+                    // Check the clock after EVERY tile. The old batch-boundary
+                    // cadence (every 16) let a heavy-scene frame record ~16 × the
+                    // per-tile cost before the FIRST clock read: measured on
+                    // heavy-mixed interaction as 50 ms of tile_paint inside a
+                    // 16 ms budget (tiles there cost ~3 ms each: dense nodes +
+                    // effects + text). One `now_ms` per tile is noise (≤ the tile
+                    // cap per frame); the worst overshoot is now ONE tile's cost.
+                    if clock.now_ms() - start >= budget_ms {
+                        return FrameType::Partial;
+                    }
+                }
+                // `pending` drained: everything scheduled was painted.
+                None => return FrameType::Full,
+            }
         }
     }
 }

@@ -9,6 +9,7 @@ use std::borrow::Cow;
 
 /// A node's box in the world: the world affine of its local frame and its size.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[repr(C)]
 pub(crate) struct NodeBox {
     world: [f32; 6],
     w: f32,
@@ -16,6 +17,7 @@ pub(crate) struct NodeBox {
 }
 
 /// Below this a side has no extent to scale by; that axis follows rigidly.
+#[cfg(not(feature = "blood"))]
 const DEGENERATE_SIDE: f64 = 1e-6;
 
 pub(crate) fn node_box(pool: &dyn ShapeSource, modifiers: &Modifiers, id: u32) -> Option<NodeBox> {
@@ -33,8 +35,10 @@ pub(crate) fn node_box(pool: &dyn ShapeSource, modifiers: &Modifiers, id: u32) -
 }
 
 /// `[a, b, c, d, tx, ty]`, Canvas2D order: x' = a·x + c·y + tx.
+#[cfg(not(feature = "blood"))]
 type Affine64 = [f64; 6];
 
+#[cfg(not(feature = "blood"))]
 fn mul(m: Affine64, n: Affine64) -> Affine64 {
     [
         m[0] * n[0] + m[2] * n[1],
@@ -46,6 +50,7 @@ fn mul(m: Affine64, n: Affine64) -> Affine64 {
     ]
 }
 
+#[cfg(not(feature = "blood"))]
 fn invert(m: Affine64) -> Option<Affine64> {
     let det = m[0] * m[3] - m[1] * m[2];
     if det == 0. || !det.is_finite() {
@@ -58,6 +63,7 @@ fn invert(m: Affine64) -> Option<Affine64> {
 /// The world affine carrying everything placed against `from` onto `to`: the
 /// box's own frame moves rigidly with the node and stretches with its size.
 /// `None` when nothing moved (exactly) or the box cannot be inverted.
+#[cfg(not(feature = "blood"))]
 pub(crate) fn follow_delta(from: &NodeBox, to: &NodeBox) -> Option<[f32; 6]> {
     if from == to {
         return None;
@@ -80,7 +86,13 @@ pub(crate) fn follow_delta(from: &NodeBox, to: &NodeBox) -> Option<[f32; 6]> {
         .then(|| delta.map(|v| v as f32))
 }
 
+#[cfg(feature = "blood")]
+pub(crate) fn follow_delta(from: &NodeBox, to: &NodeBox) -> Option<[f32; 6]> {
+    super::blood_geometry::follow_delta(from, to)
+}
+
 /// The quad a follow delta would carry onto `drawn`.
+#[cfg(not(feature = "blood"))]
 pub(crate) fn unfollowed(delta: [f32; 6], drawn: [f32; 8]) -> Option<[f32; 8]> {
     let inverse = invert(delta.map(f64::from))?;
     Some(std::array::from_fn(|i| {
@@ -93,6 +105,11 @@ pub(crate) fn unfollowed(delta: [f32; 6], drawn: [f32; 8]) -> Option<[f32; 8]> {
     }))
 }
 
+#[cfg(feature = "blood")]
+pub(crate) fn unfollowed(delta: [f32; 6], drawn: [f32; 8]) -> Option<[f32; 8]> {
+    super::blood_geometry::unfollow_quad(&delta, &drawn)
+}
+
 /// Compose a world placement with a follow delta; a screen placement is never followed.
 pub(crate) fn followed<'a>(
     delta: Option<[f32; 6]>,
@@ -101,6 +118,7 @@ pub(crate) fn followed<'a>(
     let (Some(m), Placement::World(q)) = (delta, placement.as_ref()) else {
         return placement;
     };
+    #[cfg(not(feature = "blood"))]
     let quad = std::array::from_fn(|i| {
         let (x, y) = (q[i & !1], q[i | 1]);
         if i % 2 == 0 {
@@ -109,6 +127,8 @@ pub(crate) fn followed<'a>(
             m[1] * x + m[3] * y + m[5]
         }
     });
+    #[cfg(feature = "blood")]
+    let quad = super::blood_geometry::follow_quad(&m, q);
     Cow::Owned(Placement::World(quad))
 }
 

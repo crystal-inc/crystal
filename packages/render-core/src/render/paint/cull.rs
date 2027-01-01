@@ -98,8 +98,7 @@ pub(super) fn is_subpixel_leaf(
     // painted footprint. A visible-sized box already rules out subpixel culling.
     let threshold = sub_px_threshold(&s.kind);
     let (w, h) = modifiers.effective_size(s);
-    let size = w.max(h);
-    if size * factor >= threshold {
+    if device_footprint(w, h, 0.0, factor) >= threshold {
         return false;
     }
     if let Some(variant) = s
@@ -108,15 +107,14 @@ pub(super) fn is_subpixel_leaf(
         .and_then(|id| pool.get(id))
     {
         let (w, h) = modifiers.effective_size(variant);
-        if w.max(h) * factor >= threshold {
+        if device_footprint(w, h, 0.0, factor) >= threshold {
             return false;
         }
     }
     // Resolved through an instance to its variant: a small instance whose
     // variant casts a large shadow is not a sub-pixel leaf.
     let reach = crate::render::instances::subtree_painted_outset(pool, s, modifiers, layouts);
-    let painted = size + 2.0 * reach;
-    painted * factor < threshold
+    device_footprint(w, h, reach, factor) < threshold
 }
 
 // ── Gradient perceptibility (per-EFFECT device-size LOD) ─────────────────────
@@ -149,7 +147,7 @@ const GRADIENT_FLATTEN_MAX_DEVICE_PX: f32 = 4.0;
 /// can't exceed its shape), NOT a generic per-shape size gate.
 #[inline]
 pub(super) fn gradient_below_perceptible(w: f32, h: f32, factor: f32) -> bool {
-    w.max(h) * factor < GRADIENT_FLATTEN_MAX_DEVICE_PX
+    device_footprint(w, h, 0.0, factor) < GRADIENT_FLATTEN_MAX_DEVICE_PX
 }
 
 // ── Shadow perceptibility (per-EFFECT device-size LOD) ───────────────────────
@@ -178,10 +176,50 @@ pub(super) fn shadow_perceptible(shape: &Shape, factor: f32) -> bool {
         // always-painted effect is never at risk of being hidden, so its
         // footprint cannot justify overriding the gate.
         .filter(|e| e.visible && crate::render::effects::hidden_without_shadows(e))
-        .any(|e| {
-            let footprint = e.radius + e.spread + e.offset.0.abs().max(e.offset.1.abs());
-            footprint * factor >= SHADOW_MIN_DEVICE_PX
-        })
+        .any(|e| shadow_cast_perceptible(e.radius, e.spread, e.offset, factor))
+}
+
+#[cfg(not(feature = "blood"))]
+fn device_footprint(w: f32, h: f32, reach: f32, factor: f32) -> f32 {
+    let size = w.max(h);
+    if reach == 0.0 {
+        size * factor
+    } else {
+        (size + 2.0 * reach) * factor
+    }
+}
+
+#[cfg(not(feature = "blood"))]
+fn shadow_cast_perceptible(radius: f32, spread: f32, (x, y): (f32, f32), factor: f32) -> bool {
+    let footprint = radius + spread + x.abs().max(y.abs());
+    footprint * factor >= SHADOW_MIN_DEVICE_PX
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_paint_lod_footprint(w: f32, h: f32, reach: f32, factor: f32) -> f32;
+    fn crystal_paint_lod_shadow(
+        radius: f32,
+        spread: f32,
+        x: f32,
+        y: f32,
+        factor: f32,
+        threshold: f32,
+    ) -> bool;
+}
+
+#[cfg(feature = "blood")]
+fn device_footprint(w: f32, h: f32, reach: f32, factor: f32) -> f32 {
+    // SAFETY: this export accepts only scalar values.
+    crate::blood::checked(|| unsafe { crystal_paint_lod_footprint(w, h, reach, factor) })
+}
+
+#[cfg(feature = "blood")]
+fn shadow_cast_perceptible(radius: f32, spread: f32, (x, y): (f32, f32), factor: f32) -> bool {
+    // SAFETY: this export accepts only scalar values.
+    crate::blood::checked(|| unsafe {
+        crystal_paint_lod_shadow(radius, spread, x, y, factor, SHADOW_MIN_DEVICE_PX)
+    })
 }
 
 /// Closed-interval AABB overlap, safe for ZERO-EXTENT rects (a horizontal
@@ -226,6 +264,7 @@ pub(crate) fn relevant_from_ids(
     relevant
 }
 
+#[cfg(not(feature = "blood"))]
 fn extend_relevant(
     candidates: impl ExactSizeIterator<Item = u32>,
     pool: &ShapesPool,
@@ -254,6 +293,71 @@ fn extend_relevant(
             id = shape.parent;
         }
     }
+}
+
+#[cfg(feature = "blood")]
+struct AncestorContext<'a> {
+    pool: &'a ShapesPool,
+    relevant: &'a mut HashSet<u32>,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_paint_ancestor_closure(
+        candidates: *const u32,
+        candidates_len: usize,
+        root: u32,
+        context: u64,
+    );
+}
+
+#[cfg(feature = "blood")]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn crystal_paint_ancestor_parent(
+    context: u64,
+    id: u32,
+    result: *mut u32,
+) -> bool {
+    // SAFETY: the live context is borrowed synchronously for this callback.
+    let context = unsafe { &*(context as *const AncestorContext<'_>) };
+    let Some(node) = context.pool.get(id) else {
+        return false;
+    };
+    // SAFETY: Blood passes an exclusive scalar output.
+    unsafe { result.write(node.parent) };
+    true
+}
+
+#[cfg(feature = "blood")]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn crystal_paint_ancestor_publish(context: u64, ids: *const u32, ids_len: usize) {
+    if ids_len != 0 {
+        // SAFETY: the context is exclusive and live, and Blood lends its independent,
+        // initialized ID slice for this callback only.
+        let context = unsafe { &mut *(context as *mut AncestorContext<'_>) };
+        let ids = unsafe { std::slice::from_raw_parts(ids, ids_len) };
+        context.relevant.extend(ids.iter().copied());
+    }
+}
+
+#[cfg(feature = "blood")]
+fn extend_relevant(
+    candidates: impl ExactSizeIterator<Item = u32>,
+    pool: &ShapesPool,
+    relevant: &mut HashSet<u32>,
+) {
+    #[cfg(debug_assertions)]
+    let _function_scope = crate::diagnostics::functions::Scope::enter(
+        crate::diagnostics::functions::Function::AncestorClosure,
+    );
+    relevant.reserve(candidates.len() * 2);
+    let candidates: Vec<_> = candidates.collect();
+    let mut context = AncestorContext { pool, relevant };
+    let handle = (&mut context as *mut AncestorContext<'_>) as u64;
+    // SAFETY: the input buffer spans its stated length and the callback context is live.
+    crate::blood::checked(|| unsafe {
+        crystal_paint_ancestor_closure(candidates.as_ptr(), candidates.len(), ROOT_PARENT, handle)
+    });
 }
 
 #[cfg(test)]

@@ -29,6 +29,52 @@ pub(crate) use walk::{
     SCENE_WALK_VISIT_LIMIT,
 };
 
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_scene_position_change(
+        reflexive_payload: bool,
+        old_x: f32,
+        old_y: f32,
+        next_x: f32,
+        next_y: f32,
+    ) -> u8;
+}
+
+#[derive(Clone, Copy)]
+enum PositionUpdate {
+    Unchanged,
+    Reclassify,
+    Direct { reflexive: bool },
+}
+
+#[cfg(feature = "blood")]
+fn position_update(reflexive: bool, old: &Shape, x: f32, y: f32) -> PositionUpdate {
+    // SAFETY: all arguments are primitive values.
+    match crate::blood::checked(|| unsafe {
+        crystal_scene_position_change(reflexive, old.x, old.y, x, y)
+    }) {
+        0 => PositionUpdate::Unchanged,
+        1 => PositionUpdate::Reclassify,
+        2 => PositionUpdate::Direct { reflexive: true },
+        3 => PositionUpdate::Direct { reflexive: false },
+        status => unreachable!("unknown Blood position update status {status}"),
+    }
+}
+
+#[cfg(not(feature = "blood"))]
+fn position_update(reflexive: bool, old: &Shape, x: f32, y: f32) -> PositionUpdate {
+    if !reflexive {
+        PositionUpdate::Reclassify
+    } else if old.x == x && old.y == y {
+        // Match complete-upsert equality, including +0 versus -0.
+        PositionUpdate::Unchanged
+    } else {
+        PositionUpdate::Direct {
+            reflexive: !x.is_nan() && !y.is_nan(),
+        }
+    }
+}
+
 /// Sentinel parent id meaning "root" (matches the TS interner, which reserves 0
 /// for root/null parent).
 pub const ROOT_PARENT: u32 = 0;
@@ -487,27 +533,26 @@ impl ShapesPool {
     pub(crate) fn update_position(&mut self, id: u32, x: f32, y: f32) -> Option<bool> {
         let idx = *self.id_to_idx.get(&id)?;
         let old = &self.shapes[idx];
-        // Non-reflexive data (for example a NaN in text style) participates in
-        // complete-upsert equality and text-input stamps. Preserve that behavior
-        // through the original owner instead of declaring its payload unchanged.
-        if !self.position_reflexive[idx] {
-            let mut shape = old.clone();
-            shape.x = x;
-            shape.y = y;
-            if old == &shape {
-                return Some(false);
+        match position_update(self.position_reflexive[idx], old, x, y) {
+            PositionUpdate::Unchanged => return Some(false),
+            PositionUpdate::Reclassify => {
+                // Non-reflexive payloads participate in complete-upsert equality
+                // and text-input stamps, so the complete mutation path owns them.
+                let mut shape = old.clone();
+                shape.x = x;
+                shape.y = y;
+                if old == &shape {
+                    return Some(false);
+                }
+                self.upsert(shape);
             }
-            self.upsert(shape);
-        } else {
-            // Match complete-upsert equality, including +0 versus -0.
-            if old.x == x && old.y == y {
-                return Some(false);
+            PositionUpdate::Direct { reflexive } => {
+                let revision = self.begin_change();
+                self.capture_shape_before(revision, id);
+                self.position_reflexive[idx] = reflexive;
+                self.shapes[idx].x = x;
+                self.shapes[idx].y = y;
             }
-            let revision = self.begin_change();
-            self.capture_shape_before(revision, id);
-            self.position_reflexive[idx] = !x.is_nan() && !y.is_nan();
-            self.shapes[idx].x = x;
-            self.shapes[idx].y = y;
         }
         Some(true)
     }
@@ -613,18 +658,24 @@ impl ShapesPool {
 
         // Collect the full subtree (the node + every descendant) first, so we
         // can drop them in one pass without invalidating indices mid-walk.
-        let mut to_remove: Vec<u32> = Vec::new();
-        let mut visited: HashSet<u32> = HashSet::new();
-        let mut stack = vec![id];
-        while let Some(current) = stack.pop() {
-            if !visited.insert(current) {
-                continue; // already processed: a malformed cycle, not a real subtree
+        #[cfg(feature = "blood")]
+        let to_remove = self.removal_order(id);
+        #[cfg(not(feature = "blood"))]
+        let to_remove = {
+            let mut to_remove: Vec<u32> = Vec::new();
+            let mut visited: HashSet<u32> = HashSet::new();
+            let mut stack = vec![id];
+            while let Some(current) = stack.pop() {
+                if !visited.insert(current) {
+                    continue; // already processed: a malformed cycle, not a real subtree
+                }
+                to_remove.push(current);
+                if let Some(children) = self.by_parent.get(&current) {
+                    stack.extend(children.iter().copied());
+                }
             }
-            to_remove.push(current);
-            if let Some(children) = self.by_parent.get(&current) {
-                stack.extend(children.iter().copied());
-            }
-        }
+            to_remove
+        };
 
         let root_parent = self
             .get(id)

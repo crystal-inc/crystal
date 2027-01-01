@@ -13,6 +13,7 @@
 /// boxes at all: the hover outline is a contour (see `ChromeContourVertex`) and
 /// a label is a placement (see `ChromeLabel`).
 #[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "blood", repr(C))]
 pub struct ChromeBox {
     pub x: f32,
     pub y: f32,
@@ -38,6 +39,7 @@ pub struct ChromeBox {
 /// edge really bounds the region one click takes, at the cost, on an open
 /// path, of a short stretch of outline with no stroke painted under it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "blood", repr(C))]
 pub struct ChromeContourVertex {
     pub ax: f32,
     pub ay: f32,

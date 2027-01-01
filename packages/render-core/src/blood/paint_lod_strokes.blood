@@ -1,0 +1,119 @@
+namespace crystal
+
+@repr(C)
+pub struct PaintLodFlags {
+    show_text: bool
+    show_shadows: bool
+    show_labels: bool
+    simplify_paths: bool
+}
+
+fn paint_lod_boundary(previous: bool, scale: f32, threshold: f32, hysteresis: f32) -> bool {
+    if previous { scale >= threshold * (1.0 - hysteresis) } else { scale >= threshold * (1.0 + hysteresis) }
+}
+
+@export("crystal_paint_lod_flags")
+pub fn paint_lod_flags(
+    scale: f32, text: f32, shadows: f32, labels: f32, simplify: f32, hysteresis: f32,
+    prev: PaintLodFlags, has_previous: bool,
+) -> PaintLodFlags {
+    if !has_previous {
+        return PaintLodFlags {
+            show_text: scale >= text, show_shadows: scale >= shadows,
+            show_labels: scale >= labels, simplify_paths: scale < simplify,
+        }
+    }
+    PaintLodFlags {
+        show_text: paint_lod_boundary(prev.show_text, scale, text, hysteresis),
+        show_shadows: paint_lod_boundary(prev.show_shadows, scale, shadows, hysteresis),
+        show_labels: paint_lod_boundary(prev.show_labels, scale, labels, hysteresis),
+        simplify_paths: !paint_lod_boundary(!prev.simplify_paths, scale, simplify, hysteresis),
+    }
+}
+
+@export("crystal_paint_lod_area")
+pub fn paint_lod_area(simplify: bool, factor: f32, device_area: f32) -> f32 {
+    if !simplify || factor <= 0.0 { 0.0 } else { device_area / (factor * factor) }
+}
+
+@export("crystal_paint_lod_edge_threshold")
+pub fn paint_lod_edge_threshold(fast: bool, factor: f32, min_device: f32) -> f32 {
+    if fast && factor > 0.0 { min_device / factor } else { std.f32.INFINITY }
+}
+
+@export("crystal_paint_lod_antialias")
+pub fn paint_lod_antialias(thickness: f32, aliased_from: f32) -> bool {
+    std.f32.is_nan(thickness) || thickness < aliased_from
+}
+
+@export("crystal_paint_lod_footprint")
+pub fn paint_lod_footprint(w: f32, h: f32, reach: f32, factor: f32) -> f32 {
+    let size = std.f32.max(w, h)
+    if reach == 0.0 { size * factor } else { (size + 2.0 * reach) * factor }
+}
+
+@export("crystal_paint_lod_shadow")
+pub fn paint_lod_shadow(radius: f32, spread: f32, x: f32, y: f32, factor: f32, threshold: f32) -> bool {
+    let footprint = radius + spread + std.f32.max(std.f32.abs(x), std.f32.abs(y))
+    footprint * factor >= threshold
+}
+
+@export("crystal_paint_bleed_bucket")
+pub fn paint_bleed_bucket(need: f32, buckets: [i32]) -> i32 {
+    if need < 1.0 {
+        return 0
+    }
+    for bucket in buckets {
+        if need <= bucket.to_f32() {
+            return bucket
+        }
+    }
+    buckets[buckets.len() - 1]
+}
+
+@repr(C)
+pub struct PaintStrokePlan {
+    width: f32
+    thickness: f32
+    route: u8
+}
+
+// Routes: precomputed border, center, inside, outside analytic ring, outside layer.
+@export("crystal_paint_stroke_plan")
+pub fn paint_stroke_plan(
+    width: f32, position: u8, closed: bool, border: bool, dashed: bool, rect_family: bool, smoothing: f32,
+) -> PaintStrokePlan {
+    if border {
+        return PaintStrokePlan { width, thickness: 0.0, route: 0 }
+    }
+    if !closed || position == 0 {
+        return PaintStrokePlan { width, thickness: width, route: 1 }
+    }
+    if position == 1 {
+        return PaintStrokePlan { width: width * 2.0, thickness: width, route: 2 }
+    }
+    if !dashed && rect_family && !(smoothing > 0.0) {
+        return PaintStrokePlan { width, thickness: width, route: 3 }
+    }
+    PaintStrokePlan { width: width * 2.0, thickness: width, route: 4 }
+}
+
+@export("crystal_paint_stroke_outer_radii")
+pub fn paint_stroke_outer_radii(width: f32, mut radii: [f32]) {
+    for index in 0..radii.len() {
+        let radius = radii[index]
+        radii[index] = if radius > 0.0 { radius + width } else { 0.0 }
+    }
+}
+
+@export("crystal_paint_arrow_wings")
+pub fn paint_arrow_wings(tx: f32, ty: f32, sx: f32, sy: f32, length: f32, spread: f32, mut points: [f32]) needs { PaintNativeMath } {
+    let angle = PaintNativeMath.atan2_32(ty - sy, tx - sx)
+    let signs: [f32; 2] = [-1.0, 1.0]
+    for i in 0..2 {
+        let wing = angle + signs[i] * spread
+        let (sin, cos) = paint_sin_cos(wing)
+        points[i * 2] = tx - length * cos
+        points[i * 2 + 1] = ty - length * sin
+    }
+}

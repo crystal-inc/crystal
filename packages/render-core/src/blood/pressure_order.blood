@@ -1,0 +1,48 @@
+namespace crystal
+
+// Keep equal-distance tiles in the input order, including at the cutoff.
+// The ascending key reverses signed distance without negating i32.MIN.
+@export("crystal_pressure_order_tiles")
+pub fn pressure_order_tiles(mut tiles: [TilesCoord], center: TilesCoord) {
+    std.sort.sort_by_key(mut tiles, { tile => -1i64 - tiles_distance(tile, center).to_i64() })
+}
+
+@repr(C) @derive(Copy)
+pub struct PressureAsset {
+    last_use: u64
+    detail_bytes: u64
+    id: u32
+    width: u32
+    height: u32
+    warm: bool
+    has_texture: bool
+    has_detail: bool
+}
+
+// Cold eviction drops the texture and detail together. A still-visible
+// texture may shed just its detail if the current footprint no longer
+// reaches the upload cap. Use the same input buffer for the selected prefix.
+@export("crystal_pressure_assets")
+pub fn pressure_assets(mut assets: [PressureAsset], frame: u64, cap: u32, detail_only: bool) -> u64 {
+    let count: u64 = 0
+    for i in 0..assets.len() {
+        let asset = assets[i]
+        let candidate = if detail_only {
+            asset.has_detail && asset.width < cap && asset.height < cap
+                && (asset.width != 0 || asset.height != 0)
+        } else {
+            (asset.has_texture || asset.has_detail) && !asset.warm && asset.last_use != frame
+        }
+        if candidate {
+            assets[count] = asset
+            count += 1
+        }
+    }
+    if detail_only {
+        std.sort.sort_by_key(mut assets[0..count], { a => a.id })
+        std.sort.sort_by_key(mut assets[0..count], { a => std.u64.MAX - a.detail_bytes })
+    } else {
+        std.sort.sort_by_key(mut assets[0..count], { a => a.last_use })
+    }
+    count
+}

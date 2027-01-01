@@ -11,24 +11,27 @@ use skia_safe::{Canvas, Matrix, Paint, Rect};
 use crate::render::effects::{
     draw_effects_at, fused_leaf_blur_sigma, push_effect_layers_at, EffectScope,
 };
-use crate::render::geometry::{silhouette, silhouette_min_thickness};
-use crate::render::images::{draw_image, ImageDraw};
+use crate::render::geometry::silhouette;
 use crate::render::instances::{draw_instance, exact_copy, subtree_painted_outset_per_side};
 use crate::render::paints::apply_user_blend;
-use crate::render::strokes::draw_shape_strokes;
-use crate::render::text::{paint_text, paint_text_shadows, text_vertical_offset};
 use crate::render::transform::{instance_source_pose_base_matrix, local_matrix};
 use crate::scene::component_set::has_wrapper;
 use crate::scene::paint_data::BlendMode;
 use crate::scene::shape::{Kind, Shape};
 
 use super::component_set::draw_component_set_outline;
-use super::cull::{gradient_below_perceptible, is_subpixel_leaf, rects_touch, shadow_perceptible};
-use super::fills::draw_shape_fills;
+use super::cull::{is_subpixel_leaf, rects_touch, shadow_perceptible};
 use super::group::{effective_drawables, WithSubstitutedShape};
-use super::slice::draw_slice_marker;
-use super::telemetry::{bump_paint_kind, bump_save_layer_count, tracked_save_layer};
+use super::telemetry::{bump_save_layer_count, tracked_save_layer};
 use super::{OverrideContext, PaintPass};
+
+#[path = "walk_body.rs"]
+mod body;
+pub(super) use body::paint_body;
+
+#[cfg(feature = "blood")]
+#[path = "walk_blood.rs"]
+pub(super) mod blood;
 
 const LINEAR_CYCLE_GUARD_DEPTH: usize = 32;
 
@@ -97,6 +100,7 @@ pub enum PaintWalkError {
 
 /// Which part of the root's existing paint scope belongs to this pass.
 /// Descendants always use Complete, including inline variant roots.
+#[cfg_attr(feature = "blood", repr(u8))]
 #[derive(Clone, Copy)]
 pub(super) enum RootPaintScope {
     Complete,
@@ -166,7 +170,7 @@ pub(super) fn paint_subtree_scope(
     active: &mut ActivePath,
     scope: RootPaintScope,
 ) -> Result<Option<Paint>, PaintWalkError> {
-    let mut next = Some(PaintNode {
+    let node = PaintNode {
         id,
         parent_matrix: *parent_matrix,
         opacity: world_opacity,
@@ -174,7 +178,26 @@ pub(super) fn paint_subtree_scope(
         inline_variant: false,
         check_effective_leaf: false,
         scope,
-    });
+    };
+    #[cfg(feature = "blood")]
+    {
+        blood::walk(canvas, pass, node, depth, active)
+    }
+    #[cfg(not(feature = "blood"))]
+    {
+        walk_reference(canvas, pass, node, depth, active)
+    }
+}
+
+#[cfg(not(feature = "blood"))]
+fn walk_reference<'a>(
+    canvas: &Canvas,
+    pass: &PaintPass<'a>,
+    node: PaintNode<'a>,
+    depth: usize,
+    active: &mut ActivePath,
+) -> Result<Option<Paint>, PaintWalkError> {
+    let mut next = Some(node);
     let mut open: Vec<OpenNode> = Vec::new();
     let mut error = None;
     loop {
@@ -612,95 +635,104 @@ fn enter_node<'a>(
     // LEAF-SOLID FUSION (see fused_leaf_blur_sigma): the common blurred-chip
     // case skips the save_layer entirely; the σ rides the fill paint as a
     // mask or image filter (exact coverage-color relation for solid fills).
-    let fused_blur = node_scope.fused_blur;
-    let layers = if open_layer {
-        node_scope.begin_layers(canvas, pass, || Some(s), &eff)
-    } else {
-        ScopeLayers { blur_layers: 0 }
-    };
-    if pass.guide_backdrop.is_some()
-        && (reveal_opacity.is_some()
-            || layers.blur_layers > 0
-            || (!captures_source && node_scope.group_paint.is_some()))
-    {
-        active.layers.push(depth_in_path);
-    }
-
     let mut variant = None;
-    if intersects && !matches!(node.scope, RootPaintScope::ComponentSetOutline) {
-        if paint_here {
-            paint_body(
-                canvas,
-                pass,
-                s,
-                eff,
-                body_opacity,
-                shadows_visible,
-                fused_blur,
-                world_matrix,
-                Some(active),
-            );
-            if pass.backdrop_capture.is_some_and(|capture| capture.done()) {
+    let paint_body_here = |active: &ActivePath| {
+        paint_body(
+            canvas,
+            pass,
+            s,
+            eff,
+            body_opacity,
+            shadows_visible,
+            node_scope.fused_blur,
+            world_matrix,
+            Some(active),
+        );
+        pass.backdrop_capture.is_some_and(|capture| capture.done())
+    };
+    let resolve_variant =
+        || resolve_node_variant(canvas, pass, &node, source, s, world_matrix, body_opacity);
+
+    #[cfg(not(feature = "blood"))]
+    let (layers, visit_children) = {
+        let layers = if open_layer {
+            node_scope.begin_layers(canvas, pass, || Some(s), &eff)
+        } else {
+            ScopeLayers::default()
+        };
+        if pass.guide_backdrop.is_some()
+            && (reveal_opacity.is_some()
+                || layers.blur_layers > 0
+                || (!captures_source && node_scope.group_paint.is_some()))
+        {
+            active.layers.push(depth_in_path);
+        }
+
+        if intersects && !matches!(node.scope, RootPaintScope::ComponentSetOutline) {
+            if paint_here && paint_body_here(active) {
                 canvas.restore_to_count(restore_count);
                 active.leave(id);
                 return Ok(None);
             }
-        }
-        if matches!(s.kind, Kind::Instance) {
-            let swapped = source
-                .component_prop_refs
-                .and_then(|refs| refs[2])
-                .and_then(|def| pass.overrides.and_then(|lens| lens.resolve_swap(def)));
-            if let Some(id) = swapped.or(s.instance_variant) {
-                let snapshot = (pass.overrides.is_none()
-                    && pass
-                        .scene_reveals
-                        .is_none_or(|plan| !plan.variants.contains(&id)))
-                .then(|| {
-                    pass.instances
-                        .resolved_instance_snapshot(id, pass.instances.props_hash(s.id))
-                })
-                .flatten()
-                .filter(|_| body_opacity == 1.)
-                .and_then(|snapshot| exact_copy(snapshot, &world_matrix, pass.factor));
-                if let Some(snapshot) = snapshot {
-                    draw_instance(canvas, Some(snapshot), body_opacity);
-                } else if let Some(master) = base.pool.get(id) {
-                    let source_base =
-                        instance_source_pose_base_matrix(&pass.modifiers.effective_local(master));
-                    let overrides = OverrideContext::nested(
-                        source,
-                        source,
-                        source.id,
-                        id,
-                        node.overrides.clone(),
-                    );
-                    variant = Some((
-                        PaintNode {
-                            id,
-                            parent_matrix: world_matrix * source_base,
-                            opacity: body_opacity,
-                            overrides: overrides.map(Arc::new),
-                            inline_variant: true,
-                            check_effective_leaf: false,
-                            scope: RootPaintScope::Complete,
-                        },
-                        source_base,
-                    ));
-                }
+            if matches!(s.kind, Kind::Instance) {
+                variant = resolve_variant();
             }
         }
-    }
-    let children = match node.scope {
-        RootPaintScope::BodyOnly => &[],
-        RootPaintScope::ComponentSetOutline => {
-            node_scope.clip_children(canvas);
-            &[]
-        }
-        RootPaintScope::Complete | RootPaintScope::LayerBlurSource => {
-            node_scope.clip_children(canvas);
-            relevant.map_or_else(|| base.pool.children_of(id), |tree| tree.children_of(id))
-        }
+        let visit_children = match node.scope {
+            RootPaintScope::BodyOnly => false,
+            RootPaintScope::ComponentSetOutline => {
+                node_scope.clip_children(canvas);
+                false
+            }
+            RootPaintScope::Complete | RootPaintScope::LayerBlurSource => {
+                node_scope.clip_children(canvas);
+                true
+            }
+        };
+        (layers, visit_children)
+    };
+
+    #[cfg(feature = "blood")]
+    let (layers, visit_children) = {
+        use blood::DrawCommand;
+        let mut layers = ScopeLayers::default();
+        let continuation = blood::node_sequence(
+            blood::NodeSequence {
+                scope: node.scope,
+                intersects,
+                open_layer,
+                paint_here,
+                tracks_backdrop: pass.guide_backdrop.is_some(),
+                reveal_opacity: reveal_opacity.is_some(),
+                group: node_scope.group_paint.is_some(),
+                instance: matches!(s.kind, Kind::Instance),
+            },
+            |command| {
+                match command {
+                    DrawCommand::OpenNodeLayers => {
+                        layers = node_scope.begin_layers(canvas, pass, || Some(s), &eff);
+                        return layers.blur_layers as u64;
+                    }
+                    DrawCommand::TrackNodeLayer => active.layers.push(depth_in_path),
+                    DrawCommand::Body => return u64::from(paint_body_here(active)),
+                    DrawCommand::Variant => variant = resolve_variant(),
+                    DrawCommand::ClipChildren => node_scope.clip_children(canvas),
+                    _ => unreachable!("unexpected node sequencing command"),
+                }
+                0
+            },
+        );
+        let Some(visit_children) = continuation else {
+            canvas.restore_to_count(restore_count);
+            active.leave(id);
+            return Ok(None);
+        };
+        (layers, visit_children)
+    };
+    let children = if visit_children {
+        relevant.map_or_else(|| base.pool.children_of(id), |tree| tree.children_of(id))
+    } else {
+        &[]
     };
     Ok(Some(OpenNode {
         node,
@@ -716,6 +748,55 @@ fn enter_node<'a>(
         variant,
         in_variant: false,
     }))
+}
+
+// Instance providers and overrides own the source and any native snapshot;
+// the walk decides when it is safe to draw or descend into it.
+fn resolve_node_variant<'a>(
+    canvas: &Canvas,
+    pass: &PaintPass<'_>,
+    node: &PaintNode<'a>,
+    source: &'a Shape,
+    shape: &Shape,
+    world: Matrix,
+    opacity: f32,
+) -> Option<(PaintNode<'a>, Matrix)> {
+    let swapped = source
+        .component_prop_refs
+        .and_then(|refs| refs[2])
+        .and_then(|def| pass.overrides.and_then(|lens| lens.resolve_swap(def)));
+    let id = swapped.or(shape.instance_variant)?;
+    let snapshot = (pass.overrides.is_none()
+        && pass
+            .scene_reveals
+            .is_none_or(|plan| !plan.variants.contains(&id)))
+    .then(|| {
+        pass.instances
+            .resolved_instance_snapshot(id, pass.instances.props_hash(shape.id))
+    })
+    .flatten()
+    .filter(|_| opacity == 1.)
+    .and_then(|snapshot| exact_copy(snapshot, &world, pass.factor));
+    if let Some(snapshot) = snapshot {
+        draw_instance(canvas, Some(snapshot), opacity);
+        return None;
+    }
+
+    let master = pass.pool.get(id)?;
+    let source_base = instance_source_pose_base_matrix(&pass.modifiers.effective_local(master));
+    let overrides = OverrideContext::nested(source, source, source.id, id, node.overrides.clone());
+    Some((
+        PaintNode {
+            id,
+            parent_matrix: world * source_base,
+            opacity,
+            overrides: overrides.map(Arc::new),
+            inline_variant: true,
+            check_effective_leaf: false,
+            scope: RootPaintScope::Complete,
+        },
+        source_base,
+    ))
 }
 
 pub(super) fn begin_reveal_opacity(canvas: &Canvas, opacity: f32) {
@@ -773,30 +854,58 @@ impl NodeScope {
     ) -> ScopeLayers {
         // Group opacity/blend encloses the already-blurred result. Source capture
         // returns that paint to its caller instead of applying either outer layer.
-        if !self.captures_source {
-            if let Some(paint) = self.group_paint.as_ref() {
-                tracked_save_layer(canvas, paint);
+        #[cfg(not(feature = "blood"))]
+        let blur_layers = {
+            self.begin_group(canvas);
+            if self.captures_source || self.fused_blur.is_some() {
+                0
+            } else {
+                effect_shape().map_or(0, |shape| self.push_scope_blur(canvas, pass, shape, eff))
             }
-        }
-        let blur_layers = if self.captures_source || self.fused_blur.is_some() {
-            0
-        } else {
-            effect_shape().map_or(0, |shape| {
-                push_effect_layers_at(
-                    canvas,
-                    shape,
-                    eff,
-                    EffectScope::AroundSubtree,
-                    pass.blur_sigma_cap,
-                    self.blur_bounds,
-                )
-            })
         };
+        #[cfg(feature = "blood")]
+        let blur_layers = blood::begin_layers(self, canvas, pass, effect_shape, eff);
         bump_save_layer_count(blur_layers as u32);
         crate::metrics::with_paint(|p| {
             p.blur_layers = p.blur_layers.saturating_add(blur_layers as u32)
         });
         ScopeLayers { blur_layers }
+    }
+
+    fn push_scope_blur(
+        &self,
+        canvas: &Canvas,
+        pass: &PaintPass,
+        shape: &Shape,
+        eff: &crate::scene::modifiers::EffectiveLocal,
+    ) -> usize {
+        push_effect_layers_at(
+            canvas,
+            shape,
+            eff,
+            EffectScope::AroundSubtree,
+            pass.blur_sigma_cap,
+            self.blur_bounds,
+        )
+    }
+
+    fn draw_scope_shadows(
+        &self,
+        canvas: &Canvas,
+        shape: &Shape,
+        eff: &crate::scene::modifiers::EffectiveLocal,
+    ) {
+        draw_effects_at(
+            canvas,
+            shape,
+            eff,
+            EffectScope::OverSubtree,
+            self.body_opacity,
+        );
+    }
+
+    fn draw_scope_outline(&self, canvas: &Canvas, eff: &crate::scene::modifiers::EffectiveLocal) {
+        draw_component_set_outline(canvas, eff, self.body_opacity, self.anti_alias);
     }
 
     pub(super) fn clip_children(&self, canvas: &Canvas) {
@@ -817,33 +926,34 @@ impl NodeScope {
         intersects: bool,
         layers: ScopeLayers,
     ) -> Option<Paint> {
-        // Inner shadows follow the body and clipped children, before the blur
-        // and group layers are popped. An unclipped body's miss never skips children.
-        if intersects && self.shadows_visible && !matches!(kind, Kind::Slice) {
-            if let Some(shape) = effect_shape() {
-                draw_effects_at(
-                    canvas,
-                    shape,
-                    eff,
-                    EffectScope::OverSubtree,
-                    self.body_opacity,
-                );
+        #[cfg(feature = "blood")]
+        {
+            blood::finish_layers(self, canvas, kind, effect_shape, eff, intersects, layers)
+        }
+        #[cfg(not(feature = "blood"))]
+        {
+            // Inner shadows follow the body and clipped children, before the blur
+            // and group layers are popped. An unclipped body's miss never skips children.
+            if intersects && self.shadows_visible && !matches!(kind, Kind::Slice) {
+                if let Some(shape) = effect_shape() {
+                    self.draw_scope_shadows(canvas, shape, eff);
+                }
             }
-        }
-        // Last of the set's own paint, so later siblings cover it.
-        if intersects && self.component_set_outline {
-            draw_component_set_outline(canvas, eff, self.body_opacity, self.anti_alias);
-        }
-        for _ in 0..layers.blur_layers {
-            canvas.restore();
-        }
-        if self.captures_source {
-            self.group_paint.clone()
-        } else {
-            if self.group_paint.is_some() {
+            // Last of the set's own paint, so later siblings cover it.
+            if intersects && self.component_set_outline {
+                self.draw_scope_outline(canvas, eff);
+            }
+            for _ in 0..layers.blur_layers {
                 canvas.restore();
             }
-            None
+            if self.captures_source {
+                self.group_paint.clone()
+            } else {
+                if self.group_paint.is_some() {
+                    canvas.restore();
+                }
+                None
+            }
         }
     }
 }
@@ -856,23 +966,46 @@ pub(super) fn prepare_node_scope(
     captures_source: bool,
 ) -> NodeScope {
     let is_container = !pass.pool.children_of(s.id).is_empty();
-    let needs_alpha_layer = is_container
-        && s.opacity < 1.
-        && effective_drawables(
+    let drawables = || {
+        effective_drawables(
             &WithSubstitutedShape {
                 inner: pass.pool,
                 id: s.id,
                 shape: s,
             },
             s.id,
-        ) > 1;
+        )
+    };
     let needs_blend_layer = !matches!(s.blend_mode, BlendMode::PassThrough | BlendMode::Normal);
-    let next_opacity = world_opacity * s.opacity;
-    let body_opacity = if needs_alpha_layer { 1. } else { next_opacity };
+    #[cfg(not(feature = "blood"))]
+    let (body_opacity, alpha, needs_alpha_layer, needs_blend_layer) = {
+        let needs_alpha_layer = is_container && s.opacity < 1. && drawables() > 1;
+        let next_opacity = world_opacity * s.opacity;
+        let body_opacity = if needs_alpha_layer { 1. } else { next_opacity };
+        (
+            body_opacity,
+            next_opacity.clamp(0., 1.),
+            needs_alpha_layer,
+            needs_blend_layer,
+        )
+    };
+    #[cfg(feature = "blood")]
+    let blood::GroupComposition {
+        body_opacity,
+        alpha,
+        apply_alpha: needs_alpha_layer,
+        apply_blend: needs_blend_layer,
+    } = blood::group_composition(
+        world_opacity,
+        s.opacity,
+        is_container,
+        needs_blend_layer,
+        drawables,
+    );
     let group_paint = if needs_alpha_layer || needs_blend_layer {
         let mut paint = Paint::default();
         if needs_alpha_layer {
-            paint.set_alpha_f(next_opacity.clamp(0., 1.));
+            paint.set_alpha_f(alpha);
         }
         if needs_blend_layer {
             apply_user_blend(&mut paint, s.blend_mode);
@@ -926,235 +1059,6 @@ pub(super) fn prepare_node_scope(
         captures_source,
         component_set_outline: pass.paint_component_set_outlines && has_wrapper(pass.pool, s),
         anti_alias: pass.edges().for_thickness(0.0),
-    }
-}
-
-/// Intrinsic local drawing shared by ordinary traversal and retained bodies.
-/// Placement, ancestor clipping, group isolation and descendant scopes belong
-/// to the caller. The instance branch still uses the ordinary occurrence walk.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn paint_body(
-    canvas: &Canvas,
-    pass: &PaintPass,
-    s: &Shape,
-    eff: crate::scene::modifiers::EffectiveLocal,
-    body_opacity: f32,
-    shadows_visible: bool,
-    fused_blur: Option<f32>,
-    world_matrix: Matrix,
-    active: Option<&ActivePath>,
-) {
-    // PAINT BREAKDOWN: this node paints its body into this tile; tally its kind.
-    bump_paint_kind(&s.kind);
-    if matches!(s.kind, Kind::Slice) {
-        // SLICE (B.6): a dedicated marker pass INSTEAD of fills/strokes;
-        // the dashed outline is an internal painting rule (the wire sends
-        // no fills/strokes for slices; any that arrive are ignored). A
-        // slice paints no effects either. It's a marker.
-        if pass.paint_slice_guides {
-            draw_slice_marker(
-                canvas,
-                &eff,
-                body_opacity,
-                pass.screen_scale,
-                pass.edges().for_thickness(0.0),
-            );
-        }
-    } else {
-        // Drop shadows UNDER the body (TS parity: shadow containers sit
-        // before the main graphics), LOD-gated. InnerShadow (C.2) and
-        // BackgroundBlur (C.6) are skipped inside.
-        // OPACITY: `body_opacity`, the ancestor accumulation WITHOUT this
-        // node's own factor when a D2 alpha layer is consuming it (the
-        // layer applies s.opacity once on the flattened result), else the
-        // full per-drawable chain (`next_opacity`).
-        // Drop shadows render in the bake REGARDLESS of fast-mode: a cached tile
-        // must be full-fidelity, else a gesture bakes a shadow-less tile that
-        // persists until settle (the flicker). `shadows_visible` (per-effect LOD)
-        // gates it: painted while the global flag is on OR this shadow's own cast
-        // is still big on screen (a huge shadow on a dot stays far zoomed out).
-        if shadows_visible {
-            draw_effects_at(canvas, s, &eff, EffectScope::UnderBody, body_opacity);
-        }
-        if let Some((capture, path)) = pass.backdrop_capture.zip(active) {
-            if capture.stop_at(path.ids()) {
-                return;
-            }
-        }
-        // BACKGROUND BLUR: frost what is ALREADY on this surface beneath the
-        // node, then paint the body into that layer. The walk reaches this
-        // node only after everything behind it is painted, so the blur input
-        // is simply the surface: no screen-space pass, no separate bucket,
-        // and identical in a tile, a variant snapshot and an export. Pushed
-        // AFTER the drop shadows (a shadow is cast ONTO the backdrop, so
-        // clipping it to the silhouette would erase it) and popped BEFORE the
-        // children (they sit sharp on top of the frost, not blurred by it).
-        // σ shares the layer-blur cap so it can never sample past the bleed
-        // margin this tile actually baked.
-        let input = active
-            .and_then(|path| super::guide_backdrop::input(pass, s, &eff, &world_matrix, path));
-        let replaced_backdrop = input.is_some();
-        let frost_layers = match input {
-            Some(input) => crate::render::effects::push_background_blur_with_input(
-                canvas,
-                s,
-                &eff,
-                pass.blur_sigma_cap,
-                Some(input),
-            ),
-            None => push_effect_layers_at(
-                canvas,
-                s,
-                &eff,
-                EffectScope::BehindBody,
-                pass.blur_sigma_cap,
-                None,
-            ),
-        };
-        // Charge the filter and, if used, the transient replacement layer.
-        // The extra restore for a clip does not count toward the GPU budget.
-        if frost_layers > 0 {
-            bump_save_layer_count(1 + u32::from(replaced_backdrop));
-        }
-        // IMAGE (C.5): an image node paints its decoded asset (or the gray
-        // placeholder when unregistered) UNDER its fills/strokes; TS
-        // parity: ImageLoader adds the sprite, then `drawFillsAndStrokes`
-        // paints over it. The asset resolves via `pass.images`; fit + mask
-        // + mipmaps live in `render/images.rs`.
-        if matches!(s.kind, Kind::Image) {
-            if let Some(image) = &s.image {
-                draw_image(
-                    canvas,
-                    ImageDraw {
-                        detail: Some(pass.images),
-                        eff: &eff,
-                        image: pass.images.image(image.asset_id),
-                        image_ref: image,
-                        smoothing: s.corner_smoothing,
-                        opacity: body_opacity,
-                    },
-                );
-                crate::metrics::with_paint(|p| p.image_draws = p.image_draws.saturating_add(1));
-            }
-        }
-        // GRADIENT LOD (per-effect, device-size): flatten a gradient to a solid
-        // ONLY when the shape it fills is a near-dot on screen (its ramp is then
-        // imperceptible AND there are the most of them → the batchable-solid win).
-        // Deterministic in (size, factor): no motion-state input, so a cached
-        // tile is always correct at rest (no intermittent flat-vs-gradient). A big
-        // shadow/blur on a tiny shape is a SEPARATE per-effect decision (its own
-        // footprint), never gated by this.
-        let flatten_gradient = gradient_below_perceptible(eff.w, eff.h, pass.factor);
-        draw_shape_fills(
-            canvas,
-            s,
-            pass.images,
-            &eff,
-            body_opacity,
-            flatten_gradient,
-            // FAST-MODE (B1): edge AA off while moving, except on thin features;
-            // on at rest so goldens stay byte-identical.
-            pass.edges()
-                .for_thickness(silhouette_min_thickness(s, &eff)),
-            pass.path_simplify_area,
-            fused_blur,
-            super::fills::ProgramScope {
-                provider: pass.programs,
-                world: &world_matrix,
-                factor: pass.factor,
-            },
-        );
-        // TEXT (B.1): blit the node's already-laid-out paragraphs. The
-        // EXPENSIVE layout ran ONCE in the render pre-pass and is cached by
-        // node id; `paint_text` only calls `paragraph.paint()`, clipped to
-        // this tile by the canvas. It does NO layout (the speed mechanism).
-        // A miss (not yet laid out / greeked this frame) paints nothing.
-        // Drawn in node-local space, like fills (the world matrix is on the
-        // canvas). `v_offset` is the vertical-align shift: 0.0 in B.1
-        // (B.7 fills it). Painted AFTER fills so a text node's fill (e.g. a
-        // highlight) sits under the glyphs.
-        if matches!(s.kind, Kind::Text) {
-            // A program paints a node-local box; glyph runs have no such box.
-            // The text foreground draws a program fill as nothing (its paint
-            // is transparent), and the refusal is reported once per program.
-            let span_fills = s
-                .text
-                .iter()
-                .flat_map(|text| &text.paragraphs)
-                .flat_map(|paragraph| &paragraph.spans)
-                .flat_map(|span| &span.fills);
-            for fill in s.fills.iter().chain(span_fills).filter(|f| f.visible) {
-                if let crate::scene::paint_data::Paint::Program { wire_id, .. } = fill.paint {
-                    pass.programs
-                        .refuse(wire_id, "a program fill on text draws nothing");
-                }
-            }
-            // Text always renders real glyphs at every zoom. There is NO
-            // greek-bar fallback (it read as an ugly solid box; reference
-            // renderers keep real text instead) and NO sub-pixel LOD cull. At
-            // extreme zoom-out a glyph just collapses into a cheap sub-pixel
-            // smudge (Skia clips it), never a box. A cache miss (text not laid
-            // out yet) simply paints nothing.
-            let cached = super::occurrence_paragraph(
-                pass.pool,
-                pass.text_layout,
-                pass.overrides,
-                s,
-                (eff.w, eff.h),
-            );
-            if let Some(cached) = cached {
-                // Vertical-align shift (B.7): CHEAP, computed here per frame,
-                // NO layout (reads the cached `total_height`).
-                // Use the EFFECTIVE box height (`eff.h`, modifier-aware), the
-                // same height the cached layout keyed on, so centering tracks a
-                // live resize gesture instead of lagging on the committed `s.h`.
-                // At rest `eff.h == s.h`, so goldens are unchanged.
-                // Shared with `text_paint_extent`: the region the tile index and
-                // the cull cover has to be where these very glyphs are drawn.
-                let v_offset = text_vertical_offset(s.text.as_ref(), eff.h, cached.total_height);
-                // TEXT DROP SHADOW (B.9): a text node's `silhouette` is None,
-                // so `draw_drop_shadows` (above) casts nothing for it; the
-                // shadow of TEXT is the shadow of its GLYPHS. `paint_text_shadows`
-                // re-paints the cached paragraphs through a `drop_shadow_only`
-                // image-filter layer so the blurred + offset glyph silhouette
-                // lands UNDER the fill/stroke glyphs. LOD-gated like every
-                // other drop shadow (`shadows_visible`). Renders in fast-mode too:
-                // a cached tile must carry it (no flicker on motion).
-                if shadows_visible {
-                    paint_text_shadows(
-                        canvas,
-                        cached,
-                        0.0,
-                        0.0,
-                        v_offset,
-                        &s.effects,
-                        body_opacity,
-                    );
-                }
-                paint_text(canvas, cached, 0.0, 0.0, v_offset, body_opacity);
-            }
-        }
-        // Strokes after fills (TS parity; see the module PAINT SCOPE
-        // note), and BEFORE the frame clip below: a frame's own stroke
-        // straddles its outline, so clipping it to its own bounds would
-        // halve it.
-        // FAST-MODE (B1): stroke edge AA off while moving, except thin strokes.
-        draw_shape_strokes(
-            canvas,
-            s,
-            &eff,
-            body_opacity,
-            flatten_gradient,
-            pass.edges(),
-        );
-        for _ in 0..frost_layers {
-            canvas.restore();
-        }
-        // The CSS position for an inset shadow: above the body, below the
-        // descendants. Unoccupied today, our inner shadow sits at
-        // `OverSubtree`, and present so that moving it is a change to the
-        // registry alone, never to this walk.
-        draw_effects_at(canvas, s, &eff, EffectScope::OverBody, body_opacity);
     }
 }
 

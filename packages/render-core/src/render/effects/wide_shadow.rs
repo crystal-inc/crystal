@@ -132,6 +132,7 @@ thread_local! {
 }
 
 /// The sines and cosines of the Gauss points of a quarter turn cut into `parts`.
+#[cfg(not(feature = "blood"))]
 fn quarter_turn(parts: usize) -> [f32; 32] {
     const POINTS: [f32; 4] = [0.069_431_84, 0.330_009_5, 0.669_990_5, 0.930_568_16];
     std::array::from_fn(|i| {
@@ -147,6 +148,7 @@ fn quarter_turn(parts: usize) -> [f32; 32] {
 }
 
 /// How many sigmas out a shadow this opaque still adds `share` of an 8-bit step.
+#[cfg(not(feature = "blood"))]
 fn seen_sigmas(alpha: f32, share: f32) -> f32 {
     let steps = |z: f32| {
         // The tail of a Gaussian (Abramowitz & Stegun 26.2.17).
@@ -165,6 +167,24 @@ fn seen_sigmas(alpha: f32, share: f32) -> f32 {
         }
     }
     unseen
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_paint_wide_shadow(
+        width: f32,
+        height: f32,
+        sigma: f32,
+        scale: f32,
+        reach_limit: f32,
+        color: *const [f32; 4],
+        radii: *const f32,
+        radii_len: usize,
+        hidden: *const f32,
+        hidden_len: usize,
+        uniforms: *mut f32,
+        uniforms_len: usize,
+    ) -> f32;
 }
 
 /// Draw the shadow `caster` throws at `sigma` in `paint`'s color and blend mode.
@@ -190,40 +210,75 @@ pub(super) fn draw_wide_shadow(
         .local_to_device_as_3x3()
         .map_radius(1.0)
         .unwrap_or(0.0);
-    let sigma = if scale > 0.0 {
-        (sigma * sigma + 1.0 / (12.0 * scale * scale)).sqrt()
-    } else {
-        sigma
-    };
     let bounds = caster.rect();
     let hidden = hidden.with_offset((-bounds.left, -bounds.top));
-    let largest = [tl, tr, br, bl].into_iter().fold(0f32, f32::max);
-    let parts = (largest / (1.5 * sigma)).ceil().clamp(1., 4.);
-    let mut bytes = Vec::with_capacity(200);
-    for value in [
-        r,
-        g,
-        b,
-        a,
-        tl,
-        tr,
-        br,
-        bl,
-        width,
-        height,
-        sigma,
-        hidden.left,
-        hidden.top,
-        hidden.right,
-        hidden.bottom,
-        seen_sigmas(a, 0.125) * sigma,
-        parts,
-    ]
-    .into_iter()
-    .chain(quarter_turn(parts as usize))
-    {
-        bytes.extend_from_slice(&f32::to_ne_bytes(value));
-    }
+    #[cfg(not(feature = "blood"))]
+    let (bytes, reach) = {
+        let sigma = if scale > 0.0 {
+            (sigma * sigma + 1.0 / (12.0 * scale * scale)).sqrt()
+        } else {
+            sigma
+        };
+        let largest = [tl, tr, br, bl].into_iter().fold(0f32, f32::max);
+        let parts = (largest / (1.5 * sigma)).ceil().clamp(1., 4.);
+        let mut bytes = Vec::with_capacity(200);
+        for value in [
+            r,
+            g,
+            b,
+            a,
+            tl,
+            tr,
+            br,
+            bl,
+            width,
+            height,
+            sigma,
+            hidden.left,
+            hidden.top,
+            hidden.right,
+            hidden.bottom,
+            seen_sigmas(a, 0.125) * sigma,
+            parts,
+        ]
+        .into_iter()
+        .chain(quarter_turn(parts as usize))
+        {
+            bytes.extend_from_slice(&f32::to_ne_bytes(value));
+        }
+        (bytes, seen_sigmas(a, 0.5).min(REACH_SIGMAS) * sigma)
+    };
+    #[cfg(feature = "blood")]
+    let (bytes, reach) = {
+        let color = [r, g, b, a];
+        let radii = [tl, tr, br, bl];
+        let hidden = [hidden.left, hidden.top, hidden.right, hidden.bottom];
+        let mut uniforms = [0.0_f32; 49];
+        // SAFETY: all input buffers and output uniforms are initialized and disjoint.
+        let reach = crate::blood::checked(|| unsafe {
+            crystal_paint_wide_shadow(
+                width,
+                height,
+                sigma,
+                scale,
+                REACH_SIGMAS,
+                &color,
+                radii.as_ptr(),
+                radii.len(),
+                hidden.as_ptr(),
+                hidden.len(),
+                uniforms.as_mut_ptr(),
+                uniforms.len(),
+            )
+        });
+        (
+            uniforms
+                .into_iter()
+                .flat_map(f32::to_ne_bytes)
+                .collect::<Vec<_>>(),
+            reach,
+        )
+    };
     let shader = WIDE_SHADOW
         .with(|effect| effect.make_shader(Data::new_copy(&bytes), &[] as &[ChildPtr], None));
     let Some(shader) = shader else {
@@ -232,7 +287,6 @@ pub(super) fn draw_wide_shadow(
     let mut paint = paint.clone();
     paint.set_alpha_f(1.0); // the shader carries the shadow's own alpha
     paint.set_shader(shader);
-    let reach = seen_sigmas(a, 0.5).min(REACH_SIGMAS) * sigma;
     canvas.save();
     canvas.translate((bounds.left, bounds.top));
     canvas.draw_rect(

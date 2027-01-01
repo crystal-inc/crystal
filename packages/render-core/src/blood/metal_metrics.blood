@@ -1,0 +1,105 @@
+namespace crystal
+
+@repr(C) @derive(Copy)
+pub struct MetalPresentMetrics {
+    present_to_present_us: u32
+    between_frames_us: u32
+    next_drawable_us: u32
+    render_us: u32
+    present_us: u32
+    presented_frames: u32
+    missed_drawables: u32
+}
+
+@repr(C) @derive(Copy)
+pub struct MetalGpuSample {
+    gpu_seconds: f64
+    frames_ago: u32
+}
+
+@repr(C) @derive(Copy)
+pub struct MetalGpuMetrics {
+    state: u32
+    gpu_us: u32
+    frame_id: u32
+    lag_frames: u32
+    sampled_frames: u32
+    dropped_samples: u32
+}
+
+priv fn metal_ms_to_us(ms: f64) -> u64 {
+    if !std.f64.is_finite(ms) || ms <= 0.0 { return 0 }
+    let us = ms * 1000.0
+    if us >= std.u64.MAX.to_f64() { std.u64.MAX } else { std.f64.round(us).to_u64() }
+}
+
+priv fn metal_clamped_distance(earlier: u64, later: u64) -> u32 {
+    let elapsed = std.u64.saturating_sub(later, earlier)
+    if elapsed > std.u32.MAX.to_u64() { std.u32.MAX } else { elapsed.to_u32() }
+}
+
+@export("crystal_metal_metric_stamp")
+pub fn metal_metric_stamp(ms: f64) -> u64 {
+    metal_ms_to_us(ms)
+}
+
+// Each CPU stamp was rounded at the measurement point, so the four phases
+// tile the same submission interval with microsecond precision.
+@export("crystal_metal_record_present")
+pub fn metal_record_present(
+    begun: u64,
+    rendered: u64,
+    acquired: u64,
+    previous: u64,
+    has_previous: bool,
+    now_ms: f64,
+    mut metrics: MetalPresentMetrics,
+    mut bands: [u32],
+) -> u64 {
+    let presented = metal_ms_to_us(now_ms)
+    metrics.render_us = metal_clamped_distance(begun, rendered)
+    metrics.next_drawable_us = metal_clamped_distance(rendered, acquired)
+    metrics.present_us = metal_clamped_distance(acquired, presented)
+    metrics.between_frames_us = if has_previous { metal_clamped_distance(previous, begun) } else { 0 }
+    metrics.present_to_present_us = if has_previous { metal_clamped_distance(previous, presented) } else { 0 }
+    metrics.presented_frames = std.u32.saturating_add(metrics.presented_frames, 1)
+
+    let ms = metrics.render_us.to_u64() / 1000
+    let coarse = 15 + ms / 16
+    let band = if ms < 16 { ms } else if coarse < 31 { coarse } else { 31 }
+    bands[band] = std.u32.saturating_add(bands[band], 1)
+    presented
+}
+
+priv fn metal_gpu_seconds_to_us(seconds: f64) -> u32 {
+    if !std.f64.is_finite(seconds) || seconds <= 0.0 { return 0 }
+    let us = seconds * 1000000.0
+    if us >= std.u32.MAX.to_f64() { std.u32.MAX } else { std.f64.round(us).to_u32() }
+}
+
+@export("crystal_metal_gpu_record")
+pub fn metal_gpu_record(
+    sample: MetalGpuSample,
+    sampled: bool,
+    dropped: u32,
+    presented: u32,
+    mut metrics: MetalGpuMetrics,
+) {
+    metrics.dropped_samples = std.u32.saturating_add(metrics.dropped_samples, dropped)
+    if sampled {
+        metrics.gpu_us = metal_gpu_seconds_to_us(sample.gpu_seconds)
+        metrics.frame_id = std.u32.saturating_sub(presented, sample.frames_ago)
+        metrics.lag_frames = sample.frames_ago
+        metrics.sampled_frames = std.u32.saturating_add(metrics.sampled_frames, 1)
+    }
+}
+
+@export("crystal_metal_gpu_sample")
+pub fn metal_gpu_sample(started: f64, ended: f64, ended_frames: u64, ordinal: u64, mut out: MetalGpuSample) -> bool {
+    if !(started > 0.0 && ended > started && std.f64.is_finite(started) && std.f64.is_finite(ended)) {
+        return false
+    }
+    out.gpu_seconds = ended - started
+    out.frames_ago = metal_clamped_distance(ordinal, ended_frames)
+    true
+}

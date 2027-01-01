@@ -28,6 +28,8 @@
 // (the same bounds-checked `Cursor` the scene delta reader uses). Invalid UTF-8
 // in the trailing blob is also `Truncated` (a malformed buffer, not a panic).
 
+#[cfg(feature = "blood")]
+mod blood_decode;
 mod compatibility;
 mod decode;
 mod types;

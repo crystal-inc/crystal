@@ -1,0 +1,89 @@
+namespace crystal
+
+@repr(C)
+struct PaintRetainedNode {
+    end: u64
+    has_children: bool
+    subpixel: bool
+    fallback: bool
+}
+
+@repr(u8)
+enum PaintRetainedEntry {
+    Abort
+    Skip
+    Open
+}
+
+extern service PaintRetainedHost {
+    fn node(host: u64, index: u64, mut node: PaintRetainedNode) -> bool = "crystal_paint_retained_node"
+    fn enter(host: u64, index: u64) -> PaintRetainedEntry = "crystal_paint_retained_enter"
+    fn fallback(host: u64, index: u64) -> bool = "crystal_paint_retained_fallback"
+    fn exit(host: u64, index: u64) -> bool = "crystal_paint_retained_exit"
+}
+
+fn paint_retained_node() -> PaintRetainedNode {
+    PaintRetainedNode { end: 0, has_children: false, subpixel: false, fallback: false }
+}
+
+// Replay the retained program in its compiled preorder. An incompatible or
+// invisible node consumes its complete subtree. Exit each open native scope
+// before the next sibling, and immediately exit a leaf.
+@export("crystal_paint_retained_walk")
+pub fn paint_retained_walk(host: u64, count: u64, mut exits: [u64]) -> bool needs { PaintRetainedHost } {
+    let index = 0u64
+    let open = 0u64
+    while index < count {
+        while open > 0 {
+            let parent = exits[open - 1]
+            let facts = paint_retained_node()
+            if !PaintRetainedHost.node(host, parent, mut facts) {
+                return false
+            }
+            if facts.end >= index {
+                break
+            }
+            open -= 1
+            if !PaintRetainedHost.exit(host, parent) {
+                return false
+            }
+        }
+
+        let facts = paint_retained_node()
+        if !PaintRetainedHost.node(host, index, mut facts) {
+            return false
+        }
+        if facts.subpixel {
+            index = facts.end + 1
+            continue
+        }
+        if facts.fallback {
+            if !PaintRetainedHost.fallback(host, index) {
+                return false
+            }
+            index = facts.end + 1
+            continue
+        }
+        match PaintRetainedHost.enter(host, index) {
+            .Abort => { return false },
+            .Skip => { index = facts.end + 1 },
+            .Open => {
+                if facts.has_children {
+                    exits[open] = index
+                    open += 1
+                } else if !PaintRetainedHost.exit(host, index) {
+                    return false
+                }
+                index += 1
+            },
+        }
+    }
+
+    while open > 0 {
+        open -= 1
+        if !PaintRetainedHost.exit(host, exits[open]) {
+            return false
+        }
+    }
+    true
+}

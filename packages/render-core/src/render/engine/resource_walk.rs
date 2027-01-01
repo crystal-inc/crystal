@@ -130,6 +130,28 @@ impl EffectiveOccurrenceResourceWalk {
         self.advance_with_modifiers(source, roots, None)
     }
 
+    #[cfg(feature = "blood")]
+    pub(in crate::render) fn advance_with_modifiers<'a>(
+        &mut self,
+        source: &'a dyn ShapeSource,
+        roots: &[u32],
+        modifiers: Option<&Modifiers>,
+    ) -> Result<EffectiveOccurrenceResourceStep<'a>, SceneWalkError> {
+        let host = DiscoveryWalkHost {
+            walk: self,
+            source,
+            roots,
+            modifiers,
+            result: None,
+        };
+        let (host, ()) = super::resources::discovery_host::lend(host, |handle| {
+            crate::blood::checked(|| unsafe { crystal_discovery_walk(handle) });
+        });
+        host.result
+            .unwrap_or(Ok(EffectiveOccurrenceResourceStep::Complete))
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(in crate::render) fn advance_with_modifiers<'a>(
         &mut self,
         source: &'a dyn ShapeSource,
@@ -141,162 +163,210 @@ impl EffectiveOccurrenceResourceWalk {
                 let Some(&root) = roots.get(self.next_root) else {
                     return Ok(EffectiveOccurrenceResourceStep::Complete);
                 };
-                if self.indexed_roots && self.next_root > 0 {
-                    // Independent index roots do not share occurrence scopes.
-                    // Release the completed root's metadata and give the next
-                    // root its own limits; export walks retain global quotas.
-                    self.budget = SceneWalkBudget::production();
-                    self.resolver = OccurrenceResolver::new();
-                }
-                self.next_root += 1;
-                let parent = modifiers
-                    .and_then(|m| source.parent_world_affine(root, m))
-                    .unwrap_or(Affine::IDENTITY);
-                self.push(root, None, parent);
-            }
-
-            let frame_index = self.stack.len() - 1;
-            let id = self.stack[frame_index].id;
-            if !self.stack[frame_index].entered {
-                if source.get(id).is_none() {
-                    self.stack.pop();
-                    return Ok(EffectiveOccurrenceResourceStep::Inspected);
-                }
-                if self.stack[frame_index].resolve.is_none() {
-                    self.stack[frame_index].resolve = Some(
-                        self.resolver
-                            .begin_resolve(id, self.stack[frame_index].scope.clone()),
-                    );
-                }
-                let occurrence = match self.resolver.advance_resolve(
+                self.start_root(
                     source,
-                    self.stack[frame_index]
-                        .resolve
-                        .as_mut()
-                        .ok_or(SceneWalkError::Limit)?,
-                )? {
-                    OccurrenceResolveStep::Inspected => {
-                        return Ok(EffectiveOccurrenceResourceStep::Inspected);
-                    }
-                    OccurrenceResolveStep::Complete(occurrence) => *occurrence,
-                };
-                self.stack[frame_index].resolve = None;
-                let local = occurrence
-                    .resources
-                    .local(id, modifiers.unwrap_or(&Modifiers::new()));
-                let world = self.stack[frame_index]
-                    .parent_world
-                    .concat(&local_affine(&local));
-                self.stack[frame_index].world = world;
-                if !occurrence.visible {
-                    self.stack.pop();
-                    return Ok(EffectiveOccurrenceResourceStep::Inspected);
-                }
-                let variant = occurrence
-                    .variant
-                    .filter(|variant_id| source.get(*variant_id).is_some());
-                self.budget.enter(
-                    source
-                        .children_of(id)
-                        .len()
-                        .saturating_add(usize::from(variant.is_some())),
-                )?;
-                if !self.active.insert(id) {
-                    return Err(SceneWalkError::Cycle);
-                }
-                self.stack[frame_index].entered = true;
-                self.stack[frame_index].variant = variant;
-                self.stack[frame_index].variant_values = Some(occurrence.values);
-                return Ok(EffectiveOccurrenceResourceStep::Node(Box::new(
-                    EffectiveOccurrenceResourceNode {
-                        depth: frame_index,
-                        variant_root: frame_index > 0
-                            && self.stack[frame_index - 1].variant_scheduled,
-                        source_id: id,
-                        root_id: roots[self.next_root - 1],
-                        world,
-                        local,
-                        occurrence,
-                    },
-                )));
+                    root,
+                    modifiers,
+                    self.indexed_roots && self.next_root > 0,
+                );
             }
-
-            let children = source.children_of(id);
-            if (!self.indexed_roots
-                || frame_index > 0
-                || matches!(source.get(id).map(|s| &s.kind), Some(Kind::Instance)))
-                && self.stack[frame_index].next_child < children.len()
-            {
-                let child = children[self.stack[frame_index].next_child];
-                self.stack[frame_index].next_child += 1;
-                let scope = self.stack[frame_index].scope.clone();
-                self.push(child, scope, self.stack[frame_index].world);
+            let frame = self.stack.last().expect("active resource walk frame");
+            if !frame.entered {
+                return self.enter_frame(source, roots, modifiers);
+            }
+            if self.try_push_child(source, self.indexed_roots && self.stack.len() == 1) {
                 continue;
             }
+            if let Some(variant) = self.next_variant(source) {
+                if self.push_variant(source, variant, modifiers)? {
+                    continue;
+                }
+                return Ok(EffectiveOccurrenceResourceStep::Inspected);
+            }
+            self.leave_frame();
+        }
+    }
 
-            if !self.stack[frame_index].variant_scheduled {
-                if matches!(
-                    source.get(id).map(|shape| &shape.kind),
-                    Some(Kind::Instance)
-                ) {
-                    if let Some(variant) = self.stack[frame_index].variant {
-                        if !self.stack[frame_index].variant_scope_ready {
-                            if self.stack[frame_index].nested_scope.is_none() {
-                                let shape = source.get(id).ok_or(SceneWalkError::Limit)?;
-                                let values = self.stack[frame_index]
-                                    .variant_values
-                                    .ok_or(SceneWalkError::Limit)?;
-                                self.stack[frame_index].nested_scope =
-                                    self.resolver.begin_nested_scope(
-                                        source,
-                                        NestedOccurrenceScope {
-                                            instance: shape,
-                                            appearance_source: shape,
-                                            source_id: id,
-                                            root_id: variant,
-                                            parent: self.stack[frame_index].scope.as_ref(),
-                                            values,
-                                        },
-                                    )?;
-                                if self.stack[frame_index].nested_scope.is_none() {
-                                    self.stack[frame_index].variant_scope_ready = true;
-                                }
-                            }
-                            if let Some(cursor) = self.stack[frame_index].nested_scope.as_mut() {
-                                match self.resolver.advance_nested_scope(source, cursor)? {
-                                    NestedScopeStep::Inspected => {
-                                        return Ok(EffectiveOccurrenceResourceStep::Inspected);
-                                    }
-                                    NestedScopeStep::Complete(scope) => {
-                                        self.stack[frame_index].variant_scope = scope;
-                                        self.stack[frame_index].nested_scope = None;
-                                        self.stack[frame_index].variant_scope_ready = true;
-                                    }
-                                }
-                            }
-                        }
-                        self.stack[frame_index].variant_scheduled = true;
-                        let scope = self.stack[frame_index].variant_scope.clone();
-                        let variant_shape = source.get(variant).ok_or(SceneWalkError::Limit)?;
-                        // Share the paint path's source-root pose cancellation:
-                        // source canvas X/Y/rotation do not place instance content.
-                        let local = modifiers.map_or_else(
-                            || crate::scene::modifiers::EffectiveLocal::from_shape(variant_shape),
-                            |modifiers| modifiers.effective_local(variant_shape),
-                        );
-                        let parent = self.stack[frame_index]
-                            .world
-                            .concat(&instance_source_pose_base(&local));
-                        self.push(variant, scope, parent);
-                        continue;
+    fn start_root(
+        &mut self,
+        source: &dyn ShapeSource,
+        root: u32,
+        modifiers: Option<&Modifiers>,
+        restart: bool,
+    ) {
+        if restart {
+            // Independent index roots own separate scopes and quotas.
+            self.budget = SceneWalkBudget::production();
+            self.resolver = OccurrenceResolver::new();
+        }
+        self.next_root += 1;
+        let parent = modifiers
+            .and_then(|m| source.parent_world_affine(root, m))
+            .unwrap_or(Affine::IDENTITY);
+        self.push(root, None, parent);
+    }
+
+    fn enter_frame<'a>(
+        &mut self,
+        source: &'a dyn ShapeSource,
+        roots: &[u32],
+        modifiers: Option<&Modifiers>,
+    ) -> Result<EffectiveOccurrenceResourceStep<'a>, SceneWalkError> {
+        let frame_index = self.stack.len() - 1;
+        let id = self.stack[frame_index].id;
+        if source.get(id).is_none() {
+            self.stack.pop();
+            return Ok(EffectiveOccurrenceResourceStep::Inspected);
+        }
+        if self.stack[frame_index].resolve.is_none() {
+            self.stack[frame_index].resolve = Some(
+                self.resolver
+                    .begin_resolve(id, self.stack[frame_index].scope.clone()),
+            );
+        }
+        let occurrence = match self.resolver.advance_resolve(
+            source,
+            self.stack[frame_index]
+                .resolve
+                .as_mut()
+                .ok_or(SceneWalkError::Limit)?,
+        )? {
+            OccurrenceResolveStep::Inspected => {
+                return Ok(EffectiveOccurrenceResourceStep::Inspected);
+            }
+            OccurrenceResolveStep::Complete(occurrence) => *occurrence,
+        };
+        self.stack[frame_index].resolve = None;
+        let local = occurrence
+            .resources
+            .local(id, modifiers.unwrap_or(&Modifiers::new()));
+        let world = self.stack[frame_index]
+            .parent_world
+            .concat(&local_affine(&local));
+        self.stack[frame_index].world = world;
+        if !occurrence.visible {
+            self.stack.pop();
+            return Ok(EffectiveOccurrenceResourceStep::Inspected);
+        }
+        let variant = occurrence
+            .variant
+            .filter(|variant_id| source.get(*variant_id).is_some());
+        self.budget.enter(
+            source
+                .children_of(id)
+                .len()
+                .saturating_add(usize::from(variant.is_some())),
+        )?;
+        if !self.active.insert(id) {
+            return Err(SceneWalkError::Cycle);
+        }
+        self.stack[frame_index].entered = true;
+        self.stack[frame_index].variant = variant;
+        self.stack[frame_index].variant_values = Some(occurrence.values);
+        Ok(EffectiveOccurrenceResourceStep::Node(Box::new(
+            EffectiveOccurrenceResourceNode {
+                depth: frame_index,
+                variant_root: frame_index > 0 && self.stack[frame_index - 1].variant_scheduled,
+                source_id: id,
+                root_id: roots[self.next_root - 1],
+                world,
+                local,
+                occurrence,
+            },
+        )))
+    }
+
+    fn try_push_child(&mut self, source: &dyn ShapeSource, indexed_root: bool) -> bool {
+        let frame = self.stack.last_mut().expect("active resource walk frame");
+        let children = source.children_of(frame.id);
+        if indexed_root && !matches!(source.get(frame.id).map(|s| &s.kind), Some(Kind::Instance)) {
+            return false;
+        }
+        let Some(&child) = children.get(frame.next_child) else {
+            return false;
+        };
+        frame.next_child += 1;
+        let (scope, world) = (frame.scope.clone(), frame.world);
+        self.push(child, scope, world);
+        true
+    }
+
+    fn next_variant(&self, source: &dyn ShapeSource) -> Option<u32> {
+        let frame = self.stack.last().expect("active resource walk frame");
+        if frame.variant_scheduled
+            || !matches!(
+                source.get(frame.id).map(|shape| &shape.kind),
+                Some(Kind::Instance)
+            )
+        {
+            return None;
+        }
+        frame.variant
+    }
+
+    // False means nested override resolution consumed one bounded work unit.
+    fn push_variant(
+        &mut self,
+        source: &dyn ShapeSource,
+        variant: u32,
+        modifiers: Option<&Modifiers>,
+    ) -> Result<bool, SceneWalkError> {
+        let frame_index = self.stack.len() - 1;
+        let id = self.stack[frame_index].id;
+        if !self.stack[frame_index].variant_scope_ready {
+            if self.stack[frame_index].nested_scope.is_none() {
+                let shape = source.get(id).ok_or(SceneWalkError::Limit)?;
+                let values = self.stack[frame_index]
+                    .variant_values
+                    .ok_or(SceneWalkError::Limit)?;
+                self.stack[frame_index].nested_scope = self.resolver.begin_nested_scope(
+                    source,
+                    NestedOccurrenceScope {
+                        instance: shape,
+                        appearance_source: shape,
+                        source_id: id,
+                        root_id: variant,
+                        parent: self.stack[frame_index].scope.as_ref(),
+                        values,
+                    },
+                )?;
+                if self.stack[frame_index].nested_scope.is_none() {
+                    self.stack[frame_index].variant_scope_ready = true;
+                }
+            }
+            if let Some(cursor) = self.stack[frame_index].nested_scope.as_mut() {
+                match self.resolver.advance_nested_scope(source, cursor)? {
+                    NestedScopeStep::Inspected => {
+                        return Ok(false);
+                    }
+                    NestedScopeStep::Complete(scope) => {
+                        self.stack[frame_index].variant_scope = scope;
+                        self.stack[frame_index].nested_scope = None;
+                        self.stack[frame_index].variant_scope_ready = true;
                     }
                 }
-                self.stack[frame_index].variant_scheduled = true;
             }
-
-            self.stack.pop();
-            self.active.remove(&id);
         }
+        self.stack[frame_index].variant_scheduled = true;
+        let scope = self.stack[frame_index].variant_scope.clone();
+        let variant_shape = source.get(variant).ok_or(SceneWalkError::Limit)?;
+        // Share the paint path's source-root pose cancellation:
+        // source canvas X/Y/rotation do not place instance content.
+        let local = modifiers.map_or_else(
+            || crate::scene::modifiers::EffectiveLocal::from_shape(variant_shape),
+            |modifiers| modifiers.effective_local(variant_shape),
+        );
+        let parent = self.stack[frame_index]
+            .world
+            .concat(&instance_source_pose_base(&local));
+        self.push(variant, scope, parent);
+
+        Ok(true)
+    }
+
+    fn leave_frame(&mut self) {
+        let frame = self.stack.pop().expect("active resource walk frame");
+        self.active.remove(&frame.id);
     }
 
     fn push(&mut self, id: u32, scope: Option<OccurrenceScope>, parent_world: Affine) {
@@ -316,6 +386,129 @@ impl EffectiveOccurrenceResourceWalk {
             variant_scheduled: false,
         });
     }
+}
+
+#[cfg(feature = "blood")]
+#[derive(Default)]
+#[repr(C)]
+struct BloodWalkState {
+    depth: u64,
+    next_root: u64,
+    root_count: u64,
+    indexed: bool,
+    entered: bool,
+    variant_scheduled: bool,
+}
+
+#[cfg(feature = "blood")]
+struct DiscoveryWalkHost<'call, 'scene> {
+    walk: &'call mut EffectiveOccurrenceResourceWalk,
+    source: &'scene dyn ShapeSource,
+    roots: &'call [u32],
+    modifiers: Option<&'call Modifiers>,
+    result: Option<Result<EffectiveOccurrenceResourceStep<'scene>, SceneWalkError>>,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_discovery_walk(host: usize);
+}
+
+#[cfg(feature = "blood")]
+fn invoke<T>(
+    handle: usize,
+    callback: impl FnOnce(&mut DiscoveryWalkHost<'_, '_>) -> T,
+) -> Option<T> {
+    // SAFETY: only the synchronous Blood walk calls these symbols with its lent host.
+    unsafe { super::resources::discovery_host::invoke(handle, callback) }
+}
+
+#[cfg(feature = "blood")]
+#[no_mangle]
+extern "C" fn crystal_discovery_walk_state(handle: usize, facts: &mut BloodWalkState) -> bool {
+    invoke(handle, |host| {
+        let walk = &host.walk;
+        *facts = BloodWalkState {
+            depth: walk.stack.len() as u64,
+            next_root: walk.next_root as u64,
+            root_count: host.roots.len() as u64,
+            indexed: walk.indexed_roots,
+            entered: walk.stack.last().is_some_and(|frame| frame.entered),
+            variant_scheduled: walk
+                .stack
+                .last()
+                .is_some_and(|frame| frame.variant_scheduled),
+        };
+    })
+    .is_some()
+}
+
+#[cfg(feature = "blood")]
+#[no_mangle]
+extern "C" fn crystal_discovery_walk_start_root(handle: usize, restart: bool) -> bool {
+    invoke(handle, |host| {
+        let root = host.roots[host.walk.next_root];
+        host.walk
+            .start_root(host.source, root, host.modifiers, restart);
+    })
+    .is_some()
+}
+
+#[cfg(feature = "blood")]
+#[no_mangle]
+extern "C" fn crystal_discovery_walk_enter(handle: usize) {
+    invoke(handle, |host| {
+        host.result = Some(
+            host.walk
+                .enter_frame(host.source, host.roots, host.modifiers),
+        );
+    });
+}
+
+#[cfg(feature = "blood")]
+#[no_mangle]
+extern "C" fn crystal_discovery_walk_child(handle: usize, indexed_root: bool) -> bool {
+    invoke(handle, |host| {
+        host.walk.try_push_child(host.source, indexed_root)
+    })
+    .unwrap_or(false)
+}
+
+#[cfg(feature = "blood")]
+#[no_mangle]
+extern "C" fn crystal_discovery_walk_has_variant(handle: usize) -> bool {
+    invoke(handle, |host| host.walk.next_variant(host.source).is_some()).unwrap_or(false)
+}
+
+#[cfg(feature = "blood")]
+#[no_mangle]
+extern "C" fn crystal_discovery_walk_variant(handle: usize) -> bool {
+    invoke(handle, |host| {
+        let variant = host
+            .walk
+            .stack
+            .last()
+            .and_then(|frame| frame.variant)
+            .expect("admitted instance variant");
+        match host.walk.push_variant(host.source, variant, host.modifiers) {
+            Ok(true) => true,
+            Ok(false) => {
+                host.result = Some(Ok(EffectiveOccurrenceResourceStep::Inspected));
+                false
+            }
+            Err(error) => {
+                host.result = Some(Err(error));
+                false
+            }
+        }
+    })
+    .unwrap_or(false)
+}
+
+#[cfg(feature = "blood")]
+#[no_mangle]
+extern "C" fn crystal_discovery_walk_leave(handle: usize) {
+    invoke(handle, |host| host.walk.leave_frame());
 }
 
 #[cfg(test)]

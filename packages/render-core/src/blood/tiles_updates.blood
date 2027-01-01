@@ -1,0 +1,109 @@
+namespace crystal
+
+@export("crystal_tiles_range_intersection")
+pub fn tiles_range_intersection(a: TilesRange, b: TilesRange) -> TilesRange {
+    tiles_intersection(a, b)
+}
+
+@export("crystal_tiles_range_contains")
+pub fn tiles_range_contains(range: TilesRange, col: i32, row: i32) -> bool {
+    tiles_range_has(range, TilesCoord { col, row })
+}
+
+// The front of the returned list is exactly the eviction order. Only
+// the first removed cell may lend its surface back to the caller.
+@export("crystal_tiles_reclaim_slot")
+pub fn tiles_reclaim_slot(window: TilesWindow, capacity: u64, mut keys: [TilesCoord]) -> u64 {
+    let cap = std.num.max(capacity, 1)
+    if keys.len() < cap { return 0 }
+    let count = keys.len() - cap + 1
+    if count == 1 {
+        let victim: u64 = 0
+        let farthest = tiles_rank(window, keys[0])
+        for i in 1..keys.len() {
+            let rank = tiles_rank(window, keys[i])
+            if tiles_rank_order(rank, farthest) == .Greater {
+                farthest = rank
+                victim = i
+            }
+        }
+        let first = keys[0]
+        keys[0] = keys[victim]
+        keys[victim] = first
+    } else {
+        std.slice.sort_by(mut keys) { a, b => tiles_rank_order(tiles_rank(window, b), tiles_rank(window, a)) }
+    }
+    count
+}
+
+@export("crystal_tiles_invalidation")
+pub fn tiles_invalidation(cached: [TilesStamped], regions: [TilesBounds], view: TilesView, mut actions: [u8]) {
+    for index in 0..cached.len() {
+        let entry = cached[index]
+        let tile = entry.tile
+        let world = tiles_world_bounds(tile.col, tile.row, entry.factor)
+        for changed in regions {
+            if tiles_bounds_touch(world, changed) {
+                actions[index] = if tiles_is_on_screen(tile.col, tile.row, entry.factor, view) { 1 } else { 2 }
+                break
+            }
+        }
+    }
+}
+
+@repr(C) @derive(Copy)
+pub struct TilesEdgeCandidate {
+    tile: TilesCoord,
+    same_factor: bool,
+    fast: bool
+}
+
+priv fn tiles_repainting(tile: TilesCoord, active: [TilesCoord]) -> bool {
+    for owned in active {
+        if tiles_same_coord(tile, owned) { return true }
+    }
+    false
+}
+
+@export("crystal_tiles_restore_edges")
+pub fn tiles_restore_edges(
+    candidates: [TilesEdgeCandidate], whole_view: bool, repainting: [TilesCoord],
+    mut selected: [TilesCoord]
+) -> u64 {
+    let count: u64 = 0
+    for candidate in candidates {
+        if candidate.same_factor && (whole_view || candidate.fast) && !tiles_repainting(candidate.tile, repainting) {
+            selected[count] = candidate.tile
+            count += 1
+        }
+    }
+    count
+}
+
+@repr(C) @derive(Copy)
+pub struct TilesFrameFinish {
+    quiet_clock: bool,
+    retile_owed: bool,
+    fidelity_restore_owed: bool,
+    scale_rests: bool,
+    raster_is_partial: bool,
+    scene_work_owed: bool,
+    held_work_owed: bool,
+    viewport_motion: bool,
+    effects_complete: bool,
+    metatile_complete: bool,
+    visible_work_owed: bool
+}
+
+@export("crystal_tiles_frame_finish")
+pub fn tiles_frame_finish(facts: TilesFrameFinish, mut partial: bool, mut program_frame_open: bool) {
+    let settle_owed = if facts.quiet_clock {
+        facts.retile_owed && facts.scale_rests
+    } else {
+        facts.retile_owed || facts.fidelity_restore_owed || !facts.scale_rests
+    }
+    partial = facts.scene_work_owed || settle_owed || facts.held_work_owed || facts.raster_is_partial
+    let camera_pixels_complete = (facts.viewport_motion || settle_owed) &&
+        facts.effects_complete && facts.metatile_complete && !facts.visible_work_owed
+    program_frame_open = facts.scene_work_owed || (facts.raster_is_partial && !camera_pixels_complete)
+}

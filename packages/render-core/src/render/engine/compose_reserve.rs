@@ -7,19 +7,40 @@
 //! cost. The reserve follows the measured compose time, so it is free when
 //! compose is cheap and never claims more than a quarter of the budget.
 
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_tiles_compose_observe(estimate: &mut f64, measured: &mut bool, compose_ms: f64);
+    fn crystal_tiles_paint_budget(estimate: f64, remaining_ms: f64, budget_ms: f64) -> f64;
+}
+
 /// Weight of the newest compose time in the running estimate.
+#[cfg(not(feature = "blood"))]
 const SMOOTHING: f64 = 0.25;
 
 /// Largest share of the frame budget kept back from paint.
+#[cfg(not(feature = "blood"))]
 const MAX_SHARE: f64 = 0.25;
 
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct ComposeReserve {
+    #[cfg(feature = "blood")]
+    estimate_ms: f64,
+    #[cfg(feature = "blood")]
+    measured: bool,
+    #[cfg(not(feature = "blood"))]
     estimate_ms: Option<f64>,
 }
 
 impl ComposeReserve {
     /// Fold in one frame's measured compose time.
+    #[cfg(feature = "blood")]
+    pub(crate) fn observe(&mut self, compose_ms: f64) {
+        crate::blood::checked(|| unsafe {
+            crystal_tiles_compose_observe(&mut self.estimate_ms, &mut self.measured, compose_ms)
+        });
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn observe(&mut self, compose_ms: f64) {
         if !compose_ms.is_finite() || compose_ms < 0.0 {
             return;
@@ -31,6 +52,14 @@ impl ComposeReserve {
     }
 
     /// What tile paint may spend of `remaining_ms` in a frame of `budget_ms`.
+    #[cfg(feature = "blood")]
+    pub(crate) fn paint_budget_ms(&self, remaining_ms: f64, budget_ms: f64) -> f64 {
+        crate::blood::checked(|| unsafe {
+            crystal_tiles_paint_budget(self.estimate_ms, remaining_ms, budget_ms)
+        })
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn paint_budget_ms(&self, remaining_ms: f64, budget_ms: f64) -> f64 {
         let reserve = self
             .estimate_ms

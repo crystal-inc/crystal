@@ -1,0 +1,60 @@
+namespace crystal
+
+// The Rust pool resolves stable child IDs to old indices. No hierarchy is
+// mutated until Blood has proved this is a full permutation of the old list.
+@export("crystal_scene_reorder_moved")
+pub fn scene_reorder_moved(old_positions: [u64], ordered_ids: [u32], mut moved: [u32]) -> i64 {
+    let count = old_positions.len()
+    let tails = Vec.with_capacity<u64>(count)
+    let predecessors = Vec.filled<u64>(count, count)
+    let seen = Vec.filled<bool>(count, false)
+
+    // Patience sorting with predecessor links. Use the first tail >= the old
+    // position so equal-length subsequences pick the same movers as Rust.
+    for index in 0..count {
+        let position = old_positions[index]
+        if position >= count || seen[position] {
+            return -1
+        }
+        seen[position] = true
+        let left: u64 = 0
+        let right = tails.len()
+        while left < right {
+            let middle = left + (right - left) / 2
+            if old_positions[tails[middle]] < position {
+                left = middle + 1
+            } else {
+                right = middle
+            }
+        }
+        if left > 0 {
+            predecessors[index] = tails[left - 1]
+        }
+        if left == tails.len() {
+            tails.push(index)
+        } else {
+            tails[left] = index
+        }
+    }
+
+    // Reuse the membership buffer to mark the longest kept subsequence.
+    if count == 0 {
+        return 0
+    }
+    for index in 0..count {
+        seen[index] = false
+    }
+    let current = tails[tails.len() - 1]
+    while current != count {
+        seen[current] = true
+        current = predecessors[current]
+    }
+    let written: u64 = 0
+    for index in 0..count {
+        if !seen[index] {
+            moved[written] = ordered_ids[index]
+            written += 1
+        }
+    }
+    written.to_i64()
+}

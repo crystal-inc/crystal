@@ -21,6 +21,10 @@ use super::style::{build_paragraph, collect_decoration_overlays, letter_spacing_
 use super::textcase::build_pm_range;
 use super::{CachedText, ListPrefix, ParagraphPmRange, TextStroke};
 
+#[cfg(feature = "blood")]
+#[path = "truncation_blood.rs"]
+mod blood_truncation;
+
 /// The constraint width to lay out at, by the node's auto-resize mode. Auto-width
 /// modes hug the content (no wrapping: break only on hard newlines) by laying
 /// out at an effectively unbounded width; fixed / auto-height modes wrap inside
@@ -556,6 +560,7 @@ fn painted_last_visible_end(paragraph: &Paragraph) -> Option<u32> {
 /// paragraph's measured height plus its gap-above), so the cut lands where the
 /// box actually overflows. Single-paragraph nodes (the common case) reduce to
 /// `set_max_lines(budget) + set_ellipsis` on the one paragraph.
+#[cfg(not(feature = "blood"))]
 fn apply_truncation(
     fonts: &FontStore,
     text: &TextData,
@@ -609,6 +614,29 @@ fn apply_truncation(
         }
     }
     *laid = kept;
+}
+
+#[cfg(feature = "blood")]
+fn apply_truncation(
+    fonts: &FontStore,
+    text: &TextData,
+    box_w: f32,
+    box_h: f32,
+    laid: &mut Vec<LaidParagraph>,
+) {
+    let plan = blood_truncation::plan(laid, box_h, text.max_lines);
+    if plan.last_lines != 0 {
+        let last = &mut laid[plan.keep - 1];
+        let source_index = last.source_index;
+        *last = lay_out_paragraph(
+            fonts,
+            &text.paragraphs[source_index],
+            source_index,
+            box_w,
+            Some(plan.last_lines),
+        );
+    }
+    laid.truncate(plan.keep);
 }
 
 /// Stack the laid-out paragraphs into the public `CachedText`: compute block

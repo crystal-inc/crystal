@@ -1,0 +1,218 @@
+namespace crystal
+
+@repr(C)
+@derive(Copy)
+pub struct PaintReachStroke {
+    width: f32
+    position: u8
+}
+
+@repr(C)
+@derive(Copy)
+pub struct PaintReachEffect {
+    radius: f32
+    spread: f32
+    x: f32
+    y: f32
+    bleed: f32
+    contribution: u8
+}
+
+fn paint_blur_reach(radius: f32) -> f32 {
+    radius * 1.5
+}
+
+@export("crystal_paint_effect_reach")
+pub fn paint_effect_reach(
+    strokes: [PaintReachStroke], effects: [PaintReachEffect],
+    include_body: bool, is_text: bool, arrowhead_reach: f32, mut result: [f32],
+) {
+    let stroke_outset = 0.0f32
+    let widest = 0.0f32
+    for stroke in strokes {
+        widest = std.f32.max(widest, stroke.width)
+        let outset = match stroke.position {
+            0 => 0.0,
+            1 => stroke.width * 0.5,
+            2 => stroke.width,
+            _ => 0.0,
+        }
+        stroke_outset = std.f32.max(stroke_outset, outset)
+    }
+
+    let shadows: [f32; 4] = [0.0; 4]
+    let filter_reach = 0.0f32
+    let declared = 0.0f32
+    for effect in effects {
+        match effect.contribution {
+            1 => {
+                let grow = effect.spread + paint_blur_reach(effect.radius)
+                let displaced = [-effect.x + grow, -effect.y + grow, effect.x + grow, effect.y + grow]
+                for i in 0..4 {
+                    shadows[i] = std.f32.max(shadows[i], std.f32.max(displaced[i], 0.0))
+                }
+            },
+            2 => { filter_reach += paint_blur_reach(std.f32.max(effect.radius, 0.0)) },
+            3 => {
+                if std.f32.is_finite(effect.bleed) {
+                    declared = std.f32.max(declared, std.f32.max(effect.bleed, 0.0))
+                }
+            },
+            _ => {},
+        }
+    }
+
+    let body_stroke = if include_body { stroke_outset } else { 0.0 }
+    for i in 0..4 {
+        let reach = body_stroke + shadows[i]
+        if include_body && is_text {
+            reach = std.f32.max(reach, widest)
+        }
+        if include_body && widest > 0.0 && arrowhead_reach > 0.0 {
+            reach = std.f32.max(reach, arrowhead_reach)
+        }
+        result[i] = reach + filter_reach + declared
+    }
+}
+
+@export("crystal_paint_effect_blur_reach")
+pub fn paint_effect_blur_reach(radius: f32) -> f32 {
+    paint_blur_reach(radius)
+}
+
+fn paint_seen_sigmas(alpha: f32, share: f32) -> f32 needs { PaintNativeMath } {
+    let seen = 0.0f32
+    let unseen = 4.0f32
+    for _ in 0..10 {
+        let z = (seen + unseen) * 0.5
+        // Abramowitz & Stegun 26.2.17 Gaussian tail.
+        let t = 1.0 / (1.0 + 0.2316419 * z)
+        let series = 0.31938153 + t * (-0.35656378 + t * (1.7814779 + t * (-1.8212559 + t * 1.3302744)))
+        let steps = 255.0 * alpha * 0.3989423 * PaintNativeMath.exp32(-0.5 * z * z) * t * series
+        if steps < share {
+            unseen = z
+        } else {
+            seen = z
+        }
+    }
+    unseen
+}
+
+@export("crystal_paint_wide_shadow")
+pub fn paint_wide_shadow(
+    width: f32, height: f32, sigma: f32, scale: f32, reach_limit: f32,
+    color: PaintColor, radii: [f32], hidden: [f32], mut uniforms: [f32],
+) -> f32 needs { PaintNativeMath } {
+    let sigma = if scale > 0.0 { std.f32.sqrt(sigma * sigma + 1.0 / (12.0 * scale * scale)) } else { sigma }
+    let largest = 0.0f32
+    for radius in radii {
+        largest = std.f32.max(largest, radius)
+    }
+    let parts = std.f32.clamp(std.f32.ceil(largest / (1.5 * sigma)), 1.0, 4.0)
+    uniforms[0] = color.r
+    uniforms[1] = color.g
+    uniforms[2] = color.b
+    uniforms[3] = color.a
+    for i in 0..4 {
+        uniforms[4 + i] = radii[i]
+        uniforms[11 + i] = hidden[i]
+    }
+    uniforms[8] = width
+    uniforms[9] = height
+    uniforms[10] = sigma
+    uniforms[15] = paint_seen_sigmas(color.a, 0.125) * sigma
+    uniforms[16] = parts
+    let points: [f32; 4] = [0.06943184, 0.3300095, 0.6699905, 0.93056816]
+    for i in 0..16 {
+        let turn = std.f32.floor(i.to_f32() / 4.0) + points[i % 4]
+        let (sin, cos) = paint_sin_cos(turn * std.f32.HALF_PI / parts.to_u64().to_f32())
+        uniforms[17 + i] = sin
+        uniforms[33 + i] = cos
+    }
+    std.f32.min(paint_seen_sigmas(color.a, 0.5), reach_limit) * sigma
+}
+
+@export("crystal_paint_grow_shadow_box")
+pub fn paint_grow_shadow_box(width: f32, height: f32, spread: f32, mut radii: [f32], mut w: f32, mut h: f32) -> bool {
+    w = width + 2.0 * spread
+    h = height + 2.0 * spread
+    if w <= 0.0 || h <= 0.0 {
+        return false
+    }
+    for i in 0..radii.len() {
+        let radius = radii[i]
+        radii[i] = if radius > 0.0 { std.f32.max(radius + spread, 0.0) } else { 0.0 }
+    }
+    true
+}
+
+@export("crystal_paint_gaussian_downscale")
+pub fn paint_gaussian_downscale(device_sigma: f32, sx: f32, sy: f32, max_sigma: f32) -> f32 needs { PaintNativeMath } {
+    if !std.f32.is_finite(device_sigma) || !std.f32.is_finite(sx) || !std.f32.is_finite(sy) || sx <= 0.0 || sy <= 0.0 {
+        return 0.0
+    }
+    if device_sigma <= max_sigma {
+        return 1.0
+    }
+    PaintNativeMath.pow32(2.0, std.f32.ceil(PaintNativeMath.log2_32(device_sigma / max_sigma)))
+}
+
+@export("crystal_paint_inner_shadow_empty")
+pub fn paint_inner_shadow_empty(radius: f32, spread: f32, x: f32, y: f32) -> bool {
+    spread == 0.0 && radius * 0.5 == 0.0 && x == 0.0 && y == 0.0
+}
+
+@export("crystal_paint_inner_shadow_margin")
+pub fn paint_inner_shadow_margin(sigma: f32, x: f32, y: f32) -> f32 {
+    6.0 * sigma + std.f32.max(std.f32.abs(x), std.f32.abs(y)) + 4.0
+}
+
+@export("crystal_paint_inner_shadow_uniforms")
+pub fn paint_inner_shadow_uniforms(
+    w: f32, h: f32, x: f32, y: f32, rgba: u32, opacity: f32, radius: f32, corner_radius: f32,
+    inverse: [f32], mut uniforms: [f32],
+) -> bool {
+    let pixel_x = std.f32.abs(inverse[0]) + std.f32.abs(inverse[1])
+    let pixel_y = std.f32.abs(inverse[2]) + std.f32.abs(inverse[3])
+    if !std.f32.is_finite(pixel_x) || !std.f32.is_finite(pixel_y) || pixel_x <= 0.0 || pixel_y <= 0.0 {
+        return false
+    }
+    let color = paint_unpack_color(rgba)
+    let values = [w, h, x, y, color.r, color.g, color.b, color.a * opacity, radius * 0.5, pixel_x, pixel_y, corner_radius]
+    for i in 0..values.len() {
+        uniforms[i] = values[i]
+    }
+    true
+}
+
+@export("crystal_paint_filter_domain")
+pub fn paint_filter_domain(
+    l: f32, t: f32, r: f32, b: f32, limit: f32, min_sigma: f32, sigma_x: f32, sigma_y: f32,
+    mut rounded: [f32],
+) -> f32 {
+    let l = std.f32.floor(l) - 1.0
+    let t = std.f32.floor(t) - 1.0
+    let r = std.f32.ceil(r) + 1.0
+    let b = std.f32.ceil(b) + 1.0
+    if !std.f32.is_finite(l) || !std.f32.is_finite(t) || !std.f32.is_finite(r) || !std.f32.is_finite(b)
+        || !(l < r && t < b) {
+        return 0.0
+    }
+    let w = r - l
+    let h = b - t
+    if w > 2147483648.0 || h > 2147483648.0 {
+        return 0.0
+    }
+    rounded[0] = l
+    rounded[1] = t
+    rounded[2] = r
+    rounded[3] = b
+
+    // Keep the source raster smaller only if the Gaussian also removes the
+    // detail that the reduced sampling lattice would otherwise discard.
+    let reduction = 1.0f32
+    while w / reduction > limit || h / reduction > limit {
+        reduction *= 2.0
+    }
+    if sigma_x / reduction < min_sigma || sigma_y / reduction < min_sigma { 1.0 } else { reduction }
+}

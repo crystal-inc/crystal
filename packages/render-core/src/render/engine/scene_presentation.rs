@@ -62,7 +62,22 @@ impl ScenePresentation {
         #[cfg(test)]
         let limit = self.byte_limit.unwrap_or(limit);
         self.picture = sampled_bytes.and_then(|bytes| {
-            (picture.approximate_bytes_used().saturating_add(bytes) <= limit).then_some(picture)
+            let commands = picture.approximate_bytes_used();
+            #[cfg(feature = "blood")]
+            let keep = {
+                unsafe extern "C" {
+                    fn crystal_keep_recording(
+                        commands: usize,
+                        sampled: usize,
+                        limit: usize,
+                    ) -> bool;
+                }
+                // SAFETY: these are scalar 64-bit byte counts on Apple Silicon.
+                crate::blood::checked(|| unsafe { crystal_keep_recording(commands, bytes, limit) })
+            };
+            #[cfg(not(feature = "blood"))]
+            let keep = commands.saturating_add(bytes) <= limit;
+            keep.then_some(picture)
         });
         self.prepared = true;
         self.handoff = Handoff::Retiling;

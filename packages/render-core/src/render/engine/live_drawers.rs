@@ -60,18 +60,24 @@ pub(super) fn live_drawers(state: &mut RenderState, source: ProgramInput) -> Rc<
     // descendant, the host's own fills, or an override record. A host live
     // through its own effect alone re-runs that effect over its cached content
     // (its tiles still repaint below) and is not baked again.
-    let mut live_hosts = HashSet::new();
-    for &user in &users {
-        for host in super::program_effects::effect_hosts_at_or_above(state, user) {
-            if host != user
-                || super::program_effects::content_draws_live_program(state, host, |w| {
-                    is_live(&state.programs, w)
-                })
-            {
-                live_hosts.insert(host);
+    #[cfg(not(feature = "blood"))]
+    let live_hosts = {
+        let mut live_hosts = HashSet::new();
+        for &user in &users {
+            for host in super::program_effects::effect_hosts_at_or_above(state, user) {
+                if host != user
+                    || super::program_effects::content_draws_live_program(state, host, |w| {
+                        is_live(&state.programs, w)
+                    })
+                {
+                    live_hosts.insert(host);
+                }
             }
         }
-    }
+        live_hosts
+    };
+    #[cfg(feature = "blood")]
+    let live_hosts = super::program_effects::live_effect_hosts(state, &users, is_live);
     users.extend(live_hosts.iter().copied());
     let roots = crate::scene::shapes_pool::dependent_variant_roots(
         &state.pool,

@@ -70,15 +70,22 @@ fn draw_head(
             // Two OPEN wing lines from the tip, at ±ARROWHEAD_ANGLE off the
             // reversed segment direction (TS: moveTo(tip); lineTo(wing) ×2:
             // never a closed/filled triangle).
-            let angle = (tip.1 - from.1).atan2(tip.0 - from.0);
+            #[cfg(not(feature = "blood"))]
+            let wings = {
+                let angle = (tip.1 - from.1).atan2(tip.0 - from.0);
+                [-1.0f32, 1.0].map(|sign| {
+                    let wing = angle + sign * ARROWHEAD_ANGLE;
+                    (
+                        tip.0 - ARROWHEAD_LENGTH * wing.cos(),
+                        tip.1 - ARROWHEAD_LENGTH * wing.sin(),
+                    )
+                })
+            };
+            #[cfg(feature = "blood")]
+            let wings = arrow_wings(tip, from);
             let mut pb = PathBuilder::new();
-            for sign in [-1.0f32, 1.0] {
-                let wing = angle + sign * ARROWHEAD_ANGLE;
-                pb.move_to(tip);
-                pb.line_to((
-                    tip.0 - ARROWHEAD_LENGTH * wing.cos(),
-                    tip.1 - ARROWHEAD_LENGTH * wing.sin(),
-                ));
+            for wing in wings {
+                pb.move_to(tip).line_to(wing);
             }
             let mut paint = base_paint.clone();
             paint.set_style(PaintStyle::Stroke);
@@ -92,4 +99,37 @@ fn draw_head(
             canvas.draw_circle(tip, ARROWHEAD_LENGTH / 2.0, &paint);
         }
     }
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_paint_arrow_wings(
+        tx: f32,
+        ty: f32,
+        sx: f32,
+        sy: f32,
+        length: f32,
+        spread: f32,
+        points: *mut f32,
+        points_len: usize,
+    );
+}
+
+#[cfg(feature = "blood")]
+fn arrow_wings(tip: (f32, f32), from: (f32, f32)) -> [(f32, f32); 2] {
+    let mut points = [0.0; 4];
+    // SAFETY: points is an exclusive, initialized output of the stated length.
+    crate::blood::checked(|| unsafe {
+        crystal_paint_arrow_wings(
+            tip.0,
+            tip.1,
+            from.0,
+            from.1,
+            ARROWHEAD_LENGTH,
+            ARROWHEAD_ANGLE,
+            points.as_mut_ptr(),
+            points.len(),
+        )
+    });
+    [(points[0], points[1]), (points[2], points[3])]
 }

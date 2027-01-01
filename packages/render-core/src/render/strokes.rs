@@ -61,7 +61,9 @@ use crate::render::geometry::{
 use crate::render::lod::EdgeAntiAlias;
 use crate::render::paints::{apply_user_blend, skia_paint};
 use crate::scene::modifiers::EffectiveLocal;
-use crate::scene::paint_data::{BlendMode, EndpointKind, PointsData, StrokeCap, StrokePosition};
+use crate::scene::paint_data::{
+    BlendMode, EndpointKind, PointsData, Stroke, StrokeCap, StrokePosition,
+};
 use crate::scene::shape::{Kind, Shape};
 
 /// Map our wire `StrokeCap` to Skia's `PaintCap`.
@@ -150,19 +152,26 @@ pub fn draw_shape_strokes_dashed(
         // site below (not precomputed as a native mode) so linear-burn (which
         // rides a custom blender, not a `SkBlendMode`) is honored on every
         // route: per-side fill, alignment arms, arrowheads, and the outside layer.
-        // A per-side ring carries only its widest side's width; its other sides can be hairlines.
-        let thickness = if stroke.border_contour.is_some() {
-            0.0
+        // Effective dash: the shape-wide override (slice marker / tests) wins;
+        // otherwise the stroke's own wire dash (empty = solid).
+        let effective_dash: Option<DashPattern> = if let Some(d) = dash {
+            Some(d)
+        } else if !stroke.dash.is_empty() {
+            Some(DashPattern {
+                intervals: &stroke.dash,
+                phase: stroke.dash_phase,
+            })
         } else {
-            stroke.width
+            None
         };
+        let plan = stroke_plan(shape, stroke, closed, effective_dash.is_some());
         let mut paint = skia_paint(
             &stroke.paint,
             stroke.opacity,
             eff.w,
             eff.h,
             flatten_gradients,
-            edges.for_thickness(thickness),
+            edges.for_thickness(plan.thickness),
         );
         paint.set_alpha_f(paint.alpha_f() * world_opacity);
 
@@ -174,7 +183,11 @@ pub fn draw_shape_strokes_dashed(
         // geometry. No dash on a filled ring, no arrowheads (rect-only). A
         // uniform stroke (`None`) falls through to the alignment arms below,
         // byte-identical to before.
-        if let Some(contour) = &stroke.border_contour {
+        if plan.route == StrokeRoute::Border {
+            let contour = stroke
+                .border_contour
+                .as_ref()
+                .expect("border route requires a contour");
             let border = bezier_path(contour, 0.0); // 0.0 threshold = no LOD (identity)
             apply_user_blend(&mut paint, stroke.blend_mode);
             paint.set_style(PaintStyle::Fill);
@@ -192,32 +205,12 @@ pub fn draw_shape_strokes_dashed(
             p
         });
 
-        // Effective dash: the shape-wide override (slice marker / tests) wins;
-        // otherwise the stroke's own wire dash (empty = solid).
-        let effective_dash: Option<DashPattern> = if let Some(d) = dash {
-            Some(d)
-        } else if !stroke.dash.is_empty() {
-            Some(DashPattern {
-                intervals: &stroke.dash,
-                phase: stroke.dash_phase,
-            })
-        } else {
-            None
-        };
         let cap = stroke.cap;
 
-        // Open contours have no interior to clip/erase against: inside and
-        // outside degrade to center (matrix §3).
-        let position = if closed {
-            stroke.position
-        } else {
-            StrokePosition::Center
-        };
-
-        match position {
-            StrokePosition::Center => {
+        match plan.route {
+            StrokeRoute::Center => {
                 apply_user_blend(&mut paint, stroke.blend_mode);
-                set_stroke_geometry(&mut paint, stroke.width, cap, effective_dash);
+                set_stroke_geometry(&mut paint, plan.width, cap, effective_dash);
                 if let Some(points) = heads.filter(|p| {
                     p.start_endpoint == EndpointKind::Round || p.end_endpoint == EndpointKind::Round
                 }) {
@@ -232,38 +225,29 @@ pub fn draw_shape_strokes_dashed(
                     canvas.draw_path(&path, &paint);
                 }
             }
-            StrokePosition::Inside => {
+            StrokeRoute::Inside => {
                 apply_user_blend(&mut paint, stroke.blend_mode);
-                set_stroke_geometry(&mut paint, stroke.width * 2.0, cap, effective_dash);
+                set_stroke_geometry(&mut paint, plan.width, cap, effective_dash);
                 canvas.save();
                 canvas.clip_path(&path, ClipOp::Intersect, true);
                 canvas.draw_path(&path, &paint);
                 canvas.restore();
             }
-            StrokePosition::Outside => {
-                // The drrect ring is a FILL: a dash needs real stroke
-                // geometry, so dashed outside always takes the layer route.
-                let rings = if effective_dash.is_none() {
-                    rect_family_rings(shape, eff, stroke.width)
-                } else {
-                    None
-                };
-                match rings {
-                    Some((outer, inner)) => {
-                        apply_user_blend(&mut paint, stroke.blend_mode);
-                        canvas.draw_drrect(outer, inner, &paint);
-                    }
-                    None => draw_outside_layer(
-                        canvas,
-                        &path,
-                        stroke.width,
-                        paint,
-                        stroke.blend_mode,
-                        cap,
-                        effective_dash,
-                    ),
-                }
+            StrokeRoute::OutsideRing => {
+                let (outer, inner) = rect_family_rings(eff, plan.width);
+                apply_user_blend(&mut paint, stroke.blend_mode);
+                canvas.draw_drrect(outer, inner, &paint);
             }
+            StrokeRoute::OutsideLayer => draw_outside_layer(
+                canvas,
+                &path,
+                plan.width,
+                paint,
+                stroke.blend_mode,
+                cap,
+                effective_dash,
+            ),
+            StrokeRoute::Border => unreachable!("border contour was drawn before the stroke"),
         }
 
         // Heads AFTER the shaft (on top), per stroke: ArrowShape.ts order.
@@ -376,7 +360,7 @@ fn draw_outside_layer(
     apply_user_blend(&mut layer_paint, mode);
     canvas.save_layer(&SaveLayerRec::default().paint(&layer_paint));
 
-    set_stroke_geometry(&mut paint, width * 2.0, cap, dash);
+    set_stroke_geometry(&mut paint, width, cap, dash);
     canvas.draw_path(path, &paint);
 
     // Erase the interior (the inner half of the doubled band): fill the
@@ -394,23 +378,143 @@ fn draw_outside_layer(
 /// silhouette rrect (same corner budget as `rounded_rect_path`), outer = the
 /// rect outset by `width` with rounded radii grown `r + width` and sharp
 /// (r = 0) corners kept sharp (see the module's OUTSIDE CORNERS note).
-/// `None` routes the caller to the layer fallback.
-fn rect_family_rings(shape: &Shape, eff: &EffectiveLocal, width: f32) -> Option<(RRect, RRect)> {
-    let rect_family = matches!(
-        shape.kind,
-        Kind::Rect | Kind::Frame | Kind::Section | Kind::Image | Kind::Slice
-    );
-    if !rect_family || shape.corner_smoothing > 0.0 {
-        return None;
-    }
+fn rect_family_rings(eff: &EffectiveLocal, width: f32) -> (RRect, RRect) {
     let radii = budgeted_corner_radii(eff.w, eff.h, eff.corner_radius);
     let inner = rrect_with_radii(Rect::from_wh(eff.w, eff.h), radii);
-    let outer_radii = radii.map(|r| if r > 0.0 { r + width } else { 0.0 });
+    let outer_radii = outside_radii(radii, width);
     let outer = rrect_with_radii(
         Rect::from_wh(eff.w, eff.h).with_outset((width, width)),
         outer_radii,
     );
-    Some((outer, inner))
+    (outer, inner)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StrokeRoute {
+    Border,
+    Center,
+    Inside,
+    OutsideRing,
+    OutsideLayer,
+}
+
+struct StrokePlan {
+    width: f32,
+    thickness: f32,
+    route: StrokeRoute,
+}
+
+fn is_rect_family(kind: &Kind) -> bool {
+    matches!(
+        kind,
+        Kind::Rect | Kind::Frame | Kind::Section | Kind::Image | Kind::Slice
+    )
+}
+
+#[cfg(not(feature = "blood"))]
+fn stroke_plan(shape: &Shape, stroke: &Stroke, closed: bool, dashed: bool) -> StrokePlan {
+    let width = stroke.width;
+    if stroke.border_contour.is_some() {
+        return StrokePlan {
+            width,
+            thickness: 0.0,
+            route: StrokeRoute::Border,
+        };
+    }
+    let position = if closed {
+        stroke.position
+    } else {
+        StrokePosition::Center
+    };
+    let (width, route) = match position {
+        StrokePosition::Center => (width, StrokeRoute::Center),
+        StrokePosition::Inside => (width * 2.0, StrokeRoute::Inside),
+        StrokePosition::Outside => {
+            if !dashed
+                && is_rect_family(&shape.kind)
+                && shape.corner_smoothing.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater)
+            {
+                (width, StrokeRoute::OutsideRing)
+            } else {
+                (width * 2.0, StrokeRoute::OutsideLayer)
+            }
+        }
+    };
+    StrokePlan {
+        width,
+        thickness: stroke.width,
+        route,
+    }
+}
+
+#[cfg(not(feature = "blood"))]
+fn outside_radii(radii: [f32; 4], width: f32) -> [f32; 4] {
+    radii.map(|radius| if radius > 0.0 { radius + width } else { 0.0 })
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct BloodStrokePlan {
+    width: f32,
+    thickness: f32,
+    route: u8,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_paint_stroke_plan(
+        width: f32,
+        position: u8,
+        closed: bool,
+        border: bool,
+        dashed: bool,
+        rect_family: bool,
+        smoothing: f32,
+    ) -> BloodStrokePlan;
+    fn crystal_paint_stroke_outer_radii(width: f32, radii: *mut f32, radii_len: usize);
+}
+
+#[cfg(feature = "blood")]
+fn stroke_plan(shape: &Shape, stroke: &Stroke, closed: bool, dashed: bool) -> StrokePlan {
+    let position = match stroke.position {
+        StrokePosition::Center => 0,
+        StrokePosition::Inside => 1,
+        StrokePosition::Outside => 2,
+    };
+    // SAFETY: this export accepts only scalar values.
+    let plan = crate::blood::checked(|| unsafe {
+        crystal_paint_stroke_plan(
+            stroke.width,
+            position,
+            closed,
+            stroke.border_contour.is_some(),
+            dashed,
+            is_rect_family(&shape.kind),
+            shape.corner_smoothing,
+        )
+    });
+    let route = match plan.route {
+        0 => StrokeRoute::Border,
+        1 => StrokeRoute::Center,
+        2 => StrokeRoute::Inside,
+        3 => StrokeRoute::OutsideRing,
+        4 => StrokeRoute::OutsideLayer,
+        _ => unreachable!("invalid Blood stroke route"),
+    };
+    StrokePlan {
+        width: plan.width,
+        thickness: plan.thickness,
+        route,
+    }
+}
+
+#[cfg(feature = "blood")]
+fn outside_radii(mut radii: [f32; 4], width: f32) -> [f32; 4] {
+    // SAFETY: radii is an exclusive, initialized slice of the stated length.
+    crate::blood::checked(|| unsafe {
+        crystal_paint_stroke_outer_radii(width, radii.as_mut_ptr(), radii.len())
+    });
+    radii
 }
 
 #[cfg(test)]

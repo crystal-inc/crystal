@@ -22,6 +22,12 @@
 // re-exports below keep every external consumer (`scene::mod`,
 // `render::engine::delta`, `scene::chrome_state`) resolving as before.
 
+#[cfg(feature = "blood")]
+mod blood_paints;
+#[cfg(feature = "blood")]
+mod blood_sections;
+#[cfg(feature = "blood")]
+mod blood_text;
 mod component_props;
 mod error;
 mod instance_overrides;
@@ -30,16 +36,22 @@ mod sections;
 mod text;
 mod upsert;
 
+#[cfg(feature = "blood")]
+pub(crate) use blood_text::utf8_string;
 pub use error::DeltaError;
 pub(crate) use reader::Cursor;
 
+#[cfg(not(feature = "blood"))]
 use reader::{f32_at, u16_at, u32_at};
 use upsert::parse_upsert;
 
 use crate::delta::generated_layout_v2::{
     DELTA_MAGIC_LE, DELTA_V2_VERSION, HEADER_FLAG_BULK, HEADER_SIZE, OP_POSITION, OP_REMOVE,
-    OP_REORDER, OP_UPSERT, POSITION_OFFSET_ID, POSITION_OFFSET_X, POSITION_OFFSET_Y,
-    POSITION_RECORD_SIZE, RECORD_TAG_V2_SIZE, REMOVE_SIZE,
+    OP_REORDER, OP_UPSERT, RECORD_TAG_V2_SIZE,
+};
+#[cfg(not(feature = "blood"))]
+use crate::delta::generated_layout_v2::{
+    POSITION_OFFSET_ID, POSITION_OFFSET_X, POSITION_OFFSET_Y, POSITION_RECORD_SIZE, REMOVE_SIZE,
 };
 use crate::scene::component_set::VariantMembershipChanges;
 use crate::scene::shape::NodeChange;
@@ -47,8 +59,11 @@ use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
 use std::collections::HashMap;
 
 /// Header field offsets within the 12-byte header.
+#[cfg(not(feature = "blood"))]
 const HEADER_OFFSET_VERSION: usize = 4;
+#[cfg(not(feature = "blood"))]
 const HEADER_OFFSET_COUNT: usize = 6;
+#[cfg(not(feature = "blood"))]
 const HEADER_OFFSET_FLAGS: usize = 10;
 
 /// What a successfully applied delta touched.
@@ -119,6 +134,7 @@ pub fn parse_text_section(buf: &[u8]) -> Result<crate::text::doc::TextData, Delt
     text::parse_text(&mut cursor)
 }
 
+#[cfg(not(feature = "blood"))]
 fn decode_header(buf: &[u8]) -> Result<(u32, bool), DeltaError> {
     if buf.len() < HEADER_SIZE {
         return Err(DeltaError::Truncated);
@@ -137,6 +153,140 @@ fn decode_header(buf: &[u8]) -> Result<(u32, bool), DeltaError> {
     let count = u32_at(buf, HEADER_OFFSET_COUNT);
     let flags = u16_at(buf, HEADER_OFFSET_FLAGS);
     Ok((count, flags & HEADER_FLAG_BULK != 0))
+}
+
+#[cfg(feature = "blood")]
+#[derive(Default)]
+#[repr(C)]
+struct WireHeader {
+    count: u32,
+    bulk: bool,
+}
+
+#[derive(Default)]
+#[repr(C)]
+struct WireRecord {
+    body_len: u32,
+    id: u32,
+    child_count: u32,
+    x: f32,
+    y: f32,
+    op: u8,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_scene_delta_header(
+        bytes: *const u8,
+        len: usize,
+        magic: u32,
+        version: u16,
+        bulk_flag: u16,
+        out: *mut WireHeader,
+    ) -> u32;
+    fn crystal_scene_delta_record(
+        bytes: *const u8,
+        len: usize,
+        bulk: bool,
+        out: *mut WireRecord,
+    ) -> u32;
+
+}
+
+#[cfg(feature = "blood")]
+fn decode_header(buf: &[u8]) -> Result<(u32, bool), DeltaError> {
+    let mut header = WireHeader::default();
+    // SAFETY: the input borrows the entire call and output is initialized and disjoint.
+    let status = crate::blood::checked(|| unsafe {
+        crystal_scene_delta_header(
+            buf.as_ptr(),
+            buf.len(),
+            DELTA_MAGIC_LE,
+            DELTA_V2_VERSION,
+            HEADER_FLAG_BULK,
+            &mut header,
+        )
+    });
+    DeltaError::from_blood_status(status)?;
+    Ok((header.count, header.bulk))
+}
+
+#[cfg(feature = "blood")]
+fn decode_record(bytes: &[u8], bulk: bool) -> Result<WireRecord, DeltaError> {
+    let mut record = WireRecord::default();
+    // SAFETY: the input borrows the entire call and output is initialized and disjoint.
+    let status = crate::blood::checked(|| unsafe {
+        crystal_scene_delta_record(bytes.as_ptr(), bytes.len(), bulk, &mut record)
+    });
+    DeltaError::from_blood_status(status)?;
+    Ok(record)
+}
+
+#[cfg(not(feature = "blood"))]
+fn decode_record(bytes: &[u8], bulk: bool) -> Result<WireRecord, DeltaError> {
+    // Record tag: op u8 + pad u8×3 + bodyLen u32.
+    if bytes.len() < RECORD_TAG_V2_SIZE {
+        return Err(DeltaError::Truncated);
+    }
+    let body_len = u32_at(bytes, 4);
+    let remaining = &bytes[RECORD_TAG_V2_SIZE..];
+    if remaining.len() < body_len as usize {
+        return Err(DeltaError::Truncated);
+    }
+    let body = &remaining[..body_len as usize];
+    let op = bytes[0];
+    let mut record = WireRecord {
+        body_len,
+        op,
+        ..WireRecord::default()
+    };
+    match op {
+        OP_UPSERT => {}
+        OP_POSITION => {
+            // A reset cannot attest an existing receiver identity.
+            if bulk {
+                return Err(DeltaError::UnknownOp(OP_POSITION));
+            }
+            if body.len() != POSITION_RECORD_SIZE {
+                return Err(DeltaError::BodyLenMismatch);
+            }
+            record.id = u32_at(body, POSITION_OFFSET_ID);
+            record.x = f32_at(body, POSITION_OFFSET_X);
+            record.y = f32_at(body, POSITION_OFFSET_Y);
+        }
+        OP_REMOVE => {
+            if body.len() != REMOVE_SIZE {
+                return Err(DeltaError::BodyLenMismatch);
+            }
+            record.id = u32_at(body, 0);
+        }
+        OP_REORDER => {
+            // Body: parent u32 + count u32 + ids u32×count.
+            let mut cursor = Cursor::new(body, 0, body.len());
+            record.id = cursor.u32()?;
+            record.child_count = cursor.u32()?;
+            if record.child_count as usize > cursor.remaining() / 4 {
+                return Err(DeltaError::Truncated);
+            }
+            if record.child_count as usize * 4 != cursor.remaining() {
+                return Err(DeltaError::BodyLenMismatch);
+            }
+        }
+        other => return Err(DeltaError::UnknownOp(other)),
+    }
+    Ok(record)
+}
+
+#[cfg(feature = "blood")]
+fn decode_child_ids(body: &[u8], count: usize) -> Vec<u32> {
+    blood_sections::u32_values(&body[8..], count)
+}
+
+#[cfg(not(feature = "blood"))]
+fn decode_child_ids(body: &[u8], count: usize) -> Vec<u32> {
+    (0..count)
+        .map(|index| u32_at(body, 8 + index * 4))
+        .collect()
 }
 
 #[cfg(all(feature = "native-driver", not(target_os = "emscripten")))]
@@ -162,19 +312,11 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
 
     let mut cursor = HEADER_SIZE;
     for _ in 0..count {
-        // Record tag: op u8 + pad u8×3 + bodyLen u32.
-        if buf.len() - cursor < RECORD_TAG_V2_SIZE {
-            return Err(DeltaError::Truncated);
-        }
-        let op = buf[cursor];
-        let body_len = u32_at(buf, cursor + 4) as usize;
+        let record = decode_record(&buf[cursor..], bulk)?;
         let body_off = cursor + RECORD_TAG_V2_SIZE;
-        if buf.len() - body_off < body_len {
-            return Err(DeltaError::Truncated);
-        }
-        let body_end = body_off + body_len;
+        let body_end = body_off + record.body_len as usize;
 
-        match op {
+        match record.op {
             OP_UPSERT => {
                 let shape = parse_upsert(buf, body_off, body_end)?;
                 // WIRE-BOUNDARY CYCLE GUARD (P0 #13, primary defense): reject a
@@ -200,19 +342,28 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
                         if let Some(old) =
                             pool.get(shape.id).filter(|old| old.parent != shape.parent)
                         {
-                            let mut current = old.parent;
-                            for _ in 0..=pool.len() {
-                                if current == ROOT_PARENT {
-                                    break;
+                            #[cfg(feature = "blood")]
+                            pool.capture_ancestors(
+                                old.parent,
+                                &mut applied.previous_ancestors,
+                                Some(&mut applied.dirty_variants),
+                            );
+                            #[cfg(not(feature = "blood"))]
+                            {
+                                let mut current = old.parent;
+                                for _ in 0..=pool.len() {
+                                    if current == ROOT_PARENT {
+                                        break;
+                                    }
+                                    applied.previous_ancestors.push(current);
+                                    if pool.is_variant_key(current) {
+                                        applied.dirty_variants.push(current);
+                                    }
+                                    let Some(ancestor) = pool.get(current) else {
+                                        break;
+                                    };
+                                    current = ancestor.parent;
                                 }
-                                applied.previous_ancestors.push(current);
-                                if pool.is_variant_key(current) {
-                                    applied.dirty_variants.push(current);
-                                }
-                                let Some(ancestor) = pool.get(current) else {
-                                    break;
-                                };
-                                current = ancestor.parent;
                             }
                         }
                     }
@@ -223,15 +374,7 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
                 }
             }
             OP_POSITION => {
-                // A reset cannot attest an existing receiver identity, even if
-                // an earlier UPSERT in this same bulk created it.
-                if bulk {
-                    return Err(DeltaError::UnknownOp(OP_POSITION));
-                }
-                if body_len != POSITION_RECORD_SIZE {
-                    return Err(DeltaError::BodyLenMismatch);
-                }
-                let id = u32_at(buf, body_off + POSITION_OFFSET_ID);
+                let id = record.id;
                 let is_text = matches!(
                     pool.get(id).ok_or(DeltaError::MissingPositionNode)?.kind,
                     crate::scene::shape::Kind::Text
@@ -239,21 +382,13 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
                 // Every accepted POSITION acknowledges the wire readback, even
                 // a no-op. The pool owns revision, pinning and mutation precision.
                 pool.acknowledge_text_upsert(id, is_text);
-                if pool.update_position(
-                    id,
-                    f32_at(buf, body_off + POSITION_OFFSET_X),
-                    f32_at(buf, body_off + POSITION_OFFSET_Y),
-                ) == Some(true)
-                {
+                if pool.update_position(id, record.x, record.y) == Some(true) {
                     applied.upserted.push(id);
                     applied.note(id, NodeChange::PLACEMENT);
                 }
             }
             OP_REMOVE => {
-                if body_len != REMOVE_SIZE {
-                    return Err(DeltaError::BodyLenMismatch);
-                }
-                let id = u32_at(buf, body_off);
+                let id = record.id;
                 if !applied.bulk {
                     membership.record(pool, pool.get(id), None);
                 }
@@ -261,13 +396,20 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
                 // links are torn down by `remove`; a post-removal walk-up can't reach
                 // them. The engine invalidates these snapshots + repaints instances.
                 applied.dirty_variants.extend(pool.owning_variants_of(id));
-                let mut current = pool.get(id).map(|shape| shape.parent);
-                for _ in 0..=pool.len() {
-                    let Some(ancestor) = current.filter(|&a| a != ROOT_PARENT) else {
-                        break;
-                    };
-                    applied.removed_ancestors.push(ancestor);
-                    current = pool.get(ancestor).map(|shape| shape.parent);
+                #[cfg(feature = "blood")]
+                if let Some(shape) = pool.get(id) {
+                    pool.capture_ancestors(shape.parent, &mut applied.removed_ancestors, None);
+                }
+                #[cfg(not(feature = "blood"))]
+                {
+                    let mut current = pool.get(id).map(|shape| shape.parent);
+                    for _ in 0..=pool.len() {
+                        let Some(ancestor) = current.filter(|&a| a != ROOT_PARENT) else {
+                            break;
+                        };
+                        applied.removed_ancestors.push(ancestor);
+                        current = pool.get(ancestor).map(|shape| shape.parent);
+                    }
                 }
                 let removed = pool.remove(id);
                 for &gone in &removed {
@@ -276,21 +418,8 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
                 applied.removed.extend(removed);
             }
             OP_REORDER => {
-                // Body: parent u32 + count u32 + ids u32×count.
-                let mut c = Cursor::new(buf, body_off, body_end);
-                let parent = c.u32()?;
-                let id_count = c.u32()? as usize;
-                if id_count > c.remaining() / 4 {
-                    return Err(DeltaError::Truncated);
-                }
-                let mut ids = Vec::with_capacity(id_count);
-                for _ in 0..id_count {
-                    ids.push(c.u32()?);
-                }
-                if c.pos != body_end {
-                    return Err(DeltaError::BodyLenMismatch);
-                }
-                let Some(moved) = pool.reorder_children(parent, &ids) else {
+                let ids = decode_child_ids(&buf[body_off..body_end], record.child_count as usize);
+                let Some(moved) = pool.reorder_children(record.id, &ids) else {
                     return Err(DeltaError::BadReorder);
                 };
                 for &id in &moved {
@@ -298,7 +427,7 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
                 }
                 applied.reordered_moved.extend(moved);
             }
-            other => return Err(DeltaError::UnknownOp(other)),
+            other => unreachable!("validated delta op {other}"),
         }
         cursor = body_end;
     }

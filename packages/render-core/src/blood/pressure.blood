@@ -1,0 +1,38 @@
+namespace crystal
+
+// Each action requests one fresh observation from the Metal/Skia host.
+// Purgeable bytes are only an estimate. Only measured totals can end pressure.
+priv const PRESSURE_FITS: u8 = 0
+priv const PRESSURE_SCRATCH: u8 = 1
+priv const PRESSURE_PURGE: u8 = 2
+priv const PRESSURE_DRAIN: u8 = 3
+priv const PRESSURE_AFTER_DRAIN: u8 = 4
+priv const PRESSURE_PREVIEW: u8 = 5
+priv const PRESSURE_EVICT: u8 = 6
+
+@export("crystal_pressure_step")
+pub fn pressure_step(previous: u8, cap: u64, target: u64, resident: u64, purgeable: u64) -> u8 {
+    let locked = std.u64.saturating_sub(resident, purgeable)
+    if previous == 0 && locked > cap { return PRESSURE_SCRATCH }
+    if resident <= target { return PRESSURE_FITS }
+    if previous == 0 || previous == PRESSURE_SCRATCH {
+        return if locked <= target { PRESSURE_PURGE } else { PRESSURE_DRAIN }
+    }
+    if previous == PRESSURE_PURGE { return PRESSURE_DRAIN }
+    if previous == PRESSURE_DRAIN { return PRESSURE_AFTER_DRAIN }
+    if previous == PRESSURE_AFTER_DRAIN { return PRESSURE_PREVIEW }
+    PRESSURE_EVICT
+}
+
+// Release all held pixels together. Repeated reveals join the original
+// allowance; switching bake factors invalidates the entire snapshot.
+@export("crystal_reveal_settle")
+pub fn reveal_settle(mut frames: u32, allowance: u32, ready: bool, held: f32, current: f32) -> bool {
+    frames = std.u32.saturating_add(frames, 1)
+    ready || frames >= allowance || held != current
+}
+
+@export("crystal_keep_recording")
+pub fn keep_recording(commands: u64, sampled: u64, limit: u64) -> bool {
+    std.u64.saturating_add(commands, sampled) <= limit
+}

@@ -1,0 +1,22 @@
+namespace crystal
+
+// Keep purgeable Skia scratch out of the charge. Compare against what
+// remains so even a request near the address limit cannot wrap the total.
+@export("crystal_admits_gpu_allocation")
+pub fn admits_gpu_allocation(resident: u64, purgeable: u64, additional: u64, limit: u64) -> bool {
+    let pinned = if resident > purgeable { resident - purgeable } else { 0 }
+    pinned <= limit && additional <= limit - pinned
+}
+
+@export("crystal_device_budget")
+pub fn device_budget(working_set: u64, fraction: f64, minimum: u64, maximum: u64) -> u64 {
+    let share = (working_set.to_f64() * fraction).to_u64()
+    if share < minimum { minimum } else if share > maximum { maximum } else { share }
+}
+
+// Preserve the renderer's single-precision rounding and one-tile floor.
+@export("crystal_pool_budget")
+pub fn pool_budget(cap: u64, fraction: f32, minimum: u64, maximum: u64) -> u64 {
+    let share = (cap.to_f32() * fraction).to_u64()
+    if share < minimum { minimum } else if share > maximum { maximum } else { share }
+}

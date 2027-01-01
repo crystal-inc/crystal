@@ -1,0 +1,182 @@
+namespace crystal
+
+@repr(C) @derive(Copy)
+pub struct TilesComposeEntry {
+    tile: TilesCoord,
+    factor: f32,
+    width: i32,
+    height: i32,
+    generation: u64,
+    source: u8,
+    blocked: bool
+}
+
+@repr(C) @derive(Copy)
+pub struct TilesComposeFrame {
+    view: TilesView,
+    bake_factor: f32,
+    dx: f32,
+    dy: f32,
+    outdated: bool
+}
+
+@repr(C) @derive(Copy)
+pub struct TilesDrawPart { dest: TilesRect, source: TilesRect, cropped: bool }
+
+@repr(C) @derive(Copy)
+pub struct TilesBlitted { all: u32, stale: u32 }
+
+extern service TilesComposeHost {
+    fn draw(host: u64, index: u64, parts: [TilesDrawPart], nearest: bool) -> bool = "crystal_tiles_host_draw_parts"
+}
+
+priv const TILES_IMAGE_NONE: u8 = 0
+priv const TILES_IMAGE_PINNED: u8 = 1
+
+priv fn tiles_render_parts(
+    host: u64, index: u64, entry: TilesComposeEntry, dest: TilesRect, parts: Vec<TilesRect>, nearest: bool
+) -> bool needs { TilesComposeHost } {
+    if parts.is_empty() { return true }
+    let draws = Vec.with_capacity<TilesDrawPart>(parts.len())
+    for part in parts.view_of() {
+        let cropped = part.left != dest.left || part.top != dest.top ||
+            part.right != dest.right || part.bottom != dest.bottom
+        let source = if cropped { tiles_source_rect(part, dest, entry.width, entry.height) } else { dest }
+        draws.push(TilesDrawPart { dest: part, source, cropped })
+    }
+    TilesComposeHost.draw(host, index, draws.view_of(), nearest)
+}
+
+priv fn tiles_take_parts(mut held: Vec<TilesRect>, newer: u64, dest: TilesRect) -> Vec<TilesRect> {
+    let parts = tiles_subtract_parts(dest, held.view_of()[0..newer])
+    held.push(dest)
+    parts
+}
+
+@derive(Copy)
+priv struct TilesProjectedEntry {
+    index: u64,
+    dest: TilesRect,
+    rank: TilesComposeRank
+}
+
+priv fn tiles_project_live(
+    entries: [TilesComposeEntry], start: u64, end: u64, frame: TilesComposeFrame
+) -> Vec<TilesProjectedEntry> needs { TilesLibm } {
+    let out = Vec.with_capacity<TilesProjectedEntry>(end - start)
+    for i in start..end {
+        let item = entries[i]
+        let .Some(dest) = tiles_visible_destination(item.tile, item.factor, frame.view, frame.dx, frame.dy) else { continue }
+        let age = std.f32.abs(TilesLibm.log_f32(item.factor / frame.bake_factor))
+        let rank = TilesComposeRank { age: tiles_total_key(age), factor: tiles_total_key(item.factor), index: i }
+        out.push(TilesProjectedEntry { index: i, dest, rank })
+    }
+    out.sort_by { a, b => tiles_compose_order(a.rank, b.rank) }
+    out
+}
+
+priv fn tiles_visit_held(
+    host: u64, entries: [TilesComposeEntry], end: u64, frame: TilesComposeFrame,
+    factor: f32, aligned: bool, mut held: Vec<TilesRect>
+) -> bool needs { TilesComposeHost } {
+    for index in 0..end {
+        let entry = entries[index]
+        if entry.blocked { continue }
+        let .Some(dest) = tiles_visible_destination(entry.tile, entry.factor, frame.view, frame.dx, frame.dy) else { continue }
+        let parts = tiles_take_parts(mut held, 0, dest)
+        if !tiles_render_parts(host, index, entry, dest, parts, aligned && entry.factor == factor) {
+            return false
+        }
+    }
+    true
+}
+
+@overflow(wrap)
+priv fn tiles_visit_live(
+    host: u64, entries: [TilesComposeEntry], live: Vec<TilesProjectedEntry>,
+    frame: TilesComposeFrame, factor: f32, aligned: bool, standing: bool,
+    waiting: Set<u64>, mut held: Vec<TilesRect>, mut counts: TilesBlitted
+) -> bool needs { TilesComposeHost } {
+    let first: u64 = 0
+    while first < live.len() {
+        let baked = entries[live[first].index].factor
+        let end = first + 1
+        while end < live.len() && entries[live[end].index].factor == baked { end += 1 }
+        if tiles_stands_in(baked, factor, frame.outdated) == standing {
+            let newer = held.len()
+            for i in first..end {
+                let item = live[i]
+                let entry = entries[item.index]
+                let waits = baked == frame.bake_factor && waiting.contains(tiles_encode_coord(entry.tile))
+                if waits || entry.source == TILES_IMAGE_NONE {
+                    held.push(item.dest)
+                    continue
+                }
+                let parts = tiles_take_parts(mut held, newer, item.dest)
+                if parts.is_empty() && entry.source != TILES_IMAGE_PINNED { continue }
+                if !tiles_render_parts(host, item.index, entry, item.dest, parts, aligned && baked == factor) {
+                    return false
+                }
+                counts.all += 1
+                if baked != factor { counts.stale += 1 }
+            }
+        }
+        first = end
+    }
+    true
+}
+
+priv fn tiles_visit_retained(
+    host: u64, entries: [TilesComposeEntry], start: u64, frame: TilesComposeFrame,
+    factor: f32, aligned: bool, standing: bool, mut held: Vec<TilesRect>
+) -> bool needs { TilesComposeHost } {
+    let end = entries.len()
+    while end > start {
+        let last = entries[end - 1]
+        let first = end - 1
+        while first > start && entries[first - 1].generation == last.generation { first -= 1 }
+        if tiles_stands_in(last.factor, factor, frame.outdated) == standing {
+            let newer = held.len()
+            for i in first..end {
+                let entry = entries[i]
+                let .Some(dest) = tiles_visible_destination(entry.tile, entry.factor, frame.view, frame.dx, frame.dy) else { continue }
+                if entry.source == TILES_IMAGE_NONE {
+                    held.push(dest)
+                    continue
+                }
+                let parts = tiles_take_parts(mut held, newer, dest)
+                if !tiles_render_parts(host, i, entry, dest, parts, aligned && entry.factor == factor) {
+                    return false
+                }
+            }
+        }
+        end = first
+    }
+    true
+}
+
+// Newest pixels have first claim on each region, even when they are transparent
+// or a batch is still painting them. Others can draw only what is left.
+@export("crystal_tiles_traverse_compose")
+pub fn tiles_traverse_compose(
+    host: u64, frame: TilesComposeFrame, entries: [TilesComposeEntry],
+    held_end: u64, live_end: u64, waiting: [TilesCoord]
+) -> TilesBlitted needs { TilesLibm, TilesComposeHost } {
+    let keys = Set.new<u64>()
+    for tile in waiting { keys.insert(tiles_encode_coord(tile)) }
+    let factor = frame.view.scale * frame.view.dpr
+    let aligned = tiles_sampling_aligned(frame.view, frame.dx, frame.dy)
+    let held = Vec.with_capacity<TilesRect>(entries.len())
+    let counts = TilesBlitted { all: 0, stale: 0 }
+    if !tiles_visit_held(host, entries, held_end, frame, factor, aligned, mut held) { return counts }
+    let live = tiles_project_live(entries, held_end, live_end, frame)
+    for standing in [false, true] {
+        if !tiles_visit_live(host, entries, live, frame, factor, aligned, standing, keys, mut held, mut counts) {
+            return counts
+        }
+        if !tiles_visit_retained(host, entries, live_end, frame, factor, aligned, standing, mut held) {
+            return counts
+        }
+    }
+    counts
+}

@@ -12,16 +12,27 @@
 //! count, bleed, reserved names) is the store's to refuse, so one rule is
 //! stated once.
 
+#[cfg(any(test, not(feature = "blood")))]
 use super::{PassDef, ProgramDef, Role};
+
+#[cfg(feature = "blood")]
+#[path = "codec_blood.rs"]
+mod blood_decode;
+#[cfg(feature = "blood")]
+pub fn decode_program_definition(bytes: &[u8]) -> Result<(u32, super::ProgramDef), String> {
+    blood_decode::decode_program_definition(bytes)
+}
 
 /// The one flag bit the contract defines.
 const FLAG_HAS_PASS: u8 = 1;
 
+#[cfg(not(feature = "blood"))]
 struct Reader<'a> {
     bytes: &'a [u8],
     at: usize,
 }
 
+#[cfg(not(feature = "blood"))]
 impl<'a> Reader<'a> {
     fn take(&mut self, n: usize, what: &str) -> Result<&'a [u8], String> {
         let end = self
@@ -68,6 +79,7 @@ pub fn program_definition_wire_id(bytes: &[u8]) -> Option<u32> {
 }
 
 /// Decode one registration payload into its wire id and definition.
+#[cfg(not(feature = "blood"))]
 pub fn decode_program_definition(bytes: &[u8]) -> Result<(u32, ProgramDef), String> {
     let mut r = Reader { bytes, at: 0 };
     let wire_id = r.u32("wireId")?;

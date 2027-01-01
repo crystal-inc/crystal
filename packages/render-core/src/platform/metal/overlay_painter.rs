@@ -39,6 +39,7 @@ pub(super) const MASK_KEPT: Duration = Duration::from_millis(100);
 pub(super) const MASK_AT_REST: Duration = Duration::from_secs(5);
 
 /// The camera under which `overlay` lies on its scene as `projection` moves it.
+#[cfg(not(feature = "blood"))]
 fn moved_viewport(overlay: &Overlay, [scale, x, y]: [f32; 3]) -> Viewport {
     let factor = overlay.viewport.factor();
     Viewport {
@@ -47,6 +48,13 @@ fn moved_viewport(overlay: &Overlay, [scale, x, y]: [f32; 3]) -> Viewport {
         ty: overlay.viewport.ty - y / factor,
         ..overlay.viewport
     }
+}
+
+#[cfg(feature = "blood")]
+fn moved_viewport(overlay: &Overlay, projection: [f32; 3]) -> Viewport {
+    CameraPose::from_viewport(overlay.viewport)
+        .moved_overlay(projection)
+        .viewport()
 }
 
 pub(super) struct OverlayPainter {

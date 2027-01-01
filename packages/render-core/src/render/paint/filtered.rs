@@ -29,6 +29,16 @@ struct Step {
     clip: Option<Path>,
 }
 
+impl Step {
+    fn apply(&self, canvas: &Canvas) {
+        canvas.concat(&self.matrix);
+        if let Some(path) = &self.clip {
+            canvas.clip_path(path, ClipOp::Intersect, true);
+            crate::metrics::with_paint(|p| p.clips = p.clips.saturating_add(1));
+        }
+    }
+}
+
 impl UnitScope {
     pub fn new(pass: &PaintPass<'_>, ancestors: &[u32], base: &Matrix) -> Option<Self> {
         let mut world = *base;
@@ -53,6 +63,7 @@ impl UnitScope {
             steps,
         })
     }
+    #[cfg(not(feature = "blood"))]
     fn active(&self, active: &mut ActivePath) -> Result<(), PaintWalkError> {
         for (i, step) in self.steps.iter().enumerate() {
             if !active.enter(step.id) {
@@ -64,22 +75,81 @@ impl UnitScope {
         }
         Ok(())
     }
+    #[cfg(not(feature = "blood"))]
     fn leave(&self, active: &mut ActivePath) {
         for step in self.steps.iter().rev() {
             active.leave(step.id);
         }
     }
+
+    #[cfg(feature = "blood")]
+    fn active(&self, active: &mut ActivePath) -> Result<(), PaintWalkError> {
+        self.active_sequence(active, true)
+            .then_some(())
+            .ok_or(PaintWalkError::Cycle)
+    }
+
+    #[cfg(feature = "blood")]
+    fn leave(&self, active: &mut ActivePath) {
+        let completed = self.active_sequence(active, false);
+        debug_assert!(completed);
+    }
+
+    #[cfg(feature = "blood")]
+    fn active_sequence(&self, active: &mut ActivePath, enter: bool) -> bool {
+        use super::walk::blood::{active_ancestors, DrawCommand};
+
+        let mut depth = if enter { 0 } else { self.steps.len() };
+        active_ancestors(self.steps.len(), enter, |command| {
+            match command {
+                DrawCommand::EnterActiveAncestor => {
+                    if active.enter(self.steps[depth].id) {
+                        depth += 1;
+                        return 1;
+                    }
+                }
+                DrawCommand::LeaveActiveAncestor => {
+                    depth -= 1;
+                    active.leave(self.steps[depth].id);
+                }
+                _ => unreachable!("unexpected active ancestor command"),
+            }
+            0
+        })
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub fn apply(&self, canvas: &Canvas, paint: impl FnOnce(&Canvas)) {
         canvas.save();
         for step in &self.steps {
-            canvas.concat(&step.matrix);
-            if let Some(path) = &step.clip {
-                canvas.clip_path(path, ClipOp::Intersect, true);
-                crate::metrics::with_paint(|p| p.clips = p.clips.saturating_add(1));
-            }
+            step.apply(canvas);
         }
         paint(canvas);
         canvas.restore();
+    }
+
+    #[cfg(feature = "blood")]
+    pub fn apply(&self, canvas: &Canvas, paint: impl FnOnce(&Canvas)) {
+        use super::walk::blood::{apply_ancestor_scope, DrawCommand};
+
+        let mut steps = self.steps.iter();
+        let mut paint = Some(paint);
+        apply_ancestor_scope(self.steps.len(), |command| {
+            match command {
+                DrawCommand::SaveAncestors => {
+                    canvas.save();
+                }
+                DrawCommand::ApplyAncestor => {
+                    steps.next().expect("next ancestor scope").apply(canvas)
+                }
+                DrawCommand::PaintUnit => paint.take().expect("one paint unit")(canvas),
+                DrawCommand::Restore => {
+                    canvas.restore();
+                }
+                _ => unreachable!("unexpected ancestor paint command"),
+            }
+            0
+        });
     }
     pub fn paint(
         &self,
@@ -222,40 +292,8 @@ fn mapping(
             return None;
         }
     }
-    domain = Rect::new(
-        domain.left.floor() - 1.0,
-        domain.top.floor() - 1.0,
-        domain.right.ceil() + 1.0,
-        domain.bottom.ceil() + 1.0,
-    );
-    if !domain.is_finite()
-        || domain.is_empty()
-        || domain.width() > i32::MAX as f32
-        || domain.height() > i32::MAX as f32
-    {
-        return None;
-    }
-    // A huge authored blur needs a huge input halo, but the input is immediately
-    // reduced by the Gaussian program. Rasterizing that halo at full device
-    // resolution can exceed the native texture limit before reduction starts.
-    // Move the source raster itself into a coarser filter plane. Its transform,
-    // sigma, anchor and final placement all use that same plane, so the blur
-    // still has its authored size in document space and a stable tile phase.
-    let mut source_reduction = 1.0_f32;
-    while domain.width() / source_reduction > MAX_RASTER_SOURCE_EDGE
-        || domain.height() / source_reduction > MAX_RASTER_SOURCE_EDGE
-    {
-        source_reduction *= 2.0;
-    }
-    // A wide target with a tiny blur is not a reason to discard source detail.
-    // Reduce only when the blur itself already removes frequencies finer than
-    // the smaller source raster can represent.
-    if device_sigma
-        .iter()
-        .any(|sigma| sigma / source_reduction < MIN_REDUCED_SIGMA)
-    {
-        source_reduction = 1.0;
-    }
+    let (rounded_domain, source_reduction) = source_domain(domain, device_sigma)?;
+    domain = rounded_domain;
     if source_reduction > 1.0 {
         let reduced = Matrix::scale((1.0 / source_reduction, 1.0 / source_reduction));
         domain = reduced.map_rect(domain).0;
@@ -296,6 +334,83 @@ fn mapping(
         placement,
         world_input,
     })
+}
+
+#[cfg(not(feature = "blood"))]
+fn source_domain(mut domain: Rect, device_sigma: [f32; 2]) -> Option<(Rect, f32)> {
+    domain = Rect::new(
+        domain.left.floor() - 1.0,
+        domain.top.floor() - 1.0,
+        domain.right.ceil() + 1.0,
+        domain.bottom.ceil() + 1.0,
+    );
+    if !domain.is_finite()
+        || domain.is_empty()
+        || domain.width() > i32::MAX as f32
+        || domain.height() > i32::MAX as f32
+    {
+        return None;
+    }
+    // A huge authored blur needs a huge input halo, but the input is immediately
+    // reduced by the Gaussian program. Rasterizing that halo at full device
+    // resolution can exceed the native texture limit before reduction starts.
+    // Move the source raster itself into a coarser filter plane. Its transform,
+    // sigma, anchor and final placement all use that same plane, so the blur
+    // still has its authored size in document space and a stable tile phase.
+    let mut source_reduction = 1.0_f32;
+    while domain.width() / source_reduction > MAX_RASTER_SOURCE_EDGE
+        || domain.height() / source_reduction > MAX_RASTER_SOURCE_EDGE
+    {
+        source_reduction *= 2.0;
+    }
+    // A wide target with a tiny blur is not a reason to discard source detail.
+    // Reduce only when the blur itself already removes frequencies finer than
+    // the smaller source raster can represent.
+    if device_sigma
+        .iter()
+        .any(|sigma| sigma / source_reduction < MIN_REDUCED_SIGMA)
+    {
+        source_reduction = 1.0;
+    }
+    Some((domain, source_reduction))
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_paint_filter_domain(
+        l: f32,
+        t: f32,
+        r: f32,
+        b: f32,
+        limit: f32,
+        min_sigma: f32,
+        sigma_x: f32,
+        sigma_y: f32,
+        rounded: *mut f32,
+        rounded_len: usize,
+    ) -> f32;
+}
+
+#[cfg(feature = "blood")]
+fn source_domain(domain: Rect, device_sigma: [f32; 2]) -> Option<(Rect, f32)> {
+    let mut bounds = [0.0; 4];
+    // SAFETY: bounds is initialized and exclusive, and spans its stated length.
+    let reduction = crate::blood::checked(|| unsafe {
+        crystal_paint_filter_domain(
+            domain.left,
+            domain.top,
+            domain.right,
+            domain.bottom,
+            MAX_RASTER_SOURCE_EDGE,
+            MIN_REDUCED_SIGMA,
+            device_sigma[0],
+            device_sigma[1],
+            bounds.as_mut_ptr(),
+            bounds.len(),
+        )
+    });
+    let [l, t, r, b] = bounds;
+    (reduction > 0.0).then(|| (Rect::new(l, t, r, b), reduction))
 }
 
 fn record(

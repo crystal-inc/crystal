@@ -1,0 +1,108 @@
+namespace crystal
+
+priv fn tiles_rect_overlap(a: TilesRect, b: TilesRect) -> bool {
+    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+}
+
+priv fn tiles_push_nonempty(mut rects: Vec<TilesRect>, rect: TilesRect) {
+    if rect.left < rect.right && rect.top < rect.bottom { rects.push(rect) }
+}
+
+priv fn tiles_cut_parts(mut out: Vec<TilesRect>, part: TilesRect, held: TilesRect) {
+    if tiles_rect_overlap(part, held) {
+        let top = std.f32.max(part.top, held.top)
+        let bottom = std.f32.min(part.bottom, held.bottom)
+        tiles_push_nonempty(mut out, TilesRect { left: part.left, top: part.top, right: part.right, bottom: top })
+        tiles_push_nonempty(mut out, TilesRect { left: part.left, top, right: held.left, bottom })
+        tiles_push_nonempty(mut out, TilesRect { left: held.right, top, right: part.right, bottom })
+        tiles_push_nonempty(mut out, TilesRect { left: part.left, top: bottom, right: part.right, bottom: part.bottom })
+    } else {
+        tiles_push_nonempty(mut out, part)
+    }
+}
+
+priv fn tiles_subtract_parts(rect: TilesRect, held: [TilesRect]) -> Vec<TilesRect> {
+    let parts: Vec<TilesRect> = [rect]
+    let next = Vec.new<TilesRect>()
+    for newer in held {
+        if parts.is_empty() { break }
+        if tiles_rect_overlap(rect, newer) {
+            for part in parts.view_of() {
+                tiles_cut_parts(mut next, part, newer)
+            }
+            std.mem.swap(mut parts, mut next)
+            next.clear()
+        }
+    }
+    parts
+}
+
+@export("crystal_tiles_uncovered_parts")
+pub fn tiles_uncovered_parts(rect: TilesRect, held: [TilesRect], mut result: [TilesRect]) -> u64 {
+    let parts = tiles_subtract_parts(rect, held)
+    for i in 0..std.num.min(parts.len(), result.len()) {
+        result[i] = parts[i]
+    }
+    parts.len()
+}
+
+priv fn tiles_source_rect(part: TilesRect, whole: TilesRect, width: i32, height: i32) -> TilesRect {
+    let x = width.to_f32() / (whole.right - whole.left)
+    let y = height.to_f32() / (whole.bottom - whole.top)
+    TilesRect {
+        left: (part.left - whole.left) * x,
+        top: (part.top - whole.top) * y,
+        right: (part.right - whole.left) * x,
+        bottom: (part.bottom - whole.top) * y
+    }
+}
+
+@export("crystal_tiles_image_source")
+pub fn tiles_image_source(part: TilesRect, whole: TilesRect, width: i32, height: i32) -> TilesRect {
+    tiles_source_rect(part, whole, width, height)
+}
+
+priv fn tiles_sampling_aligned(view: TilesView, gesture_dx: f32, gesture_dy: f32) -> bool {
+    let pan = tiles_device_pan(view.scale * view.dpr, view)
+    std.f32.fract(pan.x + gesture_dx) == 0.0 && std.f32.fract(pan.y + gesture_dy) == 0.0
+}
+
+priv fn tiles_visible_destination(tile: TilesCoord, factor: f32, view: TilesView, dx: f32, dy: f32) -> Option<TilesRect> {
+    if !(factor > 0.0) { return .None }
+    let rect = tiles_device_rect(tile.col, tile.row, factor, view)
+    let dest = TilesRect { left: rect.left + dx, top: rect.top + dy, right: rect.right + dx, bottom: rect.bottom + dy }
+    if dest.right > 0.0 && dest.bottom > 0.0 && dest.left < view.w && dest.top < view.h {
+        .Some(dest)
+    } else {
+        .None
+    }
+}
+
+priv fn tiles_total_key(value: f32) -> u32 {
+    let bits = std.f32.to_bits(value)
+    if bits & 0x80000000 != 0 { bits ^ 0xffffffff } else { bits ^ 0x80000000 }
+}
+
+@derive(Copy)
+priv struct TilesComposeRank {
+    age: u32,
+    factor: u32,
+    index: u64
+}
+
+priv fn tiles_compose_order(a: TilesComposeRank, b: TilesComposeRank) -> Ordering {
+    if a.age != b.age { return std.Ord.cmp(a.age, b.age) }
+    if a.factor != b.factor { return std.Ord.cmp(a.factor, b.factor) }
+    std.Ord.cmp(a.index, b.index)
+}
+
+@export("crystal_tiles_compose_mode")
+pub fn tiles_compose_mode(revealing: bool, handoff: bool, modifiers_empty: bool, ready: bool, picture: bool, capture: bool) -> u8 {
+    if revealing { return 0 }
+    if handoff && modifiers_empty && !ready {
+        if picture { return 1 }
+        if capture { return 2 }
+        return 3
+    }
+    4
+}

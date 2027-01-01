@@ -37,12 +37,18 @@ struct Height {
 }
 
 impl Height {
+    #[cfg(not(feature = "blood"))]
     fn sample(&self, now: f64) -> f64 {
         if now >= self.start + self.duration {
             return self.to;
         }
         let progress = ((now - self.start) / self.duration).clamp(0., 1.);
         self.from + (self.to - self.from) * (1. - (1. - progress).powi(3))
+    }
+
+    #[cfg(feature = "blood")]
+    fn sample(&self, now: f64) -> f64 {
+        super::blood_timeline::growth(self.from, self.to, self.start, self.duration, now)
     }
 }
 
@@ -157,11 +163,16 @@ impl FrameGrowthPlayer {
         if f >= 1. {
             return fallback;
         }
-        let q = link.quad;
-        let quad = std::array::from_fn(|i| {
-            let source = [0, 1, 2, 3, 2, 3, 0, 1][i];
-            (q[source] + (q[i] - q[source]) * f) as f32
-        });
+        #[cfg(not(feature = "blood"))]
+        let quad = {
+            let q = link.quad;
+            std::array::from_fn(|i| {
+                let source = [0, 1, 2, 3, 2, 3, 0, 1][i];
+                (q[source] + (q[i] - q[source]) * f) as f32
+            })
+        };
+        #[cfg(feature = "blood")]
+        let quad = super::blood_timeline::growth_quad(&link.quad, f);
         Cow::Owned(Placement::World(quad))
     }
 }

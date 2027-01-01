@@ -20,6 +20,12 @@ use super::shadow_sigma;
 const MASK_MAX_DEVICE_SIGMA: f32 = 128.0;
 const IMAGE_MAX_DEVICE_SIGMA: f32 = 400.0;
 
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_paint_gaussian_downscale(device_sigma: f32, sx: f32, sy: f32, max_sigma: f32)
+        -> f32;
+}
+
 fn transformed_sigma(canvas: &Canvas, [sx, sy]: [f32; 2]) -> f32 {
     let matrix = canvas.local_to_device_as_3x3();
     matrix
@@ -36,17 +42,34 @@ pub(super) fn gaussian_image_filter(
 ) -> Option<ImageFilter> {
     let device_sigma = transformed_sigma(canvas, sigma);
     let [sx, sy] = sigma;
-    if !device_sigma.is_finite() || sigma.iter().any(|s| !s.is_finite() || *s <= 0.0) {
-        return None;
-    }
-    if device_sigma <= IMAGE_MAX_DEVICE_SIGMA {
-        return image_filters::blur((sx, sy), None, input, None);
-    }
     // The two matrix filters cancel in document space. Between them Skia
     // filters fewer pixels with sigma/downscale; the reconstructed Gaussian
     // retains the authored width. Power-of-two reduction keeps the sampling
     // lattice predictable across neighboring tiles.
-    let downscale = 2.0_f32.powf((device_sigma / IMAGE_MAX_DEVICE_SIGMA).log2().ceil());
+    #[cfg(not(feature = "blood"))]
+    let downscale = {
+        if !device_sigma.is_finite() || sigma.iter().any(|s| !s.is_finite() || *s <= 0.0) {
+            return None;
+        }
+        if device_sigma <= IMAGE_MAX_DEVICE_SIGMA {
+            return image_filters::blur((sx, sy), None, input, None);
+        }
+        2.0_f32.powf((device_sigma / IMAGE_MAX_DEVICE_SIGMA).log2().ceil())
+    };
+    #[cfg(feature = "blood")]
+    let downscale = {
+        // SAFETY: this export accepts only scalar values.
+        let scale = crate::blood::checked(|| unsafe {
+            crystal_paint_gaussian_downscale(device_sigma, sx, sy, IMAGE_MAX_DEVICE_SIGMA)
+        });
+        if scale == 0.0 {
+            return None;
+        }
+        if scale == 1.0 {
+            return image_filters::blur((sx, sy), None, input, None);
+        }
+        scale
+    };
     let reduced = image_filters::matrix_transform(
         &Matrix::scale((1.0 / downscale, 1.0 / downscale)),
         FilterMode::Linear,

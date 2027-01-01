@@ -1,0 +1,196 @@
+namespace crystal
+
+// Match the native renderer's platform libm at the threshold comparisons.
+extern service TilesLibm {
+    fn log_f32(value: f32) -> f32 = "crystal_tiles_host_log_f32"
+    fn log_f64(value: f64) -> f64 = "crystal_tiles_host_log_f64"
+    fn exp_f64(value: f64) -> f64 = "crystal_tiles_host_exp_f64"
+}
+
+@repr(C) @derive(Copy)
+pub struct TilesMotion {
+    still_ticks: u32,
+    last_motion_ms: f64
+}
+
+@repr(C) @derive(Copy)
+pub struct TilesPace {
+    last_value: f64,
+    last_ms: f64,
+    per_ms: f64,
+    observed: bool
+}
+
+@repr(C) @derive(Copy)
+pub struct TilesWorkCost {
+    estimate: f64,
+    last: f64,
+    measured: bool
+}
+
+priv const TILES_PRIOR_WORK_SHARE: f64 = 0.25
+priv const TILES_COMPOSE_SHARE: f64 = 0.25
+priv const TILES_COMPOSE_SMOOTHING: f64 = 0.25
+
+@export("crystal_tiles_quiet_clock")
+pub fn tiles_quiet_clock(ms: f64) -> bool {
+    std.f64.is_finite(ms) && ms > 0.0
+}
+
+@export("crystal_tiles_motion_observe")
+pub fn tiles_motion_observe(mut state: TilesMotion, motion: bool, now_ms: f64) {
+    if motion {
+        state.still_ticks = 0
+        state.last_motion_ms = now_ms
+    } else {
+        state.still_ticks = std.u32.saturating_add(state.still_ticks, 1)
+        if now_ms < state.last_motion_ms { state.last_motion_ms = now_ms }
+    }
+}
+
+@export("crystal_tiles_motion_active")
+pub fn tiles_motion_active(state: TilesMotion, quiet: bool, window_ms: f64, ticks: u32, now_ms: f64) -> bool {
+    if quiet { now_ms - state.last_motion_ms < window_ms } else { state.still_ticks < ticks }
+}
+
+@export("crystal_tiles_motion_until")
+pub fn tiles_motion_until(state: TilesMotion, window_ms: f64, mut deadline_ms: f64) -> bool {
+    let deadline = state.last_motion_ms + window_ms
+    if !std.f64.is_finite(deadline) { return false }
+    deadline_ms = deadline
+    true
+}
+
+@export("crystal_tiles_pace_observe")
+pub fn tiles_pace_observe(mut state: TilesPace, sample: f64, logarithmic: bool, now_ms: f64, smoothed_ms: u32)
+needs { TilesLibm } {
+    let value = if logarithmic { TilesLibm.log_f64(sample) } else { sample }
+    if state.observed {
+        let passed = now_ms - state.last_ms
+        let change = value - state.last_value
+        if !(passed > 0.0 && std.f64.is_finite(change)) { return }
+        let weight = 1.0 - TilesLibm.exp_f64(-passed / smoothed_ms.to_f64())
+        state.per_ms += (change / passed - state.per_ms) * weight
+    }
+    state.last_value = value
+    state.last_ms = now_ms
+    state.observed = true
+}
+
+@export("crystal_tiles_pace_project")
+pub fn tiles_pace_project(state: TilesPace, ms: f64, logarithmic: bool) -> f32
+needs { TilesLibm } {
+    let traveled = state.per_ms * ms
+    (if logarithmic { TilesLibm.exp_f64(traveled) } else { traveled }).to_f32()
+}
+
+@export("crystal_tiles_observe_cost")
+pub fn tiles_observe_cost(mut cost: TilesWorkCost, ms: f64, units: f64) {
+    if !std.f64.is_finite(ms) || ms < 0.0 || !std.f64.is_finite(units) || units <= 0.0 { return }
+    let sample = ms / units
+    if cost.measured {
+        if sample > cost.estimate {
+            let confirmed = std.f64.min(sample, cost.last)
+            cost.estimate += 0.5 * (std.f64.max(confirmed, cost.estimate) - cost.estimate)
+        } else {
+            cost.estimate += 0.25 * (sample - cost.estimate)
+        }
+    } else {
+        cost.estimate = sample
+        cost.measured = true
+    }
+    cost.last = sample
+}
+
+priv fn tiles_predict_cost(cost: TilesWorkCost, units: f64) -> f64 {
+    cost.estimate * std.f64.max(units, 0.0)
+}
+
+@export("crystal_tiles_predict_cost")
+pub fn tiles_predict_cost_export(cost: TilesWorkCost, units: f64) -> f64 {
+    tiles_predict_cost(cost, units)
+}
+
+priv fn tiles_cost_fits(cost: TilesWorkCost, elapsed_ms: f64, budget_ms: f64, units: f64) -> bool {
+    elapsed_ms + tiles_predict_cost(cost, units) <= budget_ms
+}
+
+@export("crystal_tiles_cost_fits")
+pub fn tiles_cost_fits_export(cost: TilesWorkCost, elapsed_ms: f64, budget_ms: f64, units: f64) -> bool {
+    tiles_cost_fits(cost, elapsed_ms, budget_ms, units)
+}
+
+@export("crystal_tiles_upload_slice")
+pub fn tiles_upload_slice(cost: TilesWorkCost, owed: bool, slice_ms: f64, snapshot: bool) -> f64 {
+    let slice = if snapshot { std.f64.max(slice_ms, 0.0) * TILES_PRIOR_WORK_SHARE } else { slice_ms }
+    if owed { std.f64.max(slice - tiles_predict_cost(cost, 1.0), 0.0) } else { slice }
+}
+
+@export("crystal_tiles_admit_upload")
+pub fn tiles_admit_upload(cost: TilesWorkCost, started: u32, elapsed_ms: f64, slice_ms: f64, bytes: f64) -> bool {
+    elapsed_ms < slice_ms && (started == 0 || tiles_cost_fits(cost, elapsed_ms, slice_ms, bytes))
+}
+
+@export("crystal_tiles_force_first")
+pub fn tiles_force_first(owed: bool, blank_visible: bool, prior_ms: f64, budget_ms: f64) -> bool {
+    owed || blank_visible || prior_ms <= std.f64.max(budget_ms, 0.0) * TILES_PRIOR_WORK_SHARE
+}
+
+@export("crystal_tiles_admit_paint")
+pub fn tiles_admit_paint(cost: TilesWorkCost, painted: u64, elapsed_ms: f64, budget_ms: f64, first_forced: bool) -> bool {
+    (painted == 0 && first_forced) || tiles_cost_fits(cost, elapsed_ms, budget_ms, 1.0)
+}
+
+@export("crystal_tiles_compose_observe")
+pub fn tiles_compose_observe(mut estimate: f64, mut measured: bool, compose_ms: f64) {
+    if !std.f64.is_finite(compose_ms) || compose_ms < 0.0 { return }
+    estimate = if measured { estimate + TILES_COMPOSE_SMOOTHING * (compose_ms - estimate) } else { compose_ms }
+    measured = true
+}
+
+@export("crystal_tiles_paint_budget")
+pub fn tiles_paint_budget(estimate: f64, remaining_ms: f64, budget_ms: f64) -> f64 {
+    let reserve = std.f64.min(estimate, std.f64.max(budget_ms, 0.0) * TILES_COMPOSE_SHARE)
+    std.f64.max(remaining_ms - reserve, 0.0)
+}
+
+@export("crystal_tiles_remaining_budget")
+pub fn tiles_remaining_budget(budget_ms: f64, start_ms: f64, now_ms: f64) -> f64 {
+    std.f64.max(budget_ms - (now_ms - start_ms), 0.0)
+}
+
+priv const TILES_SCALE_STABLE_EPS: f32 = 0.005
+priv const TILES_MAX_BLIT_STRETCH: f32 = 2.0
+priv const TILES_MAX_BLIT_SHRINK: f32 = 1.5
+priv const TILES_MIN_ZOOM: f32 = 0.0149
+
+@export("crystal_tiles_scale_stable")
+pub fn tiles_scale_stable(previous: f32, scale: f32) -> bool needs { TilesLibm } {
+    let change = if previous > 0.0 && scale > 0.0 { TilesLibm.log_f32(scale / previous) } else { scale - previous }
+    std.f32.abs(change) < TILES_SCALE_STABLE_EPS
+}
+
+// A settled zoom bakes at its actual scale. A zoom-out still in progress
+// may cover what it will reach, unless an edit needs the actual scale first.
+@export("crystal_tiles_retile_target")
+pub fn tiles_retile_target(
+    scale: f32, dpr: f32, bake_scale: f32, scale_rests: bool, zoom_settled: bool,
+    changing: bool, painted_ahead: bool, reached: f32, mut target: f32
+) -> bool needs { TilesLibm } {
+    let stretch_over = bake_scale > 0.0 && scale > 0.0 &&
+        (scale / bake_scale > TILES_MAX_BLIT_STRETCH || bake_scale / scale > TILES_MAX_BLIT_SHRINK)
+    let too_coarse = changing && painted_ahead && bake_scale < scale
+    if !(zoom_settled || stretch_over || too_coarse) ||
+        !tiles_needs_retile(scale, dpr, bake_scale, !scale_rests) {
+        return false
+    }
+    let ahead = if zoom_settled || changing { 1.0 } else { std.f32.clamp(reached, 1.0 / TILES_MAX_BLIT_STRETCH, 1.0) }
+    target = std.f32.max(scale * ahead, std.f32.min(scale, TILES_MIN_ZOOM))
+    true
+}
+
+@export("crystal_tiles_fast_streak")
+pub fn tiles_fast_streak(mut streak: u32, moving: bool) -> bool {
+    streak = if moving { std.u32.saturating_add(streak, 1) } else { 0 }
+    streak >= 2
+}

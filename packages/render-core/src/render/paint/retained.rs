@@ -322,6 +322,10 @@ impl Default for Runtime {
         }
     }
 }
+#[cfg(feature = "blood")]
+#[path = "retained_blood.rs"]
+mod blood;
+
 struct Program {
     nodes: Vec<Node>,
     runtime: Vec<Runtime>,
@@ -743,6 +747,14 @@ impl Program {
         Some(Body::Picture(picture, self.push_counts(counts)?))
     }
     fn paint(&mut self, canvas: &Canvas, pass: &PaintPass, delta: (f32, f32)) {
+        #[cfg(not(feature = "blood"))]
+        self.paint_reference(canvas, pass, delta);
+        #[cfg(feature = "blood")]
+        blood::paint(self, canvas, pass, delta);
+    }
+
+    #[cfg(not(feature = "blood"))]
+    fn paint_reference(&mut self, canvas: &Canvas, pass: &PaintPass, delta: (f32, f32)) {
         let viewport_ctm = canvas.local_to_device();
         let mut index = 0;
         self.exits.clear();
@@ -752,7 +764,7 @@ impl Program {
                 .last()
                 .is_some_and(|i| self.nodes[*i].end < index)
             {
-                let exited = self.exits.pop().unwrap();
+                let exited = self.exits.pop().expect("pending retained exit");
                 self.exit_node(canvas, pass, exited);
             }
             let node = &self.nodes[index];
@@ -760,128 +772,16 @@ impl Program {
                 index = node.end + 1;
                 continue;
             }
-            let (parent_world, parent_ctm) = node
-                .parent
-                .map_or((Matrix::new_identity(), viewport_ctm.clone()), |p| {
-                    (self.runtime[p].world, self.runtime[p].ctm.clone())
-                });
             if node.fallback {
-                canvas.set_matrix(&parent_ctm);
-                let mut active = ActivePath::default();
-                let mut ancestors = Vec::new();
-                let mut parent = node.parent;
-                while let Some(p) = parent {
-                    ancestors.push(self.nodes[p].id);
-                    parent = self.nodes[p].parent;
-                }
-                for id in ancestors.into_iter().rev() {
-                    active.enter(id);
-                }
-                let _ = walk::paint_subtree(
-                    canvas,
-                    pass,
-                    node.id,
-                    &parent_world,
-                    node.inherited_opacity,
-                    node.depth,
-                    &mut active,
-                );
+                self.paint_fallback(canvas, pass, index, &viewport_ctm);
                 index = node.end + 1;
                 continue;
             }
-            crate::metrics::bump_paint_walk_nodes();
-            let reveal = pass.scene_reveals.and_then(|plan| plan.nodes.get(&node.id));
-            if reveal.is_some_and(|reveal| reveal.opacity <= 0.) {
-                index = node.end + 1;
+            if !self.enter_node(canvas, pass, index, delta, &viewport_ctm) {
+                index = self.nodes[index].end + 1;
                 continue;
             }
-            let mut eff = node.eff;
-            let local = if node.selected {
-                eff.x += delta.0;
-                eff.y += delta.1;
-                local_matrix(&eff)
-            } else {
-                node.base
-            };
-            let world = parent_world * local;
-            let scope = node.scope.as_ref().expect("compiled scope");
-            let intersects = rects_touch(world.map_rect(scope.body_rect).0, pass.tile_world);
-            if scope.clips && !intersects {
-                index = node.end + 1;
-                continue;
-            }
-            let ctm = &parent_ctm * &M44::from(local);
-            canvas.set_matrix(&ctm);
-            let live_body = matches!(node.body, Body::Live);
-            // The canonical scope owns child placement and clipping. Only the
-            // body's geometry tracks the reveal; opacity encloses the subtree.
-            let clip = reveal.map_or(1., |reveal| reveal.clip);
-            eff.h *= clip;
-            let saved = node.has_children || live_body || scope.needs_canvas_scope();
-            if saved {
-                canvas.save();
-            }
-            let fade = reveal.filter(|r| r.opacity < 1.);
-            if let Some(reveal) = fade {
-                walk::begin_reveal_opacity(canvas, reveal.opacity);
-            }
-            let layers = scope.begin_layers(
-                canvas,
-                pass,
-                || live_body.then(|| pass.pool.get(node.id)).flatten(),
-                &eff,
-            );
-            self.runtime[index] = Runtime {
-                world,
-                ctm,
-                intersects,
-                layers,
-                reveal_opacity_layer: fade.is_some(),
-                saved,
-                eff: Some(eff),
-            };
-            if intersects {
-                match (&node.body, clip != 1.) {
-                    (Body::Fills(fills), false) => {
-                        telemetry::bump_paint_kind(&node.kind);
-                        for fill in fills {
-                            canvas.draw_path(&fill.path, &fill.paint);
-                            crate::metrics::with_paint(|p| {
-                                if fill.gradient {
-                                    p.gradient_fills = p.gradient_fills.saturating_add(1)
-                                } else {
-                                    p.solid_fills = p.solid_fills.saturating_add(1)
-                                }
-                            });
-                        }
-                        bump_save_layer_count(0);
-                    }
-                    (Body::Empty, false) => {
-                        telemetry::bump_paint_kind(&node.kind);
-                        bump_save_layer_count(0);
-                    }
-                    (Body::Picture(picture, counts), false) => {
-                        canvas.draw_picture(picture, None, None);
-                        replay_counts(&self.picture_metrics[*counts]);
-                    }
-                    (Body::Live, _) | (_, true) => {
-                        let s = pass.pool.get(node.id).expect("retained scene epoch");
-                        walk::paint_body(
-                            canvas,
-                            pass,
-                            s,
-                            eff,
-                            scope.body_opacity,
-                            scope.shadows_visible,
-                            scope.fused_blur,
-                            world,
-                            None,
-                        );
-                    }
-                }
-            }
-            scope.clip_children(canvas);
-            if node.has_children {
+            if self.nodes[index].has_children {
                 self.exits.push(index);
             } else {
                 self.exit_node(canvas, pass, index);
@@ -892,6 +792,142 @@ impl Program {
             self.exit_node(canvas, pass, index);
         }
     }
+
+    fn parent_matrices(&self, node: &Node, viewport_ctm: &M44) -> (Matrix, M44) {
+        node.parent.map_or_else(
+            || (Matrix::new_identity(), viewport_ctm.clone()),
+            |parent| (self.runtime[parent].world, self.runtime[parent].ctm.clone()),
+        )
+    }
+
+    fn paint_fallback(&self, canvas: &Canvas, pass: &PaintPass, index: usize, viewport_ctm: &M44) {
+        let node = &self.nodes[index];
+        let (parent_world, parent_ctm) = self.parent_matrices(node, viewport_ctm);
+        canvas.set_matrix(&parent_ctm);
+        let mut active = ActivePath::default();
+        let mut ancestors = Vec::new();
+        let mut parent = node.parent;
+        while let Some(p) = parent {
+            ancestors.push(self.nodes[p].id);
+            parent = self.nodes[p].parent;
+        }
+        for id in ancestors.into_iter().rev() {
+            active.enter(id);
+        }
+        let _ = walk::paint_subtree(
+            canvas,
+            pass,
+            node.id,
+            &parent_world,
+            node.inherited_opacity,
+            node.depth,
+            &mut active,
+        );
+    }
+
+    fn enter_node(
+        &mut self,
+        canvas: &Canvas,
+        pass: &PaintPass,
+        index: usize,
+        delta: (f32, f32),
+        viewport_ctm: &M44,
+    ) -> bool {
+        let node = &self.nodes[index];
+        let (parent_world, parent_ctm) = self.parent_matrices(node, viewport_ctm);
+        crate::metrics::bump_paint_walk_nodes();
+        let reveal = pass.scene_reveals.and_then(|plan| plan.nodes.get(&node.id));
+        if reveal.is_some_and(|reveal| reveal.opacity <= 0.) {
+            return false;
+        }
+        let mut eff = node.eff;
+        let local = if node.selected {
+            eff.x += delta.0;
+            eff.y += delta.1;
+            local_matrix(&eff)
+        } else {
+            node.base
+        };
+        let world = parent_world * local;
+        let scope = node.scope.as_ref().expect("compiled scope");
+        let intersects = rects_touch(world.map_rect(scope.body_rect).0, pass.tile_world);
+        if scope.clips && !intersects {
+            return false;
+        }
+        let ctm = &parent_ctm * &M44::from(local);
+        canvas.set_matrix(&ctm);
+        let live_body = matches!(node.body, Body::Live);
+        // The canonical scope owns child placement and clipping. Only the
+        // body's geometry tracks the reveal; opacity encloses the subtree.
+        let clip = reveal.map_or(1., |reveal| reveal.clip);
+        eff.h *= clip;
+        let saved = node.has_children || live_body || scope.needs_canvas_scope();
+        if saved {
+            canvas.save();
+        }
+        let fade = reveal.filter(|r| r.opacity < 1.);
+        if let Some(reveal) = fade {
+            walk::begin_reveal_opacity(canvas, reveal.opacity);
+        }
+        let layers = scope.begin_layers(
+            canvas,
+            pass,
+            || live_body.then(|| pass.pool.get(node.id)).flatten(),
+            &eff,
+        );
+        self.runtime[index] = Runtime {
+            world,
+            ctm,
+            intersects,
+            layers,
+            reveal_opacity_layer: fade.is_some(),
+            saved,
+            eff: Some(eff),
+        };
+        if intersects {
+            match (&node.body, clip != 1.) {
+                (Body::Fills(fills), false) => {
+                    telemetry::bump_paint_kind(&node.kind);
+                    for fill in fills {
+                        canvas.draw_path(&fill.path, &fill.paint);
+                        crate::metrics::with_paint(|p| {
+                            if fill.gradient {
+                                p.gradient_fills = p.gradient_fills.saturating_add(1)
+                            } else {
+                                p.solid_fills = p.solid_fills.saturating_add(1)
+                            }
+                        });
+                    }
+                    bump_save_layer_count(0);
+                }
+                (Body::Empty, false) => {
+                    telemetry::bump_paint_kind(&node.kind);
+                    bump_save_layer_count(0);
+                }
+                (Body::Picture(picture, counts), false) => {
+                    canvas.draw_picture(picture, None, None);
+                    replay_counts(&self.picture_metrics[*counts]);
+                }
+                (Body::Live, _) | (_, true) => {
+                    let s = pass.pool.get(node.id).expect("retained scene epoch");
+                    walk::paint_body(
+                        canvas,
+                        pass,
+                        s,
+                        eff,
+                        scope.body_opacity,
+                        scope.shadows_visible,
+                        scope.fused_blur,
+                        world,
+                        None,
+                    );
+                }
+            }
+        }
+        scope.clip_children(canvas);
+        true
+    }
+
     fn exit_node(&self, canvas: &Canvas, pass: &PaintPass, index: usize) {
         let node = &self.nodes[index];
         let runtime = &self.runtime[index];

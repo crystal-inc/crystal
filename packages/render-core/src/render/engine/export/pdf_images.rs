@@ -29,6 +29,22 @@ use crate::render::images::{export_raster_target, image_source_device_footprint,
 use crate::scene::paint_data::ImageRef;
 use crate::scene::versioned::ScenePin;
 
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct BloodPdfDensity {
+    low: f32,
+    high: f32,
+    sample: f32,
+    step: u32,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_export_pdf_next_density(state: &mut BloodPdfDensity, fits: bool) -> bool;
+    fn crystal_export_pdf_use_jpeg(density: f32, file: u64, drawn: u64) -> bool;
+    fn crystal_export_pdf_image_room(remaining: u64) -> u64;
+}
+
 /// The least and the most pixels per page unit pictures are embedded at when their
 /// own pixels do not all fit: 36 and 576 to the inch.
 const DENSITIES: (f32, f32) = (0.5, 8.0);
@@ -170,6 +186,11 @@ impl PdfImages {
             // The writer checks the finished document against what the pictures
             // leave, so their place in it counts too. The last quarter is for the
             // rest of the page.
+            #[cfg(feature = "blood")]
+            let room = crate::blood::checked(|| unsafe {
+                crystal_export_pdf_image_room(budget.remaining_bytes() as u64)
+            });
+            #[cfg(not(feature = "blood"))]
             let room = budget.remaining_bytes() as u64 / 4 * 3;
             let density = highest_density(|density| {
                 page.iter()
@@ -208,6 +229,25 @@ fn larger(a: (f32, f32), b: (f32, f32)) -> (f32, f32) {
 
 /// The highest density at which all pictures fit; no limit when they do at their
 /// own size.
+#[cfg(feature = "blood")]
+fn highest_density(fits: impl Fn(f32) -> bool) -> f32 {
+    let mut state = BloodPdfDensity {
+        low: DENSITIES.0,
+        high: DENSITIES.1,
+        sample: f32::INFINITY,
+        step: 0,
+    };
+    loop {
+        let accepted = fits(state.sample);
+        if crate::blood::checked(|| unsafe {
+            crystal_export_pdf_next_density(&mut state, accepted)
+        }) {
+            return state.sample;
+        }
+    }
+}
+
+#[cfg(not(feature = "blood"))]
 fn highest_density(fits: impl Fn(f32) -> bool) -> f32 {
     if fits(f32::INFINITY) {
         return f32::INFINITY;
@@ -251,6 +291,18 @@ impl<'a> Embedding<'a> {
         let (_, tones) = picture_key(&shown.image);
         let file = shown.photo.as_ref().filter(|_| tones.is_none());
         let file = file.map(|(file, origin)| Self::File(file.clone(), *origin));
+        #[cfg(feature = "blood")]
+        return Some(match file {
+            Some(file)
+                if crate::blood::checked(|| unsafe {
+                    crystal_export_pdf_use_jpeg(density, file.cost(), drawn.cost())
+                }) =>
+            {
+                file
+            }
+            _ => drawn,
+        });
+        #[cfg(not(feature = "blood"))]
         Some(match file {
             Some(file) if density.is_infinite() || file.cost() <= drawn.cost() => file,
             _ => drawn,
@@ -345,8 +397,11 @@ fn read_image_rgba(img: &Image) -> Option<(Arc<[u8]>, u32, u32)> {
         skia_safe::AlphaType::Unpremul,
         None,
     );
-    let row_bytes = w as usize * 4;
-    let mut buf = vec![0u8; row_bytes * h as usize];
+    #[cfg(feature = "blood")]
+    let (row_bytes, total_bytes) = crate::export::blood::readback_size(w, h)?;
+    #[cfg(not(feature = "blood"))]
+    let (row_bytes, total_bytes) = (w as usize * 4, w as usize * 4 * h as usize);
+    let mut buf = vec![0u8; total_bytes];
     img.read_pixels(
         &info,
         &mut buf,

@@ -69,12 +69,36 @@ pub(super) struct TextPreparationBudget {
     pub hard_extra_ms: f64,
 }
 
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_resource_text_admit(
+        spent: u32,
+        max_work: u32,
+        min_progress: u32,
+        now: f64,
+        deadline: f64,
+        extra: f64,
+    ) -> bool;
+}
+
 impl TextPreparationBudget {
     pub fn admit(&mut self, now: f64) -> bool {
-        if self.spent >= self.max_work
+        #[cfg(not(feature = "blood"))]
+        let exhausted = self.spent >= self.max_work
             || (self.spent >= self.min_progress && now >= self.deadline_ms)
-            || (self.spent >= 1 && now >= self.deadline_ms + self.hard_extra_ms)
-        {
+            || (self.spent >= 1 && now >= self.deadline_ms + self.hard_extra_ms);
+        #[cfg(feature = "blood")]
+        let exhausted = !crate::blood::checked(|| unsafe {
+            crystal_resource_text_admit(
+                self.spent,
+                self.max_work,
+                self.min_progress,
+                now,
+                self.deadline_ms,
+                self.hard_extra_ms,
+            )
+        });
+        if exhausted {
             return false;
         }
         self.spent += 1;

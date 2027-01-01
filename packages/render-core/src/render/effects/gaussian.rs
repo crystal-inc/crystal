@@ -9,6 +9,7 @@ use skia_safe::{canvas::SrcRectConstraint, Canvas, FilterMode, Image, Paint, Rec
 pub(crate) const MAX_FILTER_BYTES: usize = 32 * 1024 * 1024;
 pub(crate) const MAX_FILTER_EDGE: u32 = 4096;
 
+#[cfg_attr(feature = "blood", repr(C))]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Rescale {
     pub size: [u32; 2],
@@ -36,6 +37,7 @@ impl GaussianPlan {
         Self::build(input, sigma, anchor, true)
     }
 
+    #[cfg(not(feature = "blood"))]
     fn build(
         input: [u32; 2],
         sigma: [f32; 2],
@@ -96,6 +98,7 @@ impl GaussianPlan {
 
     /// Map a destination pixel center to the preceding stage. Only the first
     /// reduction introduces the source anchor. Later stages already use it.
+    #[cfg(not(feature = "blood"))]
     pub fn resample(&self, index: usize) -> ([f32; 2], [f32; 2]) {
         let step = self.stages[index];
         let previous = index.checked_sub(1).map(|i| self.stages[i]);
@@ -139,6 +142,7 @@ impl GaussianPlan {
 
     /// All resources owned by one isolated cell: source, every resample,
     /// separable scratch and immutable output. RGBA8 storage, float accumulation.
+    #[cfg(not(feature = "blood"))]
     pub fn cell_bytes(&self) -> Option<usize> {
         let bytes = |[w, h]: [u32; 2]| (w as usize).checked_mul(h as usize)?.checked_mul(4);
         let mut total = bytes(self.input)?;
@@ -150,6 +154,7 @@ impl GaussianPlan {
 
     /// Filter-space placement of the reconstructed output, preserving phase
     /// about the source anchor through every progressive reduction.
+    #[cfg(not(feature = "blood"))]
     pub fn output_rect(&self) -> skia_safe::Rect {
         let scale = self.output_scale();
         let origin = self.stages.last().map_or([0.0; 2], |s| s.origin);
@@ -194,6 +199,7 @@ impl GaussianPlan {
 
     /// Uniform rectangular cells on a bounded atlas page. Unused slots count
     /// against the capacity too; count never changes the filtering algorithm.
+    #[cfg(not(feature = "blood"))]
     pub fn page(&self, remaining: usize, byte_limit: usize, dimension_limit: u32) -> Option<Page> {
         let bytes = self.cell_bytes()?;
         let largest = self.stages.iter().fold(self.input, |a, s| {
@@ -223,6 +229,7 @@ impl GaussianPlan {
         })
     }
     #[cfg_attr(not(feature = "metal"), allow(dead_code))]
+    #[cfg(not(feature = "blood"))]
     pub fn valid_page(&self, page: Page, byte_limit: usize, dimension_limit: u32) -> bool {
         let Some(slots) = (page.columns as usize).checked_mul(page.rows as usize) else {
             return false;
@@ -243,6 +250,8 @@ impl GaussianPlan {
     }
 }
 
+#[cfg_attr(feature = "blood", repr(C))]
+#[cfg_attr(feature = "blood", derive(Default))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Page {
     pub columns: u32,
@@ -254,6 +263,7 @@ pub(crate) struct Page {
 /// Pair adjacent Gaussian weights so hardware bilinear sampling evaluates
 /// both samples once. The reduced sigma stays <=4, bounding uniform storage.
 #[cfg_attr(not(feature = "metal"), allow(dead_code))]
+#[cfg(not(feature = "blood"))]
 pub(crate) fn linear_taps(sigma: f32) -> Vec<[f32; 2]> {
     assert!(sigma.is_finite() && (0.0..=4.0).contains(&sigma));
     if sigma == 0.0 {
@@ -299,6 +309,208 @@ pub(crate) fn linear_taps(sigma: f32) -> Vec<[f32; 2]> {
         index += 2;
     }
     result
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct BloodGaussianOutput {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct BloodTap {
+    offset: f32,
+    weight: f32,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_paint_gaussian_plan(
+        w: u32,
+        h: u32,
+        sigma_x: f32,
+        sigma_y: f32,
+        x: f32,
+        y: f32,
+        stable_cell: bool,
+        stages: *mut Rescale,
+        stages_len: usize,
+    ) -> i32;
+    fn crystal_paint_gaussian_rect(
+        w: u32,
+        h: u32,
+        x: f32,
+        y: f32,
+        stages: *const Rescale,
+        stages_len: usize,
+    ) -> BloodGaussianOutput;
+    fn crystal_paint_gaussian_resample(
+        index: u64,
+        x: f32,
+        y: f32,
+        stages: *const Rescale,
+        stages_len: usize,
+    ) -> BloodGaussianOutput;
+    fn crystal_paint_gaussian_cell_bytes(
+        w: u32,
+        h: u32,
+        stages: *const Rescale,
+        stages_len: usize,
+    ) -> u64;
+    fn crystal_paint_gaussian_page(
+        w: u32,
+        h: u32,
+        stages: *const Rescale,
+        stages_len: usize,
+        remaining: usize,
+        byte_limit: usize,
+        dimension_limit: u32,
+        page: *mut Page,
+    ) -> bool;
+    fn crystal_paint_gaussian_valid_page(
+        w: u32,
+        h: u32,
+        stages: *const Rescale,
+        stages_len: usize,
+        page: *const Page,
+        byte_limit: usize,
+        dimension_limit: u32,
+    ) -> bool;
+    fn crystal_paint_gaussian_taps(sigma: f32, result: *mut BloodTap, result_len: usize) -> u64;
+}
+
+#[cfg(feature = "blood")]
+impl GaussianPlan {
+    fn build(
+        input: [u32; 2],
+        sigma: [f32; 2],
+        anchor: [f32; 2],
+        stable_cell: bool,
+    ) -> Option<Self> {
+        // Even 4 / f32::MAX is reached within 128 halvings from 1.
+        let empty = Rescale {
+            size: [0; 2],
+            origin: [0.0; 2],
+            scale: [0.0; 2],
+        };
+        let mut stages = [empty; 128];
+        // SAFETY: stages is an exclusive, initialized output of the stated length.
+        let count = crate::blood::checked(|| unsafe {
+            crystal_paint_gaussian_plan(
+                input[0],
+                input[1],
+                sigma[0],
+                sigma[1],
+                anchor[0],
+                anchor[1],
+                stable_cell,
+                stages.as_mut_ptr(),
+                stages.len(),
+            )
+        });
+        (count >= 0).then(|| Self {
+            input,
+            sigma,
+            anchor,
+            stages: stages[..count as usize].to_vec(),
+        })
+    }
+
+    pub fn resample(&self, index: usize) -> ([f32; 2], [f32; 2]) {
+        // SAFETY: the live read-only stage slice spans its stated length.
+        let plan = crate::blood::checked(|| unsafe {
+            crystal_paint_gaussian_resample(
+                index as u64,
+                self.anchor[0],
+                self.anchor[1],
+                self.stages.as_ptr(),
+                self.stages.len(),
+            )
+        });
+        ([plan.x, plan.y], [plan.w, plan.h])
+    }
+
+    pub fn cell_bytes(&self) -> Option<usize> {
+        // SAFETY: the live read-only stage slice spans its stated length.
+        let bytes = crate::blood::checked(|| unsafe {
+            crystal_paint_gaussian_cell_bytes(
+                self.input[0],
+                self.input[1],
+                self.stages.as_ptr(),
+                self.stages.len(),
+            )
+        });
+        (bytes != 0).then_some(bytes as usize)
+    }
+
+    pub fn output_rect(&self) -> Rect {
+        // SAFETY: the live read-only stage slice spans its stated length.
+        let output = crate::blood::checked(|| unsafe {
+            crystal_paint_gaussian_rect(
+                self.input[0],
+                self.input[1],
+                self.anchor[0],
+                self.anchor[1],
+                self.stages.as_ptr(),
+                self.stages.len(),
+            )
+        });
+        Rect::from_xywh(output.x, output.y, output.w, output.h)
+    }
+
+    pub fn page(&self, remaining: usize, byte_limit: usize, dimension_limit: u32) -> Option<Page> {
+        let mut page = Page::default();
+        // SAFETY: stages is read-only and page is an exclusive initialized output.
+        let present = crate::blood::checked(|| unsafe {
+            crystal_paint_gaussian_page(
+                self.input[0],
+                self.input[1],
+                self.stages.as_ptr(),
+                self.stages.len(),
+                remaining,
+                byte_limit,
+                dimension_limit,
+                &mut page,
+            )
+        });
+        present.then_some(page)
+    }
+
+    #[cfg_attr(not(feature = "metal"), allow(dead_code))]
+    pub fn valid_page(&self, page: Page, byte_limit: usize, dimension_limit: u32) -> bool {
+        // SAFETY: both inputs are live, read-only and span their stated lengths.
+        crate::blood::checked(|| unsafe {
+            crystal_paint_gaussian_valid_page(
+                self.input[0],
+                self.input[1],
+                self.stages.as_ptr(),
+                self.stages.len(),
+                &page,
+                byte_limit,
+                dimension_limit,
+            )
+        })
+    }
+}
+
+#[cfg(feature = "blood")]
+#[cfg_attr(not(feature = "metal"), allow(dead_code))]
+pub(crate) fn linear_taps(sigma: f32) -> Vec<[f32; 2]> {
+    assert!(sigma.is_finite() && (0.0..=4.0).contains(&sigma));
+    let mut result = [BloodTap::default(); 13];
+    // SAFETY: the exclusive output spans its stated length, sufficient for sigma <= 4.
+    let count = crate::blood::checked(|| unsafe {
+        crystal_paint_gaussian_taps(sigma, result.as_mut_ptr(), result.len())
+    });
+    result[..count as usize]
+        .iter()
+        .map(|tap| [tap.offset, tap.weight])
+        .collect()
 }
 
 #[cfg(test)]

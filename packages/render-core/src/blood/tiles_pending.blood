@@ -1,0 +1,250 @@
+namespace crystal
+
+@repr(C) @derive(Copy)
+pub struct TilesWindow {
+    visible: TilesRange,
+    ahead: TilesRange,
+    interest: TilesRange,
+    center: TilesCoord
+}
+
+@repr(C) @derive(Copy)
+pub struct TilesRank {
+    outside: u8,
+    distance: i32,
+    col: i32,
+    row: i32
+}
+
+@repr(C) @derive(Copy)
+pub struct TilesCandidate {
+    tile: TilesCoord,
+    edited: bool,
+    blank: bool,
+    cached: bool
+}
+
+@repr(C) @derive(Copy)
+pub struct TilesScheduled {
+    tile: TilesCoord,
+    priority: u8,
+    edited: bool,
+    cached: bool
+}
+
+@repr(C) @derive(Copy)
+pub struct TilesBatch {
+    origin: TilesCoord,
+    dimension: u8,
+    edited: bool,
+    first: u64,
+    second: u64,
+    third: u64
+}
+
+@repr(C) @derive(Copy)
+pub struct TilesSpiralState {
+    center: TilesCoord,
+    ring: i32,
+    row: i32,
+    col: i32
+}
+
+priv const TILES_VISIBLE_EDITED: u8 = 0
+priv const TILES_VISIBLE_BLANK: u8 = 1
+priv const TILES_VISIBLE_CACHED: u8 = 2
+priv const TILES_VISIBLE_UNCACHED: u8 = 3
+priv const TILES_INTEREST_CACHED: u8 = 4
+priv const TILES_INTEREST_UNCACHED: u8 = 5
+priv const TILES_OUTSIDE: u8 = 6
+
+@overflow(wrap)
+priv fn tiles_abs(value: i32) -> i32 {
+    if value < 0 { -value } else { value }
+}
+
+@overflow(wrap)
+priv fn tiles_distance(a: TilesCoord, b: TilesCoord) -> i32 {
+    std.num.max(tiles_abs(a.col - b.col), tiles_abs(a.row - b.row))
+}
+
+priv fn tiles_same_coord(a: TilesCoord, b: TilesCoord) -> bool {
+    a.col == b.col && a.row == b.row
+}
+
+@export("crystal_tiles_spiral_step")
+@overflow(wrap)
+pub fn tiles_spiral_step(mut state: TilesSpiralState) -> TilesCoord {
+    if state.ring == 0 {
+        state.ring = 1
+        state.row = -1
+        state.col = -1
+        return state.center
+    }
+    loop {
+        if state.row > state.ring {
+            state.ring += 1
+            state.row = -state.ring
+            state.col = -state.ring
+        }
+        let candidate = TilesCoord { col: state.center.col + state.col, row: state.center.row + state.row }
+        let on_shell = std.num.max(tiles_abs(state.col), tiles_abs(state.row)) == state.ring
+        if state.col >= state.ring {
+            state.col = -state.ring
+            state.row += 1
+        } else {
+            state.col += 1
+        }
+        if on_shell { return candidate }
+    }
+}
+
+priv fn tiles_rank(window: TilesWindow, tile: TilesCoord) -> TilesRank {
+    let visible: u8 = if tiles_range_has(window.visible, tile) { 0 } else { 4 }
+    let ahead: u8 = if tiles_range_has(window.ahead, tile) { 0 } else { 2 }
+    let interest: u8 = if tiles_range_has(window.interest, tile) { 0 } else { 1 }
+    TilesRank { outside: visible + ahead + interest, distance: tiles_distance(tile, window.center), col: tile.col, row: tile.row }
+}
+
+priv fn tiles_rank_order(a: TilesRank, b: TilesRank) -> Ordering {
+    if a.outside != b.outside { return std.Ord.cmp(a.outside, b.outside) }
+    if a.distance != b.distance { return std.Ord.cmp(a.distance, b.distance) }
+    if a.col != b.col { return std.Ord.cmp(a.col, b.col) }
+    std.Ord.cmp(a.row, b.row)
+}
+
+priv fn tiles_range_size(range: TilesRange) -> u64 {
+    if range.max_col < range.min_col || range.max_row < range.min_row { return 0 }
+    let cols = (range.max_col.to_i64() - range.min_col.to_i64() + 1).to_u64()
+    let rows = (range.max_row.to_i64() - range.min_row.to_i64() + 1).to_u64()
+    std.u64.saturating_mul(cols, rows)
+}
+
+@export("crystal_tiles_cutoff")
+pub fn tiles_cutoff(window: TilesWindow, capacity: u64, mut cutoff: TilesRank) -> bool {
+    if tiles_range_size(window.interest) <= capacity { return false }
+    let spare = std.u64.saturating_sub(capacity, tiles_range_size(window.visible))
+    let ring = Vec.new<TilesRank>()
+    // i64 cursors include the last i32 cell without overflowing at MAX.
+    for col in window.interest.min_col.to_i64()..=window.interest.max_col.to_i64() {
+        for row in window.interest.min_row.to_i64()..=window.interest.max_row.to_i64() {
+            let tile = TilesCoord { col: col.to_i32(), row: row.to_i32() }
+            if !tiles_range_has(window.visible, tile) {
+                ring.push(tiles_rank(window, tile))
+            }
+        }
+    }
+    if spare >= ring.len() { return false }
+    ring.sort_by(tiles_rank_order)
+    cutoff = ring[spare]
+    true
+}
+
+priv fn tiles_classify(entry: TilesCandidate, visible: TilesRange, interest: TilesRange) -> u8 {
+    if tiles_range_has(visible, entry.tile) {
+        if entry.blank { TILES_VISIBLE_BLANK }
+        else if entry.edited { TILES_VISIBLE_EDITED }
+        else if entry.cached { TILES_VISIBLE_CACHED }
+        else { TILES_VISIBLE_UNCACHED }
+    } else if tiles_range_has(interest, entry.tile) {
+        if entry.cached { TILES_INTEREST_CACHED } else { TILES_INTEREST_UNCACHED }
+    } else {
+        TILES_OUTSIDE
+    }
+}
+
+@overflow(wrap)
+priv fn tiles_scheduled_order(a: TilesScheduled, b: TilesScheduled, center: TilesCoord) -> Ordering {
+    if a.priority != b.priority { return std.Ord.cmp(a.priority, b.priority) }
+    let da = tiles_distance(a.tile, center)
+    let db = tiles_distance(b.tile, center)
+    if da != db { return std.Ord.cmp(da, db) }
+    let ra = a.tile.row - center.row
+    let rb = b.tile.row - center.row
+    if ra != rb { return std.Ord.cmp(ra, rb) }
+    std.Ord.cmp(a.tile.col - center.col, b.tile.col - center.col)
+}
+
+@export("crystal_tiles_schedule")
+pub fn tiles_schedule(
+    inputs: [TilesCandidate], visible: TilesRange, interest: TilesRange, center: TilesCoord,
+    mut ordered: [TilesScheduled]
+) -> u64 {
+    let count: u64 = 0
+    for entry in inputs {
+        let priority = tiles_classify(entry, visible, interest)
+        if priority != TILES_OUTSIDE {
+            ordered[count] = TilesScheduled { tile: entry.tile, priority, edited: entry.edited, cached: entry.cached }
+            count += 1
+        }
+    }
+    std.slice.sort_by(mut ordered[0..count]) { a, b => tiles_scheduled_order(a, b, center) }
+    count
+}
+
+priv fn tiles_batch_joins(anchor: TilesScheduled, entry: TilesScheduled) -> bool {
+    if anchor.priority == TILES_VISIBLE_EDITED {
+        entry.priority <= TILES_VISIBLE_UNCACHED && anchor.cached == entry.cached
+    } else if anchor.priority == TILES_VISIBLE_BLANK {
+        entry.priority >= TILES_VISIBLE_BLANK && entry.priority <= TILES_VISIBLE_UNCACHED
+    } else {
+        entry.priority == anchor.priority
+    }
+}
+
+priv fn tiles_batch_position(
+    tile: TilesCoord, anchor: TilesScheduled, front: [TilesScheduled], back: [TilesScheduled]
+) -> Option<(u64, bool)> {
+    for index in 0..front.len() {
+        let entry = front[index]
+        if tiles_same_coord(entry.tile, tile) && tiles_batch_joins(anchor, entry) {
+            return .Some((index, entry.edited))
+        }
+    }
+    for index in 0..back.len() {
+        let entry = back[index]
+        if tiles_same_coord(entry.tile, tile) && tiles_batch_joins(anchor, entry) {
+            return .Some((front.len() + index, entry.edited))
+        }
+    }
+    .None
+}
+
+@export("crystal_tiles_batch")
+pub fn tiles_batch(anchor: TilesScheduled, front: [TilesScheduled], back: [TilesScheduled]) -> TilesBatch {
+    let origin = TilesCoord { col: anchor.tile.col & -2, row: anchor.tile.row & -2 }
+    let single = TilesBatch { origin: anchor.tile, dimension: 1, edited: anchor.edited, first: 0, second: 0, third: 0 }
+    let indices: [u64; 3] = [0, 0, 0]
+    let i: u64 = 0
+    let edited = anchor.edited
+    for col in 0..2 {
+        for row in 0..2 {
+            let tile = TilesCoord { col: origin.col + col.to_i32(), row: origin.row + row.to_i32() }
+            if !tiles_same_coord(tile, anchor.tile) {
+                let .Some((index, changed)) = tiles_batch_position(tile, anchor, front, back) else {
+                    return single
+                }
+                indices[i] = index
+                i += 1
+                edited = edited || changed
+            }
+        }
+    }
+    // Return removals in descending deque index order.
+    let low = std.num.min(indices[0], std.num.min(indices[1], indices[2]))
+    let high = std.num.max(indices[0], std.num.max(indices[1], indices[2]))
+    let middle = if indices[0] != low && indices[0] != high { indices[0] } else if indices[1] != low && indices[1] != high { indices[1] } else { indices[2] }
+    TilesBatch { origin, dimension: 2, edited, first: high, second: middle, third: low }
+}
+
+@export("crystal_tiles_distance")
+pub fn tiles_distance_export(a: TilesCoord, b: TilesCoord) -> i32 {
+    tiles_distance(a, b)
+}
+
+@export("crystal_tiles_admitted")
+pub fn tiles_admitted(window: TilesWindow, tile: TilesCoord, cutoff: TilesRank, bounded: bool) -> bool {
+    tiles_range_has(window.visible, tile) ||
+        (tiles_range_has(window.interest, tile) &&
+            (!bounded || tiles_rank_order(tiles_rank(window, tile), cutoff) == .Less))
+}

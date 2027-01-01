@@ -1,0 +1,59 @@
+namespace crystal
+
+@repr(C)
+@derive(Copy)
+pub struct PaintTreeEntry {
+    parent: u32
+    position: u64
+    id: u32
+}
+
+@repr(C)
+@derive(Copy)
+pub struct PaintTreeRange {
+    parent: u32
+    start: u64
+    end: u64
+}
+
+@export("crystal_paint_tree_order")
+pub fn paint_tree_order(mut entries: [PaintTreeEntry], mut ids: [u32], mut ranges: [PaintTreeRange]) -> u64 {
+    std.sort.sort_by_key(mut entries, |e| (e.parent, e.position, e.id))
+    let start: u64 = 0
+    let range_count: u64 = 0
+    while start < entries.len() {
+        let parent = entries[start].parent
+        let end = start
+        while end < entries.len() && entries[end].parent == parent {
+            ids[end] = entries[end].id
+            end += 1
+        }
+        ranges[range_count] = PaintTreeRange { parent, start, end }
+        range_count += 1
+        start = end
+    }
+    range_count
+}
+
+extern service PaintAncestorSource {
+    fn parent(context: u64, id: u32, mut result: u32) -> bool = "crystal_paint_ancestor_parent"
+    fn publish(context: u64, ids: [u32]) = "crystal_paint_ancestor_publish"
+}
+
+// Follow each candidate's complete transform/clip ancestry. Previously found
+// chains, missing records, and malformed cycles are all terminal.
+@export("crystal_paint_ancestor_closure")
+pub fn paint_ancestor_closure(candidates: [u32], root: u32, context: u64) needs { PaintAncestorSource } {
+    let ids = Set.new<u32>()
+    for candidate in candidates {
+        let id = candidate
+        while ids.insert(id) {
+            let parent = root
+            if !PaintAncestorSource.parent(context, id, mut parent) || parent == root {
+                break
+            }
+            id = parent
+        }
+    }
+    PaintAncestorSource.publish(context, ids.items_view())
+}

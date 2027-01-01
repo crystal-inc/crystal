@@ -1,0 +1,214 @@
+namespace crystal
+
+extern service AnimationClipSink {
+    fn primitive(handle: u64, primitive: AnimationWirePrimitive) = "crystal_animation_receive_primitive"
+    fn sample(handle: u64, sample: AnimationSample) = "crystal_animation_receive_sample"
+    fn variant(handle: u64, variant: AnimationWireVariant) = "crystal_animation_receive_variant"
+    fn frame(handle: u64, frame: AnimationImageFrame) = "crystal_animation_receive_frame"
+    fn point(handle: u64, x: f32, y: f32) = "crystal_animation_receive_point"
+}
+
+@derive(Copy)
+priv enum AnimationWireError {
+    Truncated,
+    Invalid,
+    Limit,
+}
+
+@repr(C) @derive(Copy)
+pub struct AnimationWireLimits {
+    bytes: u64
+    primitives: u64
+    variants: u64
+    samples: u64
+    frames: u64
+    points: u64
+    magic: u32
+    version: u32
+}
+
+@repr(C) @derive(Copy)
+pub struct AnimationWireClip {
+    bounds: [f32; 4]
+    clip: [f32; 4]
+    duration: f32
+    intro: f32
+    flags: u32
+    primitives: u32
+}
+
+@repr(C) @derive(Copy)
+pub struct AnimationWirePrimitive {
+    bounds: [f32; 4]
+    kind: u32
+    tint_slot: u32
+    width: f32
+    radius: f32
+    closed: bool
+}
+
+@repr(C) @derive(Copy)
+pub struct AnimationWireVariant {
+    density: f32
+    asset_id: u32
+    width: u32
+    height: u32
+    padding: u32
+}
+
+priv fn animation_u32(bytes: [u8], at: u64) -> u32 {
+    bytes[at].to_u32() | (bytes[at + 1].to_u32() << 8)
+        | (bytes[at + 2].to_u32() << 16) | (bytes[at + 3].to_u32() << 24)
+}
+
+priv fn animation_f32(bytes: [u8], at: u64) -> f32 fails { AnimationWireError } {
+    let value = std.f32.from_bits(animation_u32(bytes, at))
+    if !std.f32.is_finite(value) { fail .Invalid }
+    value
+}
+
+priv fn animation_wire_rect(bytes: [u8], at: u64) -> [f32; 4] fails { AnimationWireError } {
+    let rect = [
+        animation_f32(bytes, at)?, animation_f32(bytes, at + 4)?,
+        animation_f32(bytes, at + 8)?, animation_f32(bytes, at + 12)?,
+    ]
+    if rect[2] < 0.0 || rect[3] < 0.0 { fail .Invalid }
+    rect
+}
+
+priv fn animation_wire_count(n: u32, max: u64, stride: u64, left: u64) -> u64 fails { AnimationWireError } {
+    let count = n.to_u64()
+    if count > max { fail .Limit }
+    if count * stride > left { fail .Truncated }
+    count
+}
+
+priv fn animation_wire_time(bytes: [u8], end: f32, mut prev: f32) -> f32 fails { AnimationWireError } {
+    let time = animation_f32(bytes, 0)?
+    if time < 0.0 || time <= prev || time > end { fail .Invalid }
+    prev = time
+    time
+}
+
+priv fn animation_decode_sample(bytes: [u8], end: f32, mut prev: f32) -> AnimationSample fails { AnimationWireError } {
+    let time_ms = animation_wire_time(bytes, end, mut prev)?
+    let m: [f32; 6] = [0.0; 6]
+    for i in 0..6 {
+        m[i] = animation_f32(bytes, 4 + i * 4)?
+    }
+    let opacity = animation_f32(bytes, 28)?
+    if opacity < 0.0 || opacity > 1.0 { fail .Invalid }
+    AnimationSample { time_ms: time_ms, transform: AnimationAffine { values: m }, opacity: opacity }
+}
+
+priv fn animation_decode_variant(mut r: std.bytes.Reader, limits: AnimationWireLimits, handle: u64, end: f32, mut previous: f32) needs { AnimationClipSink } fails { AnimationWireError } {
+    let .Some(v) = r.take(24) else { fail .Truncated }
+    let density = animation_f32(v, 0)?
+    let asset = animation_u32(v, 4)
+    let width = animation_u32(v, 8)
+    let height = animation_u32(v, 12)
+    let padding = animation_u32(v, 16)
+    let side = if width < height { width } else { height }
+    if density <= previous || asset == 0 || width == 0 || height == 0 || padding.to_u64() * 2 >= side.to_u64() {
+        fail .Invalid
+    }
+    previous = density
+    let count = animation_wire_count(animation_u32(v, 20), limits.frames, 20, r.remaining())?
+    if count == 0 { fail .Invalid }
+    AnimationClipSink.variant(handle, AnimationWireVariant {
+        density: density, asset_id: asset, width: width, height: height, padding: padding,
+    })
+    let prev: f32 = -1.0
+    for _ in 0..count {
+        let .Some(frame) = r.take(20) else { fail .Truncated }
+        let time_ms = animation_wire_time(frame, end, mut prev)?
+        let rect = animation_wire_rect(frame, 4)?
+        if rect[0] < 0.0 || rect[1] < 0.0 || rect[2] <= 0.0 || rect[3] <= 0.0
+            || rect[0].to_f64() + rect[2].to_f64() > width.to_f64()
+            || rect[1].to_f64() + rect[3].to_f64() > height.to_f64() {
+            fail .Invalid
+        }
+        AnimationClipSink.frame(handle, AnimationImageFrame { time_ms: time_ms, rect: rect })
+    }
+}
+
+priv fn animation_decode_primitive(mut r: std.bytes.Reader, limits: AnimationWireLimits, handle: u64, end: f32) needs { AnimationClipSink } fails { AnimationWireError } {
+    let .Some(h) = r.take(48) else { fail .Truncated }
+    let kind = animation_u32(h, 0)
+    let tint = animation_u32(h, 4)
+    if kind > 3 || tint > 15 { fail .Invalid }
+    let bounds = animation_wire_rect(h, 8)?
+    let left = r.remaining()
+    let samples = animation_wire_count(animation_u32(h, 24), limits.samples, 32, left)?
+    let variants = animation_wire_count(animation_u32(h, 28), limits.variants, 24, left)?
+    let points = animation_wire_count(animation_u32(h, 32), limits.points, 8, left)?
+    let closed = animation_u32(h, 36)
+    let width = animation_f32(h, 40)?
+    let radius = animation_f32(h, 44)?
+    if samples == 0 || (kind != 3 && radius != 0.0) || closed > 1
+        || (kind == 3 && (radius < 0.0 || radius > std.f32.min(bounds[2], bounds[3]) / 2.0
+            || points != 0 || variants != 0 || closed != 0 || width != 0.0))
+        || (kind == 2 && (points < 2 || variants != 0 || width <= 0.0))
+        || (kind < 2 && (variants == 0 || points != 0 || closed != 0 || width != 0.0)) {
+        fail .Invalid
+    }
+    AnimationClipSink.primitive(handle, AnimationWirePrimitive {
+        bounds: bounds, kind: kind, tint_slot: tint, width: width, radius: radius, closed: closed != 0,
+    })
+    let previous_time: f32 = -1.0
+    for _ in 0..samples {
+        let .Some(sample) = r.take(32) else { fail .Truncated }
+        let decoded = animation_decode_sample(sample, end, mut previous_time)?
+        AnimationClipSink.sample(handle, decoded)
+    }
+    let previous_density: f32 = 0.0
+    for _ in 0..variants {
+        animation_decode_variant(mut r, limits, handle, end, mut previous_density)?
+    }
+    for _ in 0..points {
+        let .Some(point) = r.take(8) else { fail .Truncated }
+        let x = animation_f32(point, 0)?
+        let y = animation_f32(point, 4)?
+        AnimationClipSink.point(handle, x, y)
+    }
+}
+
+priv fn animation_decode_body(bytes: [u8], header: [u8], limits: AnimationWireLimits, handle: u64, mut out: AnimationWireClip) needs { AnimationClipSink } fails { AnimationWireError } {
+    let duration = animation_f32(header, 12)?
+    let intro = animation_f32(header, 16)?
+    let flags = animation_u32(header, 20)
+    let end = duration + intro
+    if duration <= 0.0 || intro < 0.0 || !std.f32.is_finite(end)
+        || flags & 4294967288 != 0 || (flags & 1 == 0 && intro != 0.0) {
+        fail .Invalid
+    }
+    let bounds = animation_wire_rect(header, 24)?
+    let clip = animation_wire_rect(header, 40)?
+    let mut_r = std.bytes.Reader.new(bytes)
+    let count = animation_wire_count(animation_u32(header, 56), limits.primitives, 48, bytes.len())?
+    let reduced = animation_wire_count(animation_u32(header, 60), limits.primitives, 48, bytes.len())?
+    for _ in 0..count + reduced {
+        animation_decode_primitive(mut mut_r, limits, handle, end)?
+    }
+    if !mut_r.is_empty() { fail .Invalid }
+    out = AnimationWireClip { bounds: bounds, clip: clip, duration: duration, intro: intro, flags: flags, primitives: count.to_u32() }
+}
+
+@export("crystal_animation_decode_clip")
+pub fn animation_decode_clip(bytes: [u8], limits: AnimationWireLimits, handle: u64, mut out: AnimationWireClip) -> u8 {
+    if bytes.len() > limits.bytes { return 4 }
+    if bytes.len() < 64 { return 1 }
+    if animation_u32(bytes, 0) != limits.magic { return 3 }
+    if animation_u32(bytes, 4) != limits.version { return 2 }
+    if animation_u32(bytes, 8).to_u64() != bytes.len() { return 1 }
+    provide { AnimationClipSink } {
+        try {
+            animation_decode_body(bytes[64..bytes.len()], bytes[0..64], limits, handle, mut out)?
+            0
+        } catch {
+            AnimationWireError.Truncated => 1,
+            AnimationWireError.Invalid => 3,
+            AnimationWireError.Limit => 4,
+        }
+    }
+}

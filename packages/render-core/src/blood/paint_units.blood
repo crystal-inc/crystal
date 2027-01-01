@@ -1,0 +1,142 @@
+namespace crystal
+
+@repr(u8)
+enum PaintUnitResult {
+    Abort
+    Culled
+    Drawn
+    Stop
+}
+
+extern service PaintUnitHost {
+    fn stop(host: u64) -> bool = "crystal_paint_units_stop"
+    fn visit(host: u64, index: u64) -> PaintUnitResult = "crystal_paint_units_visit"
+    fn cost(host: u64) -> u32 = "crystal_paint_units_cost"
+}
+
+fn paint_layer_budget_used(cost: u32, start: u32, limit: u32) -> bool {
+    let used = if cost >= start { cost - start } else { 0 }
+    used >= limit
+}
+
+@export("crystal_paint_regular_units")
+pub fn paint_regular_units(
+    host: u64, start: u64, end: u64, limited: bool, initial_cost: u32, maximum: u32,
+) -> u64 needs { PaintUnitHost } {
+    let next = start
+    for index in start..end {
+        if PaintUnitHost.stop(host) {
+            break
+        }
+        // Even a culled unit advances the continuation. Only a drawn unit
+        // checks the layer budget.
+        next = index + 1
+        match PaintUnitHost.visit(host, index) {
+            .Abort | .Stop => { break },
+            .Culled => {},
+            .Drawn => {
+                if limited && paint_layer_budget_used(PaintUnitHost.cost(host), initial_cost, maximum) {
+                    break
+                }
+            },
+        }
+    }
+    next
+}
+
+@repr(u8)
+enum PaintFilterUnit {
+    Abort
+    Culled
+    Ordinary
+    Captured
+    Deferred
+}
+
+extern service PaintFilterHost {
+    fn expired(host: u64) -> bool = "crystal_paint_filter_units_expired"
+    fn prepare(host: u64, index: u64, keep_ordinary: bool) -> PaintFilterUnit = "crystal_paint_filter_units_prepare"
+    fn ordinary(host: u64) -> bool = "crystal_paint_filter_units_ordinary"
+    fn admit(host: u64, source: u64, remaining: u64) -> u64 = "crystal_paint_filter_units_admit"
+    fn execute(host: u64, first: u64, count: u64) -> bool = "crystal_paint_filter_units_execute"
+    fn cost(host: u64) -> u32 = "crystal_paint_filter_units_cost"
+    fn close_batch(host: u64) -> bool = "crystal_paint_filter_units_close_batch"
+}
+
+// Only adjacent compatible sources join a page. An admitted page advances its
+// full prefix after it composites, and a pending page leaves the exact cursor.
+@export("crystal_paint_filtered_units")
+pub fn paint_filtered_units(
+    host: u64, start: u64, end: u64, initial_cost: u32, maximum: u32,
+) -> u64 needs { PaintFilterHost } {
+    let next = start
+    while next < end {
+        if next > start && PaintFilterHost.expired(host) {
+            return next
+        }
+        let captured = 0u64
+        let first = next
+        let batch_start = next
+        let cursor = next
+        while cursor < end {
+            if cursor > first && PaintFilterHost.expired(host) {
+                break
+            }
+            match PaintFilterHost.prepare(host, cursor, captured == 0) {
+                .Abort => { return next },
+                .Deferred => { break },
+                .Culled => {
+                    if captured != 0 {
+                        break
+                    }
+                    cursor += 1
+                    next = cursor
+                },
+                .Ordinary => {
+                    if captured != 0 {
+                        break
+                    }
+                    if !PaintFilterHost.ordinary(host) {
+                        return next
+                    }
+                    cursor += 1
+                    next = cursor
+                    if paint_layer_budget_used(PaintFilterHost.cost(host), initial_cost, maximum) {
+                        return next
+                    }
+                },
+                .Captured => {
+                    if captured == 0 {
+                        batch_start = cursor
+                    }
+                    cursor += 1
+                    captured += 1
+                    let capacity = std.num.max(1u64, PaintFilterHost.admit(host, 0, end - batch_start))
+                    if captured >= capacity || paint_layer_budget_used(PaintFilterHost.cost(host), initial_cost, maximum) {
+                        break
+                    }
+                },
+            }
+        }
+        if captured != 0 {
+            let used = 0u64
+            while used < captured {
+                let count = PaintFilterHost.admit(host, used, captured - used)
+                if count == 0 || !PaintFilterHost.execute(host, used, count) {
+                    return batch_start + used
+                }
+                used += count
+                next = batch_start + used
+            }
+            if paint_layer_budget_used(PaintFilterHost.cost(host), initial_cost, maximum) {
+                return next
+            }
+        } else if next == first {
+            break
+        }
+        if !PaintFilterHost.close_batch(host) {
+            break
+        }
+    }
+    next
+}

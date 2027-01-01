@@ -1,5 +1,12 @@
-use super::{AnimationClip, ImageFrame, ImageVariant, Primitive, Sample};
+use super::AnimationClip;
+#[cfg(not(feature = "blood"))]
+use super::{ImageFrame, ImageVariant, Primitive, Sample};
+#[cfg(any(test, not(feature = "blood")))]
 use crate::delta::generated_layout_v2::*;
+
+#[cfg(feature = "blood")]
+#[path = "decode_blood.rs"]
+mod blood_decode;
 
 #[derive(Debug, PartialEq)]
 pub enum DecodeError {
@@ -8,10 +15,12 @@ pub enum DecodeError {
     Invalid,
     Limit,
 }
+#[cfg(not(feature = "blood"))]
 struct Reader<'a> {
     bytes: &'a [u8],
     offset: usize,
 }
+#[cfg(not(feature = "blood"))]
 impl<'a> Reader<'a> {
     fn record(&mut self, size: usize) -> Result<Reader<'a>, DecodeError> {
         let end = self.offset.checked_add(size).ok_or(DecodeError::Limit)?;
@@ -212,6 +221,7 @@ impl<'a> Reader<'a> {
     }
 }
 
+#[cfg(not(feature = "blood"))]
 pub fn decode_animation_clip(bytes: &[u8]) -> Result<AnimationClip, DecodeError> {
     if bytes.len() > ANIMATION_MAX_BYTES {
         return Err(DecodeError::Limit);
@@ -272,6 +282,11 @@ pub fn decode_animation_clip(bytes: &[u8]) -> Result<AnimationClip, DecodeError>
         primitives,
         reduced_primitives,
     })
+}
+
+#[cfg(feature = "blood")]
+pub fn decode_animation_clip(bytes: &[u8]) -> Result<AnimationClip, DecodeError> {
+    blood_decode::decode_animation_clip(bytes)
 }
 
 #[cfg(test)]

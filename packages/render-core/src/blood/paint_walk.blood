@@ -1,0 +1,101 @@
+namespace crystal
+
+@repr(u8)
+enum PaintWalkEnter {
+    Abort
+    Skip
+    Leaf
+    Parent
+    Cycle
+    ResourceLimit
+    NoFrameStorage
+}
+
+@repr(u8)
+enum PaintWalkChild {
+    End
+    Culled
+    Ready
+}
+
+@repr(u8)
+pub enum PaintWalkResult {
+    Complete
+    Cycle
+    ResourceLimit
+    Abort
+}
+
+extern service PaintWalkHost {
+    fn enter(host: u64, depth: u64) -> PaintWalkEnter = "crystal_paint_walk_enter"
+    fn close_variant(host: u64) -> bool = "crystal_paint_walk_close_variant"
+    fn may_descend(host: u64) -> bool = "crystal_paint_walk_may_descend"
+    fn open_variant(host: u64) -> bool = "crystal_paint_walk_open_variant"
+    fn next_child(host: u64) -> PaintWalkChild = "crystal_paint_walk_next_child"
+    fn finish(host: u64, temporary: bool, root: bool) -> bool = "crystal_paint_walk_finish"
+}
+
+// Each open paint node holds native objects in borrowed storage. Blood owns
+// the continuation: enter, inline source, authored children, then exit.
+@export("crystal_paint_walk")
+pub fn paint_walk(host: u64, base_depth: u64) -> PaintWalkResult needs { PaintWalkHost } {
+    let parents = 0u64
+    let pending = true
+    let result = PaintWalkResult.Complete
+    loop {
+        if pending {
+            pending = false
+            match PaintWalkHost.enter(host, base_depth + parents) {
+                .Abort => { return .Abort },
+                .Skip => {},
+                .Leaf => {
+                    if !PaintWalkHost.finish(host, true, parents == 0) {
+                        return .Abort
+                    }
+                    if parents == 0 {
+                        return .Complete
+                    }
+                },
+                .Parent => { parents += 1 },
+                .Cycle => { result = .Cycle },
+                .ResourceLimit => { result = .ResourceLimit },
+                .NoFrameStorage => {
+                    if !PaintWalkHost.finish(host, true, false) {
+                        return .Abort
+                    }
+                    result = .ResourceLimit
+                },
+            }
+        }
+
+        if parents == 0 {
+            return result
+        }
+        if !PaintWalkHost.close_variant(host) {
+            return .Abort
+        }
+
+        if result is .Complete && PaintWalkHost.may_descend(host) {
+            if PaintWalkHost.open_variant(host) {
+                pending = true
+                continue
+            }
+            let child = PaintWalkHost.next_child(host)
+            while child is .Culled {
+                child = PaintWalkHost.next_child(host)
+            }
+            if child is .Ready {
+                pending = true
+                continue
+            }
+        }
+
+        if !PaintWalkHost.finish(host, false, parents == 1) {
+            return .Abort
+        }
+        parents -= 1
+        if parents == 0 {
+            return result
+        }
+    }
+}

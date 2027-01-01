@@ -45,6 +45,36 @@ use crate::scene::shapes_pool::{ShapeSource, ShapesPool};
 /// cache respects.
 pub const MAX_SNAPSHOT_PX: i32 = MAX_SNAPSHOT_TEXTURE_PX as i32;
 
+#[cfg(feature = "blood")]
+#[derive(Default)]
+#[repr(C)]
+struct SnapshotSize {
+    factor: f32,
+    width: i32,
+    height: i32,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_resource_snapshot_exact(
+        x: f32,
+        y: f32,
+        factor: f32,
+        width: f32,
+        height: f32,
+        tex_w: f32,
+        tex_h: f32,
+        out: *mut [f32; 2],
+    ) -> bool;
+    fn crystal_resource_snapshot_size(
+        w: f32,
+        h: f32,
+        step: f32,
+        cap: f32,
+        out: *mut SnapshotSize,
+    ) -> bool;
+}
+
 /// A read-only lookup from an interned variant id to its rendered subtree
 /// snapshot AND the LOCAL rect that snapshot occupies. The render pre-pass bakes
 /// each variant into the unified `SnapshotPool` (8d.3) at a zoom-stepped
@@ -102,6 +132,7 @@ impl InstanceProvider for EmptyInstanceProvider {
     }
 }
 
+#[cfg(not(feature = "blood"))]
 pub(crate) fn aligned_origin(x: f32, y: f32, factor: f32) -> bool {
     (x * factor).fract() == 0. && (y * factor).fract() == 0.
 }
@@ -124,17 +155,37 @@ pub(crate) fn exact_copy<'a>(
         return None;
     }
     let origin = world.map_point((dst.left, dst.top));
-    if !aligned_origin(origin.x, origin.y, factor) {
-        return None;
+    #[cfg(not(feature = "blood"))]
+    {
+        if !aligned_origin(origin.x, origin.y, factor) {
+            return None;
+        }
+        let (w, h) = (image.width() as f32, image.height() as f32);
+        if w != (dst.width() * factor).ceil() || h != (dst.height() * factor).ceil() {
+            return None;
+        }
+        Some((
+            image,
+            Rect::from_xywh(dst.left, dst.top, w / factor, h / factor),
+        ))
     }
-    let (w, h) = (image.width() as f32, image.height() as f32);
-    if w != (dst.width() * factor).ceil() || h != (dst.height() * factor).ceil() {
-        return None;
+    #[cfg(feature = "blood")]
+    {
+        let mut out = [0.; 2];
+        let exact = crate::blood::checked(|| unsafe {
+            crystal_resource_snapshot_exact(
+                origin.x,
+                origin.y,
+                factor,
+                dst.width(),
+                dst.height(),
+                image.width() as f32,
+                image.height() as f32,
+                &mut out,
+            )
+        });
+        exact.then(|| (image, Rect::from_xywh(dst.left, dst.top, out[0], out[1])))
     }
-    Some((
-        image,
-        Rect::from_xywh(dst.left, dst.top, w / factor, h / factor),
-    ))
 }
 
 /// Copy a prepared snapshot in local space at its natural resolution.
@@ -340,6 +391,7 @@ pub fn snapshot_factor(w: f32, h: f32) -> Option<(f32, i32, i32)> {
 /// caller then paints the variant inline, since a snapshot below its step is a
 /// stretched picture. Returns `(factor, surface_w, surface_h)`; `None` when the
 /// variant box or the step is degenerate: nothing to snapshot.
+#[cfg(not(feature = "blood"))]
 pub fn snapshot_factor_stepped(w: f32, h: f32, step: f32) -> Option<(f32, i32, i32)> {
     let usable = |value: f32| value.is_finite() && value > 0.0;
     if !usable(w) || !usable(h) || !usable(step) {
@@ -351,6 +403,15 @@ pub fn snapshot_factor_stepped(w: f32, h: f32, step: f32) -> Option<(f32, i32, i
     let surface_w = (w * factor).ceil().max(1.0) as i32;
     let surface_h = (h * factor).ceil().max(1.0) as i32;
     Some((factor, surface_w, surface_h))
+}
+
+#[cfg(feature = "blood")]
+pub fn snapshot_factor_stepped(w: f32, h: f32, step: f32) -> Option<(f32, i32, i32)> {
+    let mut out = SnapshotSize::default();
+    let valid = crate::blood::checked(|| unsafe {
+        crystal_resource_snapshot_size(w, h, step, MAX_SNAPSHOT_PX as f32, &mut out)
+    });
+    valid.then_some((out.factor, out.width, out.height))
 }
 
 /// Overflow may grow a shared texture only while the variant's root keeps

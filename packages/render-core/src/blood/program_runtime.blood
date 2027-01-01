@@ -1,0 +1,189 @@
+namespace crystal
+
+@repr(C) @derive(Copy)
+pub struct ProgramPointerValue {
+    xy: [f32; 2]
+    present: bool
+}
+
+@repr(C) @derive(Copy)
+pub struct ProgramShaderInputs {
+    time: f32
+    size: [f32; 2]
+    pointer: ProgramPointerValue
+    previous: ProgramPointerValue
+    pressed: bool
+    pixel_scale: f32
+    buffer: [f32; 2]
+    has_buffer: bool
+    first_frame: bool
+    has_first_frame: bool
+}
+
+@repr(C) @derive(Copy)
+pub struct ProgramUniformSlot {
+    offset: u64
+    floats: u64
+}
+
+@repr(C) @derive(Copy)
+pub struct ProgramKnobSlot {
+    uniform: ProgramUniformSlot
+    count: u64
+}
+
+priv fn program_write_uniform(mut bytes: [u8], slot: ProgramUniformSlot, values: [f32]) {
+    let n = if slot.floats < values.len() { slot.floats } else { values.len() }
+    for i in 0..n {
+        std.bytes.store_u32_le_slice(mut bytes, slot.offset + i * 4, std.f32.to_bits(values[i]))
+    }
+}
+
+// Skia identifies reflected uniforms by name in Rust. Blood owns the actual
+// values, missing-pointer sentinel, knob ordering and little-endian writes.
+@export("crystal_program_pack_uniforms")
+pub fn program_pack_uniforms(
+    inputs: ProgramShaderInputs,
+    builtins: [ProgramUniformSlot],
+    input_slots: [ProgramKnobSlot],
+    knobs: [f32],
+    mut bytes: [u8],
+) {
+    let inside = inputs.pointer.present && inputs.pointer.xy[0] >= 0.0 && inputs.pointer.xy[1] >= 0.0
+        && inputs.pointer.xy[0] <= inputs.size[0] && inputs.pointer.xy[1] <= inputs.size[1]
+    let absent: [f32; 2] = [-1000000.0, -1000000.0]
+    let pointer = if inputs.pointer.present { inputs.pointer.xy } else { absent }
+    let previous = if inputs.previous.present { inputs.previous.xy } else { absent }
+    program_write_uniform(mut bytes, builtins[0], [inputs.time])
+    program_write_uniform(mut bytes, builtins[1], inputs.size)
+    program_write_uniform(mut bytes, builtins[2], pointer)
+    program_write_uniform(mut bytes, builtins[3], previous)
+    program_write_uniform(mut bytes, builtins[4], [if inside { 1.0 } else { 0.0 }])
+    program_write_uniform(mut bytes, builtins[5], [if inputs.pressed { 1.0 } else { 0.0 }])
+    program_write_uniform(mut bytes, builtins[6], [inputs.pixel_scale])
+    if inputs.has_buffer {
+        program_write_uniform(mut bytes, builtins[7], inputs.buffer)
+    }
+    if inputs.has_first_frame {
+        program_write_uniform(mut bytes, builtins[8], [if inputs.first_frame { 1.0 } else { 0.0 }])
+    }
+    let start: u64 = 0
+    for input in input_slots {
+        let last = start + input.count
+        let end = if last < knobs.len() { last } else { knobs.len() }
+        program_write_uniform(mut bytes, input.uniform, knobs[start..end])
+        start = end
+    }
+}
+
+@export("crystal_program_linear_scale")
+pub fn program_linear_scale(sx: f32, sy: f32, kx: f32, ky: f32) -> f32 {
+    let scale = std.f32.sqrt(std.f32.abs(sx * sy - kx * ky))
+    if std.f32.is_finite(scale) { scale } else { 1.0 }
+}
+
+@export("crystal_program_pointer_bits")
+pub fn program_pointer_bits(x: f32, y: f32, flags: u32) -> u32 {
+    if flags & 1 != 0 && std.f32.is_finite(x) && std.f32.is_finite(y) {
+        flags & 3
+    } else {
+        0
+    }
+}
+
+priv fn program_same_pointer(a: ProgramPointerValue, b: ProgramPointerValue) -> bool {
+    a.present == b.present && (!a.present || (a.xy[0] == b.xy[0] && a.xy[1] == b.xy[1]))
+}
+
+@export("crystal_program_pointer_changed")
+pub fn program_pointer_changed(
+    previous: ProgramPointerValue, current: ProgramPointerValue,
+    input: ProgramPointerValue, pressed: bool, input_pressed: bool,
+) -> bool {
+    !program_same_pointer(current, previous) || !program_same_pointer(input, current)
+        || input_pressed != pressed
+}
+
+@repr(C) @derive(Copy)
+pub struct ProgramStateSize {
+    values: [i32; 2]
+}
+
+priv fn program_state_side(value: f32, scale: f32, cap: i32) -> i32 {
+    let px = std.f32.round(value * scale)
+    if !std.f32.is_finite(px) || px < 1.0 { 1 }
+    else if px > cap.to_f32() { cap }
+    else { px.to_i32() }
+}
+
+@export("crystal_program_state_size")
+pub fn program_state_size(w: f32, h: f32, scale: f32, cap: i32, mut out: ProgramStateSize) {
+    out.values = [program_state_side(w, scale, cap), program_state_side(h, scale, cap)]
+}
+
+@repr(C) @derive(Copy)
+pub struct ProgramStateStamp {
+    key: u64
+    frame: u64
+    layer: [f32; 2]
+    dims: [i32; 2]
+}
+
+// Different signature, layer or buffer size restarts from clear. Otherwise a
+// repeated draw of this logical frame samples the front without stepping.
+@export("crystal_program_state_action")
+pub fn program_state_action(held: ProgramStateStamp, want: ProgramStateStamp) -> u8 {
+    if held.key != want.key || held.layer[0] != want.layer[0] || held.layer[1] != want.layer[1]
+        || held.dims[0] != want.dims[0] || held.dims[1] != want.dims[1] {
+        0
+    } else if held.frame == want.frame {
+        2
+    } else {
+        1
+    }
+}
+
+@export("crystal_program_admit_bake")
+pub fn program_admit_bake(mut count: u32, mut spent: u64, bytes: u64, max_count: u32, max_bytes: u64) -> bool {
+    let total = std.u64.saturating_add(spent, bytes)
+    if count >= max_count || total > max_bytes {
+        return false
+    }
+    count += 1
+    spent = total
+    true
+}
+
+@export("crystal_program_effect_content_version")
+pub fn program_effect_content_version(stamp: u64, frame: u64, live: bool) -> u64 {
+    if live { stamp ^ (frame << 32) ^ 9223372036854775808 } else { stamp }
+}
+
+@export("crystal_program_state_admitted")
+pub fn program_state_admitted(existing: u64, added: u64, limit: u64) -> bool {
+    existing <= limit && added <= limit - existing
+}
+
+@repr(C) @derive(Copy)
+pub struct ProgramStateVictim {
+    key: u64
+    last_frame: u64
+    bytes: u64
+}
+
+// Keys are (node, wire) packed in the same order as the Rust tuple. No
+// surfaces cross this boundary, only sortable cache accounting records.
+@export("crystal_program_state_victims")
+pub fn program_state_victims(mut cold: [ProgramStateVictim], need: u64) -> u64 {
+    std.slice.sort_by_key(mut cold) { item => (item.last_frame, item.key) }
+    let freed: u64 = 0
+    let count: u64 = 0
+    for item in cold {
+        if freed >= need {
+            break
+        }
+        freed += item.bytes
+        count += 1
+    }
+    count
+}

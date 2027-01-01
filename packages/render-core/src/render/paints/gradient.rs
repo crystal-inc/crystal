@@ -10,12 +10,17 @@ use skia_safe::{
 
 use crate::scene::paint_data::GradientStop;
 
-use super::color::{straight_srgb, unpack_color4f};
+use super::color::straight_srgb;
+#[cfg(not(feature = "blood"))]
+use super::color::unpack_color4f;
+#[cfg(feature = "blood")]
+use super::color::BloodColor;
 
 /// Stops → parallel (colors, positions) arrays for the Skia gradient API.
 /// Positions are NaN-guarded + clamped to [0, 1] as a last-line defence so a
 /// drag-overshot stop like 1.00191 never bricks the pipeline, then sorted ascending (Skia requires
 /// monotonic positions where Canvas2D tolerated any order).
+#[cfg(not(feature = "blood"))]
 pub(super) fn ramp_stops(stops: &[GradientStop]) -> (Vec<Color4f>, Vec<f32>) {
     let mut pairs: Vec<(f32, Color4f)> = stops
         .iter()
@@ -79,10 +84,76 @@ pub(super) fn gradient_transform_local(t: &[f32; 6], w: f32, h: f32) -> Option<M
 /// NaN (or an inverted axis) into the local matrix, so ALL degenerate
 /// values (non-finite or ≤ 0) collapse to the same fallback the zero guard
 /// uses, keeping the paint deterministic instead of panicking/garbage.
+#[cfg(not(feature = "blood"))]
 pub(super) fn guard_radius(v: f32, fallback: f32) -> f32 {
     if v.is_finite() && v > 0.0 {
         v
     } else {
         fallback
     }
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct BloodGradientStop {
+    position: f32,
+    rgba: u32,
+}
+
+#[cfg(feature = "blood")]
+impl From<&GradientStop> for BloodGradientStop {
+    fn from(stop: &GradientStop) -> Self {
+        Self {
+            position: stop.position,
+            rgba: stop.rgba,
+        }
+    }
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_paint_gradient_average(
+        stops: *const BloodGradientStop,
+        stops_len: usize,
+        outward: bool,
+        result: *mut BloodColor,
+    ) -> bool;
+    fn crystal_paint_gradient_ramp(
+        stops: *mut BloodGradientStop,
+        stops_len: usize,
+        colors: *mut BloodColor,
+        colors_len: usize,
+        positions: *mut f32,
+        positions_len: usize,
+    );
+}
+
+#[cfg(feature = "blood")]
+pub(super) fn ramp_stops(stops: &[GradientStop]) -> (Vec<Color4f>, Vec<f32>) {
+    let mut stops: Vec<_> = stops.iter().map(BloodGradientStop::from).collect();
+    let mut colors = vec![BloodColor::default(); stops.len()];
+    let mut positions = vec![0.0; stops.len()];
+    // SAFETY: initialized buffers span their stated lengths and are disjoint.
+    crate::blood::checked(|| unsafe {
+        crystal_paint_gradient_ramp(
+            stops.as_mut_ptr(),
+            stops.len(),
+            colors.as_mut_ptr(),
+            colors.len(),
+            positions.as_mut_ptr(),
+            positions.len(),
+        )
+    });
+    (colors.into_iter().map(Into::into).collect(), positions)
+}
+
+#[cfg(feature = "blood")]
+pub(super) fn average_color(stops: &[GradientStop], outward: bool) -> Option<Color4f> {
+    let stops: Vec<_> = stops.iter().map(BloodGradientStop::from).collect();
+    let mut result = BloodColor::default();
+    // SAFETY: the input spans its stated length and result is an exclusive output.
+    let present = crate::blood::checked(|| unsafe {
+        crystal_paint_gradient_average(stops.as_ptr(), stops.len(), outward, &mut result)
+    });
+    present.then(|| result.into())
 }

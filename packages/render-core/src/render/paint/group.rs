@@ -26,6 +26,7 @@ use crate::scene::shapes_pool::ShapeSource;
 /// but we conservatively recurse it: at worst a needless parent layer). So the
 /// only possible error is a NEEDLESS `save_layer` (slow but correct), never an
 /// elided layer that was needed (the leak).
+#[cfg(not(feature = "blood"))]
 #[inline]
 pub(super) fn effective_drawables(pool: &dyn ShapeSource, id: u32) -> usize {
     let Some(root) = pool.get(id) else { return 0 };
@@ -116,6 +117,7 @@ impl ShapeSource for WithSubstitutedShape<'_> {
     }
 }
 
+#[cfg(not(feature = "blood"))]
 fn own_drawables(s: &Shape) -> usize {
     if matches!(s.kind, Kind::Text) {
         return 2;
@@ -142,6 +144,94 @@ fn own_drawables(s: &Shape) -> usize {
     }
 
     count
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct BloodGroupNode {
+    child_count: u64,
+    fill_count: u64,
+    stroke_count: u64,
+    opacity: f32,
+    visible: bool,
+    has_blend: bool,
+    is_text: bool,
+    has_image: bool,
+    has_instance: bool,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_paint_effective_drawables(context: u64, root: u32) -> u32;
+}
+
+#[cfg(feature = "blood")]
+#[inline]
+pub(super) fn effective_drawables(pool: &dyn ShapeSource, id: u32) -> usize {
+    let context = (&pool as *const &dyn ShapeSource) as u64;
+    // SAFETY: the live read-only source is borrowed by callbacks just during this call.
+    crate::blood::checked(|| unsafe { crystal_paint_effective_drawables(context, id) }) as usize
+}
+
+#[cfg(feature = "blood")]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn crystal_paint_group_node(
+    context: u64,
+    id: u32,
+    result: *mut BloodGroupNode,
+) -> bool {
+    // SAFETY: context is a live shared trait-object reference borrowed for this call.
+    let source = unsafe { &*(context as *const &dyn ShapeSource) };
+    let Some(node) = source.get(id) else {
+        return false;
+    };
+    // SAFETY: the Blood service passes an exclusive output for the ABI record.
+    unsafe {
+        result.write(BloodGroupNode {
+            child_count: source.children_of(id).len() as u64,
+            fill_count: node.fills.len() as u64,
+            stroke_count: node.strokes.len() as u64,
+            opacity: node.opacity,
+            visible: node.visible,
+            has_blend: !matches!(node.blend_mode, BlendMode::PassThrough | BlendMode::Normal),
+            is_text: matches!(node.kind, Kind::Text),
+            has_image: node.image.is_some(),
+            has_instance: node.instance_variant.is_some(),
+        });
+    }
+    true
+}
+
+#[cfg(feature = "blood")]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn crystal_paint_group_child(context: u64, id: u32, index: u64) -> u32 {
+    // SAFETY: context is a live shared trait-object reference and index is within the reported length.
+    let source = unsafe { &*(context as *const &dyn ShapeSource) };
+    source.children_of(id)[index as usize]
+}
+
+#[cfg(feature = "blood")]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn crystal_paint_group_fill_visible(context: u64, id: u32, index: u64) -> bool {
+    // SAFETY: context is a live shared trait-object reference and index is within the reported length.
+    let source = unsafe { &*(context as *const &dyn ShapeSource) };
+    source.get(id).expect("reported paint shape").fills[index as usize].visible
+}
+
+#[cfg(feature = "blood")]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn crystal_paint_group_stroke(
+    context: u64,
+    id: u32,
+    index: u64,
+    width: *mut f32,
+) -> bool {
+    // SAFETY: context is a live shared trait-object reference and index is within the reported length.
+    let source = unsafe { &*(context as *const &dyn ShapeSource) };
+    let stroke = &source.get(id).expect("reported paint shape").strokes[index as usize];
+    // SAFETY: the Blood service passes an exclusive scalar out-parameter.
+    unsafe { width.write(stroke.width) };
+    stroke.visible
 }
 
 #[cfg(test)]

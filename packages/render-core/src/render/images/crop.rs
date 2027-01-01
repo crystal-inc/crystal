@@ -9,6 +9,7 @@ use skia_safe::Rect;
 /// the sampled rect. This is EXACT for an axis-aligned crop (the common case:
 /// `b == c == 0`) and degrades to the bounding region for a rotated/skewed crop
 /// (a documented v1 limitation: no rotated sub-image sampling yet).
+#[cfg(not(feature = "blood"))]
 pub(super) fn crop_src_rect((iw, ih): (f32, f32), crop: Option<[f32; 6]>) -> Rect {
     let Some((min_x, min_y, max_x, max_y)) = crop_unit_rect(crop) else {
         return Rect::from_wh(iw, ih);
@@ -30,10 +31,16 @@ pub(super) fn crop_src_rect((iw, ih): (f32, f32), crop: Option<[f32; 6]>) -> Rec
     Rect::from_ltrb(l, t, r, btm)
 }
 
+#[cfg(feature = "blood")]
+pub(super) fn crop_src_rect((iw, ih): (f32, f32), crop: Option<[f32; 6]>) -> Rect {
+    super::blood_image::crop(iw, ih, crop)
+}
+
 /// The region a crop samples in NORMALIZED source space, `(left, top, right,
 /// bottom)` within `0..=1`: the bounding box of the box's unit square mapped
 /// through the crop transform, clamped to the source. `None` for a non-finite
 /// transform, which samples the whole source.
+#[cfg(not(feature = "blood"))]
 pub(super) fn crop_unit_rect(crop: Option<[f32; 6]>) -> Option<(f32, f32, f32, f32)> {
     let transform = crop.unwrap_or([1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
     if !transform.iter().all(|v| v.is_finite()) {

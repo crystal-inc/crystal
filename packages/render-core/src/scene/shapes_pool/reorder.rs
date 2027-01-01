@@ -4,7 +4,9 @@
 // that actually crossed a sibling (O(1) for a front-bump, not O(children)).
 // A sibling `impl ShapesPool` block + the pure LIS helper it uses.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
+#[cfg(not(feature = "blood"))]
+use std::collections::HashSet;
 
 use super::ShapesPool;
 
@@ -38,27 +40,7 @@ impl ShapesPool {
         // fail fast without mutating, matching BadReorder.
         let old_index: HashMap<u32, usize> =
             current.iter().enumerate().map(|(i, id)| (*id, i)).collect();
-        let mut seq = Vec::with_capacity(ids.len());
-        let mut seen: HashSet<u32> = HashSet::with_capacity(ids.len());
-        for id in ids {
-            let Some(&oi) = old_index.get(id) else {
-                return None; // foreign id
-            };
-            if !seen.insert(*id) {
-                return None; // duplicate
-            }
-            seq.push(oi);
-        }
-        // `seq` is now a permutation of 0..len. Ids whose old index lies on a
-        // longest INCREASING subsequence kept their relative order; everything
-        // else moved. Re-tile only the movers.
-        let kept = longest_increasing_subsequence_positions(&seq);
-        let moved: Vec<u32> = ids
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| !kept.contains(i))
-            .map(|(_, id)| *id)
-            .collect();
+        let moved = reordered_moved(&old_index, ids)?;
         let change_revision = self.begin_change();
         self.capture_children_before(change_revision, parent);
         if !ids.is_empty() {
@@ -71,6 +53,69 @@ impl ShapesPool {
     }
 }
 
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_scene_reorder_moved(
+        old_positions: *const u64,
+        len: usize,
+        ordered_ids: *const u32,
+        ordered_len: usize,
+        moved: *mut u32,
+        moved_len: usize,
+    ) -> i64;
+}
+
+#[cfg(feature = "blood")]
+fn reordered_moved(old_index: &HashMap<u32, usize>, ids: &[u32]) -> Option<Vec<u32>> {
+    let old_positions: Vec<u64> = ids
+        .iter()
+        .map(|id| old_index.get(id).map_or(u64::MAX, |&index| index as u64))
+        .collect();
+    let mut moved = vec![0; ids.len()];
+    // SAFETY: the three buffers are disjoint, equally sized slices. Blood
+    // writes at most one moved ID per input position.
+    let count = crate::blood::checked(|| unsafe {
+        crystal_scene_reorder_moved(
+            old_positions.as_ptr(),
+            old_positions.len(),
+            ids.as_ptr(),
+            ids.len(),
+            moved.as_mut_ptr(),
+            moved.len(),
+        )
+    });
+    let count = usize::try_from(count).ok()?;
+    moved.truncate(count);
+    Some(moved)
+}
+
+#[cfg(not(feature = "blood"))]
+fn reordered_moved(old_index: &HashMap<u32, usize>, ids: &[u32]) -> Option<Vec<u32>> {
+    let mut seq = Vec::with_capacity(ids.len());
+    let mut seen: HashSet<u32> = HashSet::with_capacity(ids.len());
+    for id in ids {
+        let Some(&oi) = old_index.get(id) else {
+            return None; // foreign id
+        };
+        if !seen.insert(*id) {
+            return None; // duplicate
+        }
+        seq.push(oi);
+    }
+    // `seq` is now a permutation of 0..len. Ids whose old index lies on a
+    // longest INCREASING subsequence kept their relative order; everything
+    // else moved. Re-tile only the movers.
+    let kept = longest_increasing_subsequence_positions(&seq);
+    let moved: Vec<u32> = ids
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !kept.contains(i))
+        .map(|(_, id)| *id)
+        .collect();
+    Some(moved)
+}
+
+#[cfg(not(feature = "blood"))]
 /// Positions (indices into `seq`) of one longest STRICTLY-INCREASING subsequence.
 /// `seq` is a permutation of `0..seq.len()` (the new order's elements keyed by
 /// their old index), so a longest increasing run is the largest set of ids that

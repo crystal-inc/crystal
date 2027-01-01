@@ -847,9 +847,51 @@ impl RenderState {
     }
 }
 
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct EditFacts {
+    changes: u8,
+    live_effect_free: bool,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_scene_edit_keeps_paint_traversal(
+        edits: *const EditFacts,
+        len: usize,
+        allowed: u8,
+        placement: u8,
+        has_effects: bool,
+    ) -> bool;
+}
+
+#[cfg(feature = "blood")]
+fn edit_keeps_paint_traversal(pool: &ShapesPool, applied: &AppliedDelta) -> bool {
+    let edits: Vec<EditFacts> = applied
+        .changes
+        .iter()
+        .map(|(&id, &change)| EditFacts {
+            changes: change.bits(),
+            live_effect_free: pool.get(id).is_some_and(|shape| shape.effects.is_empty()),
+        })
+        .collect();
+    let allowed = NodeChange::BODY | NodeChange::SCOPE | NodeChange::PLACEMENT;
+    // SAFETY: edits is an initialized C-layout slice borrowed through the call.
+    crate::blood::checked(|| unsafe {
+        crystal_scene_edit_keeps_paint_traversal(
+            edits.as_ptr(),
+            edits.len(),
+            allowed.bits(),
+            NodeChange::PLACEMENT.bits(),
+            pool.effect_node_count() > 0,
+        )
+    })
+}
+
 /// Whether a plan's relevant set and bleed bucket survive this edit, given no
 /// tile membership changed: body, scope and placement edits only, and none
 /// that can move the bleed bucket (a node with effects, a move under effects).
+#[cfg(not(feature = "blood"))]
 fn edit_keeps_paint_traversal(pool: &ShapesPool, applied: &AppliedDelta) -> bool {
     let kept = NodeChange::BODY | NodeChange::SCOPE | NodeChange::PLACEMENT;
     let effects = pool.effect_node_count() > 0;

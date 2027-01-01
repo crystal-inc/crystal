@@ -47,6 +47,7 @@ pub(super) fn resource_paint_bounds(
 }
 
 #[derive(Clone, Copy)]
+#[cfg_attr(feature = "blood", repr(C))]
 struct Context {
     world: Affine,
     /// What ancestor filters SAMPLE around this node's pixels: the tile
@@ -68,6 +69,32 @@ impl Context {
         hidden: false,
     };
 
+    #[cfg(feature = "blood")]
+    fn descend(mut self, shape: &Shape, local: &EffectiveLocal) -> Self {
+        unsafe extern "C" {
+            fn crystal_project_child(
+                context: *mut Context,
+                local: *const Affine,
+                sample: f32,
+                effect: f32,
+                visible: bool,
+            );
+        }
+        let transform = local_affine(local);
+        // SAFETY: both repr(C) values live for this call and do not alias.
+        crate::blood::checked(|| unsafe {
+            crystal_project_child(
+                &mut self,
+                &transform,
+                subtree_sample_outset_per_side(shape)[0],
+                subtree_effect_outset_per_side(shape)[0],
+                shape.visible,
+            )
+        });
+        self
+    }
+
+    #[cfg(not(feature = "blood"))]
     fn descend(self, shape: &Shape, local: &EffectiveLocal) -> Self {
         let world = self.world.concat(&local_affine(local));
         let grow = |support: [f32; 2], reach: f32| {

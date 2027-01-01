@@ -3,18 +3,31 @@
 // component-props → radial. Each decoder reads through the bounds-checked
 // `Cursor`, so a truncated/garbage section is `Err`, never a panic.
 
+#[cfg(feature = "blood")]
+pub(super) use super::blood_paints::{parse_effects, parse_fills, parse_strokes};
+#[cfg(feature = "blood")]
+pub(super) use super::blood_sections::{parse_image, parse_path, parse_points};
 use super::error::DeltaError;
-use super::reader::{blend_mode, f32_at, u16_at, Cursor};
+use super::reader::Cursor;
+#[cfg(not(feature = "blood"))]
+use super::reader::{blend_mode, f32_at, u16_at};
+use crate::delta::generated_layout_v2::RADIAL_RECORD_SIZE;
+#[cfg(not(feature = "blood"))]
 use crate::delta::generated_layout_v2::{
-    HANDLE_FLAG_IN, HANDLE_FLAG_OUT, PAINT_ANGULAR, PAINT_DIAMOND, PAINT_IMAGE, PAINT_LINEAR,
-    PAINT_PROGRAM, PAINT_RADIAL, PAINT_SOLID, RADIAL_FLAG_HAS_INNER_RATIO, RADIAL_OFFSET_FLAGS,
-    RADIAL_OFFSET_INNER_RATIO, RADIAL_OFFSET_POINT_COUNT, RADIAL_RECORD_SIZE,
+    HANDLE_FLAG_IN, HANDLE_FLAG_OUT, RADIAL_FLAG_HAS_INNER_RATIO, RADIAL_OFFSET_FLAGS,
+    RADIAL_OFFSET_INNER_RATIO, RADIAL_OFFSET_POINT_COUNT,
 };
+#[cfg(not(feature = "blood"))]
+use crate::delta::generated_layout_v2::{
+    PAINT_ANGULAR, PAINT_DIAMOND, PAINT_IMAGE, PAINT_LINEAR, PAINT_PROGRAM, PAINT_RADIAL,
+    PAINT_SOLID,
+};
+#[cfg(not(feature = "blood"))]
 use crate::scene::paint_data::{
-    Effect, EffectKind, EndpointKind, Fill, FillRule, GradientStop, ImageFit, ImageRef, Paint,
-    PathData, PathVertex, PointsData, ProgramUse, Stroke, StrokeCap, StrokePosition, SubPath,
-    VertexType,
+    Effect, EffectKind, EndpointKind, Fill, GradientStop, ImageFit, ImageRef, Paint, PathVertex,
+    PointsData, ProgramUse, Stroke, StrokeCap, StrokePosition, VertexType,
 };
+use crate::scene::paint_data::{FillRule, PathData, SubPath};
 use crate::scene::path_simplify::populate_effective_areas;
 use crate::scene::shape::RadialShapeData;
 
@@ -23,6 +36,7 @@ use crate::scene::shape::RadialShapeData;
 /// byte-for-byte the pre-transform behavior); a `1` flag → `Some([f32; 6])`.
 /// Every read is `Cursor`-bounds-checked, so a truncated buffer surfaces as
 /// `Truncated`, never a panic.
+#[cfg(not(feature = "blood"))]
 pub(super) fn parse_gradient_transform(c: &mut Cursor) -> Result<Option<[f32; 6]>, DeltaError> {
     if c.u8()? == 0 {
         return Ok(None);
@@ -39,6 +53,7 @@ pub(super) fn parse_gradient_transform(c: &mut Cursor) -> Result<Option<[f32; 6]
 
 /// Program payload (paint, and the effect's trailing section):
 /// wireId u32 + floatCount u16 + pad u16 + floats f32[floatCount].
+#[cfg(not(feature = "blood"))]
 fn parse_program_payload(c: &mut Cursor) -> Result<(u32, Box<[f32]>), DeltaError> {
     let wire_id = c.u32()?;
     let float_count = c.u16()? as usize;
@@ -52,6 +67,7 @@ fn parse_program_payload(c: &mut Cursor) -> Result<(u32, Box<[f32]>), DeltaError
 }
 
 /// Parse one PAINT block (shared by fills + strokes).
+#[cfg(not(feature = "blood"))]
 pub(super) fn parse_paint(c: &mut Cursor) -> Result<Paint, DeltaError> {
     let paint_type = c.u8()?;
     if paint_type == PAINT_SOLID {
@@ -137,6 +153,7 @@ pub(super) fn parse_paint(c: &mut Cursor) -> Result<Paint, DeltaError> {
 }
 
 /// FILL: visible u8 + blendMode u8 + pad u16 + opacity f32 + PAINT.
+#[cfg(not(feature = "blood"))]
 pub(super) fn parse_fills(c: &mut Cursor) -> Result<Vec<Fill>, DeltaError> {
     let count = c.u16()? as usize;
     let mut fills = Vec::with_capacity(count.min(c.remaining() / 8));
@@ -165,6 +182,7 @@ pub(super) fn parse_fills(c: &mut Cursor) -> Result<Vec<Fill>, DeltaError> {
 /// `[outer, inner]` border contour (the engine's `borderRegion` output), decoded
 /// by REUSING `parse_path`, the exact same layout a path node writes, into
 /// `Stroke::border_contour` for the render pass to FILL (task 4.7).
+#[cfg(not(feature = "blood"))]
 pub(super) fn parse_strokes(c: &mut Cursor) -> Result<Vec<Stroke>, DeltaError> {
     let count = c.u16()? as usize;
     let mut strokes = Vec::with_capacity(count.min(c.remaining() / 20));
@@ -212,12 +230,14 @@ pub(super) fn parse_strokes(c: &mut Cursor) -> Result<Vec<Stroke>, DeltaError> {
 }
 
 /// Fixed header of one effect; program effects only add to it.
+#[cfg(not(feature = "blood"))]
 const MIN_EFFECT_BYTES: usize = 24;
 
 /// EFFECT (24 B): type u8 + visible u8 + blendMode u8 + pad u8 + rgba u32 +
 /// offsetX f32 + offsetY f32 + radius f32 + spread f32. A program effect
 /// (type 5) is followed by a variable payload: wireId u32 + floatCount u16 +
 /// pad u16 + floats f32[floatCount].
+#[cfg(not(feature = "blood"))]
 pub(super) fn parse_effects(c: &mut Cursor) -> Result<Vec<Effect>, DeltaError> {
     let count = c.u16()? as usize;
     let mut effects = Vec::with_capacity(count.min(c.remaining() / MIN_EFFECT_BYTES));
@@ -256,6 +276,7 @@ pub(super) fn parse_effects(c: &mut Cursor) -> Result<Vec<Effect>, DeltaError> {
 }
 
 /// POINTS: count u16 + startArrowhead u8 + endArrowhead u8 + (x, y) f32 pairs.
+#[cfg(not(feature = "blood"))]
 pub(super) fn parse_points(c: &mut Cursor) -> Result<PointsData, DeltaError> {
     let count_field = c.u16()?;
     let start_byte = c.u8()?;
@@ -281,6 +302,7 @@ pub(super) fn parse_points(c: &mut Cursor) -> Result<PointsData, DeltaError> {
 /// (x, y, hIn, hOut f32×6 + vertexType u8 + handleFlags u8 + pad u8×2). A handle
 /// is `None` when its flag bit is cleared: the f32 slots are carried on the wire
 /// but ignored.
+#[cfg(not(feature = "blood"))]
 pub(super) fn parse_path(c: &mut Cursor) -> Result<PathData, DeltaError> {
     let rule_byte = c.u8()?;
     let fill_rule = FillRule::from_byte(rule_byte).ok_or(DeltaError::UnknownKind(rule_byte))?;
@@ -315,6 +337,10 @@ pub(super) fn parse_path(c: &mut Cursor) -> Result<PathData, DeltaError> {
         sub_paths.push(SubPath::new(closed, vertices));
     }
 
+    Ok(finish_path(fill_rule, sub_paths))
+}
+
+pub(super) fn finish_path(fill_rule: FillRule, mut sub_paths: Vec<SubPath>) -> PathData {
     // 8c.3 (GEOMETRY LOD): compute the per-vertex Visvalingam-Whyatt effective
     // areas ONCE here, on geometry change (a delta carries the new path → this
     // recomputes). Gated on the TOTAL vertex count across sub-paths: below
@@ -325,13 +351,14 @@ pub(super) fn parse_path(c: &mut Cursor) -> Result<PathData, DeltaError> {
     // vertices are untouched (simplification is a draw-time filter only).
     populate_effective_areas(&mut sub_paths);
 
-    Ok(PathData::new(fill_rule, sub_paths))
+    PathData::new(fill_rule, sub_paths)
 }
 
 /// RADIAL (8 B): pointCount u16 + flags u8 + pad u8 + innerRatio f32.
 /// Numeric and flag validity is established here before the caller may attach
 /// the model to a Shape; kind-specific polygon/star semantics are checked once
 /// all mask-gated sections have been parsed.
+#[cfg(not(feature = "blood"))]
 pub(super) fn parse_radial(c: &mut Cursor) -> Result<RadialShapeData, DeltaError> {
     let record = c.take(RADIAL_RECORD_SIZE)?;
     let point_count = u16_at(record, RADIAL_OFFSET_POINT_COUNT);
@@ -358,12 +385,46 @@ pub(super) fn parse_radial(c: &mut Cursor) -> Result<RadialShapeData, DeltaError
     })
 }
 
+#[cfg(feature = "blood")]
+#[derive(Default)]
+#[repr(C)]
+struct RadialWireRecord {
+    inner_ratio: f32,
+    point_count: u16,
+    has_inner_ratio: bool,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_scene_radial_record(bytes: *const u8, len: usize, out: *mut RadialWireRecord)
+        -> u32;
+}
+
+#[cfg(feature = "blood")]
+pub(super) fn parse_radial(c: &mut Cursor) -> Result<RadialShapeData, DeltaError> {
+    let bytes = c.take(RADIAL_RECORD_SIZE)?;
+    let mut record = RadialWireRecord::default();
+    // SAFETY: bytes is a complete section and record is initialized and disjoint.
+    let status = crate::blood::checked(|| unsafe {
+        crystal_scene_radial_record(bytes.as_ptr(), bytes.len(), &mut record)
+    });
+    DeltaError::from_blood_status(status)?;
+    Ok(RadialShapeData {
+        point_count: record.point_count,
+        inner_ratio: record.has_inner_ratio.then_some(record.inner_ratio),
+    })
+}
+
 // IMAGE flags-byte bits: gate the OPTIONAL tone / crop / tile blocks. Mirror
 // the TS writer's `imageRefFlags` (encodeSections.ts).
+#[cfg(not(feature = "blood"))]
 const IMAGE_FLAG_ADJUST: u8 = 1;
+#[cfg(not(feature = "blood"))]
 const IMAGE_FLAG_CROP: u8 = 2;
+#[cfg(not(feature = "blood"))]
 const IMAGE_FLAG_TILE: u8 = 4;
 /// The bit is the whole value: no block follows.
+#[cfg(not(feature = "blood"))]
 const IMAGE_FLAG_PIXELATED: u8 = 8;
 
 /// IMAGE (VARIABLE, flags-gated: 8..64 B):
@@ -374,6 +435,7 @@ const IMAGE_FLAG_PIXELATED: u8 = 8;
 ///   PIXELATED     : a flag alone, no block
 /// Every read is cursor-bounds-checked; the whole record must still land on
 /// `body_end` (checked by the caller → `BodyLenMismatch`).
+#[cfg(not(feature = "blood"))]
 pub(super) fn parse_image(c: &mut Cursor) -> Result<ImageRef, DeltaError> {
     let asset_id = c.u32()?;
     let fit_byte = c.u8()?;

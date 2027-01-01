@@ -1,0 +1,37 @@
+namespace crystal
+
+@repr(C) @derive(Copy)
+pub struct DiscoveryUpgradeStep { animation: bool, outcome: u8 }
+
+extern service DiscoveryUpgradeHost {
+    fn now(host: u64) -> f64 = "crystal_discovery_upgrade_now"
+    fn process(host: u64, index: u64, mut step: DiscoveryUpgradeStep) -> bool = "crystal_discovery_upgrade_one"
+    fn animation(host: u64, index: u64) -> bool = "crystal_discovery_upgrade_animation"
+    fn mark_animation(host: u64) = "crystal_discovery_upgrade_mark_animation"
+}
+
+@export("crystal_discovery_upgrades")
+pub fn discovery_upgrades(host: u64, count: u64, start: f64, budget: f64) -> bool
+needs { DiscoveryUpgradeHost } {
+    let upgraded = false
+    let processed_all = true
+    let step = DiscoveryUpgradeStep { animation: false, outcome: 0 }
+    for i in 0..count {
+        if i > 0 && DiscoveryUpgradeHost.now(host) - start >= budget {
+            for j in i..count {
+                if DiscoveryUpgradeHost.animation(host, j) {
+                    DiscoveryUpgradeHost.mark_animation(host)
+                } else {
+                    processed_all = false
+                }
+            }
+            break
+        }
+        if !DiscoveryUpgradeHost.process(host, i, mut step) { return false }
+        if step.outcome == 0 { continue }
+        if step.animation { DiscoveryUpgradeHost.mark_animation(host) }
+        else if step.outcome == 1 { upgraded = true }
+        else { processed_all = false }
+    }
+    upgraded || !processed_all
+}

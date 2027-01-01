@@ -23,10 +23,96 @@
 
 use crate::tiles::grid::{Tile, TileRange};
 
+#[cfg(feature = "blood")]
+use crate::tiles::grid::BloodTile;
+
+#[cfg(feature = "blood")]
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct BloodWindow {
+    visible: TileRange,
+    ahead: TileRange,
+    interest: TileRange,
+    center: BloodTile,
+}
+
+#[cfg(feature = "blood")]
+impl From<TileWindow> for BloodWindow {
+    fn from(window: TileWindow) -> Self {
+        Self {
+            visible: window.visible,
+            ahead: window.ahead,
+            interest: window.interest,
+            center: window.center.into(),
+        }
+    }
+}
+
+#[cfg(feature = "blood")]
+#[derive(Default, Eq, Ord, PartialEq, PartialOrd)]
+#[repr(C)]
+struct BloodRank {
+    outside: u8,
+    distance: i32,
+    col: i32,
+    row: i32,
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct BloodCandidate {
+    tile: BloodTile,
+    edited: bool,
+    blank: bool,
+    cached: bool,
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct BloodBatch {
+    origin: BloodTile,
+    dimension: u8,
+    edited: bool,
+    first: u64,
+    second: u64,
+    third: u64,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    #[cfg(test)]
+    fn crystal_tiles_distance(a: &BloodTile, b: &BloodTile) -> i32;
+    fn crystal_tiles_spiral_step(state: &mut TileSpiral) -> BloodTile;
+    fn crystal_tiles_cutoff(window: &BloodWindow, capacity: u64, cutoff: &mut BloodRank) -> bool;
+    fn crystal_tiles_admitted(
+        window: &BloodWindow,
+        tile: &BloodTile,
+        cutoff: &BloodRank,
+        bounded: bool,
+    ) -> bool;
+    fn crystal_tiles_schedule(
+        inputs: *const BloodCandidate,
+        input_len: usize,
+        visible: &TileRange,
+        interest: &TileRange,
+        center: &BloodTile,
+        ordered: *mut ScheduledTile,
+        ordered_len: usize,
+    ) -> u64;
+    fn crystal_tiles_batch(
+        anchor: &ScheduledTile,
+        front: *const ScheduledTile,
+        front_len: usize,
+        back: *const ScheduledTile,
+        back_len: usize,
+    ) -> BloodBatch;
+}
+
 /// The scheduling priority classes, in precedence order (highest first).
 /// `Ord` is derived so the enum's declaration order IS the precedence: lower
 /// discriminant = higher priority = scheduled earlier.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg_attr(feature = "blood", repr(u8))]
 pub enum TilePriority {
     /// Inside the visible rect, where the screen still shows what was there before
     /// an edit.
@@ -46,11 +132,40 @@ pub enum TilePriority {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "blood", repr(C))]
 struct ScheduledTile {
+    #[cfg(not(feature = "blood"))]
     tile: Tile,
+    #[cfg(feature = "blood")]
+    tile: BloodTile,
     priority: TilePriority,
     edited: bool,
     cached: bool,
+}
+
+impl ScheduledTile {
+    fn tile(&self) -> Tile {
+        #[cfg(feature = "blood")]
+        {
+            self.tile.into()
+        }
+        #[cfg(not(feature = "blood"))]
+        {
+            self.tile
+        }
+    }
+}
+
+#[cfg(feature = "blood")]
+impl Default for ScheduledTile {
+    fn default() -> Self {
+        Self {
+            tile: BloodTile::default(),
+            priority: TilePriority::VisibleEdited,
+            edited: false,
+            cached: false,
+        }
+    }
 }
 
 /// One rectangular unit of raster work. A batch is either one tile or a full,
@@ -99,6 +214,12 @@ impl TileBatch {
 /// Chebyshev distance between two tiles: `max(|dcol|, |drow|)`. Shared with the
 /// texture pool's farthest-from-view eviction (`pool.rs`): one distance metric
 /// across the tile subsystem.
+#[cfg(all(test, feature = "blood"))]
+pub(crate) fn chebyshev(a: Tile, b: Tile) -> i32 {
+    crate::blood::checked(|| unsafe { crystal_tiles_distance(&a.into(), &b.into()) })
+}
+
+#[cfg(not(feature = "blood"))]
 pub(crate) fn chebyshev(a: Tile, b: Tile) -> i32 {
     (a.0 - b.0).abs().max((a.1 - b.1).abs())
 }
@@ -106,8 +227,12 @@ pub(crate) fn chebyshev(a: Tile, b: Tile) -> i32 {
 /// An infinite iterator over tiles in non-decreasing Chebyshev distance from a
 /// center. See the module-level SPIRAL ORDER note for the exact, stable
 /// within-ring traversal. Callers bound it with `.take(...)` / a rect filter.
+#[cfg_attr(feature = "blood", repr(C))]
 pub struct TileSpiral {
+    #[cfg(not(feature = "blood"))]
     center: Tile,
+    #[cfg(feature = "blood")]
+    center: BloodTile,
     /// Current ring radius (Chebyshev distance) being emitted.
     ring: i32,
     /// Next row offset within the current ring's bounding box, in `[-ring, ring]`.
@@ -119,6 +244,12 @@ pub struct TileSpiral {
 impl Iterator for TileSpiral {
     type Item = Tile;
 
+    #[cfg(feature = "blood")]
+    fn next(&mut self) -> Option<Tile> {
+        Some(crate::blood::checked(|| unsafe { crystal_tiles_spiral_step(self) }).into())
+    }
+
+    #[cfg(not(feature = "blood"))]
     fn next(&mut self) -> Option<Tile> {
         loop {
             // Ring 0 is the single center tile; emit it then advance to ring 1.
@@ -161,7 +292,10 @@ impl Iterator for TileSpiral {
 /// Emit tiles in non-decreasing Chebyshev distance from `center` (infinite).
 pub fn spiral_from(center: Tile) -> TileSpiral {
     TileSpiral {
+        #[cfg(not(feature = "blood"))]
         center,
+        #[cfg(feature = "blood")]
+        center: center.into(),
         ring: 0,
         row: 0,
         col: 0,
@@ -179,6 +313,7 @@ pub(crate) struct TileWindow {
 }
 
 impl TileWindow {
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn rank(self, tile: Tile) -> impl Ord {
         (
             !self.visible.contains(tile),
@@ -190,6 +325,21 @@ impl TileWindow {
     }
 
     /// Count clean tiles too, so another frame asks for the same neighbourhood.
+    #[cfg(feature = "blood")]
+    pub(crate) fn admits(self, capacity: usize) -> impl Fn(Tile) -> bool {
+        let window: BloodWindow = self.into();
+        let mut cutoff = BloodRank::default();
+        let bounded = crate::blood::checked(|| unsafe {
+            crystal_tiles_cutoff(&window, capacity as u64, &mut cutoff)
+        });
+        move |tile| {
+            crate::blood::checked(|| unsafe {
+                crystal_tiles_admitted(&window, &tile.into(), &cutoff, bounded)
+            })
+        }
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn admits(self, capacity: usize) -> impl Fn(Tile) -> bool {
         let cutoff = if self.interest.tiles().nth(capacity).is_some() {
             let spare = capacity.saturating_sub(self.visible.tiles().count());
@@ -221,6 +371,7 @@ impl TileWindow {
 /// `visible`. `interest` is expected to be a superset of `visible` (the ring
 /// just outside), but the classification is robust either way: visible
 /// membership is checked first, so a tile in both lands in a Visible class.
+#[cfg(not(feature = "blood"))]
 fn classify(
     tile: Tile,
     visible: &TileRange,
@@ -275,6 +426,48 @@ impl PendingTiles {
     /// * `center`: the viewport center tile (drives the spiral ordering).
     ///
     /// Rect sizes are NOT hardcoded: the caller supplies both rects.
+    #[cfg(feature = "blood")]
+    pub fn new(
+        dirty: impl IntoIterator<Item = Tile>,
+        visible: TileRange,
+        interest: TileRange,
+        is_edited: impl Fn(Tile) -> bool,
+        is_blank: impl Fn(Tile) -> bool,
+        is_cached: impl Fn(Tile) -> bool,
+        center: Tile,
+    ) -> Self {
+        // A dirty key names one tile. Sample the live inputs once per key
+        // before passing immutable facts to the scheduler.
+        let mut seen = std::collections::HashSet::new();
+        let inputs: Vec<_> = dirty
+            .into_iter()
+            .filter(|&tile| seen.insert(tile))
+            .map(|tile| BloodCandidate {
+                tile: tile.into(),
+                edited: is_edited(tile),
+                blank: is_blank(tile),
+                cached: is_cached(tile),
+            })
+            .collect();
+        let mut ordered = vec![ScheduledTile::default(); inputs.len()];
+        let count = crate::blood::checked(|| unsafe {
+            crystal_tiles_schedule(
+                inputs.as_ptr(),
+                inputs.len(),
+                &visible,
+                &interest,
+                &center.into(),
+                ordered.as_mut_ptr(),
+                ordered.len(),
+            )
+        });
+        ordered.truncate(count as usize);
+        Self {
+            ordered: ordered.into(),
+        }
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub fn new(
         dirty: impl IntoIterator<Item = Tile>,
         visible: TileRange,
@@ -333,6 +526,33 @@ impl PendingTiles {
     /// painted alone, it would leave the others to be painted one by one, and the view
     /// would be sharp later. This is one deterministic
     /// algorithm for every scene size and never manufactures work for a clean tile.
+    #[cfg(feature = "blood")]
+    pub fn next_batch(&mut self) -> Option<TileBatch> {
+        let anchor = self.ordered.pop_front()?;
+        let (front, back) = self.ordered.as_slices();
+        let batch = crate::blood::checked(|| unsafe {
+            crystal_tiles_batch(
+                &anchor,
+                front.as_ptr(),
+                front.len(),
+                back.as_ptr(),
+                back.len(),
+            )
+        });
+        if batch.dimension == 2 {
+            for index in [batch.first, batch.second, batch.third] {
+                self.ordered.remove(index as usize);
+            }
+        }
+        Some(TileBatch {
+            origin: batch.origin.into(),
+            width: batch.dimension,
+            height: batch.dimension,
+            edited: batch.edited,
+        })
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub fn next_batch(&mut self) -> Option<TileBatch> {
         let anchor = self.ordered.pop_front()?;
         let origin = (
@@ -395,8 +615,11 @@ impl PendingTiles {
     /// Take back a batch that was not painted to its end. The next frame orders what is
     /// left here anew, so where in the line it stands does not matter.
     pub(crate) fn give_back(&mut self, batch: TileBatch) {
-        let entry = |tile| ScheduledTile {
+        let entry = |tile: Tile| ScheduledTile {
+            #[cfg(not(feature = "blood"))]
             tile,
+            #[cfg(feature = "blood")]
+            tile: tile.into(),
             priority: TilePriority::VisibleCached,
             edited: batch.edited,
             cached: true,
@@ -412,14 +635,14 @@ impl PendingTiles {
     }
 
     pub(crate) fn tiles(&self) -> impl Iterator<Item = Tile> + '_ {
-        self.ordered.iter().map(|entry| entry.tile)
+        self.ordered.iter().map(|entry| entry.tile())
     }
 
     /// The remaining tiles that an edit changed.
     pub(crate) fn edited(&self) -> impl Iterator<Item = Tile> + '_ {
         self.ordered
             .iter()
-            .filter_map(|entry| entry.edited.then_some(entry.tile))
+            .filter_map(|entry| entry.edited.then_some(entry.tile()))
     }
 
     /// Remaining scheduled tiles.
@@ -454,7 +677,7 @@ impl Iterator for PendingTiles {
 
     /// Pop the next tile to rasterize, in scheduled order. `None` when drained.
     fn next(&mut self) -> Option<Tile> {
-        self.ordered.pop_front().map(|entry| entry.tile)
+        self.ordered.pop_front().map(|entry| entry.tile())
     }
 }
 

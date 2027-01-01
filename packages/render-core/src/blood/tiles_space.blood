@@ -1,0 +1,289 @@
+namespace crystal
+
+@repr(C) @derive(Copy)
+pub struct TilesCoord { col: i32, row: i32 }
+
+@repr(C) @derive(Copy)
+pub struct TilesRange { min_col: i32, min_row: i32, max_col: i32, max_row: i32 }
+
+@repr(C) @derive(Copy)
+pub struct TilesBounds { x: f32, y: f32, w: f32, h: f32 }
+
+@repr(C) @derive(Copy)
+pub struct TilesView { tx: f32, ty: f32, scale: f32, dpr: f32, w: f32, h: f32 }
+
+@repr(C) @derive(Copy)
+pub struct TilesRect { left: f32, top: f32, right: f32, bottom: f32 }
+
+@repr(C) @derive(Copy)
+pub struct TilesFloatPoint { x: f32, y: f32 }
+
+priv const TILES_SIZE: f32 = 512.0
+priv const TILES_INTEREST_MARGIN: i32 = 2
+priv const TILES_MAX_WORLD_SPAN: f32 = 1048576.0
+priv const TILES_MOVING_SCALE_EPSILON: f32 = 0.01
+
+priv fn tiles_empty_range() -> TilesRange {
+    TilesRange { min_col: 0, min_row: 0, max_col: -1, max_row: -1 }
+}
+
+priv fn tiles_range_has(range: TilesRange, tile: TilesCoord) -> bool {
+    tile.col >= range.min_col && tile.col <= range.max_col &&
+        tile.row >= range.min_row && tile.row <= range.max_row
+}
+
+priv fn tiles_intersection(a: TilesRange, b: TilesRange) -> TilesRange {
+    let min_col = std.num.max(a.min_col, b.min_col)
+    let min_row = std.num.max(a.min_row, b.min_row)
+    let max_col = std.num.min(a.max_col, b.max_col)
+    let max_row = std.num.min(a.max_row, b.max_row)
+    if max_col < min_col || max_row < min_row {
+        tiles_empty_range()
+    } else {
+        TilesRange { min_col, min_row, max_col, max_row }
+    }
+}
+
+priv fn tiles_floor(coord: f32) -> i32 {
+    std.f32.floor(coord / TILES_SIZE).to_i32_sat()
+}
+
+@overflow(wrap)
+priv fn tiles_far(near: f32, far: f32) -> i32 {
+    if far <= near {
+        tiles_floor(near)
+    } else {
+        std.f32.ceil(far / TILES_SIZE).to_i32_sat() - 1
+    }
+}
+
+priv fn tiles_world_range(bounds: TilesBounds, scale: f32, dpr: f32) -> TilesRange {
+    if !std.f32.is_finite(bounds.x) || !std.f32.is_finite(bounds.y) ||
+        !std.f32.is_finite(bounds.w) || !std.f32.is_finite(bounds.h) {
+        return tiles_empty_range()
+    }
+    let factor = scale * dpr
+    let x = bounds.x * factor
+    let y = bounds.y * factor
+    let min_col = tiles_floor(x)
+    let min_row = tiles_floor(y)
+    let max_col = std.num.max(min_col, tiles_far(x, x + bounds.w * factor))
+    let max_row = std.num.max(min_row, tiles_far(y, y + bounds.h * factor))
+    TilesRange { min_col, min_row, max_col, max_row }
+}
+
+@export("crystal_tiles_world_range")
+pub fn tiles_world_range_export(bounds: TilesBounds, scale: f32, dpr: f32) -> TilesRange {
+    tiles_world_range(bounds, scale, dpr)
+}
+
+priv fn tiles_world_bounds(col: i32, row: i32, bake_factor: f32) -> TilesBounds {
+    if bake_factor <= 0.0 {
+        return TilesBounds { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    }
+    let inverse = 1.0 / bake_factor
+    let side = TILES_SIZE * inverse
+    TilesBounds { x: col.to_f32() * TILES_SIZE * inverse, y: row.to_f32() * TILES_SIZE * inverse, w: side, h: side }
+}
+
+@export("crystal_tiles_world_bounds")
+pub fn tiles_world_bounds_export(col: i32, row: i32, bake_factor: f32) -> TilesBounds {
+    tiles_world_bounds(col, row, bake_factor)
+}
+
+priv fn tiles_bounds_touch(a: TilesBounds, b: TilesBounds) -> bool {
+    a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h
+}
+
+@export("crystal_tiles_bounds_overlap")
+pub fn tiles_bounds_overlap(a: TilesBounds, b: TilesBounds) -> bool {
+    tiles_bounds_touch(a, b)
+}
+
+priv fn tiles_bake_scale(scale: f32, dpr: f32) -> f32 {
+    if dpr <= 0.0 { scale } else { std.f32.max(scale, TILES_SIZE / (TILES_MAX_WORLD_SPAN * dpr)) }
+}
+
+@export("crystal_tiles_bake_scale")
+pub fn tiles_bake_scale_export(scale: f32, dpr: f32) -> f32 {
+    tiles_bake_scale(scale, dpr)
+}
+
+priv fn tiles_needs_retile(scale: f32, dpr: f32, bake_scale: f32, moving: bool) -> bool needs { TilesLibm } {
+    let target = tiles_bake_scale(scale, dpr)
+    target > 0.0 && bake_scale > 0.0 && target != bake_scale &&
+        (!moving || std.f32.abs(TilesLibm.log_f32(target / bake_scale)) > TILES_MOVING_SCALE_EPSILON)
+}
+
+@export("crystal_tiles_retile")
+pub fn tiles_retile(scale: f32, dpr: f32, bake_scale: f32, moving: bool) -> bool needs { TilesLibm } {
+    tiles_needs_retile(scale, dpr, bake_scale, moving)
+}
+
+@export("crystal_tiles_zoom_step")
+pub fn tiles_zoom_step(scale: f32, ladder: [f32]) -> u64 {
+    let step: u64 = 0
+    for i in 0..ladder.len() {
+        if scale >= ladder[i] { step = i }
+    }
+    step
+}
+
+// Ties round toward positive infinity, matching the camera's viewport store.
+priv fn tiles_whole_pixel(value: f32) -> f32 {
+    if std.f32.fract(value) == -0.5 { std.f32.ceil(value) } else { std.f32.round(value) }
+}
+
+priv fn tiles_undo_pan_roundtrip(pan: f32) -> f32 {
+    let slack = 2.0 * std.f32.EPSILON * std.f32.abs(pan)
+    let whole = tiles_whole_pixel(pan)
+    if std.f32.abs(pan - whole) <= slack { whole } else { pan }
+}
+
+priv fn tiles_device_pan(bake_factor: f32, view: TilesView) -> TilesFloatPoint {
+    let factor = view.scale * view.dpr
+    let x = view.tx * factor
+    let y = view.ty * factor
+    if bake_factor == factor {
+        TilesFloatPoint { x: tiles_undo_pan_roundtrip(x), y: tiles_undo_pan_roundtrip(y) }
+    } else {
+        TilesFloatPoint { x, y }
+    }
+}
+
+@export("crystal_tiles_device_pan")
+pub fn tiles_device_pan_export(bake_factor: f32, view: TilesView) -> TilesFloatPoint {
+    tiles_device_pan(bake_factor, view)
+}
+
+@export("crystal_tiles_snap_view")
+pub fn tiles_snap_view(view: TilesView, bake_scale: f32) -> TilesView {
+    let factor = view.scale * view.dpr
+    if !(factor > 0.0) || view.scale != bake_scale { return view }
+    TilesView {
+        tx: tiles_whole_pixel(view.tx * factor) / factor,
+        ty: tiles_whole_pixel(view.ty * factor) / factor,
+        scale: view.scale,
+        dpr: view.dpr,
+        w: view.w,
+        h: view.h
+    }
+}
+
+@overflow(wrap)
+priv fn tiles_device_rect(col: i32, row: i32, bake_factor: f32, view: TilesView) -> TilesRect {
+    let factor = view.scale * view.dpr
+    let pan = tiles_device_pan(bake_factor, view)
+    if bake_factor == factor {
+        let left = col.to_f32() * TILES_SIZE + pan.x
+        let top = row.to_f32() * TILES_SIZE + pan.y
+        return TilesRect { left, top, right: left + TILES_SIZE, bottom: top + TILES_SIZE }
+    }
+    let inverse = 1.0 / bake_factor
+    TilesRect {
+        left: (col.to_f32() * TILES_SIZE * inverse) * factor + pan.x,
+        top: (row.to_f32() * TILES_SIZE * inverse) * factor + pan.y,
+        right: ((col + 1).to_f32() * TILES_SIZE * inverse) * factor + pan.x,
+        bottom: ((row + 1).to_f32() * TILES_SIZE * inverse) * factor + pan.y
+    }
+}
+
+@export("crystal_tiles_device_rect")
+pub fn tiles_device_rect_export(col: i32, row: i32, bake_factor: f32, view: TilesView) -> TilesRect {
+    tiles_device_rect(col, row, bake_factor, view)
+}
+
+priv fn tiles_is_on_screen(col: i32, row: i32, bake_factor: f32, view: TilesView) -> bool {
+    if bake_factor <= 0.0 { return false }
+    let rect = tiles_device_rect(col, row, bake_factor, view)
+    !(rect.right <= 0.0 || rect.bottom <= 0.0 || rect.left >= view.w || rect.top >= view.h)
+}
+
+@export("crystal_tiles_on_screen")
+pub fn tiles_on_screen(col: i32, row: i32, bake_factor: f32, view: TilesView) -> bool {
+    tiles_is_on_screen(col, row, bake_factor, view)
+}
+
+@export("crystal_tiles_center")
+pub fn tiles_center(view: TilesView) -> TilesCoord {
+    let factor = view.scale * view.dpr
+    TilesCoord { col: tiles_floor(view.w * 0.5 - view.tx * factor), row: tiles_floor(view.h * 0.5 - view.ty * factor) }
+}
+
+@export("crystal_tiles_bake_view")
+pub fn tiles_bake_view(live: TilesView, bake_scale: f32) -> TilesView {
+    let ratio = if live.scale > 0.0 { bake_scale / live.scale } else { 1.0 }
+    TilesView { tx: live.tx, ty: live.ty, scale: bake_scale, dpr: live.dpr, w: live.w * ratio, h: live.h * ratio }
+}
+
+priv fn tiles_visible(view: TilesView) -> TilesRange {
+    let factor = view.scale * view.dpr
+    let pan_x = view.tx * factor
+    let pan_y = view.ty * factor
+    let min_col = tiles_floor(-pan_x)
+    let min_row = tiles_floor(-pan_y)
+    let far_x = std.f32.ceil((view.w - pan_x) / TILES_SIZE).to_i32_sat()
+    let far_y = std.f32.ceil((view.h - pan_y) / TILES_SIZE).to_i32_sat()
+    let max_col = std.num.max(min_col, std.i32.saturating_sub(far_x, 1))
+    let max_row = std.num.max(min_row, std.i32.saturating_sub(far_y, 1))
+    TilesRange { min_col, min_row, max_col, max_row }
+}
+
+priv fn tiles_interest(visible: TilesRange) -> TilesRange {
+    TilesRange {
+        min_col: std.i32.saturating_sub(visible.min_col, TILES_INTEREST_MARGIN),
+        min_row: std.i32.saturating_sub(visible.min_row, TILES_INTEREST_MARGIN),
+        max_col: std.i32.saturating_add(visible.max_col, TILES_INTEREST_MARGIN),
+        max_row: std.i32.saturating_add(visible.max_row, TILES_INTEREST_MARGIN)
+    }
+}
+
+@export("crystal_tiles_visible_interest")
+pub fn tiles_visible_interest(view: TilesView, mut visible: TilesRange, mut interest: TilesRange) {
+    visible = tiles_visible(view)
+    interest = tiles_interest(visible)
+}
+
+@export("crystal_tiles_view_middle")
+pub fn tiles_view_middle(view: TilesView) -> TilesFloatPoint {
+    let half = 0.5 / (view.scale * view.dpr)
+    TilesFloatPoint { x: view.w * half - view.tx, y: view.h * half - view.ty }
+}
+
+@export("crystal_tiles_zoom_interest")
+pub fn tiles_zoom_interest(view: TilesView, reached: f32, way_x: f32, way_y: f32) -> TilesRange {
+    let visible = tiles_visible(view)
+    let wider = 1.0 / std.f32.clamp(reached, 0.1, 10.0)
+    let w = view.w * wider
+    let h = view.h * wider
+    let half = 0.5 / (view.scale * view.dpr)
+    let next = tiles_visible(TilesView {
+        tx: view.tx + (w - view.w) * half - way_x,
+        ty: view.ty + (h - view.h) * half - way_y,
+        scale: view.scale,
+        dpr: view.dpr,
+        w,
+        h
+    })
+    let both = TilesRange {
+        min_col: std.num.min(visible.min_col, next.min_col),
+        min_row: std.num.min(visible.min_row, next.min_row),
+        max_col: std.num.max(visible.max_col, next.max_col),
+        max_row: std.num.max(visible.max_row, next.max_row)
+    }
+    tiles_intersection(both, tiles_interest(visible))
+}
+
+@export("crystal_tiles_screen_world")
+pub fn tiles_screen_world(view: TilesView) -> TilesBounds {
+    let factor = view.scale * view.dpr
+    if factor <= 0.0 {
+        return TilesBounds { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    }
+    TilesBounds { x: -view.tx, y: -view.ty, w: view.w / factor, h: view.h / factor }
+}
+
+@export("crystal_tiles_at_world")
+pub fn tiles_at_world(x: f32, y: f32, bake_factor: f32) -> TilesCoord {
+    TilesCoord { col: tiles_floor(x * bake_factor), row: tiles_floor(y * bake_factor) }
+}

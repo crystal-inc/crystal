@@ -3,3 +3,6 @@
 // reusing the raster export's traversal + geometry helpers (no display-list wire).
 pub(crate) mod framing;
 pub mod pdf;
+
+#[cfg(feature = "blood")]
+pub(crate) mod blood;

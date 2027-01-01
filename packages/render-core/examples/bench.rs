@@ -9,6 +9,13 @@
 //! Run:
 //!   cargo run --example bench --features metal              # all fixtures
 //!   BENCH_SCENE=flat-100k cargo run --example bench --features metal
+//!   BENCH_SCENE=real-file BENCH_CAPTURE_DIR=/tmp/frames scripts/blood-macos.sh blood bench
+//!
+//! Capture mode emits PNGs instead of frame timings. Set BENCH_LOCKSTEP=1
+//! with BENCH_CAPTURE_DIR to advance a synthetic clock by 1/8 ms per read.
+//! This separates time-slice cutoffs from differences in the rendered image.
+//! BENCH_REQUIRE_METAL
+//! makes the experiment fail explicitly on a host without a working device.
 //!
 //! The camera script is a hardcoded `const` builder, so every run is
 //! byte-identical: cold-idle → warm-idle → pan-sweep → zoom-sweep →
@@ -288,9 +295,46 @@ mod metal_bench {
         );
     }
 
+    // A repeatable recording budget for comparing pictures. Keep a finite
+    // deadline and the real tile/cost caps even when the CPU is under load.
+    struct ReplayClock(std::cell::Cell<u64>);
+    impl render_core::render::Clock for ReplayClock {
+        fn now_ms(&self) -> f64 {
+            let tick = self.0.get();
+            self.0.set(tick + 1);
+            tick as f64 * 0.125
+        }
+    }
+
+    // Capture is a separate replay. Synchronous readbacks change queue depth,
+    // so its output must never be treated as a timing sample.
+    fn capture_frame(state: &mut RenderState, directory: &std::path::Path, frame: u32) {
+        use skia_safe::{images, AlphaType, ColorType, Data, EncodedImageFormat, ImageInfo};
+        let still = state.screen_still(SURFACE_W).expect("Metal frame readback");
+        let info = ImageInfo::new(
+            (still.width, still.height),
+            ColorType::RGBA8888,
+            AlphaType::Unpremul,
+            None,
+        );
+        let png = images::raster_from_data(
+            &info,
+            Data::new_copy(&still.pixels),
+            still.width as usize * 4,
+        )
+        .expect("capture raster")
+        .encode(None, EncodedImageFormat::PNG, None)
+        .expect("encode captured frame");
+        std::fs::write(directory.join(format!("{frame:04}.png")), png.as_bytes())
+            .expect("write captured frame");
+    }
+
     /// Run the fixed camera script over ONE scene fixture, emitting NDJSON.
     fn run_scene(scene: &str, delta: &[u8]) {
         let Some((metal, surface)) = make_metal_surface() else {
+            if std::env::var_os("BENCH_REQUIRE_METAL").is_some() {
+                panic!("bench[{scene}]: could not create the offscreen Metal surface");
+            }
             eprintln!("bench[{scene}]: no system-default Metal device, skipping");
             return;
         };
@@ -348,6 +392,17 @@ mod metal_bench {
         // drag overlay re-dirties its subtree's tiles each frame.
         let drag_id: u32 = 1;
 
+        let capture = std::env::var_os("BENCH_CAPTURE_DIR").map(|root| {
+            let path = std::path::PathBuf::from(root).join(scene);
+            std::fs::create_dir_all(&path).expect("create frame directory");
+            path
+        });
+        let lockstep = std::env::var("BENCH_LOCKSTEP").as_deref() == Ok("1");
+        assert!(
+            !lockstep || capture.is_some(),
+            "BENCH_LOCKSTEP requires BENCH_CAPTURE_DIR"
+        );
+        let replay_clock = ReplayClock(std::cell::Cell::new(0));
         let mut frame: u32 = 0;
         for kf in CAMERA_SCRIPT {
             let mut tx = kf.tx;
@@ -370,26 +425,34 @@ mod metal_bench {
 
                 state.set_viewport(tx, kf.ty, scale, SURFACE_W as f32, SURFACE_H as f32, kf.dpr);
 
-                let clock = InstantClock::new();
-                let wall = Instant::now();
-                let ft = state.render(BUDGET_MS, &clock);
-                let ms = wall.elapsed().as_secs_f64() * 1000.0;
+                let (ft, ms) = if lockstep {
+                    (state.render(BUDGET_MS, &replay_clock), 0.0)
+                } else {
+                    let clock = InstantClock::new();
+                    let wall = Instant::now();
+                    let ft = state.render(BUDGET_MS, &clock);
+                    (ft, wall.elapsed().as_secs_f64() * 1000.0)
+                };
                 debug_assert!(matches!(ft, FrameType::Full | FrameType::Partial));
 
                 let m = frame_metrics();
                 let v = state.vram_report();
-                if frame == 0 {
-                    emit_apply_line(scene, m.delta_apply_us);
+                if let Some(directory) = &capture {
+                    capture_frame(&mut state, directory, frame);
+                } else {
+                    if frame == 0 {
+                        emit_apply_line(scene, m.delta_apply_us);
+                    }
+                    emit_frame_line(
+                        scene,
+                        frame,
+                        kf.phase,
+                        ms,
+                        &m,
+                        &v,
+                        state.effect_transient_bytes(),
+                    );
                 }
-                emit_frame_line(
-                    scene,
-                    frame,
-                    kf.phase,
-                    ms,
-                    &m,
-                    &v,
-                    state.effect_transient_bytes(),
-                );
 
                 // BUDGET GATE: track budgeted Skia resources plus externally
                 // allocated effect textures (without counting Skia wrappers twice) across every frame.

@@ -35,6 +35,11 @@ use crate::render::snapshot_cache::SnapshotKey;
 use crate::scene::paint_data::Effect;
 use crate::scene::shape::Shape;
 
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_program_effect_content_version(stamp: u64, frame: u64, live: bool) -> u64;
+}
+
 /// Stamp node `id`'s program effects (its own and its override records') with
 /// the bleed their definitions declare. Writes only when a value changes.
 pub(super) fn stamp_program_bleed(state: &mut RenderState, id: u32) {
@@ -75,6 +80,7 @@ pub(super) fn stamp_program_bleed(state: &mut RenderState, id: u32) {
 /// Program-effect nodes among `roots`' ANCESTORS: a change below such a node
 /// changes everything its effect may draw, so the node itself is re-projected
 /// (its whole output re-painted) and its bake is stale.
+#[cfg(not(feature = "blood"))]
 pub(super) fn program_effect_ancestors(state: &RenderState, roots: &[u32]) -> Vec<u32> {
     if !state.program_users.has_effect_hosts() {
         return Vec::new();
@@ -94,6 +100,26 @@ pub(super) fn program_effect_ancestors(state: &RenderState, roots: &[u32]) -> Ve
         }
     }
     out
+}
+
+#[cfg(feature = "blood")]
+pub(super) fn program_effect_ancestors(state: &RenderState, roots: &[u32]) -> Vec<u32> {
+    blood_traversal::hosts(state, roots, None)
+}
+
+#[cfg(feature = "blood")]
+pub(super) fn live_effect_hosts(
+    state: &RenderState,
+    users: &HashSet<u32>,
+    is_live: fn(&crate::render::programs::ProgramStore, u32) -> bool,
+) -> HashSet<u32> {
+    if !state.program_users.has_effect_hosts() {
+        return HashSet::new();
+    }
+    let users: Vec<_> = users.iter().copied().collect();
+    blood_traversal::hosts(state, &users, Some(is_live))
+        .into_iter()
+        .collect()
 }
 
 /// Node `id` was re-projected: if it carries a program effect, its bake is
@@ -119,6 +145,7 @@ pub(super) fn forget_host(state: &mut RenderState, id: u32) {
 }
 
 /// Program-effect nodes at or above `id` (bounded walk).
+#[cfg(not(feature = "blood"))]
 pub(super) fn effect_hosts_at_or_above(state: &RenderState, id: u32) -> Vec<u32> {
     let mut out = Vec::new();
     if !state.program_users.has_effect_hosts() {
@@ -130,6 +157,91 @@ pub(super) fn effect_hosts_at_or_above(state: &RenderState, id: u32) -> Vec<u32>
         }
     }
     out
+}
+
+#[cfg(feature = "blood")]
+mod blood_traversal {
+    use super::{content_draws_live_program, RenderState};
+    use crate::blood::CallbackHost;
+    use crate::render::programs::ProgramStore;
+    use crate::scene::shapes_pool::ROOT_PARENT;
+
+    type IsLive = fn(&ProgramStore, u32) -> bool;
+
+    struct SceneProbe<'a> {
+        state: &'a RenderState,
+        is_live: Option<IsLive>,
+        hosts: Vec<u32>,
+    }
+
+    unsafe extern "C" {
+        fn crystal_program_effect_ancestors(handle: u64, roots: *const u32, len: usize, root: u32);
+        fn crystal_program_live_effect_hosts(handle: u64, users: *const u32, len: usize, root: u32);
+    }
+
+    pub(super) fn hosts(state: &RenderState, roots: &[u32], is_live: Option<IsLive>) -> Vec<u32> {
+        if !state.program_users.has_effect_hosts() {
+            return Vec::new();
+        }
+        let mut probe = CallbackHost::new(SceneProbe {
+            state,
+            is_live,
+            hosts: Vec::new(),
+        });
+        let handle = std::ptr::from_mut(&mut probe).expose_provenance() as u64;
+        // SAFETY: the topology callbacks borrow this probe only while the
+        // export runs. No Skia or scene mutation crosses the ABI.
+        if is_live.is_some() {
+            crate::blood::checked(|| unsafe {
+                crystal_program_live_effect_hosts(handle, roots.as_ptr(), roots.len(), ROOT_PARENT)
+            });
+        } else {
+            crate::blood::checked(|| unsafe {
+                crystal_program_effect_ancestors(handle, roots.as_ptr(), roots.len(), ROOT_PARENT)
+            });
+        }
+        probe.finish().hosts
+    }
+
+    // SAFETY: every callback uses the probe lent by the same synchronous export.
+    unsafe fn probe<'a>(handle: u64) -> &'a mut CallbackHost<SceneProbe<'a>> {
+        unsafe { &mut *std::ptr::with_exposed_provenance_mut(handle as usize) }
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn crystal_program_scene_parent(
+        handle: u64,
+        node: u32,
+        parent: *mut u32,
+    ) -> bool {
+        unsafe { probe(handle) }.invoke(|probe| {
+            let Some(shape) = probe.state.pool.get(node) else {
+                return false;
+            };
+            unsafe { *parent = shape.parent };
+            true
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn crystal_program_scene_effect_host(handle: u64, node: u32) -> bool {
+        unsafe { probe(handle) }.invoke(|probe| probe.state.program_users.is_effect_host(node))
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn crystal_program_scene_live_content(handle: u64, node: u32) -> bool {
+        unsafe { probe(handle) }.invoke(|probe| {
+            let is_live = probe.is_live.expect("live program query");
+            content_draws_live_program(probe.state, node, |wire| {
+                is_live(&probe.state.programs, wire)
+            })
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn crystal_program_scene_add_host(handle: u64, node: u32) {
+        unsafe { probe(handle) }.invoke(|probe| probe.hosts.push(node));
+    }
 }
 
 /// Whether node `id` draws a program `is_live` accepts INTO its own effect
@@ -280,7 +392,13 @@ pub(super) fn bake_program_effects(
             ) else {
                 continue;
             };
-            let version = if state.program_live_hosts.contains(&id) {
+            let live = state.program_live_hosts.contains(&id);
+            #[cfg(feature = "blood")]
+            let version = crate::blood::checked(|| unsafe {
+                crystal_program_effect_content_version(stamp, state.program_frame_id, live)
+            });
+            #[cfg(not(feature = "blood"))]
+            let version = if live {
                 // Mixed so a live frame never equals any content stamp.
                 stamp ^ (state.program_frame_id << 32) ^ 0x8000_0000_0000_0000
             } else {

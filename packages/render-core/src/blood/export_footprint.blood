@@ -1,0 +1,73 @@
+namespace crystal
+
+extern service ExportMath {
+    fn hypot(x: f32, y: f32) -> f32 = "crystal_export_host_hypot"
+}
+
+@repr(C) @derive(Copy)
+pub struct ExportAffine {
+    a: f32, b: f32, c: f32, d: f32, tx: f32, ty: f32
+}
+
+@repr(C) @derive(Copy)
+pub struct ExportEdges { left: f32, top: f32, right: f32, bottom: f32 }
+
+@repr(C) @derive(Copy)
+pub struct ExportPair { x: f32, y: f32 }
+
+@repr(C) @derive(Copy)
+pub struct ExportOccurrenceGeometry {
+    device: ExportPair, support: ExportPair, in_view: bool
+}
+
+priv fn export_map_vector(world: ExportAffine, x: f32, y: f32) -> ExportPair {
+    ExportPair { x: world.a * x + world.c * y, y: world.b * x + world.d * y }
+}
+
+priv fn export_reach_max(sides: [f32]) -> f32 {
+    let largest: f32 = 0.0
+    for side in sides { largest = std.f32.max(largest, side) }
+    largest
+}
+
+priv fn export_grow_support(world: ExportAffine, inherited: ExportPair, reach: f32) -> ExportPair {
+    let x = export_map_vector(world, reach, 0.0)
+    let y = export_map_vector(world, 0.0, reach)
+    ExportPair {
+        x: inherited.x + std.f32.abs(x.x) + std.f32.abs(y.x),
+        y: inherited.y + std.f32.abs(x.y) + std.f32.abs(y.y)
+    }
+}
+
+priv fn export_footprint_reaches_view(bounds: ExportRect, grow: ExportPair, view: ExportEdges) -> bool {
+    let left = bounds.x - grow.x
+    let top = bounds.y - grow.y
+    let right = left + (bounds.w + 2.0 * grow.x)
+    let bottom = top + (bounds.h + 2.0 * grow.y)
+    if !std.f32.is_finite(left) || !std.f32.is_finite(top) ||
+        !std.f32.is_finite(right) || !std.f32.is_finite(bottom) { return true }
+    std.f32.max(left, view.left) < std.f32.min(right, view.right) &&
+        std.f32.max(top, view.top) < std.f32.min(bottom, view.bottom)
+}
+
+@export("crystal_export_image_occurrence")
+pub fn export_image_occurrence(
+    world: ExportAffine, local_w: f32, local_h: f32, paint_scale: f32,
+    inherited: ExportPair, measured: bool, body: [f32], subtree: [f32],
+    clipped: bool, bounds: ExportRect, view: ExportEdges
+) -> ExportOccurrenceGeometry needs { ExportMath } {
+    let x = export_map_vector(world, local_w, 0.0)
+    let y = export_map_vector(world, 0.0, local_h)
+    let device = ExportPair {
+        x: ExportMath.hypot(x.x, x.y) * paint_scale,
+        y: ExportMath.hypot(y.x, y.y) * paint_scale
+    }
+    let descendant_reach = export_reach_max(subtree)
+    let support = if measured { export_grow_support(world, inherited, descendant_reach) }
+    else { ExportPair { x: std.f32.INFINITY, y: std.f32.INFINITY } }
+    let in_view = if clipped && measured {
+        let own_reach = std.f32.max(export_reach_max(body), descendant_reach)
+        export_footprint_reaches_view(bounds, export_grow_support(world, inherited, own_reach), view)
+    } else { true }
+    ExportOccurrenceGeometry { device, support, in_view }
+}

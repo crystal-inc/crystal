@@ -12,10 +12,91 @@ use super::snapshot_variants::snapshot_referenced_variants;
 use super::staleness::{count_content_staleness, count_phantom_pixels};
 use super::text_nodes::{layout_text_nodes, prelayout_staged_text};
 use super::tile_space::{
-    bake_space_viewport, bake_tiles_for_canonical_dirty, blank_visible, mark_bake_tile_dirty,
-    retile_due_in_motion, retile_needed, screen_world_rect, tile_at_world, tile_on_screen,
-    view_middle, viewport_center_tile, visible_interest_rects, zoom_interest_rect,
+    bake_space_viewport, bake_tiles_for_canonical_dirty, mark_bake_tile_dirty, retile_needed,
+    screen_world_rect, tile_on_screen, view_middle, viewport_center_tile, visible_interest_rects,
+    zoom_interest_rect,
 };
+#[cfg(not(feature = "blood"))]
+use super::tile_space::{blank_visible, retile_due_in_motion, tile_at_world};
+#[cfg(feature = "blood")]
+use super::tile_space::{blank_visible_from_sources, BloodStampedTile};
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct BloodFrameFinish {
+    quiet_clock: bool,
+    retile_owed: bool,
+    fidelity_restore_owed: bool,
+    scale_rests: bool,
+    raster_is_partial: bool,
+    scene_work_owed: bool,
+    held_work_owed: bool,
+    viewport_motion: bool,
+    effects_complete: bool,
+    metatile_complete: bool,
+    visible_work_owed: bool,
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct RasterInput {
+    work: bool,
+    direct: bool,
+    first: bool,
+    ready: bool,
+    decoding: bool,
+    baking: bool,
+    layout: bool,
+    known: bool,
+    uploading: bool,
+    text: bool,
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct PresentationInput {
+    presenting: bool,
+    visible_ready: bool,
+    pending: bool,
+    same_scale: bool,
+    effects_complete: bool,
+    interacting: bool,
+    decoding: bool,
+    layout: bool,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_animation_sample_time(
+        start: f64,
+        lead: f64,
+        predicted: bool,
+        floor: f64,
+        held: &mut bool,
+    ) -> f64;
+    fn crystal_program_sample_time(frame: &mut u64, now: f64, epoch: f64) -> f32;
+    fn crystal_raster_admission(input: &RasterInput, defer: &mut bool, resumable: &mut bool);
+    fn crystal_present_raster(input: &PresentationInput, snapshot: &mut bool) -> u8;
+    fn crystal_tiles_remaining_budget(budget_ms: f64, start_ms: f64, now_ms: f64) -> f64;
+    fn crystal_tiles_fast_streak(streak: &mut u32, moving: bool) -> bool;
+    fn crystal_tiles_scale_stable(previous: f32, scale: f32) -> bool;
+    fn crystal_tiles_frame_finish(
+        facts: &BloodFrameFinish,
+        partial: &mut bool,
+        program_frame_open: &mut bool,
+    );
+    fn crystal_tiles_retile_target(
+        scale: f32,
+        dpr: f32,
+        bake_scale: f32,
+        scale_rests: bool,
+        zoom_settled: bool,
+        changing: bool,
+        painted_ahead: bool,
+        reached: f32,
+        target: &mut f32,
+    ) -> bool;
+}
 use super::tiles::{drop_tile, projected_paint_bounds, restore_edges, start_retile};
 use super::{
     RenderState, FAST_MODE_IDLE_FRAMES, MAX_SAVE_LAYERS_PER_FRAME, MAX_TILE_BAKES_PER_FRAME,
@@ -95,6 +176,14 @@ fn stamp_completed_batch(
 /// growing a second: `export_step` divides its own budget with exactly the same
 /// "total minus elapsed, floored at 0" rule the frame passes use, so the two
 /// loops can never drift on what "remaining" means.
+#[cfg(feature = "blood")]
+pub(super) fn remaining_budget_ms(budget_ms: f64, frame_start_ms: f64, now_ms: f64) -> f64 {
+    crate::blood::checked(|| unsafe {
+        crystal_tiles_remaining_budget(budget_ms, frame_start_ms, now_ms)
+    })
+}
+
+#[cfg(not(feature = "blood"))]
 pub(super) fn remaining_budget_ms(budget_ms: f64, frame_start_ms: f64, now_ms: f64) -> f64 {
     (budget_ms - (now_ms - frame_start_ms)).max(0.0)
 }
@@ -103,6 +192,7 @@ pub(super) fn remaining_budget_ms(budget_ms: f64, frame_start_ms: f64, now_ms: f
 /// `(new / last).ln().abs()` so the threshold is scale-invariant (a 0.5% step
 /// counts as stable at scale 0.1 and at scale 4 alike). A continuous zoom sweep
 /// moves the scale far more than this each frame, so `zoom_motion` never rests.
+#[cfg(not(feature = "blood"))]
 const SCALE_STABLE_EPS: f32 = 0.005;
 
 /// Max blit UPSCALE before a re-tile is forced MID-SWEEP (not waiting for the zoom
@@ -114,8 +204,10 @@ const SCALE_STABLE_EPS: f32 = 0.005;
 /// the baked scale, re-tile to the current scale even during the gesture. The
 /// in-motion re-bake keeps effects; fast-mode only reduces edge AA. The bound
 /// prevents a stale blur from stretching into a larger blob during zoom.
+#[cfg(not(feature = "blood"))]
 const MAX_BLIT_STRETCH: f32 = 2.0;
 /// The same for a zoom-out: about where the tiles painted around the view end.
+#[cfg(not(feature = "blood"))]
 const MAX_BLIT_SHRINK: f32 = 1.5;
 /// How far ahead of a zoom-out its new tiles are painted, in the time a view of
 /// them takes on a large design.
@@ -123,6 +215,7 @@ const ZOOM_OUT_LEAD_MS: f64 = 150.0;
 /// How far ahead a zoom paints what comes into view from beyond the edges.
 const ZOOM_INTEREST_MS: f64 = 100.0;
 /// The end of the editor's zoom range, `MIN_ZOOM` in `engine/geometry/zoom.ts`.
+#[cfg(not(feature = "blood"))]
 const MIN_ZOOM: f32 = 0.0149;
 
 /// Map a `FrameType` to the wire byte the metrics carry (`0` Full / `1`
@@ -141,6 +234,7 @@ fn frame_type_byte(frame_type: FrameType) -> u8 {
 /// motion never changes edge AA on a brief interaction; a continuous
 /// pan/zoom sweep crosses it within ~2 frames (~33 ms). Presence gestures bypass this (a
 /// transform is unambiguous intent; see `fast_presence_this_frame`).
+#[cfg(not(feature = "blood"))]
 const FAST_MODE_VIEWPORT_SUSTAIN_FRAMES: u32 = 2;
 
 /// Update every held LOD flag, but invalidate scene tiles only when their
@@ -477,6 +571,24 @@ impl RenderState {
     /// it was sent with. With a lead, never earlier than the previous led
     /// frame: losing the prediction holds the motion instead of reversing it.
     fn sample_animation_time(&mut self, frame_start_ms: f64) -> f64 {
+        #[cfg(feature = "blood")]
+        let time = {
+            let lead = self.animation_present_lead_ms.take();
+            let floor = self.animation_time_floor_ms;
+            let mut held = floor.is_some();
+            let sample = crate::blood::checked(|| unsafe {
+                crystal_animation_sample_time(
+                    frame_start_ms,
+                    lead.unwrap_or_default(),
+                    lead.is_some(),
+                    floor.unwrap_or(f64::MIN),
+                    &mut held,
+                )
+            });
+            self.animation_time_floor_ms = held.then_some(sample);
+            sample
+        };
+        #[cfg(not(feature = "blood"))]
         let time = match self.animation_present_lead_ms.take() {
             Some(lead) => {
                 let time =
@@ -546,14 +658,26 @@ impl RenderState {
         // can also request another pass just to track camera motion.
         let opens_program_frame = !self.program_frame_open;
         if opens_program_frame {
-            self.program_frame_id = self.program_frame_id.wrapping_add(1);
+            #[cfg(not(feature = "blood"))]
+            {
+                self.program_frame_id = self.program_frame_id.wrapping_add(1);
+            }
             // Sampled once per logical frame: every tile of it, across its
             // raster slices, draws the same instant.
             // The injected clock, not the wall clock, so a host (or a test)
             // decides what time it is. A clock that runs back reads as 0.
             let now_ms = clock.now_ms();
             let epoch_ms = *self.program_clock_epoch_ms.get_or_insert(now_ms);
-            self.program_time_s = ((now_ms - epoch_ms).max(0.0) / 1000.0) as f32;
+            #[cfg(not(feature = "blood"))]
+            {
+                self.program_time_s = ((now_ms - epoch_ms).max(0.0) / 1000.0) as f32;
+            }
+            #[cfg(feature = "blood")]
+            {
+                self.program_time_s = crate::blood::checked(|| unsafe {
+                    crystal_program_sample_time(&mut self.program_frame_id, now_ms, epoch_ms)
+                });
+            }
         }
         // The pointer too: sampled once per logical frame, the previous
         // frame's becoming `prevPointer`.
@@ -707,14 +831,21 @@ impl RenderState {
         state.fast_presence_this_frame = false;
         state.fast_presence_ended_this_frame = false;
         state.fast_viewport_motion_this_frame = false;
-        // Sustain / hysteresis on the VIEWPORT channel only.
-        if viewport_motion {
-            state.fast_viewport_motion_frames = state.fast_viewport_motion_frames.saturating_add(1);
-        } else {
-            state.fast_viewport_motion_frames = 0;
-        }
-        let viewport_engaged =
-            state.fast_viewport_motion_frames >= FAST_MODE_VIEWPORT_SUSTAIN_FRAMES;
+        #[cfg(feature = "blood")]
+        let viewport_engaged = crate::blood::checked(|| unsafe {
+            crystal_tiles_fast_streak(&mut state.fast_viewport_motion_frames, viewport_motion)
+        });
+        #[cfg(not(feature = "blood"))]
+        let viewport_engaged = {
+            // Sustain / hysteresis on the VIEWPORT channel only.
+            if viewport_motion {
+                state.fast_viewport_motion_frames =
+                    state.fast_viewport_motion_frames.saturating_add(1);
+            } else {
+                state.fast_viewport_motion_frames = 0;
+            }
+            state.fast_viewport_motion_frames >= FAST_MODE_VIEWPORT_SUSTAIN_FRAMES
+        };
         let now_ms = clock.now_ms();
         let settle_clock = state.settle_clock;
         state.presence_motion.observe(presence_motion, now_ms);
@@ -766,6 +897,11 @@ impl RenderState {
         // Only two samples of the same scene can show motion. Treat the
         // first one as the baseline even on a renderer reused for a new page.
         let previous = state.last_render_scale.get_or_insert(state.viewport.scale);
+        #[cfg(feature = "blood")]
+        let scale_stable_vs_render = crate::blood::checked(|| unsafe {
+            crystal_tiles_scale_stable(*previous, state.viewport.scale)
+        });
+        #[cfg(not(feature = "blood"))]
         let scale_stable_vs_render = if *previous > 0.0 && state.viewport.scale > 0.0 {
             (state.viewport.scale / *previous).ln().abs() < SCALE_STABLE_EPS
         } else {
@@ -822,31 +958,61 @@ impl RenderState {
         // The first one is due where the tiles painted around the view end, and
         // new ones are for the scale the zoom is about to reach: made for the
         // present one, they would shrink away from the rim while they are painted.
-        let stretch_over = state.bake_scale > 0.0
-            && state.viewport.scale > 0.0
-            && (state.viewport.scale / state.bake_scale > MAX_BLIT_STRETCH
-                || state.bake_scale / state.viewport.scale > MAX_BLIT_SHRINK);
-        let stale = if state.scale_rests {
-            retile_needed
-        } else {
-            retile_due_in_motion
-        };
-        // An edit shows at once at the scale its tiles are painted for. Those painted
-        // ahead then cover sharper ones: paint for the view again if it is not there yet.
-        let changing = state.retained_prev.is_outdated();
-        let too_coarse = changing && state.painted_ahead && state.bake_scale < state.viewport.scale;
-        if (state.zoom_settled || stretch_over || too_coarse)
-            && stale(state.viewport.scale, state.viewport.dpr, state.bake_scale)
+        #[cfg(feature = "blood")]
         {
-            let ahead = if state.zoom_settled || changing {
+            let changing = state.retained_prev.is_outdated();
+            let reached = if state.zoom_settled || changing {
                 1.0
             } else {
-                let reached = state.zoom_speed.factor_in(ZOOM_OUT_LEAD_MS);
-                reached.clamp(1.0 / MAX_BLIT_STRETCH, 1.0)
+                state.zoom_speed.factor_in(ZOOM_OUT_LEAD_MS)
             };
-            // Beyond the end of the zoom range there is nothing to paint ahead for.
-            let scale = state.viewport.scale;
-            start_retile(state, (scale * ahead).max(scale.min(MIN_ZOOM)));
+            let mut target = 0.0;
+            let retile = crate::blood::checked(|| unsafe {
+                crystal_tiles_retile_target(
+                    state.viewport.scale,
+                    state.viewport.dpr,
+                    state.bake_scale,
+                    state.scale_rests,
+                    state.zoom_settled,
+                    changing,
+                    state.painted_ahead,
+                    reached,
+                    &mut target,
+                )
+            });
+            if retile {
+                start_retile(state, target);
+            }
+        }
+        #[cfg(not(feature = "blood"))]
+        {
+            let stretch_over = state.bake_scale > 0.0
+                && state.viewport.scale > 0.0
+                && (state.viewport.scale / state.bake_scale > MAX_BLIT_STRETCH
+                    || state.bake_scale / state.viewport.scale > MAX_BLIT_SHRINK);
+            let stale = if state.scale_rests {
+                retile_needed
+            } else {
+                retile_due_in_motion
+            };
+            // An edit shows at once at the scale its tiles are painted for. Those painted
+            // ahead then cover sharper ones: paint for the view again if it is not there yet.
+            let changing = state.retained_prev.is_outdated();
+            let too_coarse =
+                changing && state.painted_ahead && state.bake_scale < state.viewport.scale;
+            if (state.zoom_settled || stretch_over || too_coarse)
+                && stale(state.viewport.scale, state.viewport.dpr, state.bake_scale)
+            {
+                let ahead = if state.zoom_settled || changing {
+                    1.0
+                } else {
+                    let reached = state.zoom_speed.factor_in(ZOOM_OUT_LEAD_MS);
+                    reached.clamp(1.0 / MAX_BLIT_STRETCH, 1.0)
+                };
+                // Beyond the end of the zoom range there is nothing to paint ahead for.
+                let scale = state.viewport.scale;
+                start_retile(state, (scale * ahead).max(scale.min(MIN_ZOOM)));
+            }
         }
         // Before anything of this frame is placed on screen, and after the bake scale it
         // is compared with is final.
@@ -1008,6 +1174,27 @@ impl RenderState {
         // only at the start of a drain would miss gaps on carried `Partial` settle
         // frames. Persistently > 0 means content was missing while a frame ran,
         // otherwise invisible in the per-frame counters.
+        #[cfg(feature = "blood")]
+        let blank = {
+            let retained =
+                state
+                    .retained_prev
+                    .entries()
+                    .map(|(factor, tile, _)| BloodStampedTile {
+                        tile: tile.into(),
+                        factor,
+                    });
+            let live = state.bake_factors.iter().filter_map(|(&tile, &factor)| {
+                (state.textures.contains(tile) && !factor.is_nan()).then_some(BloodStampedTile {
+                    tile: tile.into(),
+                    factor,
+                })
+            });
+            let sources: Vec<_> = retained.chain(live).collect();
+            let screen = screen_world_rect(&state.content_viewport());
+            blank_visible_from_sources(&visible, bake_vp.factor(), &screen, &sources)
+        };
+        #[cfg(not(feature = "blood"))]
         let blank = {
             // Every source the compose blit draws this frame: live textures at
             // their own bake factor, plus the retained previous generations.
@@ -1253,10 +1440,37 @@ impl RenderState {
         // replaceable tile cache. Later camera or resource changes invalidate
         // the recorded image, but the replacement tiles still get their turn.
         let tile_work = !pending.is_empty() || state.inflight_metatile.is_some();
+        #[cfg(feature = "blood")]
+        let (defer_direct_tile_raster, allow_resumable_metatile) = {
+            let first = state.scene_presentation.is_first_frame();
+            let direct = state.direct_modifier_paint;
+            let input = RasterInput {
+                work: tile_work,
+                direct,
+                first,
+                ready: tile_work
+                    && !direct
+                    && first
+                    && state.visible_raster_ready(&pending, visible, bake_vp.factor()),
+                decoding: !deferred_decodes.is_empty(),
+                baking: !state.deferred_bake_ids.is_empty(),
+                layout: !state.deferred_text_ids.is_empty(),
+                known: state.resource_needs.complete,
+                uploading: state.resource_needs.uploads_pending,
+                text: state.resource_needs.text.pending(),
+            };
+            let (mut defer, mut resumable) = (false, false);
+            crate::blood::checked(|| unsafe {
+                crystal_raster_admission(&input, &mut defer, &mut resumable)
+            });
+            (defer, resumable)
+        };
+        #[cfg(not(feature = "blood"))]
         let defer_direct_tile_raster = tile_work
             && (state.direct_modifier_paint
                 || (state.scene_presentation.is_first_frame()
                     && !state.visible_raster_ready(&pending, visible, bake_vp.factor())));
+        #[cfg(not(feature = "blood"))]
         let allow_resumable_metatile = deferred_decodes.is_empty()
             && state.deferred_bake_ids.is_empty()
             && state.deferred_text_ids.is_empty()
@@ -1592,6 +1806,31 @@ impl RenderState {
                 .reveals(&state.chrome.scene_reveals)
                 .is_empty();
         use super::compose::VisibleRaster;
+        #[cfg(feature = "blood")]
+        let (visible_ready, capture_preview) = {
+            let input = PresentationInput {
+                presenting,
+                visible_ready: presenting
+                    && state.visible_raster_ready(&pending, visible, bake_vp.factor()),
+                pending: pending_remaining != 0,
+                same_scale: state.viewport.factor() == bake_vp.factor(),
+                effects_complete,
+                interacting,
+                decoding: !deferred_decodes.is_empty(),
+                layout: !state.deferred_text_ids.is_empty(),
+            };
+            let mut capture = false;
+            let raster = match crate::blood::checked(|| unsafe {
+                crystal_present_raster(&input, &mut capture)
+            }) {
+                0 => VisibleRaster::Incomplete,
+                1 => VisibleRaster::BakeLevel,
+                2 => VisibleRaster::Ready,
+                _ => unreachable!("invalid Blood raster state"),
+            };
+            (raster, capture)
+        };
+        #[cfg(not(feature = "blood"))]
         let visible_ready = if !presenting {
             VisibleRaster::Ready
         } else if !state.visible_raster_ready(&pending, visible, bake_vp.factor()) {
@@ -1602,18 +1841,15 @@ impl RenderState {
             VisibleRaster::BakeLevel
         };
         let compose_start_ms = clock.now_ms();
+        #[cfg(all(desktop_zoom_preview, not(feature = "blood")))]
+        let capture_preview = pending_remaining == 0
+            && effects_complete
+            && !interacting
+            && !presenting
+            && deferred_decodes.is_empty()
+            && state.deferred_text_ids.is_empty();
         #[cfg(desktop_zoom_preview)]
-        super::zoom_preview::prepare(
-            state,
-            pending_remaining == 0
-                && effects_complete
-                && !interacting
-                && !presenting
-                && deferred_decodes.is_empty()
-                && state.deferred_text_ids.is_empty(),
-            visible,
-            interest,
-        );
+        super::zoom_preview::prepare(state, capture_preview, visible, interest);
         time_compose_passes(
             state,
             &instance_images,
@@ -1747,6 +1983,15 @@ impl RenderState {
                 &state.bake_factors,
                 &mut state.retained_prev,
             );
+            #[cfg(feature = "blood")]
+            retained.drain_for_view(
+                &live,
+                state.bake_scale,
+                bake_factors.iter().filter_map(|(&tile, &factor)| {
+                    (factor == cf && textures.contains(tile)).then_some(tile)
+                }),
+            );
+            #[cfg(not(feature = "blood"))]
             retained.drain(
                 live.factor(),
                 cf,
@@ -1817,6 +2062,7 @@ impl RenderState {
         let fidelity_restore_owed = interacting && state.fast_mode_override.is_none();
         // Under a quiet-time clock rest is reached by time, not by rendering: the
         // host waits for `settle_due_ms` instead of presenting frames to count.
+        #[cfg(not(feature = "blood"))]
         let camera_settle_owed = match settle_clock {
             super::settle::SettleClock::Ticks => {
                 retile_owed || fidelity_restore_owed || !state.scale_rests
@@ -1835,22 +2081,52 @@ impl RenderState {
             || (!state.resource_needs.complete && !state.resource_needs.failed);
         // A held reveal keeps the loop awake without raster work: live programs keep their clock.
         let held_work_owed = state.reveal_hold.is_active() || state.image_hold.is_holding();
-        let effective_type = if scene_work_owed || camera_settle_owed || held_work_owed {
-            FrameType::Partial
-        } else {
-            frame_type
+        #[cfg(feature = "blood")]
+        let effective_type = {
+            let facts = BloodFrameFinish {
+                quiet_clock: matches!(settle_clock, super::settle::SettleClock::Quiet(_)),
+                retile_owed,
+                fidelity_restore_owed,
+                scale_rests: state.scale_rests,
+                raster_is_partial: frame_type == FrameType::Partial,
+                scene_work_owed,
+                held_work_owed,
+                viewport_motion,
+                effects_complete,
+                metatile_complete: state.inflight_metatile.is_none(),
+                visible_work_owed: pending.has_visible_work(),
+            };
+            let mut partial = false;
+            crate::blood::checked(|| unsafe {
+                crystal_tiles_frame_finish(&facts, &mut partial, &mut state.program_frame_open)
+            });
+            if partial {
+                FrameType::Partial
+            } else {
+                frame_type
+            }
         };
+        #[cfg(not(feature = "blood"))]
+        let effective_type = {
+            let effective_type = if scene_work_owed || camera_settle_owed || held_work_owed {
+                FrameType::Partial
+            } else {
+                frame_type
+            };
 
-        // Keep one time and state step across unfinished raster work. Once
-        // the camera's visible tiles are published, waiting for a sharper
-        // zoom level, restored AA or offscreen prefetch must not hold that
-        // sample for the entire gesture. The host still drains its schedule.
-        let camera_pixels_complete = (viewport_motion || camera_settle_owed)
-            && effects_complete
-            && state.inflight_metatile.is_none()
-            && !pending.has_visible_work();
-        state.program_frame_open =
-            scene_work_owed || (frame_type == FrameType::Partial && !camera_pixels_complete);
+            // Keep one time and state step across unfinished raster work. Once
+            // the camera's visible tiles are published, waiting for a sharper
+            // zoom level, restored AA or offscreen prefetch must not hold that
+            // sample for the entire gesture. The host still drains its schedule.
+            let camera_pixels_complete = (viewport_motion || camera_settle_owed)
+                && effects_complete
+                && state.inflight_metatile.is_none()
+                && !pending.has_visible_work();
+            state.program_frame_open =
+                scene_work_owed || (frame_type == FrameType::Partial && !camera_pixels_complete);
+
+            effective_type
+        };
 
         // METRICS (8a.1): the frame outcome + the unpainted-tile remainder.
         // `reindex_active` / `reindex_us` are always 0: the timesliced settle

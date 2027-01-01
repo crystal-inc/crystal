@@ -62,6 +62,39 @@ enum PdfExportPhase {
     Done,
 }
 
+impl PdfExportPhase {
+    #[cfg(feature = "blood")]
+    fn next(self) -> Self {
+        let phases = [
+            Self::Projection,
+            Self::Resources,
+            Self::Fonts,
+            Self::Layout,
+            Self::Islands,
+            Self::Images,
+            Self::EmitBoundary,
+            Self::Emit,
+            Self::Done,
+        ];
+        phases[crate::export::blood::advance_phase(self as u8, Self::Done as u8)]
+    }
+
+    #[cfg(not(feature = "blood"))]
+    fn next(self) -> Self {
+        match self {
+            Self::Projection => Self::Resources,
+            Self::Resources => Self::Fonts,
+            Self::Fonts => Self::Layout,
+            Self::Layout => Self::Islands,
+            Self::Islands => Self::Images,
+            Self::Images => Self::EmitBoundary,
+            Self::EmitBoundary => Self::Emit,
+            Self::Emit => Self::Done,
+            Self::Done => Self::Done,
+        }
+    }
+}
+
 struct PdfExportJob {
     node_id: u32,
     contents_only: bool,
@@ -173,8 +206,14 @@ impl PdfExportQueue {
         modifiers: crate::scene::modifiers::Modifiers,
         programs: crate::render::programs::ProgramStore,
     ) -> ExportRequestId {
-        let id = self.next_id;
-        self.next_id = self.next_id.wrapping_add(1);
+        #[cfg(feature = "blood")]
+        let id = crate::export::blood::request_id(&mut self.next_id, &[]);
+        #[cfg(not(feature = "blood"))]
+        let id = {
+            let id = self.next_id;
+            self.next_id = self.next_id.wrapping_add(1);
+            id
+        };
         self.queued.push_back(AcceptedPdfExport {
             id,
             node_id,
@@ -197,16 +236,39 @@ impl PdfExportQueue {
         }
     }
 
+    #[cfg(feature = "blood")]
+    fn position(&self, id: ExportRequestId) -> crate::export::blood::QueuePosition {
+        crate::export::blood::queue_position(
+            id,
+            self.active.as_ref().map(|(active, _)| *active),
+            self.queued.iter().map(|request| request.id),
+        )
+    }
+
     fn status(&self, id: ExportRequestId) -> ExportStatus {
-        if self
-            .active
-            .as_ref()
-            .is_some_and(|(active, _)| *active == id)
+        #[cfg(feature = "blood")]
         {
-            ExportStatus::Active
-        } else if self.queued.iter().any(|request| request.id == id) {
-            ExportStatus::Queued
-        } else if let Some(outcome) = self.outcomes.get(&id) {
+            use crate::export::blood::QueuePosition;
+            match self.position(id) {
+                QueuePosition::Active => return ExportStatus::Active,
+                QueuePosition::Queued(_) => return ExportStatus::Queued,
+                QueuePosition::Absent => {}
+            }
+        }
+        #[cfg(not(feature = "blood"))]
+        {
+            if self
+                .active
+                .as_ref()
+                .is_some_and(|(active, _)| *active == id)
+            {
+                return ExportStatus::Active;
+            }
+            if self.queued.iter().any(|request| request.id == id) {
+                return ExportStatus::Queued;
+            }
+        }
+        if let Some(outcome) = self.outcomes.get(&id) {
             match outcome {
                 Ok(_) => ExportStatus::Completed,
                 Err(failure) => match failure.error {
@@ -221,6 +283,23 @@ impl PdfExportQueue {
         }
     }
 
+    #[cfg(feature = "blood")]
+    fn cancel(&mut self, id: ExportRequestId) -> bool {
+        use crate::export::blood::QueuePosition;
+        match self.position(id) {
+            QueuePosition::Active => {
+                self.active = None;
+                self.start_next();
+            }
+            QueuePosition::Queued(index) => {
+                self.queued.remove(index);
+            }
+            QueuePosition::Absent => return false,
+        }
+        true
+    }
+
+    #[cfg(not(feature = "blood"))]
     fn cancel(&mut self, id: ExportRequestId) -> bool {
         if self
             .active
@@ -357,7 +436,7 @@ impl RenderState {
             PdfExportPhase::Layout => self.advance_pdf_layout(&mut job),
             PdfExportPhase::Islands => self.advance_pdf_islands(&mut job),
             PdfExportPhase::Images => self.advance_pdf_images(&mut job),
-            PdfExportPhase::EmitBoundary => job.phase = PdfExportPhase::Emit,
+            PdfExportPhase::EmitBoundary => job.phase = job.phase.next(),
             PdfExportPhase::Emit => {
                 let mut outcome = self.emit_prepared_pdf(&mut job);
                 if let Ok((_, report)) = &mut outcome {
@@ -366,7 +445,7 @@ impl RenderState {
                     }
                 }
                 job.outcome = Some(outcome);
-                job.phase = PdfExportPhase::Done;
+                job.phase = job.phase.next();
             }
             PdfExportPhase::Done => {}
         }
@@ -433,7 +512,7 @@ impl RenderState {
             job.snapshot_remaining_bytes = job.image_budget.remaining_bytes();
             job.projection_builder = None;
             job.projection = Some(*projection);
-            job.phase = PdfExportPhase::Resources;
+            job.phase = job.phase.next();
         }
     }
 
@@ -443,7 +522,7 @@ impl RenderState {
         };
         let Some((projected, source, text_key, shape)) = projection.occurrence(job.resource_cursor)
         else {
-            job.phase = PdfExportPhase::Fonts;
+            job.phase = job.phase.next();
             return;
         };
 
@@ -573,7 +652,7 @@ impl RenderState {
         ) {
             FontExportSnapshotStep::Progress => {}
             FontExportSnapshotStep::Done => {
-                job.phase = PdfExportPhase::Layout;
+                job.phase = job.phase.next();
             }
             FontExportSnapshotStep::ResourceLimit => {
                 Self::fail_pdf_job(job, PdfExportError::SceneWalkLimit)
@@ -596,7 +675,7 @@ impl RenderState {
             if let Err(error) = projection.set_owned_text_layouts(base, overrides) {
                 return Self::fail_pdf_job(job, error);
             }
-            job.phase = PdfExportPhase::Islands;
+            job.phase = job.phase.next();
             return;
         };
         let Some(projection) = job.projection.as_ref() else {
@@ -664,7 +743,7 @@ impl RenderState {
             &self.assets.pinned(&job.pin),
             &mut job.image_budget,
         ) {
-            job.phase = PdfExportPhase::EmitBoundary;
+            job.phase = job.phase.next();
         }
     }
 
@@ -674,7 +753,7 @@ impl RenderState {
         };
         let vectorize_instances = job.framing == Some(ExportFraming::DocumentRegion);
         if job.island_targets.is_empty() {
-            job.phase = PdfExportPhase::Images;
+            job.phase = job.phase.next();
             return;
         }
         if job.island_bounds.is_none() {
@@ -702,7 +781,7 @@ impl RenderState {
         }
         let Some(&(id, projected_id)) = job.island_targets.get(job.island_cursor) else {
             job.assets = AssetStore::empty_export();
-            job.phase = PdfExportPhase::Images;
+            job.phase = job.phase.next();
             return;
         };
         let baked = bake_effect_island_target(
@@ -1043,9 +1122,13 @@ fn read_surface_rgba(
         skia_safe::AlphaType::Unpremul,
         None,
     );
-    let mut buf = vec![0u8; (w * h * 4) as usize];
+    #[cfg(feature = "blood")]
+    let (row_bytes, total_bytes) = crate::export::blood::readback_size(w, h)?;
+    #[cfg(not(feature = "blood"))]
+    let (row_bytes, total_bytes) = ((w * 4) as usize, (w * h * 4) as usize);
+    let mut buf = vec![0u8; total_bytes];
     surface
-        .read_pixels(&info, &mut buf, (w * 4) as usize, (0, 0))
+        .read_pixels(&info, &mut buf, row_bytes, (0, 0))
         .then_some((buf, w as u32, h as u32))
 }
 

@@ -1,0 +1,331 @@
+namespace crystal
+
+// Each command represents a native operation or an observation of borrowed
+// scene storage. All ordering and layer lifetimes stay in these schedulers.
+@repr(u8)
+enum PaintDrawCommand {
+    CountDrawables
+    SaveGroup
+    PushBlur
+    OverSubtree
+    ComponentOutline
+    Restore
+    SliceGuide
+    UnderBody
+    StopAtBackdrop
+    OpenBackdrop
+    Image
+    Fills
+    PrepareText
+    TextShadows
+    Text
+    Strokes
+    OverBody
+    OpenNodeLayers
+    TrackNodeLayer
+    Body
+    Variant
+    ClipChildren
+    SaveAncestors
+    ApplyAncestor
+    PaintUnit
+    EnterActiveAncestor
+    LeaveActiveAncestor
+    SaveProgram
+    ProgramContent
+    ProgramShader
+    MarkProgramOutline
+    SaveProgramGroup
+    DrawProgramOutput
+    ReportMissingProgramContent
+}
+
+extern service PaintCommands {
+    fn run(host: u64, command: PaintDrawCommand, mut result: u64) -> bool = "crystal_paint_draw_command"
+}
+
+fn paint_draw_step(host: u64, command: PaintDrawCommand) -> bool needs { PaintCommands } {
+    let ignored = 0u64
+    PaintCommands.run(host, command, mut ignored)
+}
+
+fn paint_restore_layers(host: u64, count: u64) -> bool needs { PaintCommands } {
+    for _ in 0..count {
+        if !paint_draw_step(host, .Restore) {
+            return false
+        }
+    }
+    true
+}
+
+@repr(C)
+pub struct PaintGroupComposition {
+    body_opacity: f32
+    alpha: f32
+    apply_alpha: bool
+    apply_blend: bool
+}
+
+@export("crystal_paint_group_composition")
+pub fn paint_group_composition(
+    host: u64, parent_opacity: f32, own_opacity: f32, container: bool, real_blend: bool,
+) -> PaintGroupComposition needs { PaintCommands } {
+    let count = 0u64
+    if container && own_opacity < 1.0 {
+        if !PaintCommands.run(host, .CountDrawables, mut count) {
+            return PaintGroupComposition { body_opacity: 0.0, alpha: 0.0, apply_alpha: false, apply_blend: false }
+        }
+    }
+    let apply_alpha = count > 1
+    let opacity = parent_opacity * own_opacity
+    PaintGroupComposition {
+        body_opacity: if apply_alpha { 1.0 } else { opacity },
+        alpha: if apply_alpha { std.f32.clamp(opacity, 0.0, 1.0) } else { 1.0 },
+        apply_alpha, apply_blend: real_blend,
+    }
+}
+
+@export("crystal_paint_begin_layers")
+pub fn paint_begin_layers(host: u64, capture: bool, group: bool, fused_blur: bool) -> u64 needs { PaintCommands } {
+    if capture {
+        return 0
+    }
+    // The group opacity/blend encloses the already-blurred subtree.
+    if group && !paint_draw_step(host, .SaveGroup) {
+        return 0
+    }
+    let layers = 0u64
+    if !fused_blur && !PaintCommands.run(host, .PushBlur, mut layers) {
+        return 0
+    }
+    layers
+}
+
+@export("crystal_paint_finish_layers")
+pub fn paint_finish_layers(
+    host: u64, capture: bool, group: bool, intersects: bool,
+    show_shadows: bool, slice: bool, component_outline: bool, blur_layers: u64,
+) -> bool needs { PaintCommands } {
+    if intersects && show_shadows && !slice && !paint_draw_step(host, .OverSubtree) {
+        return false
+    }
+    if intersects && component_outline && !paint_draw_step(host, .ComponentOutline) {
+        return false
+    }
+    if !paint_restore_layers(host, blur_layers) {
+        return false
+    }
+    if capture {
+        return true
+    }
+    if group {
+        paint_draw_step(host, .Restore)
+    }
+    false
+}
+
+@export("crystal_paint_body_sequence")
+pub fn paint_body_sequence(
+    host: u64, slice: bool, show_guides: bool, shadows: bool, image: bool, text: bool,
+) needs { PaintCommands } {
+    if slice {
+        if show_guides {
+            let _ = paint_draw_step(host, .SliceGuide)
+        }
+        return
+    }
+
+    if shadows && !paint_draw_step(host, .UnderBody) {
+        return
+    }
+    let stop = 0u64
+    if !PaintCommands.run(host, .StopAtBackdrop, mut stop) || stop != 0 {
+        return
+    }
+    let frost_layers = 0u64
+    if !PaintCommands.run(host, .OpenBackdrop, mut frost_layers) {
+        return
+    }
+    if image && !paint_draw_step(host, .Image) {
+        return
+    }
+    if !paint_draw_step(host, .Fills) {
+        return
+    }
+    if text {
+        let cached = 0u64
+        if !PaintCommands.run(host, .PrepareText, mut cached) {
+            return
+        }
+        if cached != 0 {
+            if shadows && !paint_draw_step(host, .TextShadows) {
+                return
+            }
+            if !paint_draw_step(host, .Text) {
+                return
+            }
+        }
+    }
+    if !paint_draw_step(host, .Strokes) || !paint_restore_layers(host, frost_layers) {
+        return
+    }
+    let _ = paint_draw_step(host, .OverBody)
+}
+
+@repr(u8)
+pub enum PaintRootScope {
+    Complete
+    BodyOnly
+    ComponentSetOutline
+    LayerBlurSource
+}
+
+@repr(C)
+pub struct PaintNodeSequence {
+    scope: PaintRootScope
+    intersects: bool
+    open_layer: bool
+    paint_here: bool
+    tracks_backdrop: bool
+    reveal_opacity: bool
+    group: bool
+    instance: bool
+}
+
+@repr(u8)
+pub enum PaintNodeContinuation {
+    Stopped
+    Leaf
+    Children
+}
+
+// Place the group's body and any inline instance beneath its authored
+// children. A backdrop capture may stop just after painting the body prefix.
+@export("crystal_paint_node_sequence")
+pub fn paint_node_sequence(host: u64, input: PaintNodeSequence) -> PaintNodeContinuation needs { PaintCommands } {
+    let layers = 0u64
+    if input.open_layer && !PaintCommands.run(host, .OpenNodeLayers, mut layers) {
+        return .Stopped
+    }
+    let group_applied = input.group && !(input.scope is .LayerBlurSource)
+    if input.tracks_backdrop && (input.reveal_opacity || layers > 0 || group_applied) {
+        if !paint_draw_step(host, .TrackNodeLayer) {
+            return .Stopped
+        }
+    }
+    if input.intersects && !(input.scope is .ComponentSetOutline) {
+        if input.paint_here {
+            let captured = 0u64
+            if !PaintCommands.run(host, .Body, mut captured) || captured != 0 {
+                return .Stopped
+            }
+        }
+        if input.instance && !paint_draw_step(host, .Variant) {
+            return .Stopped
+        }
+    }
+    if input.scope is .BodyOnly {
+        return .Leaf
+    }
+    if !paint_draw_step(host, .ClipChildren) {
+        return .Stopped
+    }
+    if input.scope is .ComponentSetOutline { .Leaf } else { .Children }
+}
+
+@export("crystal_paint_apply_ancestor_scope")
+pub fn paint_apply_ancestor_scope(host: u64, count: u64) needs { PaintCommands } {
+    if !paint_draw_step(host, .SaveAncestors) {
+        return
+    }
+    for _ in 0..count {
+        if !paint_draw_step(host, .ApplyAncestor) {
+            return
+        }
+    }
+    if paint_draw_step(host, .PaintUnit) {
+        let _ = paint_draw_step(host, .Restore)
+    }
+}
+
+@export("crystal_paint_active_ancestors")
+pub fn paint_active_ancestors(host: u64, count: u64, enter: bool) -> bool needs { PaintCommands } {
+    if !enter {
+        for _ in 0..count {
+            if !paint_draw_step(host, .LeaveActiveAncestor) {
+                return false
+            }
+        }
+        return true
+    }
+    for inserted in 0..count {
+        let admitted = 0u64
+        if !PaintCommands.run(host, .EnterActiveAncestor, mut admitted) {
+            return false
+        }
+        if admitted == 0 {
+            // Restore the caller's active prefix on a cycle.
+            for _ in 0..inserted {
+                if !paint_draw_step(host, .LeaveActiveAncestor) {
+                    return false
+                }
+            }
+            return false
+        }
+    }
+    true
+}
+
+@repr(u8)
+pub enum PaintProgramDraw {
+    Abort
+    Fallback
+    Handled
+    Error
+}
+
+@export("crystal_paint_program_sequence")
+pub fn paint_program_sequence(host: u64) -> PaintProgramDraw needs { PaintCommands } {
+    if !paint_draw_step(host, .SaveProgram) {
+        return .Abort
+    }
+    let content = 0u64
+    if !PaintCommands.run(host, .ProgramContent, mut content) {
+        return .Abort
+    }
+    // Error, empty/deferred, failed, ready. A failed bake falls back only
+    // after unwinding the program's coordinate space and reporting the omission.
+    if content != 3 {
+        if !paint_draw_step(host, .Restore) {
+            return .Abort
+        }
+        if content == 0 {
+            return .Error
+        }
+        if content == 1 {
+            return .Handled
+        }
+        if !paint_draw_step(host, .ReportMissingProgramContent) {
+            return .Abort
+        }
+        return .Fallback
+    }
+
+    let shader = 0u64
+    if !PaintCommands.run(host, .ProgramShader, mut shader) {
+        return .Abort
+    }
+    if shader != 0 {
+        if !paint_draw_step(host, .MarkProgramOutline) {
+            return .Abort
+        }
+        let grouped = 0u64
+        if !PaintCommands.run(host, .SaveProgramGroup, mut grouped) || !paint_draw_step(host, .DrawProgramOutput) {
+            return .Abort
+        }
+        if grouped != 0 && !paint_draw_step(host, .Restore) {
+            return .Abort
+        }
+    }
+    if paint_draw_step(host, .Restore) { .Handled } else { .Abort }
+}

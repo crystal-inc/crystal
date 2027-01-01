@@ -6,6 +6,11 @@ pub mod paint;
 pub mod player;
 pub mod transition;
 
+#[cfg(feature = "blood")]
+mod blood_geometry;
+#[cfg(feature = "blood")]
+mod blood_timeline;
+
 #[derive(Clone, Debug)]
 pub struct AnimationClip {
     pub duration_ms: f32,
@@ -38,6 +43,7 @@ pub struct SampleTrack {
 }
 
 impl From<Vec<Sample>> for SampleTrack {
+    #[cfg(not(feature = "blood"))]
     fn from(frames: Vec<Sample>) -> Self {
         let mut visible = frames
             .iter()
@@ -52,8 +58,15 @@ impl From<Vec<Sample>> for SampleTrack {
         };
         Self { frames, visibility }
     }
+
+    #[cfg(feature = "blood")]
+    fn from(frames: Vec<Sample>) -> Self {
+        let visibility = blood_timeline::visible_range(&frames);
+        Self { frames, visibility }
+    }
 }
 
+#[cfg(any(test, not(feature = "blood")))]
 impl SampleTrack {
     fn any_visible_pose(&self, mut visible: impl FnMut([f32; 6]) -> bool) -> bool {
         self.frames[self.visibility.clone()]
@@ -63,12 +76,14 @@ impl SampleTrack {
 }
 
 #[derive(Clone, Debug)]
+#[repr(C)]
 pub struct Sample {
     pub time_ms: f32,
     pub transform: [f32; 6],
     pub opacity: f32,
 }
 #[derive(Clone, Debug)]
+#[repr(C)]
 pub struct ImageFrame {
     pub time_ms: f32,
     pub rect: [f32; 4],

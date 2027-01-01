@@ -3,6 +3,16 @@
 //! (`effect_disposition` → `EffectDisposition`), and canonical isolation-region
 //! geometry (`effect_subtree_island_geometry` → `EffectIslandGeometry`).
 
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_export_pdf_effect(
+        text_or_program: bool,
+        effects: *const u8,
+        effects_len: usize,
+    ) -> u8;
+    fn crystal_export_projection_work(work: &mut u64, units: u64, limit: u64) -> bool;
+}
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -525,6 +535,17 @@ impl ProjectionOverridePlan {
         Self::with_memory_limit(MAX_PDF_PROJECTION_BYTES)
     }
 
+    #[cfg(feature = "blood")]
+    fn reserve_memory(&mut self, bytes: usize) -> Result<(), PdfExportError> {
+        let mut remaining = self.memory_remaining as u64;
+        if !crate::export::blood::reserve_bytes(&mut remaining, bytes as u64) {
+            return Err(PdfExportError::ResourceBytes);
+        }
+        self.memory_remaining = remaining as usize;
+        Ok(())
+    }
+
+    #[cfg(not(feature = "blood"))]
     fn reserve_memory(&mut self, bytes: usize) -> Result<(), PdfExportError> {
         self.memory_remaining = self
             .memory_remaining
@@ -533,6 +554,21 @@ impl ProjectionOverridePlan {
         Ok(())
     }
 
+    #[cfg(feature = "blood")]
+    fn spend(&mut self, units: usize) -> Result<(), PdfExportError> {
+        let mut work = self.work_units as u64;
+        let fits = crate::blood::checked(|| unsafe {
+            crystal_export_projection_work(&mut work, units as u64, self.work_limit as u64)
+        });
+        self.work_units = work as usize;
+        if fits {
+            Ok(())
+        } else {
+            Err(PdfExportError::SceneWalkLimit)
+        }
+    }
+
+    #[cfg(not(feature = "blood"))]
     fn spend(&mut self, units: usize) -> Result<(), PdfExportError> {
         self.work_units = self
             .work_units
@@ -1250,6 +1286,32 @@ pub enum EffectDisposition {
 /// Degrading concerns the EFFECT only: the node's body emits either way, the
 /// same as the raster walk paints it. Both paths lose the frosted region and
 /// keep the node.
+#[cfg(feature = "blood")]
+pub fn effect_disposition(shape: &Shape) -> EffectDisposition {
+    let effects: Vec<_> = shape
+        .effects
+        .iter()
+        .filter(|effect| effect.visible)
+        .map(|effect| {
+            u8::from(requires_pdf_raster(effect)) | (u8::from(degrades_in_pdf(effect)) << 1)
+        })
+        .collect();
+    let code = crate::blood::checked(|| unsafe {
+        crystal_export_pdf_effect(
+            text_requires_raster(shape) || paints_program_fill(shape),
+            effects.as_ptr(),
+            effects.len(),
+        )
+    });
+    match code {
+        0 => EffectDisposition::Plain,
+        1 => EffectDisposition::Rasterize,
+        2 => EffectDisposition::VectorWithoutEffect,
+        _ => unreachable!("invalid PDF effect disposition"),
+    }
+}
+
+#[cfg(not(feature = "blood"))]
 pub fn effect_disposition(shape: &Shape) -> EffectDisposition {
     if text_requires_raster(shape) || paints_program_fill(shape) {
         return EffectDisposition::Rasterize;
@@ -1472,11 +1534,19 @@ fn effect_island_geometry_for_rect(
     if !scale.is_finite() || scale <= 0.0 || !rect.w.is_finite() || !rect.h.is_finite() {
         return None;
     }
-    let dev_w = (rect.w * scale).ceil() as i32;
-    let dev_h = (rect.h * scale).ceil() as i32;
-    if dev_w <= 0 || dev_h <= 0 || dev_w > MAX_EFFECT_ISLAND_PX || dev_h > MAX_EFFECT_ISLAND_PX {
-        return None;
-    }
+    #[cfg(feature = "blood")]
+    let (dev_w, dev_h) =
+        crate::export::blood::device_size(rect.w, rect.h, scale, MAX_EFFECT_ISLAND_PX)?;
+    #[cfg(not(feature = "blood"))]
+    let (dev_w, dev_h) = {
+        let dev_w = (rect.w * scale).ceil() as i32;
+        let dev_h = (rect.h * scale).ceil() as i32;
+        if dev_w <= 0 || dev_h <= 0 || dev_w > MAX_EFFECT_ISLAND_PX || dev_h > MAX_EFFECT_ISLAND_PX
+        {
+            return None;
+        }
+        (dev_w, dev_h)
+    };
     let inv = local.invert()?;
     let base = Matrix::scale((scale, scale)) * Matrix::translate((-rect.x, -rect.y)) * inv;
     Some(EffectIslandGeometry {

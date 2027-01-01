@@ -1,0 +1,216 @@
+namespace crystal
+
+extern service PaintSkiaPath {
+    fn move_to(context: u64, x: f32, y: f32) = "crystal_paint_skia_move_to"
+    fn line_to(context: u64, x: f32, y: f32) = "crystal_paint_skia_line_to"
+    fn cubic_to(context: u64, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) = "crystal_paint_skia_cubic_to"
+    fn close(context: u64) = "crystal_paint_skia_close"
+}
+
+@export("crystal_paint_polyline")
+pub fn paint_polyline(coords: [f32], context: u64) needs { PaintSkiaPath } {
+    let count = coords.len() / 2
+    if count == 0 {
+        return
+    }
+    PaintSkiaPath.move_to(context, coords[0], coords[1])
+    for i in 1..count {
+        PaintSkiaPath.line_to(context, coords[2 * i], coords[2 * i + 1])
+    }
+}
+
+fn paint_relative_segment(from: PaintVertex, to: PaintVertex, context: u64) needs { PaintSkiaPath } {
+    let from_has_out = (from.handles & 2) != 0
+    let to_has_in = (to.handles & 1) != 0
+    if !from_has_out && !to_has_in {
+        PaintSkiaPath.line_to(context, to.x, to.y)
+    } else {
+        let out_x = if from_has_out { from.out_x } else { 0.0 }
+        let out_y = if from_has_out { from.out_y } else { 0.0 }
+        let in_x = if to_has_in { to.in_x } else { 0.0 }
+        let in_y = if to_has_in { to.in_y } else { 0.0 }
+        PaintSkiaPath.cubic_to(context, from.x + out_x, from.y + out_y, to.x + in_x, to.y + in_y, to.x, to.y)
+    }
+}
+
+@export("crystal_paint_bezier")
+pub fn paint_bezier(vertices: [PaintVertex], closed: bool, context: u64) needs { PaintSkiaPath } {
+    let count = vertices.len()
+    if count == 0 {
+        return
+    }
+    let first = vertices[0]
+    PaintSkiaPath.move_to(context, first.x, first.y)
+    for i in 1..count {
+        paint_relative_segment(vertices[i - 1], vertices[i], context)
+    }
+    if closed && count > 1 {
+        paint_relative_segment(vertices[count - 1], first, context)
+        PaintSkiaPath.close(context)
+    }
+}
+
+@repr(C)
+@derive(Copy)
+pub struct PaintChromePoint {
+    x: f32
+    y: f32
+}
+
+@repr(C)
+@derive(Copy)
+pub struct PaintChromeView {
+    tx: f32
+    ty: f32
+    factor: f32
+}
+
+@repr(C)
+@derive(Copy)
+pub struct PaintChromeBox {
+    x: f32
+    y: f32
+    w: f32
+    h: f32
+    rotation: f32
+    skew: f32
+}
+
+@repr(C)
+@derive(Copy)
+pub struct PaintChromeVertex {
+    ax: f32
+    ay: f32
+    in_x: f32
+    in_y: f32
+    out_x: f32
+    out_y: f32
+    has_in: bool
+    has_out: bool
+    starts_subpath: bool
+}
+
+fn paint_chrome_device(x: f32, y: f32, view: PaintChromeView) -> PaintChromePoint {
+    PaintChromePoint { x: (x + view.tx) * view.factor, y: (y + view.ty) * view.factor }
+}
+
+@export("crystal_paint_chrome_point")
+pub fn paint_chrome_point(x: f32, y: f32, view: PaintChromeView) -> PaintChromePoint {
+    paint_chrome_device(x, y, view)
+}
+
+fn paint_chrome_centered(
+    cx: f32, cy: f32, ox: f32, oy: f32, sin: f32, cos: f32, sin_k: f32, cos_k: f32,
+) -> PaintChromePoint {
+    let sx = ox + oy * sin_k
+    let sy = oy * cos_k
+    PaintChromePoint { x: cx + sx * cos - sy * sin, y: cy + sx * sin + sy * cos }
+}
+
+@export("crystal_paint_chrome_centered_to_world")
+pub fn paint_chrome_centered_to_world(box: PaintChromeBox, ox: f32, oy: f32) -> PaintChromePoint needs { PaintNativeMath } {
+    let (sin, cos) = paint_sin_cos(box.rotation)
+    let (sin_k, cos_k) = paint_sin_cos(box.skew)
+    paint_chrome_centered(box.x + box.w * 0.5, box.y + box.h * 0.5, ox, oy, sin, cos, sin_k, cos_k)
+}
+
+@export("crystal_paint_chrome_corners")
+pub fn paint_chrome_corners(box: PaintChromeBox, view: PaintChromeView, mut result: [PaintChromePoint]) needs { PaintNativeMath } {
+    let corners = paint_chrome_box_corners(box, view)
+    for i in 0..4 {
+        result[i] = corners[i]
+    }
+}
+
+fn paint_chrome_box_corners(box: PaintChromeBox, view: PaintChromeView) -> [PaintChromePoint; 4] needs { PaintNativeMath } {
+    let cx = box.x + box.w * 0.5
+    let cy = box.y + box.h * 0.5
+    let (sin, cos) = paint_sin_cos(box.rotation)
+    let (sin_k, cos_k) = paint_sin_cos(box.skew)
+    let corners = [(box.x, box.y), (box.x + box.w, box.y), (box.x + box.w, box.y + box.h), (box.x, box.y + box.h)]
+    let result: [PaintChromePoint; 4] = [PaintChromePoint { x: 0.0, y: 0.0 }; 4]
+    for i in 0..4 {
+        let (x, y) = corners[i]
+        let world = paint_chrome_centered(cx, cy, x - cx, y - cy, sin, cos, sin_k, cos_k)
+        result[i] = paint_chrome_device(world.x, world.y, view)
+    }
+    result
+}
+
+@repr(C)
+@derive(Copy)
+pub struct PaintChromeSelection {
+    bounds: PaintChromeBox
+    is_primary: bool
+    show_handles: bool
+    is_drop_target: bool
+    has_contour: bool
+}
+
+@export("crystal_paint_chrome_selection")
+pub fn paint_chrome_selection(
+    selection: [PaintChromeSelection], view: PaintChromeView, width: f32, height: f32, cap: u64, mut output: [u64],
+) -> u64 needs { PaintNativeMath } {
+    let written: u64 = 0
+    let secondary: u64 = 0
+    for i in 0..selection.len() {
+        let sel = selection[i]
+        let corners = paint_chrome_box_corners(sel.bounds, view)
+        let min_x = corners[0].x
+        let min_y = corners[0].y
+        let max_x = corners[0].x
+        let max_y = corners[0].y
+        for j in 1..4 {
+            min_x = std.f32.min(min_x, corners[j].x)
+            min_y = std.f32.min(min_y, corners[j].y)
+            max_x = std.f32.max(max_x, corners[j].x)
+            max_y = std.f32.max(max_y, corners[j].y)
+        }
+        if !(max_x >= 0.0 && max_y >= 0.0 && min_x <= width && min_y <= height) {
+            continue
+        }
+
+        if !sel.is_primary && !sel.show_handles && !sel.is_drop_target && !sel.has_contour {
+            if secondary >= cap {
+                continue
+            }
+            secondary += 1
+        }
+        output[written] = i
+        written += 1
+    }
+    written
+}
+
+fn paint_chrome_segment(from: PaintChromeVertex, to: PaintChromeVertex, view: PaintChromeView, context: u64) needs { PaintSkiaPath } {
+    let anchor = paint_chrome_device(to.ax, to.ay, view)
+    if from.has_out || to.has_in {
+        let c1 = if from.has_out { paint_chrome_device(from.out_x, from.out_y, view) } else { paint_chrome_device(from.ax, from.ay, view) }
+        let c2 = if to.has_in { paint_chrome_device(to.in_x, to.in_y, view) } else { anchor }
+        PaintSkiaPath.cubic_to(context, c1.x, c1.y, c2.x, c2.y, anchor.x, anchor.y)
+    } else {
+        PaintSkiaPath.line_to(context, anchor.x, anchor.y)
+    }
+}
+
+@export("crystal_paint_chrome_contour")
+pub fn paint_chrome_contour(vertices: [PaintChromeVertex], view: PaintChromeView, context: u64) needs { PaintSkiaPath } {
+    let start: u64 = 0
+    while start < vertices.len() {
+        let end = start + 1
+        while end < vertices.len() && !vertices[end].starts_subpath {
+            end += 1
+        }
+        if end - start >= 2 {
+            let first = vertices[start]
+            let point = paint_chrome_device(first.ax, first.ay, view)
+            PaintSkiaPath.move_to(context, point.x, point.y)
+            for i in (start + 1)..end {
+                paint_chrome_segment(vertices[i - 1], vertices[i], view, context)
+            }
+            paint_chrome_segment(vertices[end - 1], first, view, context)
+            PaintSkiaPath.close(context)
+        }
+        start = end
+    }
+}

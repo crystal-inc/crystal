@@ -88,6 +88,7 @@ pub const NATIVE_PRESENT_METRICS_MAGIC: u32 = u32::from_le_bytes(*b"NPM1");
 /// counters saturate rather than wrap so a long session degrades into a stuck
 /// number instead of a plausible-looking small one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[repr(C)]
 pub struct NativePresentMetrics {
     /// Previous `end_frame` return → this `end_frame` return. THE headline:
     /// submission cadence. `0` before a second submission.
@@ -115,6 +116,22 @@ pub struct NativePresentMetrics {
     /// Cheap to ignore when small; a climbing number is backpressure or a resize
     /// race, and either way the frame did not happen.
     pub missed_drawables: u32,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_metal_metric_stamp(ms: f64) -> u64;
+    fn crystal_metal_record_present(
+        begun: u64,
+        rendered: u64,
+        acquired: u64,
+        previous: u64,
+        has_previous: bool,
+        now_ms: f64,
+        metrics: *mut NativePresentMetrics,
+        bands: *mut u32,
+        bands_len: usize,
+    ) -> u64;
 }
 
 impl NativePresentMetrics {
@@ -158,6 +175,7 @@ impl NativePresentMetrics {
 /// A non-finite or negative reading (a clock that went backwards, which the
 /// `Clock` contract forbids but nothing enforces) collapses to `0` rather than
 /// wrapping into a huge duration.
+#[cfg(not(feature = "blood"))]
 fn ms_to_us(ms: f64) -> u64 {
     if !ms.is_finite() || ms <= 0.0 {
         return 0;
@@ -170,9 +188,15 @@ fn ms_to_us(ms: f64) -> u64 {
     }
 }
 
+#[cfg(feature = "blood")]
+fn ms_to_us(ms: f64) -> u64 {
+    crate::blood::checked(|| unsafe { crystal_metal_metric_stamp(ms) })
+}
+
 /// `later − earlier`, clamped into the wire's `u32`. Saturating on both ends: a
 /// backwards pair reads `0` instead of a near-eternity, and a phase longer than
 /// ~71 minutes pins at the ceiling instead of wrapping to a small plausible one.
+#[cfg(any(test, not(feature = "blood")))]
 fn span_us(earlier: u64, later: u64) -> u32 {
     u32::try_from(later.saturating_sub(earlier)).unwrap_or(u32::MAX)
 }
@@ -286,6 +310,7 @@ impl PresentRecorder {
 
     /// `end_frame` returned: the frame is on its way to the screen. Publishes
     /// the cycle.
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn presented(&mut self, now_ms: f64) {
         let presented_us = ms_to_us(now_ms);
         self.latest.render_us = span_us(self.attempt_started_us, self.render_returned_us);
@@ -311,6 +336,24 @@ impl PresentRecorder {
         }
         self.last_present_us = Some(presented_us);
         self.latest.presented_frames = self.latest.presented_frames.saturating_add(1);
+    }
+
+    #[cfg(feature = "blood")]
+    pub(crate) fn presented(&mut self, now_ms: f64) {
+        let stamp = crate::blood::checked(|| unsafe {
+            crystal_metal_record_present(
+                self.attempt_started_us,
+                self.render_returned_us,
+                self.drawable_acquired_us,
+                self.last_present_us.unwrap_or(0),
+                self.last_present_us.is_some(),
+                now_ms,
+                &mut self.latest,
+                self.render_bands.as_mut_ptr(),
+                self.render_bands.len(),
+            )
+        });
+        self.last_present_us = Some(stamp);
     }
 
     /// The last PUBLISHED cycle plus the lifetime counters.

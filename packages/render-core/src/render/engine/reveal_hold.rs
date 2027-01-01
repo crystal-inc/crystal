@@ -111,8 +111,34 @@ impl RevealHold {
         if !self.is_active() {
             return;
         }
-        self.frames = self.frames.saturating_add(1);
-        if ready || self.frames >= MAX_HELD_FRAMES || self.factor != bake_factor {
+        #[cfg(feature = "blood")]
+        let release = {
+            unsafe extern "C" {
+                fn crystal_reveal_settle(
+                    frames: *mut u32,
+                    allowance: u32,
+                    ready: bool,
+                    held: f32,
+                    current: f32,
+                ) -> bool;
+            }
+            // SAFETY: frames is exclusively borrowed for the synchronous update.
+            crate::blood::checked(|| unsafe {
+                crystal_reveal_settle(
+                    &mut self.frames,
+                    MAX_HELD_FRAMES,
+                    ready,
+                    self.factor,
+                    bake_factor,
+                )
+            })
+        };
+        #[cfg(not(feature = "blood"))]
+        let release = {
+            self.frames = self.frames.saturating_add(1);
+            ready || self.frames >= MAX_HELD_FRAMES || self.factor != bake_factor
+        };
+        if release {
             self.release();
         }
     }

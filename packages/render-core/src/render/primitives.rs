@@ -130,6 +130,7 @@ impl DashPiece {
 /// clockwise (top edge, top-right arc, right edge, …, top-left arc), dashes
 /// start "on" at distance 0 with phase 0, and arc length is measured along the
 /// true circle. `radii` are the budgeted `[tl, tr, br, bl]` corner radii.
+#[cfg(not(feature = "blood"))]
 pub(crate) fn rounded_rect_dashes(
     rect: Rect,
     radii: [f32; 4],
@@ -229,6 +230,7 @@ pub(crate) fn rounded_rect_dashes(
 
 /// The distance range `[lo, hi]` along the segment `a → b` (of length `len`)
 /// that lies inside `window`, or `None` when none of it does (Liang–Barsky).
+#[cfg(not(feature = "blood"))]
 fn line_span_in(a: Point, b: Point, len: f32, window: Rect) -> Option<(f32, f32)> {
     let (mut t0, mut t1) = (0.0f32, 1.0f32);
     for (p, d, min, max) in [
@@ -255,6 +257,7 @@ fn line_span_in(a: Point, b: Point, len: f32, window: Rect) -> Option<(f32, f32)
 }
 
 /// Rejoin a dash that a zero-radius corner split into two straight legs.
+#[cfg(not(feature = "blood"))]
 fn join_sharp_corners(pieces: Vec<DashPiece>) -> Vec<DashPiece> {
     let mut joined: Vec<DashPiece> = Vec::with_capacity(pieces.len());
     for piece in pieces {
@@ -269,6 +272,114 @@ fn join_sharp_corners(pieces: Vec<DashPiece>) -> Vec<DashPiece> {
         joined.push(piece);
     }
     joined
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct BloodDashRect {
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
+}
+
+#[cfg(feature = "blood")]
+impl From<Rect> for BloodDashRect {
+    fn from(r: Rect) -> Self {
+        Self {
+            left: r.left,
+            top: r.top,
+            right: r.right,
+            bottom: r.bottom,
+        }
+    }
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct BloodDashPiece {
+    coords: [f32; 6],
+    kind: u8,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_paint_rounded_dashes(
+        rect: *const BloodDashRect,
+        tl: f32,
+        tr: f32,
+        br: f32,
+        bl: f32,
+        dash: f32,
+        gap: f32,
+        window: *const BloodDashRect,
+        has_window: bool,
+        context: u64,
+    );
+}
+
+#[cfg(feature = "blood")]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn crystal_paint_append_dashes(
+    context: u64,
+    pieces: *const BloodDashPiece,
+    count: usize,
+) {
+    if count == 0 {
+        return;
+    }
+    // SAFETY: the caller keeps the output live and exclusively available to
+    // the callback, while Blood lends its independent, initialized piece slice.
+    unsafe {
+        let output = &mut *(context as *mut Vec<BloodDashPiece>);
+        output.extend_from_slice(std::slice::from_raw_parts(pieces, count));
+    }
+}
+
+#[cfg(feature = "blood")]
+pub(crate) fn rounded_rect_dashes(
+    rect: Rect,
+    [tl, tr, br, bl]: [f32; 4],
+    dash: f32,
+    gap: f32,
+    window: Option<Rect>,
+) -> Vec<DashPiece> {
+    let mut output = Vec::<BloodDashPiece>::new();
+    let context = (&mut output as *mut Vec<BloodDashPiece>) as u64;
+    let bounds = BloodDashRect::from(window.unwrap_or_default());
+    // SAFETY: both input rects are live, and the callback context is exclusive
+    // for the duration of this synchronous call.
+    crate::blood::checked(|| unsafe {
+        crystal_paint_rounded_dashes(
+            &rect.into(),
+            tl,
+            tr,
+            br,
+            bl,
+            dash,
+            gap,
+            &bounds,
+            window.is_some(),
+            context,
+        )
+    });
+    output
+        .into_iter()
+        .map(|piece| {
+            let [a, b, c, d, e, f] = piece.coords;
+            match piece.kind {
+                0 => DashPiece::Line(Point::new(a, b), Point::new(c, d)),
+                1 => DashPiece::Corner(Point::new(a, b), Point::new(c, d), Point::new(e, f)),
+                2 => DashPiece::Arc {
+                    oval: Rect::new(a, b, c, d),
+                    start_deg: e,
+                    sweep_deg: f,
+                },
+                _ => unreachable!("invalid Blood dash piece"),
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]

@@ -11,9 +11,34 @@ use crate::render::Viewport;
 use super::camera_gesture::{CameraGesture, CameraMotion};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[repr(C)]
 pub(crate) struct CameraPose([f32; 6]);
 
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_metal_pose_valid(pose: *const CameraPose) -> bool;
+    fn crystal_metal_camera_projection(
+        source: *const CameraPose,
+        destination: *const CameraPose,
+        identity: bool,
+        zoom: bool,
+        out: *mut [f32; 3],
+    ) -> bool;
+    fn crystal_metal_overlay_view(
+        source: *const CameraPose,
+        transform: *const [f32; 3],
+        out: *mut CameraPose,
+    );
+}
+
 impl CameraPose {
+    #[cfg(feature = "blood")]
+    pub(crate) fn new(values: [f32; 6]) -> Option<Self> {
+        let pose = Self(values);
+        crate::blood::checked(|| unsafe { crystal_metal_pose_valid(&pose) }).then_some(pose)
+    }
+
+    #[cfg(not(feature = "blood"))]
     pub(crate) fn new(values: [f32; 6]) -> Option<Self> {
         let [_, _, zoom, width, height, dpr] = values;
         (values.iter().all(|v| v.is_finite())
@@ -37,7 +62,7 @@ impl CameraPose {
         ])
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(all(target_os = "macos", any(test, not(feature = "blood"))))]
     pub(super) fn values(self) -> [f32; 6] {
         self.0
     }
@@ -57,7 +82,7 @@ impl CameraPose {
 
     /// Every value within the range the two poses span: moving here from
     /// `from` brings the camera no farther from `to` on any axis.
-    #[cfg(all(feature = "metal", target_os = "macos"))]
+    #[cfg(all(not(feature = "blood"), feature = "metal", target_os = "macos"))]
     pub(crate) fn lies_between(self, from: Self, to: Self) -> bool {
         self.0
             .iter()
@@ -65,7 +90,7 @@ impl CameraPose {
             .all(|(&value, (&from, to))| from.min(to) <= value && value <= from.max(to))
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(all(target_os = "macos", not(feature = "blood")))]
     pub(super) fn same_surface(self, other: Self) -> bool {
         self.0[3..] == other.0[3..]
     }
@@ -74,6 +99,11 @@ impl CameraPose {
     /// otherwise rejects a different backing size or DPR.
     #[cfg(desktop_zoom_preview)]
     pub(crate) fn projection(&self, destination: Self) -> Option<[f32; 3]> {
+        #[cfg(feature = "blood")]
+        {
+            destination.transform_from(*self, true, true)
+        }
+        #[cfg(not(feature = "blood"))]
         if destination == *self {
             Some([1., 0., 0.])
         } else {
@@ -83,7 +113,7 @@ impl CameraPose {
 
     /// Map a destination device pixel back into the last prepared frame.
     /// The backing size and DPR belong to its resize generation.
-    #[cfg(any(test, desktop_zoom_preview))]
+    #[cfg(all(not(feature = "blood"), any(test, desktop_zoom_preview)))]
     pub(crate) fn projection_from(self, source: Self) -> Option<[f32; 3]> {
         let [tx, ty, zoom, width, height, dpr] = self.0;
         let [source_tx, source_ty, source_zoom, source_width, source_height, source_dpr] = source.0;
@@ -100,6 +130,34 @@ impl CameraPose {
             .iter()
             .all(|v| v.is_finite())
             .then_some(projection)
+    }
+
+    #[cfg(all(test, feature = "blood"))]
+    pub(crate) fn projection_from(self, source: Self) -> Option<[f32; 3]> {
+        self.transform_from(source, false, true)
+    }
+
+    #[cfg(feature = "blood")]
+    pub(crate) fn transform_from(
+        self,
+        source: Self,
+        identity: bool,
+        zoom: bool,
+    ) -> Option<[f32; 3]> {
+        let mut out = [0.; 3];
+        let valid = crate::blood::checked(|| unsafe {
+            crystal_metal_camera_projection(&source, &self, identity, zoom, &mut out)
+        });
+        valid.then_some(out)
+    }
+
+    #[cfg(feature = "blood")]
+    pub(crate) fn moved_overlay(self, transform: [f32; 3]) -> Self {
+        let mut out = self;
+        crate::blood::checked(|| unsafe {
+            crystal_metal_overlay_view(&self, &transform, &mut out)
+        });
+        out
     }
 }
 
@@ -118,6 +176,7 @@ pub(crate) type SnapshotScope = (CameraActivation, u64);
 /// A native suffix after an AppKit receipt is ahead of the exact editor
 /// frame for that receipt. The revision distinguishes multiple such samples.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[repr(C)]
 pub(crate) struct CameraOrder {
     pub(crate) intent: u64,
     pub(crate) native_tail: bool,

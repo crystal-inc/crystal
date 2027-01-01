@@ -1,0 +1,375 @@
+namespace crystal
+
+@repr(C) @derive(Copy)
+pub struct AnimationViewport {
+    tx: f32
+    ty: f32
+    factor: f32
+    dpr: f32
+    width: f32
+    height: f32
+}
+
+@repr(C) @derive(Copy)
+pub struct AnimationRect {
+    pub values: [f32; 4]
+}
+
+@repr(C) @derive(Copy)
+pub struct AnimationPoint {
+    xy: [f32; 2]
+}
+
+@repr(C) @derive(Copy)
+pub struct AnimationClipQuad {
+    points: [AnimationPoint; 4]
+}
+
+@repr(C) @derive(Copy)
+pub struct AnimationStroke {
+    enabled: bool
+    closed: bool
+    width: f32
+}
+
+priv fn animation_point(x: f32, y: f32) -> AnimationPoint {
+    AnimationPoint { xy: [x, y] }
+}
+
+priv fn animation_map(m: AnimationAffine, x: f32, y: f32) -> AnimationPoint {
+    let a = m.values
+    animation_point(a[0] * x + a[2] * y + a[4], a[1] * x + a[3] * y + a[5])
+}
+
+priv fn animation_mul(a: AnimationAffine, b: AnimationAffine) -> AnimationAffine {
+    let m = a.values
+    let n = b.values
+    let p = animation_map(a, n[4], n[5])
+    AnimationAffine {
+        values: [
+            m[0] * n[0] + m[2] * n[1],
+            m[1] * n[0] + m[3] * n[1],
+            m[0] * n[2] + m[2] * n[3],
+            m[1] * n[2] + m[3] * n[3],
+            p.xy[0],
+            p.xy[1],
+        ],
+    }
+}
+
+@export("crystal_animation_compose")
+pub fn animation_compose(a: AnimationAffine, b: AnimationAffine, mut out: AnimationAffine) {
+    out = animation_mul(a, b)
+}
+
+@export("crystal_animation_placement")
+pub fn animation_placement(world: bool, pose: AnimationQuad, bounds: AnimationRect, vp: AnimationViewport, mut out: AnimationAffine) {
+    let r = bounds.values
+    let q = pose.values
+    let values: [f32; 6] = if world {
+        let k = vp.factor
+        [
+            (q[2] - q[0]) * k / r[2], (q[3] - q[1]) * k / r[2],
+            (q[6] - q[0]) * k / r[3], (q[7] - q[1]) * k / r[3],
+            (q[0] + vp.tx) * k, (q[1] + vp.ty) * k,
+        ]
+    } else {
+        // Anchor, offset and size precede the sine and cosine of rotation.
+        let d = vp.dpr
+        [
+            q[7] * q[4] * d / r[2], q[6] * q[4] * d / r[2],
+            -q[6] * q[5] * d / r[3], q[7] * q[5] * d / r[3],
+            (q[0] + vp.tx) * vp.factor + q[2] * d,
+            (q[1] + vp.ty) * vp.factor + q[3] * d,
+        ]
+    }
+    out.values = values
+    out.values[4] -= values[0] * r[0]
+    out.values[4] -= values[2] * r[1]
+    out.values[5] -= values[1] * r[0]
+    out.values[5] -= values[3] * r[1]
+}
+
+priv fn animation_rect_points(rect: AnimationRect, m: AnimationAffine) -> AnimationClipQuad {
+    let r = rect.values
+    let right = r[0] + r[2]
+    let bottom = r[1] + r[3]
+    AnimationClipQuad { points: [
+        animation_map(m, r[0], r[1]), animation_map(m, right, r[1]),
+        animation_map(m, right, bottom), animation_map(m, r[0], bottom),
+    ] }
+}
+
+extern service AnimationAtlas {
+    fn density(handle: u64, index: u64) -> f32 = "crystal_animation_atlas_density"
+}
+
+// The first density that can represent both transformed axes without enlargement.
+@export("crystal_animation_atlas_split")
+pub fn animation_atlas_split(handle: u64, count: u64, m: AnimationAffine) -> u64 {
+    provide { AnimationAtlas } {
+        let a = m.values
+        let density = std.f32.max(std.f32.hypot(a[0], a[1]), std.f32.hypot(a[2], a[3]))
+        let lo: u64 = 0
+        let hi = count
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2
+            if AnimationAtlas.density(handle, mid) < density { lo = mid + 1 } else { hi = mid }
+        }
+        lo
+    }
+}
+
+@export("crystal_animation_project_rect")
+pub fn animation_project_rect(rect: AnimationRect, m: AnimationAffine, mut out: AnimationClipQuad) {
+    out = animation_rect_points(rect, m)
+}
+
+priv fn animation_overlap(a: AnimationClipQuad, b: AnimationClipQuad, both: bool, vp: AnimationViewport, outset: f32) -> bool {
+    let x0 = std.f32.INFINITY
+    let y0 = std.f32.INFINITY
+    let x1 = -std.f32.INFINITY
+    let y1 = -std.f32.INFINITY
+    let count: u64 = if both { 8 } else { 4 }
+    for i in 0..count {
+        let p = if i < 4 { a.points[i] } else { b.points[i - 4] }
+        x0 = std.f32.min(x0, p.xy[0])
+        y0 = std.f32.min(y0, p.xy[1])
+        x1 = std.f32.max(x1, p.xy[0])
+        y1 = std.f32.max(y1, p.xy[1])
+    }
+    x1 + outset >= 0.0 && y1 + outset >= 0.0 && x0 - outset <= vp.width && y0 - outset <= vp.height
+}
+
+@export("crystal_animation_bounds_visible")
+pub fn animation_bounds_visible(rect: AnimationRect, from: AnimationAffine, to: AnimationAffine, sweep: bool, vp: AnimationViewport) -> bool {
+    if !sweep && !(rect.values[2] > 0.0 && rect.values[3] > 0.0) {
+        return false
+    }
+    let a = animation_rect_points(rect, from)
+    let b = if sweep { animation_rect_points(rect, to) } else { a }
+    animation_overlap(a, b, sweep, vp, 1.0)
+}
+
+priv fn animation_segment_visible(
+    a: AnimationPoint, b: AnimationPoint, vp: AnimationViewport, outset: f32,
+    clip: AnimationClipQuad, has_clip: bool,
+) -> bool {
+    let viewport = AnimationClipQuad { points: [
+        animation_point(0.0, 0.0), animation_point(vp.width, 0.0),
+        animation_point(vp.width, vp.height), animation_point(0.0, vp.height),
+    ] }
+    let start: f64 = 0.0
+    let end: f64 = 1.0
+    let polygons: u64 = if has_clip { 2 } else { 1 }
+    for n in 0..polygons {
+        let poly = if n == 0 { viewport } else { clip }
+        let area: f64 = 0.0
+        for i in 0..4 {
+            let p = poly.points[i].xy
+            let q = poly.points[(i + 1) % 4].xy
+            area += p[0].to_f64() * q[1].to_f64() - p[1].to_f64() * q[0].to_f64()
+        }
+        if area == 0.0 {
+            return false
+        }
+        let winding = std.f64.signum(area)
+        for i in 0..4 {
+            let p = poly.points[i].xy
+            let q = poly.points[(i + 1) % 4].xy
+            let dx = q[0].to_f64() - p[0].to_f64()
+            let dy = q[1].to_f64() - p[1].to_f64()
+            let margin = outset.to_f64() * std.f64.hypot(dx, dy)
+            let from = winding * (dx * (a.xy[1].to_f64() - p[1].to_f64()) - dy * (a.xy[0].to_f64() - p[0].to_f64())) + margin
+            let to = winding * (dx * (b.xy[1].to_f64() - p[1].to_f64()) - dy * (b.xy[0].to_f64() - p[0].to_f64())) + margin
+            if from < 0.0 && to < 0.0 {
+                return false
+            }
+            if from < 0.0 {
+                start = std.f64.max(start, from / (from - to))
+            } else if to < 0.0 {
+                end = std.f64.min(end, from / (from - to))
+            }
+            if start > end {
+                return false
+            }
+        }
+    }
+    true
+}
+
+priv fn animation_swept_stroke(points: AnimationClipQuad, vp: AnimationViewport, outset: f32) -> bool {
+    if !animation_overlap(points, points, false, vp, outset) {
+        return false
+    }
+    let cx = vp.width.to_f64() / 2.0
+    let cy = vp.height.to_f64() / 2.0
+    let hx = cx + outset.to_f64()
+    let hy = cy + outset.to_f64()
+    for i in 0..4 {
+        let a = points.points[i].xy
+        for j in i + 1..4 {
+            let b = points.points[j].xy
+            let nx = a[1].to_f64() - b[1].to_f64()
+            let ny = b[0].to_f64() - a[0].to_f64()
+            let radius = std.f64.abs(nx) * hx + std.f64.abs(ny) * hy
+            let min = std.f64.INFINITY
+            let max = -std.f64.INFINITY
+            for k in 0..4 {
+                let p = points.points[k].xy
+                let projection = (p[0].to_f64() - cx) * nx + (p[1].to_f64() - cy) * ny
+                min = std.f64.min(min, projection)
+                max = std.f64.max(max, projection)
+            }
+            if min > radius || max < -radius {
+                return false
+            }
+        }
+    }
+    true
+}
+
+priv fn animation_visible(
+    bounds: AnimationRect, points: [AnimationPoint], stroke: AnimationStroke,
+    from: AnimationAffine, to: AnimationAffine, sweep: bool,
+    vp: AnimationViewport, clip: AnimationClipQuad, has_clip: bool,
+) -> bool {
+    if !stroke.enabled {
+        if !sweep && !(bounds.values[2] > 0.0 && bounds.values[3] > 0.0) {
+            return false
+        }
+        let a = animation_rect_points(bounds, from)
+        let b = if sweep { animation_rect_points(bounds, to) } else { a }
+        return animation_overlap(a, b, sweep, vp, 1.0)
+    }
+    let outset = stroke.width * vp.dpr * 0.5 + 1.0
+    let n = points.len()
+    let count = if stroke.closed { n } else { std.u64.saturating_sub(n, 1) }
+    for i in 0..count {
+        let a = points[i].xy
+        let b = points[(i + 1) % n].xy
+        let u = animation_map(from, a[0], a[1])
+        let v = animation_map(from, b[0], b[1])
+        if sweep {
+            let endpoints = AnimationClipQuad {
+                points: [u, v, animation_map(to, a[0], a[1]), animation_map(to, b[0], b[1])],
+            }
+            if animation_swept_stroke(endpoints, vp, outset) {
+                return true
+            }
+        } else if animation_segment_visible(u, v, vp, outset, clip, has_clip) {
+            return true
+        }
+    }
+    false
+}
+
+@export("crystal_animation_primitive_visible")
+pub fn animation_primitive_visible(
+    bounds: AnimationRect, points: [AnimationPoint], stroke: AnimationStroke, m: AnimationAffine,
+    vp: AnimationViewport, clip: AnimationClipQuad, has_clip: bool,
+) -> bool {
+    animation_visible(bounds, points, stroke, m, m, false, vp, clip, has_clip)
+}
+
+@export("crystal_animation_track_visible")
+pub fn animation_track_visible(
+    bounds: AnimationRect, points: [AnimationPoint], stroke: AnimationStroke,
+    frames: [AnimationSample], from: AnimationAffine, to: AnimationAffine, sweep: bool,
+    vp: AnimationViewport, clip: AnimationClipQuad, has_clip: bool,
+) -> bool {
+    for frame in frames {
+        if frame.opacity > 0.0 {
+            let a = animation_mul(from, frame.transform)
+            let b = if sweep { animation_mul(to, frame.transform) } else { a }
+            if animation_visible(bounds, points, stroke, a, b, sweep, vp, clip, has_clip) {
+                return true
+            }
+        }
+    }
+    false
+}
+
+@repr(C) @derive(Copy)
+pub struct AnimationNodeBox {
+    world: AnimationAffine
+    w: f32
+    h: f32
+}
+
+priv fn animation_mul64(m: [f64; 6], n: [f64; 6]) -> [f64; 6] {
+    [
+        m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1],
+        m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
+        m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5],
+    ]
+}
+
+priv fn animation_invert(m: [f64; 6]) -> Option<[f64; 6]> {
+    let det = m[0] * m[3] - m[1] * m[2]
+    if det == 0.0 || !std.f64.is_finite(det) {
+        return .None
+    }
+    let a = m[3] / det
+    let b = -m[1] / det
+    let c = -m[2] / det
+    let d = m[0] / det
+    .Some([a, b, c, d, -(a * m[4] + c * m[5]), -(b * m[4] + d * m[5])])
+}
+
+priv fn animation_widen(m: AnimationAffine) -> [f64; 6] {
+    let out: [f64; 6] = [0.0; 6]
+    for i in 0..6 {
+        out[i] = m.values[i].to_f64()
+    }
+    out
+}
+
+@export("crystal_animation_follow_delta")
+pub fn animation_follow_delta(from: AnimationNodeBox, to: AnimationNodeBox, mut out: AnimationAffine) -> bool {
+    let same = from.w == to.w && from.h == to.h
+    for i in 0..6 {
+        same = same && from.world.values[i] == to.world.values[i]
+    }
+    if same {
+        return false
+    }
+    let neutral_w = std.f64.abs(from.w.to_f64()) < 0.000001 || std.f64.abs(to.w.to_f64()) < 0.000001
+    let neutral_h = std.f64.abs(from.h.to_f64()) < 0.000001 || std.f64.abs(to.h.to_f64()) < 0.000001
+    let fw = if neutral_w { 1.0 } else { from.w.to_f64() }
+    let fh = if neutral_h { 1.0 } else { from.h.to_f64() }
+    let tw = if neutral_w { 1.0 } else { to.w.to_f64() }
+    let th = if neutral_h { 1.0 } else { to.h.to_f64() }
+    let source = animation_mul64(animation_widen(from.world), [fw, 0.0, 0.0, fh, 0.0, 0.0])
+    let .Some(inverse) = animation_invert(source) else { return false }
+    let target = animation_mul64(animation_widen(to.world), [tw, 0.0, 0.0, th, 0.0, 0.0])
+    let delta = animation_mul64(target, inverse)
+    for i in 0..6 {
+        if !std.f64.is_finite(delta[i]) {
+            return false
+        }
+        out.values[i] = delta[i].to_f32()
+    }
+    true
+}
+
+@export("crystal_animation_follow_quad")
+pub fn animation_follow_quad(delta: AnimationAffine, pose: AnimationQuad, mut out: AnimationQuad) {
+    for i in 0..4 {
+        let p = animation_map(delta, pose.values[i * 2], pose.values[i * 2 + 1])
+        out.values[i * 2] = p.xy[0]
+        out.values[i * 2 + 1] = p.xy[1]
+    }
+}
+
+@export("crystal_animation_unfollow_quad")
+pub fn animation_unfollow_quad(delta: AnimationAffine, pose: AnimationQuad, mut out: AnimationQuad) -> bool {
+    let .Some(m) = animation_invert(animation_widen(delta)) else { return false }
+    for i in 0..4 {
+        let x = pose.values[i * 2].to_f64()
+        let y = pose.values[i * 2 + 1].to_f64()
+        out.values[i * 2] = (m[0] * x + m[2] * y + m[4]).to_f32()
+        out.values[i * 2 + 1] = (m[1] * x + m[3] * y + m[5]).to_f32()
+    }
+    true
+}

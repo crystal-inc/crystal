@@ -1,0 +1,127 @@
+namespace crystal
+
+@repr(C)
+pub struct NativeReceivePolicy {
+    frame_due: bool
+    exporting: bool
+    background: bool
+    drawable_wait: bool
+    work_wait: bool
+    active: bool
+    fresh: bool
+    autonomous: bool
+    parked_reads: bool
+    retirement_due: bool
+}
+
+extern service NativeEventQueue {
+    fn at_rest(host: u64) -> bool = "crystal_native_queue_at_rest"
+    fn animates(host: u64) -> bool = "crystal_native_queue_animates"
+    fn receive(host: u64, mode: u8) -> u8 = "crystal_native_queue_receive"
+}
+
+@export("crystal_native_receive_render_event")
+pub fn native_receive_render_event(host: u64, policy: NativeReceivePolicy) -> u8 {
+    provide { NativeEventQueue } {
+        // Pending exports poll so they can service a bounded export step
+        // whenever no input needs the render thread.
+        if policy.exporting {
+            return NativeEventQueue.receive(host, 0)
+        }
+        if policy.background && policy.frame_due {
+            return NativeEventQueue.receive(host, if policy.drawable_wait { 1 } else { 0 })
+        }
+        if policy.background && policy.work_wait {
+            return NativeEventQueue.receive(host, 2)
+        }
+        if policy.active && !policy.fresh && NativeEventQueue.at_rest(host)
+            && policy.autonomous && !policy.parked_reads && !NativeEventQueue.animates(host) {
+            return NativeEventQueue.receive(host, 3)
+        }
+        if !policy.active && policy.retirement_due && !policy.parked_reads {
+            return NativeEventQueue.receive(host, 4)
+        }
+        NativeEventQueue.receive(host, 5)
+    }
+}
+
+extern service NativeRetirement {
+    fn detach(host: u64) -> bool = "crystal_native_retire_detach"
+    fn invalidate_output(host: u64) = "crystal_native_retire_invalidate_output"
+    fn discard_derived(host: u64) = "crystal_native_retire_discard_derived"
+    fn trim(host: u64) -> bool = "crystal_native_retire_trim"
+}
+
+@export("crystal_native_retirement_step")
+pub fn native_retirement_step(host: u64, stage: u8) -> u8 {
+    provide { NativeRetirement } {
+        match stage {
+            0 => {
+                if !NativeRetirement.detach(host) {
+                    return 0
+                }
+                // These two operations share one turn. No queued message
+                // can read the retired scene between detaching and invalidation.
+                NativeRetirement.invalidate_output(host)
+                1
+            }
+            1 => {
+                NativeRetirement.discard_derived(host)
+                2
+            }
+            _ => if NativeRetirement.trim(host) { 2 } else { 0 }
+        }
+    }
+}
+
+extern service NativeSurfaceReadQueue {
+    fn head(host: u64, mut deadline_ms: f64) -> bool = "crystal_native_read_queue_head"
+    fn take_head(host: u64) -> bool = "crystal_native_read_queue_take"
+}
+
+@export("crystal_native_drain_surface_reads")
+pub fn native_drain_surface_reads(host: u64, at_rest: bool, now_ms: f64) {
+    provide { NativeSurfaceReadQueue } {
+        let deadline: f64 = 0.0
+        while NativeSurfaceReadQueue.head(host, mut deadline) {
+            if !at_rest && !(deadline <= now_ms) {
+                break
+            }
+            if !NativeSurfaceReadQueue.take_head(host) {
+                break
+            }
+        }
+    }
+}
+
+extern service NativeCommitReceipt {
+    fn finish_camera(host: u64, accepted: bool) = "crystal_native_commit_finish_camera"
+    fn trace(host: u64) = "crystal_native_commit_trace"
+    fn supersede(host: u64) = "crystal_native_commit_supersede"
+    fn status_only(host: u64, status: i32) = "crystal_native_commit_status_only"
+    fn accept(host: u64, status: i32, visual_changed: bool) = "crystal_native_commit_accept"
+    fn acknowledge(host: u64, status: i32) = "crystal_native_commit_acknowledge"
+}
+
+@export("crystal_native_resolve_presented_commit")
+pub fn native_resolve_presented_commit(host: u64, status: i32, visual_changed: bool, replacing_camera: bool, tracing: bool) {
+    provide { NativeCommitReceipt } {
+        if replacing_camera {
+            NativeCommitReceipt.finish_camera(host, status == 0)
+        }
+        if tracing && status > -20 {
+            NativeCommitReceipt.trace(host)
+        }
+        if status < 0 {
+            if visual_changed {
+                NativeCommitReceipt.supersede(host)
+            }
+            NativeCommitReceipt.status_only(host, status)
+        } else {
+            NativeCommitReceipt.accept(host, status, status == 0 && visual_changed)
+        }
+        // The presentation result must already be buffered if it completed
+        // synchronously. The input ACK never overtakes it.
+        NativeCommitReceipt.acknowledge(host, status)
+    }
+}

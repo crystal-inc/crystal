@@ -199,6 +199,7 @@ fn cpu_source_bytes_est(entry: &AssetEntry) -> usize {
 ///
 /// Returns the estimated bytes freed (0 on the under-budget common path, which
 /// costs one O(assets) sum and no allocation).
+#[cfg(not(feature = "blood"))]
 pub(super) fn enforce_cpu_asset_budget(
     assets: &mut super::AssetStore,
     frame: u64,
@@ -231,6 +232,46 @@ pub(super) fn enforce_cpu_asset_budget(
             entry.set_cpu_source(None);
             evictable_total = evictable_total.saturating_sub(px);
             freed += px;
+        }
+    }
+    freed
+}
+
+#[cfg(feature = "blood")]
+pub(super) fn enforce_cpu_asset_budget(
+    assets: &mut super::AssetStore,
+    frame: u64,
+    budget_bytes: usize,
+) -> usize {
+    use super::resources::blood_eviction::{self, Candidate};
+
+    let total_bytes = assets
+        .values()
+        .filter(|entry| entry.is_encoded())
+        .map(cpu_source_bytes_est)
+        .sum::<usize>();
+    if total_bytes <= budget_bytes {
+        return 0;
+    }
+    let mut ids = Vec::new();
+    let mut candidates = Vec::new();
+    for (id, entry) in assets.iter().filter(|(_, entry)| {
+        entry.is_encoded() && entry.cpu_source.is_some() && entry.last_used != frame
+    }) {
+        candidates.push(Candidate {
+            index: ids.len(),
+            order: entry.last_used,
+            bytes: cpu_source_bytes_est(entry),
+            eligible: true,
+            expired: false,
+        });
+        ids.push(*id);
+    }
+    let mut freed = 0;
+    for index in blood_eviction::trim(&candidates, total_bytes, budget_bytes, usize::MAX) {
+        if let Some(entry) = assets.get_mut(&ids[index]) {
+            entry.set_cpu_source(None);
+            freed += candidates[index].bytes;
         }
     }
     freed
@@ -382,9 +423,8 @@ pub(super) fn decode_referenced_assets(
         // flaky). Visible assets take the budget + the decode deadline first;
         // the ring fills with whatever remains, and equal-class order is by id
         // so a re-run reproduces.
-        let mut ordered: Vec<(u32, AssetFootprint)> = footprints.into_iter().collect();
-        ordered.sort_by_key(|&(id, _)| (!visible_assets.contains(&id), id));
-        for (asset_id, footprint) in ordered {
+        let ordered: Vec<(u32, AssetFootprint)> = footprints.into_iter().collect();
+        let mut upload = |(asset_id, footprint): (u32, AssetFootprint)| {
             let animation_only = !scene_assets.contains(&asset_id);
             // S1 DEADLINE: once the decode pass has spent its slice of the frame
             // budget, STOP; the remaining footprints are retried next frame (they
@@ -392,7 +432,7 @@ pub(super) fn decode_referenced_assets(
             // BETWEEN uploads, so a single in-flight (atomic, non-divisible) GPU
             // upload overshoots by at most one, never the old whole-batch 90ms.
             let Some(entry) = assets.get_mut(&asset_id) else {
-                continue;
+                return;
             };
             if clock.now_ms() - frame_start_ms >= decode_deadline_ms {
                 if animation_only {
@@ -401,7 +441,7 @@ pub(super) fn decode_referenced_assets(
                     state.resource_needs.uploads_pending = true;
                     state.resource_needs.awaiting_uploads.insert(asset_id);
                 }
-                continue;
+                return;
             }
             // LRU stamp: this asset is referenced this frame. Stamped whether or not
             // the upload succeeds, so a decode-failing / deferred asset isn't treated
@@ -444,7 +484,7 @@ pub(super) fn decode_referenced_assets(
                     }
                     UploadOutcome::Skipped => {}
                 }
-                continue;
+                return;
             }
             // A first decode the preparation pool has finished lands now: taking
             // it is an upload, not a decode, so its users repaint this frame.
@@ -464,9 +504,9 @@ pub(super) fn decode_referenced_assets(
                                 .observe(clock.now_ms() - start, uploaded_bytes(entry));
                         }
                         newly_uploaded.push((asset_id, change));
-                        continue;
+                        return;
                     }
-                    UploadOutcome::Skipped => continue,
+                    UploadOutcome::Skipped => return,
                     UploadOutcome::Deferred => {}
                 }
             }
@@ -480,6 +520,34 @@ pub(super) fn decode_referenced_assets(
                 footprint,
                 animation_only,
             });
+        };
+        #[cfg(feature = "blood")]
+        {
+            let mut priorities: Vec<_> = ordered
+                .iter()
+                .enumerate()
+                .map(|(index, &(id, _))| DiscoveryAssetPriority {
+                    id,
+                    visible: visible_assets.contains(&id),
+                    index,
+                })
+                .collect();
+            super::resources::discovery_host::index_queue(
+                |index| upload(ordered[index]),
+                |handle| {
+                    crate::blood::checked(|| unsafe {
+                        crystal_discovery_uploads(handle, priorities.as_mut_ptr(), priorities.len())
+                    });
+                },
+            );
+        }
+        #[cfg(not(feature = "blood"))]
+        {
+            let mut ordered = ordered;
+            ordered.sort_by_key(|&(id, _)| (!visible_assets.contains(&id), id));
+            for candidate in ordered {
+                upload(candidate);
+            }
         }
     }
 
@@ -487,6 +555,19 @@ pub(super) fn decode_referenced_assets(
         super::resource_needs::invalidate_resource_users(state, asset_id, change);
     }
     deferred
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct DiscoveryAssetPriority {
+    id: u32,
+    visible: bool,
+    index: usize,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_discovery_uploads(host: usize, priorities: *mut DiscoveryAssetPriority, len: usize);
 }
 
 /// What an upload into `entry` changes for its users: a resident texture is
@@ -531,13 +612,34 @@ fn uploaded_bytes(entry: &AssetEntry) -> f64 {
 /// `cpu_source` and `gpu_texture` is re-queued automatically, so a tail
 /// stopped early here is naturally retried next frame (mirrors the pre-pass's
 /// own resumability, documented on `decode_referenced_assets`).
+#[cfg(any(not(feature = "blood"), test))]
 fn upgrade_budget_exhausted(
     i: usize,
     clock: &impl Clock,
     frame_start_ms: f64,
     budget_ms: f64,
 ) -> bool {
-    i > 0 && clock.now_ms() - frame_start_ms >= budget_ms
+    #[cfg(not(feature = "blood"))]
+    {
+        i > 0 && clock.now_ms() - frame_start_ms >= budget_ms
+    }
+    #[cfg(feature = "blood")]
+    {
+        if i == 0 {
+            return false;
+        }
+        unsafe extern "C" {
+            fn crystal_resource_upgrade_exhausted(
+                now_ms: f64,
+                start_ms: f64,
+                budget_ms: f64,
+            ) -> bool;
+        }
+        let now = clock.now_ms();
+        crate::blood::checked(|| unsafe {
+            crystal_resource_upgrade_exhausted(now, frame_start_ms, budget_ms)
+        })
+    }
 }
 
 /// POST-PAINT UPGRADE (8e.1 placeholder-then-upgrade). For each asset whose first
@@ -571,6 +673,32 @@ pub(super) fn upgrade_deferred_assets(
     if deferred.is_empty() {
         return false;
     }
+    #[cfg(feature = "blood")]
+    {
+        let host = DiscoveryUpgradeHost {
+            state,
+            deferred,
+            clock,
+        };
+        super::resources::discovery_host::lend(host, |handle| {
+            crate::blood::checked(|| unsafe {
+                crystal_discovery_upgrades(handle, deferred.len(), frame_start_ms, budget_ms)
+            })
+        })
+        .1
+    }
+    #[cfg(not(feature = "blood"))]
+    upgrade_deferred_assets_rust(state, deferred, clock, frame_start_ms, budget_ms)
+}
+
+#[cfg(not(feature = "blood"))]
+fn upgrade_deferred_assets_rust(
+    state: &mut RenderState,
+    deferred: &[DeferredDecode],
+    clock: &impl Clock,
+    frame_start_ms: f64,
+    budget_ms: f64,
+) -> bool {
     let mut upgraded = false;
     let mut processed_all = true;
     for (i, d) in deferred.iter().enumerate() {
@@ -584,24 +712,8 @@ pub(super) fn upgrade_deferred_assets(
             }
             break;
         }
-        let Some(entry) = state.assets.get_mut(&d.asset_id) else {
-            continue;
-        };
-        // LEVER 3: share the frame's upload budget with the pre-paint pass. Once
-        // exhausted, the upload is deferred (placeholder persists, retried next
-        // frame), spreading a big first-paint batch across frames.
-        let remaining = |bytes| u32::from(image_upload_fits(bytes));
-        let change = upload_change(entry);
-        match ensure_asset_uploaded(
-            entry,
-            &mut state.ctx,
-            &mut state.raster_prep,
-            d.asset_id,
-            d.footprint,
-            remaining,
-        ) {
+        match upgrade_one_asset(state, d) {
             UploadOutcome::Uploaded => {
-                super::resource_needs::invalidate_resource_users(state, d.asset_id, change);
                 if d.animation_only {
                     state.resource_needs.animation_uploads_pending = true;
                 } else {
@@ -619,6 +731,101 @@ pub(super) fn upgrade_deferred_assets(
         }
     }
     upgraded || !processed_all
+}
+
+fn upgrade_one_asset(state: &mut RenderState, deferred: &DeferredDecode) -> UploadOutcome {
+    let Some(entry) = state.assets.get_mut(&deferred.asset_id) else {
+        return UploadOutcome::Skipped;
+    };
+    // Share the upload budget with the pass before paint.
+    let remaining = |bytes| u32::from(image_upload_fits(bytes));
+    let change = upload_change(entry);
+    let outcome = ensure_asset_uploaded(
+        entry,
+        &mut state.ctx,
+        &mut state.raster_prep,
+        deferred.asset_id,
+        deferred.footprint,
+        remaining,
+    );
+    if outcome == UploadOutcome::Uploaded {
+        super::resource_needs::invalidate_resource_users(state, deferred.asset_id, change);
+    }
+    outcome
+}
+
+#[cfg(feature = "blood")]
+struct DiscoveryUpgradeHost<'a> {
+    state: &'a mut RenderState,
+    deferred: &'a [DeferredDecode],
+    clock: &'a dyn Clock,
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct DiscoveryUpgradeStep {
+    animation: bool,
+    outcome: u8,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_discovery_upgrades(host: usize, count: usize, start: f64, budget: f64) -> bool;
+}
+
+#[cfg(feature = "blood")]
+#[no_mangle]
+extern "C" fn crystal_discovery_upgrade_now(handle: usize) -> f64 {
+    unsafe {
+        super::resources::discovery_host::invoke(handle, |host: &mut DiscoveryUpgradeHost<'_>| {
+            host.clock.now_ms()
+        })
+    }
+    .unwrap_or(f64::INFINITY)
+}
+
+#[cfg(feature = "blood")]
+#[no_mangle]
+extern "C" fn crystal_discovery_upgrade_one(
+    handle: usize,
+    index: usize,
+    step: *mut DiscoveryUpgradeStep,
+) -> bool {
+    unsafe {
+        super::resources::discovery_host::invoke(handle, |host: &mut DiscoveryUpgradeHost<'_>| {
+            let item = &host.deferred[index];
+            step.write(DiscoveryUpgradeStep {
+                animation: item.animation_only,
+                outcome: match upgrade_one_asset(host.state, item) {
+                    UploadOutcome::Skipped => 0,
+                    UploadOutcome::Uploaded => 1,
+                    UploadOutcome::Deferred => 2,
+                },
+            });
+        })
+    }
+    .is_some()
+}
+
+#[cfg(feature = "blood")]
+#[no_mangle]
+extern "C" fn crystal_discovery_upgrade_animation(handle: usize, index: usize) -> bool {
+    unsafe {
+        super::resources::discovery_host::invoke(handle, |host: &mut DiscoveryUpgradeHost<'_>| {
+            host.deferred[index].animation_only
+        })
+    }
+    .unwrap_or(false)
+}
+
+#[cfg(feature = "blood")]
+#[no_mangle]
+extern "C" fn crystal_discovery_upgrade_mark_animation(handle: usize) {
+    unsafe {
+        super::resources::discovery_host::invoke(handle, |host: &mut DiscoveryUpgradeHost<'_>| {
+            host.state.resource_needs.animation_uploads_pending = true;
+        })
+    };
 }
 
 /// Wrap raw UNPREMULTIPLIED RGBA8888 pixels into a CPU-backed raster `Image`

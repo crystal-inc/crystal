@@ -1,0 +1,157 @@
+namespace crystal
+
+@repr(C) @derive(Copy)
+pub struct TilesStamped {
+    tile: TilesCoord,
+    factor: f32
+}
+
+@repr(C) @derive(Copy)
+pub struct TilesDirtyCount {
+    scheduled: u64,
+    stale: u64
+}
+
+@derive(Copy, Eq, Hash)
+priv struct TilesCoverageKey { coord: u64, factor: u32 }
+
+priv fn tiles_encode_coord(tile: TilesCoord) -> u64 {
+    let col = (tile.col.to_i64() & 4294967295).to_u64()
+    let row = (tile.row.to_i64() & 4294967295).to_u64()
+    (col << 32) | row
+}
+
+@overflow(wrap)
+priv fn tiles_dirty_overlap(range: TilesRange, dirty: Set<u64>, canonical: [TilesCoord]) -> bool {
+    let span = (range.max_col - range.min_col + 1).to_i64() *
+        (range.max_row - range.min_row + 1).to_i64()
+    if span <= dirty.len().to_i64() {
+        for col in range.min_col.to_i64()..=range.max_col.to_i64() {
+            for row in range.min_row.to_i64()..=range.max_row.to_i64() {
+                if dirty.contains(tiles_encode_coord(TilesCoord { col: col.to_i32(), row: row.to_i32() })) {
+                    return true
+                }
+            }
+        }
+    } else {
+        for tile in canonical {
+            if tiles_range_has(range, tile) { return true }
+        }
+    }
+    false
+}
+
+@export("crystal_tiles_project_dirty")
+pub fn tiles_project_dirty(
+    canonical: [TilesCoord], scale: f32, dpr: f32, window: TilesRange,
+    cached: [TilesStamped], mut scheduled: [TilesCoord], mut stale: [TilesCoord]
+) -> TilesDirtyCount {
+    let seen = Set.new<u64>()
+    let dirty = Set.new<u64>()
+    let scheduled_count: u64 = 0
+    let stale_count: u64 = 0
+    for tile in canonical {
+        dirty.insert(tiles_encode_coord(tile))
+        let world = tiles_world_bounds(tile.col, tile.row, 1.0)
+        let range = tiles_intersection(tiles_world_range(world, scale, dpr), window)
+        for col in range.min_col.to_i64()..=range.max_col.to_i64() {
+            for row in range.min_row.to_i64()..=range.max_row.to_i64() {
+                let key = TilesCoord { col: col.to_i32(), row: row.to_i32() }
+                if seen.insert(tiles_encode_coord(key)) {
+                    if scheduled_count < scheduled.len() { scheduled[scheduled_count] = key }
+                    scheduled_count += 1
+                }
+            }
+        }
+    }
+    for entry in cached {
+        if entry.factor > 0.0 && !tiles_range_has(window, entry.tile) {
+            let world = tiles_world_bounds(entry.tile.col, entry.tile.row, entry.factor)
+            let range = tiles_world_range(world, 1.0, 1.0)
+            if tiles_dirty_overlap(range, dirty, canonical) {
+                stale[stale_count] = entry.tile
+                stale_count += 1
+            }
+        }
+    }
+    TilesDirtyCount { scheduled: scheduled_count, stale: stale_count }
+}
+
+priv fn tiles_covered(
+    x: f32, y: f32, factors: Vec<f32>, covered: Set<TilesCoverageKey>
+) -> bool {
+    for factor in factors {
+        let tile = TilesCoord { col: tiles_floor(x * factor), row: tiles_floor(y * factor) }
+        let key = TilesCoverageKey { coord: tiles_encode_coord(tile), factor: std.f32.to_bits(factor) }
+        if covered.contains(key) { return true }
+    }
+    false
+}
+
+priv fn tiles_blank(
+    col: i32, row: i32, side: f32, screen: TilesBounds,
+    factors: Vec<f32>, covered: Set<TilesCoverageKey>
+) -> bool {
+    let samples: [TilesFloatPoint; 5] = [
+        TilesFloatPoint { x: 0.5, y: 0.5 },
+        TilesFloatPoint { x: 0.125, y: 0.125 },
+        TilesFloatPoint { x: 0.875, y: 0.125 },
+        TilesFloatPoint { x: 0.125, y: 0.875 },
+        TilesFloatPoint { x: 0.875, y: 0.875 }
+    ]
+    let x = col.to_f32() * side
+    let y = row.to_f32() * side
+    let right = screen.x + screen.w
+    let bottom = screen.y + screen.h
+    let sampled = false
+    for sample in samples {
+        let px = x + sample.x * side
+        let py = y + sample.y * side
+        if px >= screen.x && px < right && py >= screen.y && py < bottom {
+            sampled = true
+            if !tiles_covered(px, py, factors, covered) { return true }
+        }
+    }
+    if sampled { return false }
+    // A strip can fall between all five samples. Sample that intersection.
+    let left = std.f32.max(x, screen.x)
+    let top = std.f32.max(y, screen.y)
+    let width = std.f32.min(x + side, right) - left
+    let height = std.f32.min(y + side, bottom) - top
+    if !(width > 0.0 && height > 0.0) { return false }
+    for sample in samples {
+        if tiles_covered(left + sample.x * width, top + sample.y * height, factors, covered) {
+            return false
+        }
+    }
+    true
+}
+
+@export("crystal_tiles_blank_visible")
+pub fn tiles_blank_visible(
+    visible: TilesRange, bake_factor: f32, screen: TilesBounds,
+    sources: [TilesStamped], mut blanks: [TilesCoord]
+) -> u64 {
+    if bake_factor <= 0.0 { return 0 }
+    let factors = Vec.new<f32>()
+    let factor_bits = Set.new<u32>()
+    let covered = Set.new<TilesCoverageKey>()
+    for entry in sources {
+        let bits = std.f32.to_bits(entry.factor)
+        if factor_bits.insert(bits) { factors.push(entry.factor) }
+        covered.insert(TilesCoverageKey { coord: tiles_encode_coord(entry.tile), factor: bits })
+    }
+    let count: u64 = 0
+    let side = TILES_SIZE / bake_factor
+    for col in visible.min_col.to_i64()..=visible.max_col.to_i64() {
+        for row in visible.min_row.to_i64()..=visible.max_row.to_i64() {
+            let c = col.to_i32()
+            let r = row.to_i32()
+            if tiles_blank(c, r, side, screen, factors, covered) {
+                if count < blanks.len() { blanks[count] = TilesCoord { col: c, row: r } }
+                count += 1
+            }
+        }
+    }
+    count
+}

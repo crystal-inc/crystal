@@ -1,0 +1,51 @@
+namespace crystal
+
+extern service TilesRegionHost {
+    fn query(host: u64, bounds: TilesBounds) -> i32 = "crystal_tiles_host_query_paint_region"
+}
+
+@repr(C) @derive(Copy)
+pub struct TilesBleedSample {
+    x_x: f32, x_y: f32, y_x: f32, y_y: f32,
+    ancestor_x: f32, ancestor_y: f32,
+    support_x: f32, support_y: f32,
+    passes_support: bool
+}
+
+priv fn tiles_paint_padding(world: TilesBounds, pad: f32) -> TilesBounds {
+    TilesBounds { x: world.x - pad, y: world.y - pad, w: world.w + 2.0 * pad, h: world.h + 2.0 * pad }
+}
+
+// The scene host supplies candidates and their admitted reach. Each successive
+// query uses a strictly larger bucket, on the same original world rectangle.
+@export("crystal_tiles_expand_paint_region")
+pub fn tiles_expand_paint_region(host: u64, world: TilesBounds, factor: f32, minimum: i32) -> i32
+needs { TilesRegionHost } {
+    let bucket = minimum
+    let bounds = if bucket > 0 { tiles_paint_padding(world, bucket.to_f32() / factor) } else { world }
+    loop {
+        let needed = TilesRegionHost.query(host, bounds)
+        if needed < 0 || needed <= bucket { return bucket }
+        bucket = needed
+        bounds = tiles_paint_padding(world, bucket.to_f32() / factor)
+    }
+}
+
+@export("crystal_tiles_bleed_need")
+pub fn tiles_bleed_need(samples: [TilesBleedSample], factor: f32) -> f32 {
+    let need: f32 = 0.0
+    for sample in samples {
+        let x = std.f32.abs(sample.x_x) + std.f32.abs(sample.y_x) + 2.0 * sample.ancestor_x
+        let y = std.f32.abs(sample.x_y) + std.f32.abs(sample.y_y) + 2.0 * sample.ancestor_y
+        need = std.f32.max(std.f32.max(need, x), y)
+        if sample.passes_support {
+            need = std.f32.max(std.f32.max(need, 2.0 * sample.support_x), 2.0 * sample.support_y)
+        }
+    }
+    need * factor
+}
+
+@export("crystal_tiles_publish_slice")
+pub fn tiles_publish_slice(cursor: u64, unit_count: u64) -> bool {
+    cursor >= unit_count
+}

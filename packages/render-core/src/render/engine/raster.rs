@@ -173,6 +173,77 @@ pub(super) fn texture_bytes((w, h): (u32, u32), mipmapped: bool) -> f64 {
     }
 }
 
+enum UploadPlan {
+    Retain,
+    Prepared,
+    Native,
+    Resample,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_discovery_upload_plan(
+        resident: bool,
+        resident_size_matches: bool,
+        resident_mips: bool,
+        wants_mips: bool,
+        prepared: bool,
+        native_source: bool,
+        native_size_matches: bool,
+    ) -> u8;
+}
+
+fn upload_plan(
+    entry: &AssetEntry,
+    target: (u32, u32),
+    want_mip: bool,
+    prepared: bool,
+    native: (u32, u32),
+) -> UploadPlan {
+    let resident = entry.gpu_texture.is_some();
+    let size_matches = resident
+        && crate::render::images::resident_texture_serves(
+            (
+                entry.upload_px.0.max(0) as u32,
+                entry.upload_px.1.max(0) as u32,
+            ),
+            target,
+        );
+    let native_source = entry.cpu_source.is_some();
+    #[cfg(feature = "blood")]
+    {
+        match crate::blood::checked(|| unsafe {
+            crystal_discovery_upload_plan(
+                resident,
+                size_matches,
+                entry.mipmapped,
+                want_mip,
+                prepared,
+                native_source,
+                native == target,
+            )
+        }) {
+            0 => UploadPlan::Retain,
+            1 => UploadPlan::Prepared,
+            2 => UploadPlan::Native,
+            3 => UploadPlan::Resample,
+            _ => unreachable!("invalid image upload plan"),
+        }
+    }
+    #[cfg(not(feature = "blood"))]
+    {
+        if size_matches && (entry.mipmapped || !want_mip) {
+            UploadPlan::Retain
+        } else if prepared {
+            UploadPlan::Prepared
+        } else if native_source && native == target {
+            UploadPlan::Native
+        } else {
+            UploadPlan::Resample
+        }
+    }
+}
+
 pub(super) fn ensure_asset_uploaded(
     entry: &mut AssetEntry,
     ctx: &mut gpu::DirectContext,
@@ -243,18 +314,13 @@ pub(super) fn ensure_asset_uploaded(
     // `resident_texture_serves`). A texture drawn below its size needs a mip
     // chain to sample down cleanly, so the plain one an at-native draw
     // uploaded is replaced once the footprint shrinks.
-    if entry.gpu_texture.is_some()
-        && crate::render::images::resident_texture_serves(
-            (
-                entry.upload_px.0.max(0) as u32,
-                entry.upload_px.1.max(0) as u32,
-            ),
-            (target_w, target_h),
-        )
-        && (entry.mipmapped || !want_mip)
-    {
-        return UploadOutcome::Skipped;
-    }
+    let plan = upload_plan(
+        entry,
+        (target_w, target_h),
+        want_mip,
+        prepared.is_some(),
+        (native_w, native_h),
+    );
 
     // A (re)upload IS needed. The raster for it is resampled to the footprint
     // on the preparation pool, from the retained source's nearest halving (or,
@@ -263,11 +329,12 @@ pub(super) fn ensure_asset_uploaded(
     // resamples here. It is asked for before the upload budget, so the pool
     // prepares it while earlier uploads take this frame's budget. A raster
     // prepared with the decode above is already at this target.
-    let src = entry.cpu_source.clone();
-    let raster = match prepared {
-        Some(raster) => raster,
-        None if src.is_some() && (native_w, native_h) == (target_w, target_h) => None,
-        None => {
+    let raster = match plan {
+        UploadPlan::Retain => return UploadOutcome::Skipped,
+        UploadPlan::Prepared => prepared.expect("prepared upload raster"),
+        UploadPlan::Native => None,
+        UploadPlan::Resample => {
+            let src = entry.cpu_source.clone();
             let registration = entry.registration.clone();
             let target = Target::Exact {
                 size: (target_w, target_h),

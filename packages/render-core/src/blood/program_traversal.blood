@@ -1,0 +1,96 @@
+namespace crystal
+
+extern service ProgramScene {
+    fn parent(handle: u64, node: u32, mut parent: u32) -> bool = "crystal_program_scene_parent"
+    fn effect_host(handle: u64, node: u32) -> bool = "crystal_program_scene_effect_host"
+    fn live_content(handle: u64, node: u32) -> bool = "crystal_program_scene_live_content"
+    fn add_host(handle: u64, node: u32) = "crystal_program_scene_add_host"
+}
+
+@export("crystal_program_effect_ancestors")
+pub fn program_effect_ancestors(handle: u64, roots: [u32], root_parent: u32) {
+    provide { ProgramScene } {
+        let seen: Map<u32, bool> = Map.new()
+        for root in roots {
+            let node = root_parent
+            if !ProgramScene.parent(handle, root, mut node) {
+                continue
+            }
+            while node != root_parent && !seen.contains(node) {
+                seen.insert(node, true)
+                if ProgramScene.effect_host(handle, node) {
+                    ProgramScene.add_host(handle, node)
+                }
+                let parent = root_parent
+                if !ProgramScene.parent(handle, node, mut parent) {
+                    break
+                }
+                node = parent
+            }
+        }
+    }
+}
+
+// For each program user, inspect its own output and its physical ancestors.
+// The user's own effect changes its output, but only fills and overridden
+// content invalidate that node's input bake. Brent's checkpoint bounds a cycle
+// without allocating a new visited set for each user.
+@export("crystal_program_live_effect_hosts")
+pub fn program_live_effect_hosts(handle: u64, users: [u32], root_parent: u32) {
+    provide { ProgramScene } {
+        for user in users {
+            let node = user
+            let checkpoint = root_parent
+            let window: u64 = 1
+            let distance: u64 = 0
+            while node != root_parent && node != checkpoint {
+                if distance == 0 { checkpoint = node }
+                let parent = root_parent
+                if !ProgramScene.parent(handle, node, mut parent) {
+                    break
+                }
+                if ProgramScene.effect_host(handle, node)
+                    && (node != user || ProgramScene.live_content(handle, user)) {
+                    ProgramScene.add_host(handle, node)
+                }
+                node = parent
+                distance += 1
+                if distance == window {
+                    window = std.u64.saturating_mul(window, 2)
+                    distance = 0
+                }
+            }
+        }
+    }
+}
+
+priv fn program_builtin_bits(name: str) -> u8 {
+    match name {
+        "time" => 1,
+        "pointer" | "prevPointer" | "pointerInside" | "pointerPressed" => 2,
+        _ => 0,
+    }
+}
+
+// The registration source is Rust UTF-8. Match whole Unicode identifiers so
+// identifiers that only contain a built-in's name never keep the loop awake.
+@export("crystal_program_read_builtins")
+pub fn program_read_builtins(source: [u8]) -> u8 {
+    let text = std.text.from_utf8_slice(source) catch { std.Malformed { .. } => return 255 }
+    let reads: u8 = 0
+    let start: u64 = 0
+    let offset: u64 = 0
+    for ch in text.chars() {
+        let scalar: u32 = ch
+        let bytes: u64 = if scalar < 128 { 1 } else if scalar < 2048 { 2 } else if scalar < 65536 { 3 } else { 4 }
+        if !std.text.is_alphanumeric(ch) && scalar != 95 {
+            if offset > start {
+                reads |= program_builtin_bits(text[start..offset])
+            }
+            if reads == 3 { return reads }
+            start = offset + bytes
+        }
+        offset += bytes
+    }
+    reads | program_builtin_bits(text[start..offset])
+}

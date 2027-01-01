@@ -57,6 +57,7 @@ pub const MAX_SECONDARY_SELECTION_BOXES: usize = 128;
 ///   * secondary outlines draw up to `cap` (stable first-N: no blinking).
 ///
 /// Pure: unit-tested without a GPU.
+#[cfg(not(feature = "blood"))]
 pub fn selection_draw_plan(
     selection: &[crate::scene::chrome_state::ChromeSelection],
     viewport: &Viewport,
@@ -91,6 +92,66 @@ pub fn selection_draw_plan(
         out.push(i);
     }
     out
+}
+
+#[cfg(feature = "blood")]
+#[repr(C)]
+struct BloodChromeSelection {
+    bounds: super::project::BloodChromeBox,
+    is_primary: bool,
+    show_handles: bool,
+    is_drop_target: bool,
+    has_contour: bool,
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_paint_chrome_selection(
+        selection: *const BloodChromeSelection,
+        selection_len: usize,
+        view: *const super::project::BloodChromeView,
+        width: f32,
+        height: f32,
+        cap: u64,
+        output: *mut u64,
+        output_len: usize,
+    ) -> u64;
+}
+
+#[cfg(feature = "blood")]
+pub fn selection_draw_plan(
+    selection: &[crate::scene::chrome_state::ChromeSelection],
+    viewport: &Viewport,
+    cap: usize,
+) -> Vec<usize> {
+    let selection: Vec<_> = selection
+        .iter()
+        .map(|sel| BloodChromeSelection {
+            bounds: (&sel.bbox).into(),
+            is_primary: sel.is_primary,
+            show_handles: sel.show_handles,
+            is_drop_target: sel.is_drop_target,
+            has_contour: !sel.contour.is_empty(),
+        })
+        .collect();
+    let mut output = vec![0_u64; selection.len()];
+    // SAFETY: the input buffers are live and initialized, and output is disjoint.
+    let count = crate::blood::checked(|| unsafe {
+        crystal_paint_chrome_selection(
+            selection.as_ptr(),
+            selection.len(),
+            &viewport.into(),
+            viewport.surface_w,
+            viewport.surface_h,
+            cap as u64,
+            output.as_mut_ptr(),
+            output.len(),
+        )
+    });
+    output[..count as usize]
+        .iter()
+        .map(|&i| i as usize)
+        .collect()
 }
 
 /// Draw one remote collaborator's selection box: a rotated world box stroked in

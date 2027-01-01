@@ -46,7 +46,7 @@ fn draw_zero_spread_inner_shadow(
     // The complement only needs to behave as infinite over the blur kernel
     // sampled by the source clip. Six sigma leaves the finite outer edge below
     // raster precision; the offset allowance also covers a displaced hole.
-    let margin = 6.0 * sigma + effect.offset.0.abs().max(effect.offset.1.abs()) + 4.0;
+    let margin = inner_shadow_margin(sigma, effect.offset);
     let outer = source.bounds().with_outset((margin, margin));
     let rounded_source = source.is_rrect().or_else(|| {
         source
@@ -93,8 +93,39 @@ fn draw_zero_spread_inner_shadow(
 
 /// A zero-spread, unshifted, unblurred hole is exactly its source, so the
 /// source intersected with its complement is empty, including its AA edge.
+#[cfg(not(feature = "blood"))]
 fn is_empty_inner_shadow(effect: &crate::scene::paint_data::Effect) -> bool {
     effect.spread == 0.0 && shadow_sigma(effect.radius) == 0.0 && effect.offset == (0.0, 0.0)
+}
+
+#[cfg(not(feature = "blood"))]
+fn inner_shadow_margin(sigma: f32, (x, y): (f32, f32)) -> f32 {
+    6.0 * sigma + x.abs().max(y.abs()) + 4.0
+}
+
+#[cfg(feature = "blood")]
+unsafe extern "C" {
+    fn crystal_paint_inner_shadow_empty(radius: f32, spread: f32, x: f32, y: f32) -> bool;
+    fn crystal_paint_inner_shadow_margin(sigma: f32, x: f32, y: f32) -> f32;
+}
+
+#[cfg(feature = "blood")]
+fn is_empty_inner_shadow(effect: &crate::scene::paint_data::Effect) -> bool {
+    // SAFETY: this export accepts only scalar values.
+    crate::blood::checked(|| unsafe {
+        crystal_paint_inner_shadow_empty(
+            effect.radius,
+            effect.spread,
+            effect.offset.0,
+            effect.offset.1,
+        )
+    })
+}
+
+#[cfg(feature = "blood")]
+fn inner_shadow_margin(sigma: f32, (x, y): (f32, f32)) -> f32 {
+    // SAFETY: this export accepts only scalar values.
+    crate::blood::checked(|| unsafe { crystal_paint_inner_shadow_margin(sigma, x, y) })
 }
 
 /// The SVG-filter chain for ONE inner shadow (see the module INNER
