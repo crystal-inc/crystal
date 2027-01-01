@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { BaseNode } from '@repo/engine/nodes';
+import { readPlainText, type BaseNode } from '@repo/engine/nodes';
 import { resolveInstanceTree } from '@repo/engine/scene';
 import { validateInstanceOverride } from '@repo/engine/serialization';
 import { finalizeSourceImport } from '@repo/workspace/operations';
@@ -123,8 +123,7 @@ async function importPages(...pages: FigmaTreeNode[][]) {
 const fillOf = (node: BaseNode) =>
   (node.components.fills?.fills[0]?.paint as { color?: object } | undefined)
     ?.color;
-const textOf = (node: BaseNode) =>
-  node.components.text!.doc.toString().replace(/<[^>]*>/g, '');
+const textOf = (node: BaseNode) => readPlainText(node.components.text!.doc);
 
 describe('an imported instance', () => {
   it('stays linked to its component, also one of another page', async () => {
