@@ -264,7 +264,7 @@ it('says when the list cannot be read for the limit, asking once', async () => {
   );
   const { user } = renderButton();
   await user.click(await importRow());
-  await screen.findByText(/usage limit is used up/);
+  await screen.findByText(/Paper limit ran out/);
   expect(mocks.api.paper.files).toHaveBeenCalledTimes(1);
 });
 
@@ -281,14 +281,14 @@ const onPlan = (plan: 'free' | 'paid', count = 2) =>
   });
 const frames = (count: number) =>
   Array.from({ length: count }, (_, at) => ({ id: `a${at}`, name: 'Frame' }));
-const opens = (count = 3) => {
+const opens = () => {
   mocks.api.paper.open.mockImplementation(
     async ({ file: id }: { file: string }) => ({
       id,
       name: id,
       tokens: [],
       pages: [
-        { id: 'P1', name: 'One', frames: frames(count) },
+        { id: 'P1', name: 'One', frames: frames(3) },
         { id: 'P2', name: 'Two', frames: null },
       ],
     }),
@@ -313,9 +313,7 @@ it('asks on the free plan before it spends calls, and opens the file once', asyn
   mocks.startFile.mockImplementation(made);
   const user = await choose(/File 1/);
   const asked = await question('Import “File 1”?');
-  within(asked).getByText(
-    "This uses about 7 Paper calls. Paper's free plan has 100 a week. If they run out, only part is imported.",
-  );
+  within(asked).getByText('This uses about 7 Paper MCP calls.');
   await user.click(within(asked).getByRole('button', { name: 'Cancel' }));
   expect(mocks.startFile).not.toHaveBeenCalled();
   expect(await file(/File 1/)).toHaveProperty('checked', true);
@@ -332,21 +330,15 @@ it('asks on the free plan before it spends calls, and opens the file once', asyn
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 });
 
-it('says when the free plan is too small for the import', async () => {
-  opens(101);
-  await choose(/File 1/);
-  await screen.findByText(/needs about 105 Paper calls.*only part will be/);
-});
-
 it('opens no file of many only to count it', async () => {
   await choose(/Select all/, 11);
   await question('Import 11 files?');
-  screen.getByText(/uses at least 22 Paper calls/);
+  screen.getByText(/uses at least 22 Paper MCP calls/);
   expect(mocks.api.paper.open).not.toHaveBeenCalled();
 });
 
 it.each([
-  ['DESIGN_TOOL_LIMIT_REACHED', /usage limit is used up/],
+  ['DESIGN_TOOL_LIMIT_REACHED', /Paper limit ran out/],
   ['DESIGN_FILE_EDIT_ACCESS_REQUIRED', /only files you can edit/],
 ])('says why in the window when nothing can be read: %s', async (code, why) => {
   mocks.api.paper.open.mockRejectedValue(new ORPCError(code));

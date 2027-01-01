@@ -62,7 +62,7 @@ export async function importPaperFile(
     pages: new Map(outline?.pages),
     code: new Map(),
   };
-  let left = { limited: false, frames: 0, of: 0 };
+  let limitRanOut = false;
   const signal =
     options.hosted?.runtime.scope.signal ?? new AbortController().signal;
   const workspaceName =
@@ -73,20 +73,8 @@ export async function importPaperFile(
     source: 'paper',
     workspaceName,
     convert: async (signal) => {
-      const { ir, limited, imported } = await readPaperFile(
-        file,
-        api,
-        reading,
-        signal,
-      );
-      left = {
-        limited,
-        frames: imported,
-        of: [...reading.pages.values()].reduce(
-          (sum, { frames }) => sum + frames.length,
-          0,
-        ),
-      };
+      const { ir, limited } = await readPaperFile(file, api, reading, signal);
+      limitRanOut = limited;
       return ir;
     },
     label: 'Import Paper',
@@ -103,9 +91,9 @@ export async function importPaperFile(
           : spec.prepareFailure(error),
       write: async (...args) => {
         const warnings = await spec.write(...args);
-        if (left.limited)
+        if (limitRanOut)
           notify(
-            `Paper's limit ran out: ${left.frames} of ${left.of} frames of “${workspaceName}” were imported.`,
+            'Paper limit ran out. You can copy and paste the missing frames from Paper.',
             // Reading takes minutes, so the user may be elsewhere when it ends.
             { severity: 'warning', durationMs: 0, dismissible: true },
           );
@@ -191,7 +179,6 @@ async function readPages(
   const tokens = paperFileTokens(file.tokens);
   const warnings: ImportWarning[] = [];
   let firstFailure: unknown = null;
-  let imported = 0;
 
   /** The answer, or null once the account's limit ended: what was read by then is enough. */
   const withinLimit = async <T>(call: () => Promise<T>): Promise<T | null> => {
@@ -238,7 +225,6 @@ async function readPages(
           ),
         signal,
       );
-      imported += 1;
       return [{ ir, x: frame.x, y: frame.y }];
     } catch (error) {
       signal.throwIfAborted();
@@ -288,6 +274,5 @@ async function readPages(
     ir: { ...ir, warnings: [...warnings, ...ir.warnings] },
     /** Paper stopped answering before everything was read. */
     limited: ended !== null,
-    imported,
   };
 }

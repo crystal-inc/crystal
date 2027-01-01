@@ -5,8 +5,6 @@ import { HtmlImportError } from '../HtmlImportError';
 import type { PaperFileChoice } from '../paper/importPaperFile';
 import { readPaperOutline, type PaperOutline } from '../paper/readPaperOutline';
 
-/** What Paper's free plan has: https://paper.design/pricing. */
-const FREE_CALLS = 100;
 /** Opening a file costs calls too, so more files than this are not opened only to be counted. */
 const MAX_COUNTED = 10;
 /** What a file nobody looked into costs at least: opening it, and one frame. */
@@ -60,16 +58,13 @@ export function useSpendPaperCalls() {
       (sum, { outline }) => sum + (outline ? framesIn(outline) : LEAST_CALLS),
       0,
     );
-    const counted = `${choices.every(({ outline }) => outline) ? 'about' : 'at least'} ${calls} Paper ${calls === 1 ? 'call' : 'calls'}`;
+    const counted = choices.every(({ outline }) => outline);
     const agreed = await confirm({
       title:
         files.length === 1
           ? `Import “${files[0]!.name}”?`
           : `Import ${files.length} files?`,
-      message:
-        calls > FREE_CALLS
-          ? `This needs ${counted}. Paper's free plan has ${FREE_CALLS} a week, so only part will be imported.`
-          : `This uses ${counted}. Paper's free plan has ${FREE_CALLS} a week. If they run out, only part is imported.`,
+      message: `This uses ${counted ? 'about' : 'at least'} ${calls} Paper MCP ${calls === 1 ? 'call' : 'calls'}.`,
       confirmLabel: 'Import',
     });
     return agreed ? choices : null;

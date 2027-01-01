@@ -89,8 +89,8 @@ beforeEach(() => {
 });
 
 it('reads every page and puts each frame where it stood', async () => {
-  const { ir, limited, imported } = await read();
-  expect([limited, imported]).toEqual([false, 3]);
+  const { ir, limited } = await read();
+  expect(limited).toBe(false);
   expect(
     ir.pages.map(({ meta, nodes }) => [
       meta.name,
@@ -113,8 +113,8 @@ it("keeps what was read when the account's limit ends, and names the rest", asyn
     if (nodeId !== 'a') throw failure('DESIGN_TOOL_LIMIT_REACHED');
     return { jsx };
   });
-  const { ir, limited, imported } = await read();
-  expect([limited, imported]).toEqual([true, 1]);
+  const { ir, limited } = await read();
+  expect(limited).toBe(true);
   expect(ir.pages[0]!.nodes.map(({ name }) => name)).toEqual(['Frame a']);
   expect(ir.warnings.map(({ reason }) => reason).join()).toContain('Frame b');
 });
@@ -141,13 +141,13 @@ it('reads only the frames of a file looked into before', async () => {
   expect([...pages.values()].map(({ frames }) => frames.length)).toEqual([
     2, 1,
   ]);
-  const { imported } = await readPaperFile(
+  const { ir } = await readPaperFile(
     'F',
     api as unknown as Api,
     { file, pages: new Map(pages), code: new Map() },
     signal,
   );
-  expect(imported).toBe(3);
+  expect(ir.pages.flatMap(({ nodes }) => nodes)).toHaveLength(3);
   expect(api.open).toHaveBeenCalledTimes(1);
   expect(api.page).toHaveBeenCalledTimes(1);
 });
@@ -170,14 +170,14 @@ it('makes no file when the limit is used up before the first frame', async () =>
   expect(api.frame).toHaveBeenCalledTimes(1);
 });
 
-it('says how much came in when the limit ends on the way', async () => {
+it('says so when the limit ends on the way', async () => {
   api.frame.mockImplementation(async ({ nodeId }) => {
     if (nodeId === 'c') throw failure('DESIGN_TOOL_LIMIT_REACHED');
     return { jsx };
   });
   await importFile();
   expect(file.notify).toHaveBeenCalledWith(
-    "Paper's limit ran out: 2 of 3 frames of “Trips” were imported.",
+    'Paper limit ran out. You can copy and paste the missing frames from Paper.',
     { severity: 'warning', durationMs: 0, dismissible: true },
   );
   // The first frame, read before the file was made, is not read again.
@@ -231,7 +231,9 @@ it('asks for nothing more once the limit ended, however many frames wait', async
     if (nodeId !== 'f0') throw failure('DESIGN_TOOL_LIMIT_REACHED');
     return { jsx };
   });
-  expect(await read()).toMatchObject({ limited: true, imported: 1 });
+  const { ir, limited } = await read();
+  expect(limited).toBe(true);
+  expect(ir.pages[0]!.nodes).toHaveLength(1);
   expect(api.frame.mock.calls.length).toBeLessThan(15);
 });
 

@@ -22,7 +22,8 @@ const MESSAGES = {
   'paper-without-styles':
     'This code has no styles of its own. In Paper, choose Copy (⌘C) or Copy as React CSS (⌥R), not Tailwind.',
   'paper-empty': 'There is nothing to import in this Paper file.',
-  'paper-limit': "Paper's usage limit is used up. Try again once it resets.",
+  'paper-limit':
+    'Paper limit ran out. You can still copy and paste frames from Paper.',
   'paper-no-access': 'Your Paper account cannot open this file.',
   'paper-edit-access':
     'Paper lets Crystal read only files you can edit. Ask for edit access, or duplicate the file in Paper.',
