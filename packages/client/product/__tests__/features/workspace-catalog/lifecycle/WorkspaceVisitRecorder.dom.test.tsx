@@ -2,6 +2,8 @@ import { cleanup, render, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
+  ProjectId,
+  TeamId,
   UserId,
   WorkspaceCatalog,
   WorkspaceQuery,
@@ -97,49 +99,60 @@ describe('WorkspaceVisitRecorder', () => {
     expect(persisted).toEqual([]);
   });
 
-  it('brings a Recent list no screen shows up to date with the visit, and no other list', async () => {
-    // The dashboard is not mounted while a file is open: its Recent list must
-    // already hold the new order when it comes back, not reorder in front of
-    // the user.
-    const opened = new Map<string, number>([['older', 1]]);
-    const listWorkspaces = async () =>
-      [...opened]
-        .sort(([, left], [, right]) => right - left)
-        .map(
-          ([id, lastOpenedAt]) =>
-            ({ id, lastOpenedAt }) as unknown as WorkspaceSummary,
+  it.each<WorkspaceQuery>([
+    { kind: 'recent', teamId: null, userId },
+    { kind: 'drafts', userId },
+    { kind: 'shared-with-me', userId },
+  ])(
+    'brings a $kind list no screen shows up to date with the visit, and no list with another order',
+    async (query) => {
+      // The dashboard is not mounted while a file is open: its lists must
+      // already hold the new order when it comes back, not reorder in front of
+      // the user.
+      const opened = new Map<string, number>([['older', 1]]);
+      const listWorkspaces = async () =>
+        [...opened]
+          .sort(([, left], [, right]) => right - left)
+          .map(
+            ([id, lastOpenedAt]) =>
+              ({ id, lastOpenedAt }) as unknown as WorkspaceSummary,
+          );
+      const recordVisit = vi.fn(
+        async (workspaceId: string, _user, at: number) => {
+          opened.set(workspaceId, at);
+        },
+      ) as unknown as RecordVisit;
+      const client = new QueryClient({
+        defaultOptions: { queries: { staleTime: Infinity } },
+      });
+      const keys = [undefined, 'scope'].map((scope) =>
+        workspaceCatalogQueryKeys.collection(query, scope),
+      );
+      for (const queryKey of keys)
+        await client.fetchQuery({ queryKey, queryFn: listWorkspaces });
+      // A visit does not reorder a project's files: they are not fetched again.
+      const projectKey = workspaceCatalogQueryKeys.collection({
+        kind: 'project',
+        teamId: 'team' as TeamId,
+        projectId: 'project' as ProjectId,
+      });
+      const listProject = vi.fn(async () => []);
+      await client.fetchQuery({ queryKey: projectKey, queryFn: listProject });
+      renderRecorder(recordVisit, 'opened-now', {
+        client,
+        catalog: { listWorkspaces } as Partial<WorkspaceCatalog>,
+      });
+      for (const queryKey of keys)
+        await waitFor(() =>
+          expect(
+            client
+              .getQueryData<WorkspaceSummary[]>(queryKey)
+              ?.map((workspace) => workspace.id),
+          ).toEqual(['opened-now', 'older']),
         );
-    const recordVisit = vi.fn(
-      async (workspaceId: string, _user, at: number) => {
-        opened.set(workspaceId, at);
-      },
-    ) as unknown as RecordVisit;
-    const query: WorkspaceQuery = { kind: 'recent', teamId: null, userId };
-    const queryKey = workspaceCatalogQueryKeys.collection(query);
-    const client = new QueryClient({
-      defaultOptions: { queries: { staleTime: Infinity } },
-    });
-    await client.fetchQuery({ queryKey, queryFn: listWorkspaces });
-    // A visit changes no other list: it is not fetched again.
-    const draftsKey = workspaceCatalogQueryKeys.collection({
-      kind: 'drafts',
-      userId,
-    });
-    const listDrafts = vi.fn(async () => []);
-    await client.fetchQuery({ queryKey: draftsKey, queryFn: listDrafts });
-    renderRecorder(recordVisit, 'opened-now', {
-      client,
-      catalog: { listWorkspaces } as Partial<WorkspaceCatalog>,
-    });
-    await waitFor(() =>
-      expect(
-        client
-          .getQueryData<WorkspaceSummary[]>(queryKey)
-          ?.map((workspace) => workspace.id),
-      ).toEqual(['opened-now', 'older']),
-    );
-    expect(listDrafts).toHaveBeenCalledTimes(1);
-  });
+      expect(listProject).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('swallows a failed visit', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
