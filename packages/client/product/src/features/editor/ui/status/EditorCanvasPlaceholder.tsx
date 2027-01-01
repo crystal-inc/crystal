@@ -74,7 +74,8 @@ export function EditorCanvasPlaceholder({
   const phase = useLoadingPulsePhase();
   const { theme } = useTheme();
   if (gone) return null;
-  const background =
+  // A page's colour comes from its file: as a colour only, it can never load anything.
+  const backgroundColor =
     canvasColor ?? resolveWorkSurfaceColor(DEFAULT_WORK_SURFACE_COLOR, theme);
   return (
     <div
@@ -87,7 +88,7 @@ export function EditorCanvasPlaceholder({
         lifted && 'opacity-0',
         className,
       )}
-      style={{ ...phase, background, ...style }}
+      style={{ ...phase, backgroundColor, ...style }}
       onTransitionEnd={(event) => {
         if (lifted && event.target === event.currentTarget) setGone(true);
       }}
