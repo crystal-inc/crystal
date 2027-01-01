@@ -975,6 +975,7 @@ pub fn run() {
             native_crash_host::native_crash_set_privacy_policy,
             #[cfg(desktop)]
             web_content::sync_web_content_diagnostic,
+            #[cfg(desktop)]
             web_content::report_page_state,
             #[cfg(desktop)]
             native_crash_host::native_crash_pending,
