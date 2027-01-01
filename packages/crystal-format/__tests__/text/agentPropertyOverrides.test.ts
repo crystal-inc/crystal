@@ -159,6 +159,26 @@ describe('a property value a person set in the panel, for an agent', () => {
     });
   });
 
+  it('takes the place of such an override when written in `props`', () => {
+    const noHelp = { ...byPerson('9d4f', ''), value: { kind: 'absent' } };
+    const before = open([noHelp], { label: 'Buy', '9d4f': 'Hidden' });
+
+    expect(
+      read(tagOf(before).replace(' />', ' props={{"9d4f":"New"}} />'), before),
+    ).toMatchObject({
+      overrides: [byPerson('9d4f', 'New')],
+      props: { label: 'Buy', '9d4f': 'Hidden' },
+    });
+  });
+
+  it('means the same in a text that states what the instance holds', () => {
+    const before = open([NO_ICON], { icon: false });
+
+    expect(read(/<Instance [^\n]*/.exec(print(before))![0], before)).toEqual(
+      before.nodes.get('buy')!.attrs,
+    );
+  });
+
   prop.prop([
     fc
       .constantFrom(byPerson('icon', false), NO_ICON)

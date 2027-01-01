@@ -14,7 +14,9 @@ const isRecord = (
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /** The property an `overrides` entry on the instance itself addresses. */
-function propertyOf(entry: CrystalAttrValue): string | undefined {
+export function overriddenPropertyId(
+  entry: CrystalAttrValue,
+): string | undefined {
   if (!isRecord(entry)) return undefined;
   const { layerPath, property } = entry;
   if (!Array.isArray(layerPath) || layerPath.length > 0) return undefined;
@@ -76,7 +78,7 @@ export function showPropertyOverrides(attrs: CrystalAttrs): CrystalAttrs {
   const others: CrystalAttrValue[] = [];
   let changed = false;
   for (const entry of overridesOf(attrs)) {
-    const id = propertyOf(entry);
+    const id = overriddenPropertyId(entry);
     const value = givenValue(entry);
     if (id === undefined || value === undefined) others.push(entry);
     if (id === undefined) continue;
@@ -90,7 +92,8 @@ export function showPropertyOverrides(attrs: CrystalAttrs): CrystalAttrs {
 /**
  * `attrs` as an agent wrote them, each value the `source` instance holds as an override
  * back in that override, at its place. One the text leaves out is gone; one the text
- * states as an override itself stays as written.
+ * states as an override itself stays as written, except that a new value beside an
+ * override that only takes the value away is given to it.
  */
 export function storePropertyOverrides(
   attrs: CrystalAttrs,
@@ -100,23 +103,24 @@ export function storePropertyOverrides(
   const hidden = propsOf(source);
   const props = { ...values };
   const overrides = [...overridesOf(attrs)];
-  const stated = new Set(overrides.map(propertyOf));
   let changed = false;
   overridesOf(source).forEach((entry, index) => {
-    const id = propertyOf(entry);
-    // Written once, as an override or as a value: neither, and it is gone.
-    if (id === undefined || stated.has(id) === Object.hasOwn(values, id))
-      return;
-    if (!stated.has(id)) {
+    const id = overriddenPropertyId(entry);
+    if (id === undefined) return;
+    const at = overrides.findIndex((own) => overriddenPropertyId(own) === id);
+    const written = Object.hasOwn(values, id);
+    if (at < 0 && !written) return;
+    if (at < 0)
       overrides.splice(index, 0, withOverrideValue(entry, values[id]!));
-      delete props[id];
-      changed = true;
+    else if (written) {
+      const stands = givenValue(overrides[at]!) !== undefined;
+      if (stands || values[id] === hidden[id]) return;
+      overrides[at] = withOverrideValue(entry, values[id]!);
     }
     // The agent never saw the value this override hides, so that one stays.
-    if (Object.hasOwn(hidden, id)) {
-      props[id] = hidden[id]!;
-      changed = true;
-    }
+    if (Object.hasOwn(hidden, id)) props[id] = hidden[id]!;
+    else delete props[id];
+    changed = true;
   });
   return changed ? withValues(attrs, props, overrides) : attrs;
 }
@@ -127,7 +131,7 @@ export function setStatedPropertyOverride(
   id: string,
   value: CrystalAttrValue,
 ): CrystalAttrValue[] | undefined {
-  const sets = (entry: CrystalAttrValue) => propertyOf(entry) === id;
+  const sets = (entry: CrystalAttrValue) => overriddenPropertyId(entry) === id;
   return overrides.some(sets)
     ? overrides.map((entry) =>
         sets(entry) ? withOverrideValue(entry, value) : entry,

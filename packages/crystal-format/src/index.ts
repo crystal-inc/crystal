@@ -65,6 +65,7 @@ export {
   type PrintOptions,
 } from './text/print';
 export {
+  overriddenPropertyId,
   showPropertyOverrides,
   storePropertyOverrides,
 } from './text/agentDialect/propertyOverrides';
