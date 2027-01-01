@@ -12,8 +12,9 @@
 //!   BENCH_SCENE=real-file BENCH_CAPTURE_DIR=/tmp/frames scripts/blood-macos.sh blood bench
 //!
 //! Capture mode emits PNGs instead of frame timings. Set BENCH_LOCKSTEP=1
-//! with BENCH_CAPTURE_DIR to advance a synthetic clock by 1/8 ms per read.
-//! This separates time-slice cutoffs from differences in the rendered image.
+//! to advance the renderer budget clock by 1/8 ms per read. Without capture,
+//! timings still use wall time. These records carry a fixed budget_clock tag.
+//! Check actual tile and work counts before comparing runs.
 //! BENCH_REQUIRE_METAL
 //! makes the experiment fail explicitly on a host without a working device.
 //!
@@ -225,9 +226,15 @@ mod metal_bench {
         m: &render_core::metrics::FrameMetrics,
         v: &VramReport,
         effect_bytes: usize,
+        lockstep: bool,
     ) {
+        let clock_field = if lockstep {
+            r#","budget_clock":"fixed""#
+        } else {
+            ""
+        };
         println!(
-            "{{\"scene\":\"{}\",\"frame\":{},\"phase\":\"{}\",\"ms\":{:.3},\"ft\":{},\"painted\":{},\"hits\":{},\"misses\":{},\"reraster\":{},\"evict\":{},\"walk_nodes\":{},\"save_layers\":{},\"effect_rebakes\":{},\"instance_rebakes\":{},\"image_decodes\":{},\"reindex\":{},\"pending\":{},\"vram_bytes\":{},\"vram_purgeable\":{},\"vram_count\":{},\"tile_est\":{},\"inst_est\":{},\"img_est\":{},\"text_residual\":{},\"effect_transient_bytes\":{},\"total_gpu_bytes\":{}}}",
+            "{{\"scene\":\"{}\",\"frame\":{},\"phase\":\"{}\",\"ms\":{:.3},\"ft\":{},\"painted\":{},\"hits\":{},\"misses\":{},\"reraster\":{},\"evict\":{},\"walk_nodes\":{},\"save_layers\":{},\"effect_rebakes\":{},\"instance_rebakes\":{},\"image_decodes\":{},\"reindex\":{},\"pending\":{},\"vram_bytes\":{},\"vram_purgeable\":{},\"vram_count\":{},\"tile_est\":{},\"inst_est\":{},\"img_est\":{},\"text_residual\":{},\"effect_transient_bytes\":{},\"total_gpu_bytes\":{}{clock_field}}}",
             esc(scene),
             frame,
             esc(phase),
@@ -398,10 +405,6 @@ mod metal_bench {
             path
         });
         let lockstep = std::env::var("BENCH_LOCKSTEP").as_deref() == Ok("1");
-        assert!(
-            !lockstep || capture.is_some(),
-            "BENCH_LOCKSTEP requires BENCH_CAPTURE_DIR"
-        );
         let replay_clock = ReplayClock(std::cell::Cell::new(0));
         let mut frame: u32 = 0;
         for kf in CAMERA_SCRIPT {
@@ -425,14 +428,14 @@ mod metal_bench {
 
                 state.set_viewport(tx, kf.ty, scale, SURFACE_W as f32, SURFACE_H as f32, kf.dpr);
 
-                let (ft, ms) = if lockstep {
-                    (state.render(BUDGET_MS, &replay_clock), 0.0)
+                let clock = InstantClock::new();
+                let wall = Instant::now();
+                let ft = if lockstep {
+                    state.render(BUDGET_MS, &replay_clock)
                 } else {
-                    let clock = InstantClock::new();
-                    let wall = Instant::now();
-                    let ft = state.render(BUDGET_MS, &clock);
-                    (ft, wall.elapsed().as_secs_f64() * 1000.0)
+                    state.render(BUDGET_MS, &clock)
                 };
+                let ms = wall.elapsed().as_secs_f64() * 1000.0;
                 debug_assert!(matches!(ft, FrameType::Full | FrameType::Partial));
 
                 let m = frame_metrics();
@@ -451,6 +454,7 @@ mod metal_bench {
                         &m,
                         &v,
                         state.effect_transient_bytes(),
+                        lockstep,
                     );
                 }
 

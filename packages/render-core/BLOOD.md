@@ -44,7 +44,9 @@ at 1600 × 1000. Lockstep advances the renderer clock by 0.125 ms per read to
 make the scheduling budget repeatable. Omit `BENCH_LOCKSTEP` for real deadlines.
 A partial frame can then contain a different number of completed tiles, even
 on repeated runs of one binary. A lockstep match alone cannot establish
-identical latency or visible behavior during interaction.
+identical latency or visible behavior during interaction. The synthetic clock
+does not synchronize GPU completion or background workers. Compare each
+variant with a repeat of itself when captures differ.
 
 ```sh
 "$runner" rust bench > "$out/rust.ndjson"
@@ -59,11 +61,24 @@ on an idle machine. Check `ft` (1 means partial), `pending`, `painted`, and the
 per-scene GPU memory report alongside the timings. These samples do not measure
 input-to-display latency. Capture mode omits frame timing records.
 
+To separate work cutoffs from wall time, replay a fixed budget without saving
+PNGs. The `budget_clock` field is then `fixed`. The `ms` field still reports
+real elapsed time. Check per-frame work counts before comparing these runs
+and keep them separate from the real-deadline measurements.
+
+```sh
+for backend in rust blood; do
+  BENCH_SCENE=real-file BENCH_LOCKSTEP=1 \
+    "$runner" "$backend" bench > "$out/$backend-fixed.ndjson"
+done
+```
+
 ## Run the desktop app through the existing macOS harness
 
 ```sh
 "$runner" blood app
-CRYSTAL_PERF_SCENES=modern-100k CRYSTAL_PERF_STEPS=pan,zoom,drag-one,drag-all \
+CRYSTAL_PERF_SCENES=modern-100k CRYSTAL_PERF_STEPS=pan,zoom \
+  CRYSTAL_PERF_SKIP=hover,click,drag,marquee,resize,copy,paste,delete,select-all,duplicate \
   CRYSTAL_PERF_OUT="$out/blood-app.json" \
   pnpm e2e:macos --no-build --profile embedded \
     --spec specs/editor/perf/canvas-perf.gate.e2e.ts
@@ -71,4 +86,7 @@ CRYSTAL_PERF_SCENES=modern-100k CRYSTAL_PERF_STEPS=pan,zoom,drag-one,drag-all \
 
 Use `"$runner" rust app` and a different report filename for the reference.
 The two builds share the worktree's E2E bundle path. Run the harness with
-`--no-build` after each build so it uses the intended variant.
+`--no-build` after each build so it uses the intended variant. The camera-only
+run skips unrelated actions explicitly because `CRYSTAL_PERF_STEPS` only
+selects measurements. Check the per-scene JSON for confirmed presentations
+and the `displayedInputP95Ms` interval. A missing interval is not zero latency.
