@@ -373,7 +373,9 @@ jobs:
       # From the package directory, so rustup picks its rust-toolchain.toml.
       - name: Lint render-core
         working-directory: packages/render-core
-        run: cargo clippy --locked --all-targets --features metal -- -D warnings
+        run: |
+          cargo clippy --locked -- -D warnings
+          cargo clippy --locked --all-targets --features metal -- -D warnings
 
       # With Metal, as the macOS app is built: without it none of the tests that
       # draw on the graphics chip or count its work exist. The two left out wait
