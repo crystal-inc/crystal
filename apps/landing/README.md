@@ -189,7 +189,7 @@ import nothing, the page passes them in.
 "Copy page" across from a page's trail (`src/components/docs/copy-page.tsx`) is
 for readers who take the page to their own AI chat: it copies the page's
 Markdown, and its menu opens that Markdown or a Claude or ChatGPT conversation
-that asks for the page by its public address.
+that asks for it by its public address.
 
 Every statement about the product is checked against the editor's code, with
 UI labels written exactly as the editor shows them. The editor is in English,

@@ -4,7 +4,7 @@ import { docSections, findDocPage } from '../../content/docs/pages';
 import { getCopy } from '../../content/i18n';
 import { LocaleLink } from '../../i18n/locale-link';
 import type { Locale } from '../../i18n/locales';
-import { markdownPath, siteUrl } from '../../lib/seo';
+import { markdownPath, markdownUrl } from '../../lib/seo';
 import { docStructuredData } from '../../lib/structured-data';
 import { JsonLd } from '../json-ld';
 import { CopyPage } from './copy-page';
@@ -43,7 +43,7 @@ export function DocHeader({
         <CopyPage
           key={entry.href}
           markdownHref={markdownPath(entry.href, locale)}
-          pageUrl={siteUrl(entry.href, locale)}
+          markdownUrl={markdownUrl(entry.href, locale)}
         />
       </div>
       <h1>{entry.page.title}</h1>

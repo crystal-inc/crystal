@@ -108,16 +108,16 @@ function PageIcon(): JSX.Element {
 /**
  * For a reader who takes the page to their own AI chat: the button copies it
  * as Markdown, the menu beside it opens that Markdown, or a chat that already
- * asks for the page by its address.
+ * asks for it by its address.
  */
 export function CopyPage({
   markdownHref,
-  pageUrl,
+  markdownUrl,
 }: {
   /** The page's Markdown, on this site. */
   markdownHref: string;
-  /** The page's public address, which a chat can open. */
-  pageUrl: string;
+  /** The same Markdown's public address, which a chat can open. */
+  markdownUrl: string;
 }): JSX.Element {
   const copy = useCopy().docs.copyPage;
   const menuId = useId();
@@ -125,7 +125,7 @@ export function CopyPage({
   const close = useCallback(() => setOpen(false), []);
   const { connect, onBlur } = useDismiss(close);
   const { label, copyMarkdown } = useCopyMarkdown(markdownHref);
-  const prompt = encodeURIComponent(format(copy.prompt, { url: pageUrl }));
+  const prompt = encodeURIComponent(format(copy.prompt, { url: markdownUrl }));
 
   const row = (href: string, icon: ReactNode, text: string) => (
     <a
@@ -176,7 +176,7 @@ export function CopyPage({
           copy.openInClaude,
         )}
         {row(
-          `https://chatgpt.com/?hint=search&q=${prompt}`,
+          `https://chatgpt.com/?hints=search&q=${prompt}`,
           <ProviderMark name='chatgpt' />,
           copy.openInChatGpt,
         )}

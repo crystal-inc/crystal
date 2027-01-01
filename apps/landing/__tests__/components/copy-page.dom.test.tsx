@@ -6,7 +6,7 @@ import { CopyPage } from '../../src/components/docs/copy-page';
 const MARKDOWN = '# Vectors\n\nDraw with the pen.\n';
 const PAGE = {
   markdownHref: '/docs/editor/vectors.md',
-  pageUrl: 'https://crystal.design/docs/editor/vectors',
+  markdownUrl: 'https://crystal.design/docs/editor/vectors.md',
 };
 
 /** The clipboard as browsers have it: it waits for the text it was promised. */
@@ -66,7 +66,7 @@ describe('CopyPage', () => {
     expect(copied).toEqual([]);
   });
 
-  it('opens the Markdown, or a chat asked about the page’s address', async () => {
+  it('opens the Markdown, or a chat asked to read it', async () => {
     const { user } = setup(() => new Response(MARKDOWN));
     expect(screen.queryByRole('link')).toBeNull();
 
@@ -82,7 +82,7 @@ describe('CopyPage', () => {
       const url = new URL(href(name));
       expect(url.origin + url.pathname).toBe(chat);
       expect(url.searchParams.get('q')).toBe(
-        `Read ${PAGE.pageUrl} so I can ask questions about it.`,
+        `Read ${PAGE.markdownUrl} so I can ask questions about it.`,
       );
     }
   });
