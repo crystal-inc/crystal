@@ -15,7 +15,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@repo/api-contracts": "workspace:*",
     "@repo/shared": "workspace:*",
     "jsonc-parser": "3.3.1",

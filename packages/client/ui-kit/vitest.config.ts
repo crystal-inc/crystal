@@ -8,6 +8,7 @@ export default defineConfig({
     include: ['__tests__/**/*.test.{ts,tsx}'],
     ...typecheckOnlyTests,
     environment: 'jsdom',
+    setupFiles: ['@repo/vitest-config/livePointers'],
     globals: true,
   },
 });
