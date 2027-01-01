@@ -22,7 +22,7 @@ export interface InstanceChanges {
 }
 
 /** Resolved fields that describe the layer's box and drawn contour. */
-const RESOLVED_FIELDS = [
+export const RESOLVED_FIELDS = [
   'size',
   'transform',
   'fillGeometry',
@@ -49,34 +49,38 @@ function stepInto(
   return step;
 }
 
-const NO_CHANGES: InstanceChanges = {};
-
-/**
- * The changes of an instance, by layer. Read from the file's entries once, which
- * are let go then: a large file holds more of them than it has layers.
- */
-export function instanceChangesOf(instance: FigmaTreeNode): InstanceChanges {
+/** What the designer changed in an instance, by layer. Read from the file's
+ *  entries once, which are let go then. */
+export function authoredChangesOf(instance: FigmaTreeNode): InstanceChanges {
   if (instance.changes) return instance.changes;
-  const { node } = instance;
-  const { symbolData, derivedSymbolData } = node;
+  const { symbolData } = instance.node;
   const root: InstanceChanges = {};
   for (const { guidPath, ...fields } of symbolData?.symbolOverrides ?? []) {
     const step = stepInto(root, guidPath?.guids ?? []);
     step.fields = { ...step.fields, ...fields };
   }
-  for (const resolved of derivedSymbolData ?? []) {
+  if (symbolData) symbolData.symbolOverrides = undefined;
+  instance.changes = root;
+  return root;
+}
+
+/**
+ * All that an instance changes, by layer: the designer's changes and the layout
+ * Figma resolved for the layers it shows. A large file has no room for that of
+ * every instance at once, so it is the caller's to keep.
+ */
+export function instanceChangesOf(instance: FigmaTreeNode): InstanceChanges {
+  const resolved: InstanceChanges = {};
+  for (const entry of instance.node.derivedSymbolData ?? []) {
     let fields: Partial<FigmaNodeChange> | undefined;
     for (const field of RESOLVED_FIELDS)
-      if (resolved[field] !== undefined)
-        fields = { ...fields, [field]: resolved[field] };
+      if (entry[field] !== undefined)
+        (fields ??= {})[field] = entry[field] as never;
     if (!fields) continue;
-    const step = stepInto(root, resolved.guidPath?.guids ?? []);
+    const step = stepInto(resolved, entry.guidPath?.guids ?? []);
     step.fields = { ...step.fields, ...fields };
   }
-  if (symbolData) symbolData.symbolOverrides = undefined;
-  node.derivedSymbolData = undefined;
-  instance.changes = root.layers || root.fields ? root : NO_CHANGES;
-  return instance.changes;
+  return mergeInstanceChanges(authoredChangesOf(instance), resolved)!;
 }
 
 /** Both sets of changes as one; where both set a field, `outer` wins. */

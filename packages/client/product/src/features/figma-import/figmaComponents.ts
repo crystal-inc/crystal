@@ -5,6 +5,7 @@
 import { jsonEqual } from '@repo/engine/compact';
 import type { FigmaTreeNode } from './buildTree';
 import {
+  authoredChangesOf,
   instanceChangesOf,
   layerKey,
   mergeFields,
@@ -42,11 +43,16 @@ export interface ChangeLevel {
 export interface ComponentScope {
   readonly component: FigmaTreeNode;
   readonly levels: readonly ChangeLevel[];
+  /** Set when the levels leave out the layout Figma resolved. */
+  readonly isAuthoredOnly?: boolean;
 }
 
 export class FigmaComponents {
   readonly #library: ReadonlyMap<string, FigmaTreeNode>;
   readonly #layers = new Map<FigmaTreeNode, ComponentLayers>();
+  /** What the instances inside components change, shown again with each
+   *  instance of the component. */
+  readonly #changesInside = new Map<FigmaTreeNode, InstanceChanges>();
   /** The typed properties of the file, by the guid of their definition. */
   readonly definitions: ReadonlyMap<string, FigmaComponentPropDef>;
 
@@ -107,7 +113,24 @@ export class FigmaComponents {
   /** What `instance` shows, when its component is in the file. */
   scopeOf(instance: FigmaTreeNode): ComponentScope | undefined {
     const component = this.get(instanceComponentGuid(instance.node));
-    return component && { component, levels: [ownLevel(instance)] };
+    return (
+      component && {
+        component,
+        levels: [ownLevel(instance, instanceChangesOf(instance))],
+      }
+    );
+  }
+
+  /** The same as far as the designer changed it. */
+  authoredScopeOf(instance: FigmaTreeNode): ComponentScope | undefined {
+    const component = this.get(instanceComponentGuid(instance.node));
+    return (
+      component && {
+        component,
+        levels: [ownLevel(instance, authoredChangesOf(instance))],
+        isAuthoredOnly: true,
+      }
+    );
   }
 
   /** What the instance `layer` of `scope` shows there. */
@@ -117,10 +140,13 @@ export class FigmaComponents {
   ): ComponentScope | undefined {
     const component = this.componentShown(scope, layer);
     if (!component) return undefined;
+    const own = scope.isAuthoredOnly
+      ? authoredChangesOf(layer)
+      : this.#changesOfInside(layer);
     return {
       component,
       levels: [
-        ownLevel(layer),
+        ownLevel(layer, own),
         ...scope.levels.map(({ changes }) => {
           const inside = changesAt(changes, layer);
           return {
@@ -130,7 +156,15 @@ export class FigmaComponents {
           };
         }),
       ],
+      isAuthoredOnly: scope.isAuthoredOnly,
     };
+  }
+
+  #changesOfInside(layer: FigmaTreeNode): InstanceChanges {
+    let changes = this.#changesInside.get(layer);
+    if (!changes)
+      this.#changesInside.set(layer, (changes = instanceChangesOf(layer)));
+    return changes;
   }
 
   /** The component the instance `layer` of `scope` shows: the outermost level
@@ -205,11 +239,11 @@ export class FigmaComponents {
   }
 }
 
-function ownLevel(instance: FigmaTreeNode): ChangeLevel {
-  return {
-    changes: instanceChangesOf(instance),
-    assignments: instance.node.componentPropAssignments,
-  };
+function ownLevel(
+  { node }: FigmaTreeNode,
+  changes: InstanceChanges,
+): ChangeLevel {
+  return { changes, assignments: node.componentPropAssignments };
 }
 
 /** The look `instance` has with `next` in place of `previous`. */

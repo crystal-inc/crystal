@@ -1,5 +1,5 @@
 import { FigImportError } from './FigImportError';
-import { decodeBinarySchema, compileSchema } from 'kiwi-schema';
+import { decodeFigMessage } from './decodeFigMessage';
 import { Inflate } from 'pako';
 import { Decompress as ZstdDecompress } from 'fzstd';
 import JSZip from 'jszip';
@@ -302,7 +302,18 @@ export interface FigmaComponentPropAssignment {
 
 /** One step per instance entered, then the layer. */
 export interface FigmaInstanceOverride extends Partial<FigmaNodeChange> {
-  guidPath?: { guids?: FigmaGUID[] };
+  guidPath?: FigmaGUIDPath;
+}
+
+export interface FigmaGUIDPath {
+  guids?: FigmaGUID[];
+}
+
+/** A contour: a command stream in one of the file's blobs. */
+export interface FigmaPathGeometry {
+  commandsBlob?: number;
+  windingRule?: string;
+  styleID?: number;
 }
 
 export interface FigmaNodeChange {
@@ -474,17 +485,9 @@ export interface FigmaNodeChange {
   // Flattened render geometry: Figma stores the resolved fill path (incl.
   // boolean-op results) as a command stream in a blob. `commandsBlob` indexes
   // into the parsed `blobs` array.
-  fillGeometry?: Array<{
-    commandsBlob?: number;
-    windingRule?: string;
-    styleID?: number;
-  }>;
+  fillGeometry?: FigmaPathGeometry[];
   // Outlined stroke region: present on stroke-only vectors (outline icons).
-  strokeGeometry?: Array<{
-    commandsBlob?: number;
-    windingRule?: string;
-    styleID?: number;
-  }>;
+  strokeGeometry?: FigmaPathGeometry[];
   // Arc/donut parameters on ellipses. Full disc = { 0, 2π, 0 }; a ring has
   // innerRadius > 0 and/or a partial angular sweep (progress indicators).
   arcData?: { startingAngle: number; endingAngle: number; innerRadius: number };
@@ -682,14 +685,7 @@ export async function parseFigFile(
   const dataInflated = decompress(dataCompressed);
 
   try {
-    const schema = decodeBinarySchema(schemaInflated);
-    const compiledSchema = compileSchema(schema);
-    const message = compiledSchema.decodeMessage(dataInflated);
-    return {
-      nodeChanges: message.nodeChanges ?? [],
-      blobs: message.blobs ?? [],
-      zipImages,
-    };
+    return { ...decodeFigMessage(schemaInflated, dataInflated), zipImages };
   } catch (cause) {
     throw new FigImportError(
       'invalid-archive',

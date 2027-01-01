@@ -6,7 +6,8 @@ export interface FigmaTreeNode {
   node: NodeChange;
   type: string;
   children: FigmaTreeNode[];
-  /** What an instance changes in its component, once read (`instanceChangesOf`). */
+  /** What the designer changed in an instance, once read (`authoredChangesOf`);
+   *  all that a copy changes. */
   changes?: InstanceChanges;
   /** The component layer such a copy was made from. */
   copyOf?: FigmaTreeNode;

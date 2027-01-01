@@ -18,7 +18,7 @@ import {
   type ComponentScope,
   type FigmaComponents,
 } from './figmaComponents';
-import { instanceChangesOf, type InstanceChanges } from './instanceChanges';
+import { authoredChangesOf, type InstanceChanges } from './instanceChanges';
 import { mapNodeType } from './layerType';
 import type { FigmaComponentPropAssignment, FigmaGUID } from './parseFigFile';
 import { guidKey } from './resolveInstances';
@@ -50,7 +50,7 @@ export class KeptInstances {
   isKept(instance: FigmaTreeNode): boolean {
     const known = this.#kept.get(instance);
     if (known !== undefined) return known;
-    const scope = this.#components.scopeOf(instance);
+    const scope = this.#components.authoredScopeOf(instance);
     const kept =
       scope !== undefined &&
       this.#canShow(scope.component) &&
@@ -188,9 +188,9 @@ export class KeptInstances {
       addAssigned(fields?.componentPropAssignments);
       for (const deeper of layers?.values() ?? []) visit(deeper);
     };
-    add(components.scopeOf(instance)?.component);
+    add(components.authoredScopeOf(instance)?.component);
     addAssigned(instance.node.componentPropAssignments);
-    visit(instanceChangesOf(instance));
+    visit(authoredChangesOf(instance));
   }
 
   #collectUnheldSwaps(instances: readonly FigmaTreeNode[]): void {
@@ -240,7 +240,7 @@ export class KeptInstances {
     for (const instance of instances) {
       // A layer that shows something else than its property says by default.
       const property = boundProperty(instance.node, 'OVERRIDDEN_SYMBOL_ID');
-      const scope = this.#components.scopeOf(instance);
+      const scope = this.#components.authoredScopeOf(instance);
       if (property && scope?.component !== defaults.get(property))
         this.#unheldSwaps.add(property);
       if (scope) visit(scope);
