@@ -127,7 +127,10 @@ async function design() {
             : value;
     return mirror
       .sortedIds()
-      .map((id) => JSON.stringify(mirror.get(id), named))
+      .map((id) => {
+        const layers = mirror.childrenOf(id).map((child) => names.get(child));
+        return JSON.stringify([mirror.get(id), layers], named);
+      })
       .sort();
   };
   return {
@@ -339,6 +342,41 @@ describe('a component of another page during a preview', () => {
     f.frame();
     await f.doc.atomic('Edit', () => widen(f.library, 'edge'));
     f.frame();
+    f.expectAsSentWhole();
+  });
+
+  it.each([
+    [
+      'is moved below another',
+      (f: Design) => f.library.moveNode('edge', 'barOnly', 0),
+    ],
+    [
+      'is added below another',
+      (f: Design) => f.library.addNode(rect('base'), 'barOnly', 0),
+    ],
+    [
+      'moves out of another',
+      (f: Design) => f.library.moveNode('deep', 'barOnly', 0),
+    ],
+  ])('keeps the order of its layers when one %s', async (_edit, edit) => {
+    const f = await open();
+    await f.doc.atomic('Edit', () => {
+      const group = createTestNode('frame', { transform: box(20) });
+      group.id = 'group';
+      f.library.addNode(group, 'barOnly');
+      f.library.addNode(rect('deep'), 'group');
+    });
+    f.frame();
+    f.expectAsSentWhole();
+
+    await f.doc.atomic('Edit', () => edit(f));
+    expect(f.frame().whole).toBe(false);
+    f.expectAsSentWhole();
+
+    f.scene.forOwner('drag').clear();
+    f.frame();
+    await f.doc.atomic('Edit', () => f.library.moveNode('group', 'barOnly', 0));
+    expect(f.frame().whole).toBe(false);
     f.expectAsSentWhole();
   });
 

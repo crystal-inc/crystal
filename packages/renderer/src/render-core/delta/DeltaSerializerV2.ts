@@ -1312,6 +1312,8 @@ export class DeltaSerializerV2 {
     const nodeIds = new Set<string>();
     const variants = new Set<number>();
 
+    const childLists = new Map<string, readonly string[]>();
+
     const pending: { node: BaseNode; parentId: string | null }[] = [
       { node: set, parentId: null },
     ];
@@ -1389,6 +1391,7 @@ export class DeltaSerializerV2 {
         sourceNode,
         source.scene.getChildIds(sourceNode.id),
       );
+      if (children.length) childLists.set(sourceNode.id, children);
       for (let i = children.length - 1; i >= 0; i--) {
         const child = source.scene.getNode(children[i]!);
         if (child) pending.push({ node: child, parentId: sourceNode.id });
@@ -1401,6 +1404,8 @@ export class DeltaSerializerV2 {
       records.push({ op: OPS.REMOVE, removeId });
       this.registry.retireSubtree(previousId);
     }
+    for (const [parent, children] of childLists)
+      this.sendChildOrder(parent, children, undefined, records);
     for (const variant of installed?.variants ?? []) {
       if (
         variants.has(variant) ||
@@ -2353,6 +2358,16 @@ export class DeltaSerializerV2 {
       parent === null
         ? structuralChildIds
         : autoLayoutPaintOrder(this.graph.getNode(parent), structuralChildIds);
+    this.sendChildOrder(parent, childIds, arrived, records);
+  }
+
+  /** The REORDER RULE for children whose own records are in the batch. */
+  private sendChildOrder(
+    parent: string | null,
+    childIds: readonly string[],
+    arrived: readonly string[] | undefined,
+    records: RecordV2[],
+  ): void {
     // Keep authored order separate from the receiver's hidden definitions.
     // Their existing slots are composed once, below, from the live mirror.
     const actual = childIds.filter(
