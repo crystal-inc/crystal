@@ -1,6 +1,10 @@
 import { fc, it as prop } from '@fast-check/vitest';
 import { describe, expect, it } from 'vitest';
 import type { InstancePropertyOverride } from '@repo/engine/scene';
+import { createTestNode } from '@repo/engine/testing';
+import { setActiveTextLayoutMetricsProvider } from '../../../src/text-metrics';
+import { overrideProvider } from './_instanceTextDesign';
+import { paintedOccurrence } from './_paintedOccurrence';
 import { FILL_RULES } from '../../../src/render-core/generated/deltaLayoutV2';
 import {
   field,
@@ -33,6 +37,160 @@ const widest = (layer: ReturnType<typeof shownAt>) =>
 const LEAF = ['root', 'boardVariant', 'card', 'cardVariant', 'leaf'];
 
 describe('records of instances nested in an instance', () => {
+  it('applies the outer appearance once on show, reset and show again across pages', () => {
+    const scene = nestedInstanceScene({
+      card: 'cards',
+      board: 'boards',
+      leaf: 'leaves',
+    });
+    const visible = field('appearance', 'visible');
+    const variantGraph = scene.graphOf('leafVariant');
+    variantGraph.updateComponent('leafVariant', 'appearance', {
+      ...variantGraph.getNode('leafVariant')!.components.appearance,
+      opacity: 0.25,
+    });
+    scene.keep('leaf', [
+      instanceOverride('', visible, false),
+      instanceOverride('', opacity, 0.5),
+    ]);
+    const pool = sentPool(scene);
+    const id = (name: string) => scene.serializer.internedId(name)!;
+    for (const show of [true, false, true]) {
+      scene.keep(
+        'root',
+        show
+          ? [
+              instanceOverride('card/leaf', visible, true),
+              instanceOverride('card/leaf', opacity, 0.75),
+            ]
+          : [],
+      );
+      sentPool(scene, pool, scene.edited('root'));
+      for (const sent of [pool, sentPool(scene)]) {
+        const walk = paintedOccurrence(sent, id('root'));
+        expect(walk.find((layer) => layer.id === id('dot'))?.visible).toBe(
+          show,
+        );
+        expect(walk.find((layer) => layer.id === id('leaf'))?.opacity).toBe(
+          show ? 0.75 : 0.5,
+        );
+        expect(
+          walk.find((layer) => layer.id === id('leafVariant'))?.opacity,
+        ).toBe(0.25);
+        expect(paintedLayers(scene, sent)).toEqual(shownLayers(scene));
+      }
+    }
+  });
+
+  it('lays out the next sibling using the same instance visibility it paints', () => {
+    const scene = nestedInstanceScene();
+    const { graph, serializer } = scene;
+    const row = createTestNode('frame', {
+      transform: { width: 300, height: 50 },
+      children: graph.getNode('boardVariant')!.components.children!,
+    });
+    graph.addNode(row);
+    const first = { ...graph.getNode('root')!, id: 'first' };
+    graph.addNode(first, row.id);
+    const last = createTestNode('rect', {
+      transform: { x: 220, width: 30, height: 10 },
+      layoutChild: first.components.layoutChild!,
+    });
+    graph.addNode(last, row.id);
+    graph.updateComponent(first.id, 'instanceOverrides', {
+      properties: [instanceOverride('', field('appearance', 'visible'), false)],
+    });
+    const pool = sentPool(scene);
+    const firstId = serializer.internedId(first.id)!;
+    const lastId = serializer.internedId(last.id)!;
+    expect(pool.get(firstId)?.visible).toBe(false);
+    expect(pool.get(lastId)?.x).toBe(0);
+    graph.updateComponent(first.id, 'instanceOverrides', { properties: [] });
+    sentPool(scene, pool, new Set([first.id, row.id]));
+    expect(pool.get(firstId)?.visible).toBe(true);
+    expect(pool.get(lastId)?.x).toBe(100);
+  });
+
+  it('shows a nested instance when a property overrides its own hide', () => {
+    const scene = nestedInstanceScene();
+    scene.graph.updateComponent('cardSet', 'componentPropertyDefs', {
+      definitions: [
+        { id: 'vis', type: 'boolean', name: 'Visible', defaultValue: true },
+      ],
+    });
+    scene.graph.updateComponent('leaf', 'componentPropertyRefs', {
+      visible: 'vis',
+    });
+    scene.keep('leaf', [
+      instanceOverride('', field('appearance', 'visible'), false),
+    ]);
+    expect(shownAt(scene, ...LEAF, 'leafVariant', 'dot')?.visible).toBe(true);
+    expectPaintedAsShown(scene);
+  });
+
+  it('sends the height measured here when the inner record uses the foreign text box', () => {
+    const scene = nestedInstanceScene({
+      card: 'cards',
+      board: 'boards',
+      leaf: 'leaves',
+    });
+    scene
+      .graphOf('boardVariant')
+      .updateComponent('boardVariant', 'children', { flexLayout: undefined });
+    scene
+      .graphOf('cardVariant')
+      .updateComponent('cardVariant', 'children', { flexLayout: undefined });
+    scene
+      .graphOf('word')
+      .updateComponent('word', 'text', { autoResize: 'auto-height' });
+    scene.keep('leaf', [instanceOverride('', label, 'override')]);
+    overrideProvider();
+    try {
+      expect(shownAt(scene, ...LEAF, 'leafVariant', 'word')?.box[3]).toBe(20);
+    } finally {
+      setActiveTextLayoutMetricsProvider(null);
+    }
+  });
+
+  it('sends layout changes omitted from a foreign instance without its own records', () => {
+    const scene = nestedInstanceScene({
+      card: 'cards',
+      board: 'boards',
+      leaf: 'leaves',
+    });
+    const pool = sentPool(scene);
+    scene.graphOf('dot').updateComponent('dot', 'transform', { width: 1 });
+    sentPool(scene, pool, scene.edited('dot'));
+    expect(paintedLayers(scene, pool)).toEqual(shownLayers(scene));
+  });
+
+  it('sends a resized contour only on the instance that resized it', () => {
+    const scene = nestedInstanceScene();
+    scene.graph.updateComponent('boardVariant', 'children', {
+      flexLayout: undefined,
+    });
+    scene.graph.updateComponent('cardVariant', 'children', {
+      flexLayout: undefined,
+    });
+    scene.keep('leaf', [instanceOverride('badge', transform('width'), 12)]);
+    const pool = sentPool(scene);
+    const count = (id: string) =>
+      pool
+        .get(scene.serializer.internedId(id)!)!
+        .instanceOverrides?.records.filter((record) => record.path).length ?? 0;
+    expect([count('leaf'), count('card'), count('root')]).toEqual([1, 0, 0]);
+    expect(paintedLayers(scene, pool)).toEqual(shownLayers(scene));
+    for (const edit of [
+      instanceOverride('card/leaf/dot', opacity, 0.5),
+      instanceOverride('card/leaf/badge', transform('width'), 12),
+    ]) {
+      scene.keep('root', [edit]);
+      sentPool(scene, pool, scene.edited('root'));
+      expect(count('root')).toBe(0);
+      expect(paintedLayers(scene, pool)).toEqual(shownLayers(scene));
+    }
+  });
+
   it('draws the position the instance gives an inner layer', () => {
     const scene = nestedInstanceScene();
     scene.keep('root', [

@@ -122,7 +122,7 @@ function writeCore(
   off: number,
   node: BaseNode,
   parentId: string | null,
-  sectionMask: number,
+  sections: NodeSections,
   ctx: EncodeContext,
   sourcePageId?: string,
 ): void {
@@ -136,7 +136,8 @@ function writeCore(
   const instance = node.components.instance;
   const kind = instance !== undefined ? KINDS_V2.instance : KINDS_V2[node.type];
   const t = node.components.transform;
-  const a = node.components.appearance;
+  const a =
+    sections.instanceOverrides?.rootAppearance ?? node.components.appearance;
 
   view.setUint32(off + CORE_OFFSETS.id, registry.intern(node.id), true);
   view.setUint32(
@@ -198,7 +199,7 @@ function writeCore(
     node.components.cornerSmoothing?.cornerSmoothing ?? 0,
     true,
   );
-  view.setUint16(off + CORE_OFFSETS.sectionMask, sectionMask, true);
+  view.setUint16(off + CORE_OFFSETS.sectionMask, sections.mask, true);
 }
 
 /**
@@ -252,7 +253,22 @@ function instanceRecordBatch(
   projection: WireAutoLayoutProjection<SceneGraph> | undefined,
 ): InstanceRecordBatch {
   const resolution = ctx.instanceResolution;
+  let skipped: Map<string, boolean> | undefined;
   return createInstanceRecordBatch({
+    skipsRecords(node, pageId) {
+      if (
+        !node.components.instance ||
+        !resolution ||
+        pageId === resolution.pageId
+      )
+        return false;
+      let skip = skipped?.get(node.id);
+      if (skip === undefined) {
+        skip = showsComponentAsItIs(node, { ...resolution, pageId });
+        (skipped ??= new Map()).set(node.id, skip);
+      }
+      return skip;
+    },
     sentTransform: (id) =>
       projection?.nodes.get(id)?.components.transform ??
       ctx.registry.projectedTransform(id),
@@ -424,7 +440,7 @@ function encodeMeasuredRecords(
         active ? instanceTextProjection : undefined,
         active
           ? projection?.occurrences.get(record.node.id)
-          : showsComponentAsItIs(record.node, instanceResolution)
+          : recordBatch.skipsRecords(record.node, record.sourcePageId!)
             ? NO_RECORDS
             : undefined,
         recordBatch,
@@ -473,7 +489,7 @@ function encodeMeasuredRecords(
         bodyOff,
         plan.record.node,
         plan.record.parentId,
-        plan.sections.mask,
+        plan.sections,
         ctx,
         plan.record.sourcePageId,
       );

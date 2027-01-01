@@ -27,6 +27,8 @@ export interface InstanceRecordBatch {
   sentTransform(
     nodeId: string,
   ): Readonly<BaseNode['components']['transform']> | undefined;
+  /** A foreign instance may go out without its own layout records. */
+  skipsRecords(nested: BaseNode, pageId: string): boolean;
   /** The occurrence that the own records of an instance inside `component` are
    * written from. */
   sentOccurrence(
@@ -42,6 +44,7 @@ export interface InstanceRecordBatch {
 
 export function createInstanceRecordBatch(reads: {
   readonly sentTransform: InstanceRecordBatch['sentTransform'];
+  readonly skipsRecords?: InstanceRecordBatch['skipsRecords'];
   readonly resolve: (
     nested: BaseNode,
     component: ComponentNodeAddress,
@@ -50,6 +53,7 @@ export function createInstanceRecordBatch(reads: {
   const occurrences = new Map<string, SentOccurrence | undefined>();
   return {
     sentTransform: reads.sentTransform,
+    skipsRecords: reads.skipsRecords ?? (() => false),
     sentOccurrence(nested, component) {
       if (occurrences.has(nested.id)) return occurrences.get(nested.id);
       const result = reads.resolve(nested, component);
@@ -144,11 +148,21 @@ export function recordReachBelow(
   parent: ReachedLayer,
   layer: ResolvedInstanceLayerTarget,
   batch: InstanceRecordBatch,
+  measuredPageId: string | undefined,
 ): NestedRecordReach {
   const variantId = layer.activeVariant?.id;
   if (variantId === undefined || at === 'same') return at;
-  if (at === 'none' && showsItsOwnOccurrence(parent, layer, batch))
-    return 'same';
+  if (at === 'none') {
+    if (batch.skipsRecords(layer.sourceNode, layer.enclosingComponent.pageId))
+      return 'none';
+    // Only the active page measures text. A foreign record can still hold its stored box.
+    if (
+      (measuredPageId === undefined ||
+        measuredPageId === layer.enclosingComponent.pageId) &&
+      showsItsOwnOccurrence(parent, layer, batch)
+    )
+      return 'same';
+  }
   if (typeof at !== 'string' && at.variantId === variantId) return at;
   // Another variant than the records of that instance know: the instances
   // inside it, and this one itself, may still know it.
@@ -173,6 +187,8 @@ function reachFrom(
   variantId: string,
   batch: InstanceRecordBatch,
 ): RecordReach | undefined {
+  if (batch.skipsRecords(owner.sourceNode, owner.enclosingComponent.pageId))
+    return undefined;
   const occurrence = batch.sentOccurrence(
     owner.sourceNode,
     owner.enclosingComponent,

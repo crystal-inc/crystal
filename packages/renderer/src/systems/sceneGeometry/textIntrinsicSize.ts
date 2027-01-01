@@ -4,7 +4,8 @@
  * fixtures. Without a provider, the geometry stage skips the node.
  */
 import {
-  textBodyRevision,
+  sameTextBodyKey,
+  textBodyKey,
   type TextComponent,
   type TransformComponent,
 } from '@repo/engine/nodes';
@@ -79,8 +80,7 @@ function layoutConstraintHeight(
 
 /** The request inputs besides the box: what decides the encoded document. */
 interface DocumentKey {
-  /** `textBodyRevision` of the body: never reused across nodes, bodies or graphs. */
-  readonly bodyRevision: number;
+  readonly body: ReturnType<typeof textBodyKey>;
   readonly autoResize: TextComponent['autoResize'];
   readonly verticalAlign: TextComponent['verticalAlign'];
   readonly textTruncation: TextComponent['textTruncation'];
@@ -173,11 +173,10 @@ function remember(
 
 function documentKey(
   text: TextComponent,
-  bodyRevision: number,
   emptyParagraphStyle: FlatTextEmptyParagraphStyle | undefined,
 ): DocumentKey {
   return {
-    bodyRevision,
+    body: textBodyKey(text.doc),
     autoResize: text.autoResize,
     verticalAlign: text.verticalAlign,
     textTruncation: text.textTruncation,
@@ -188,7 +187,7 @@ function documentKey(
 
 function sameDocument(left: DocumentKey, right: DocumentKey): boolean {
   return (
-    left.bodyRevision === right.bodyRevision &&
+    sameTextBodyKey(left.body, right.body) &&
     left.autoResize === right.autoResize &&
     left.verticalAlign === right.verticalAlign &&
     left.textTruncation === right.textTruncation &&
@@ -388,11 +387,7 @@ export function measureTextIntrinsic(
   if (admission && !passCachesByAdmission.has(admission)) {
     passCachesByAdmission.set(admission, passCache!);
   }
-  const key = documentKey(
-    text,
-    textBodyRevision(text.doc),
-    emptyParagraphStyle,
-  );
+  const key = documentKey(text, emptyParagraphStyle);
   const samePass = passCache?.get(nodeId);
   if (
     samePass &&
@@ -447,10 +442,8 @@ export function measureTextIntrinsic(
 
   // An exhausted pass admits nothing more. Record the node as deferred before
   // flattening a byte of it: the rest of the pass stays O(1) per node, and
-  // the caller learns exactly which boxes a later pass still owes. A node with
-  // an answer is compared first: an instance's own text is a body rebuilt by a
-  // read, so its revision alone never says whether the document changed.
-  if (!answered && admission?.exhausted) {
+  // the caller learns exactly which boxes a later pass still owes.
+  if (admission?.exhausted) {
     admission.defer(nodeId);
     throw PASS_EXHAUSTED;
   }
@@ -481,10 +474,7 @@ export function measureTextIntrinsic(
         },
         admit(id, encodedBytes) {
           chargedBytes = encodedBytes;
-          // A document that may be the one already answered is charged below,
-          // once it is known to need measuring.
-          if (!answered || encodedBytes > MAX_SYNC_TEXT_MEASUREMENT_BYTES)
-            admission?.admit(id, encodedBytes);
+          admission?.admit(id, encodedBytes);
         },
         defer: (id) => admission?.defer(id),
         refuse: (id, encodedBytes) => admission?.refuse(id, encodedBytes),
@@ -506,12 +496,9 @@ export function measureTextIntrinsic(
     throw error;
   }
 
-  if (answered) {
-    if (sameBytes(answered.document, probe.document)) {
-      remember(cache, nodeId, { ...answered, ...key });
-      return rememberForPass(answered.metrics);
-    }
-    admission?.admit(nodeId, chargedBytes);
+  if (answered && sameBytes(answered.document, probe.document)) {
+    remember(cache, nodeId, { ...answered, ...key });
+    return rememberForPass(answered.metrics);
   }
 
   const revision = previous ? (previous.revision + 1) >>> 0 : 0;

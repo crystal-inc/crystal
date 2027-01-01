@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { setPlainTextOnYFragment, type BaseNode } from '@repo/engine/nodes';
 import { materializePropertyOverrideOnNode } from '@repo/engine/scene';
 import { createTestNode } from '@repo/engine/testing';
@@ -87,6 +87,55 @@ describe('instance text layout projection', () => {
       'instance-occurrence:wide:7',
       'instance-occurrence:other:7',
     ]);
+  });
+
+  it('stops flattening changed labels when the measuring pass runs out', () => {
+    const { provider, requests } = measured();
+    const bodies = Array.from({ length: 5 }, () => label());
+    for (const body of bodies) {
+      setPlainTextOnYFragment(body.components.text!.doc, 'a'.repeat(3000));
+      projectInstanceLayoutNode(
+        createInstanceTextLayoutProjection(provider),
+        body.id,
+        body,
+        7,
+        body,
+      );
+      setPlainTextOnYFragment(body.components.text!.doc, 'b'.repeat(3000));
+    }
+    const intern = vi.spyOn(provider, 'internFont');
+    requests.length = 0;
+    const pass = createInstanceTextLayoutProjection(provider)!;
+    for (const body of bodies)
+      projectInstanceLayoutNode(pass, body.id, body, 7, body);
+    expect(requests).toHaveLength(1);
+    expect(pass.deferredInstanceIds.size).toBe(4);
+    // The first fits. The second establishes that the pass is full.
+    expect(intern).toHaveBeenCalledTimes(2);
+  });
+
+  it('remeasures a rebuilt label when its marks or its body have changed', () => {
+    const { provider, requests } = measured();
+    const show = (source: BaseNode, effective: BaseNode) =>
+      projectInstanceLayoutNode(
+        createInstanceTextLayoutProjection(provider),
+        'root',
+        effective,
+        7,
+        source,
+      );
+    const first = label();
+    show(first, overridden(first, 'Nested'));
+    const next = materializePropertyOverrideOnNode(
+      label(),
+      { kind: 'text-field', field: 'fontSize' },
+      { kind: 'value', value: 32 },
+    );
+    const text = overridden(next, 'Nested');
+    show(next, text);
+    setPlainTextOnYFragment(text.components.text!.doc, 'Different');
+    show(next, text);
+    expect(requests).toHaveLength(3);
   });
 
   it('settles more text than one budget holds, though every read rebuilds it', () => {

@@ -7,6 +7,7 @@ import type {
   ComponentLayerPath,
   InstancePropertyOverride,
 } from './componentIdentity';
+import { storedInstanceTextRange } from './instanceOverrideStorage';
 import { resolveInstanceLayer } from './resolvedInstanceTree';
 import {
   resolveSceneTarget,
@@ -33,9 +34,13 @@ export function mapInstanceTextRange(
       });
   const reference = resolved && textRangeReferenceForTarget(resolved);
   if (!reference && mode === 'anchor') return override;
-  const absolute = reference
-    ? resolveTextRange(reference, property.range)
-    : { from: property.range.from, to: property.range.to };
+  const absolute = storedInstanceTextRange(property.range, reference);
+  if (reference && mode === 'anchor') {
+    // A shorter inherited label may hide part or all of this range.
+    const shown = resolveTextRange(reference, absolute);
+    if (shown.from !== absolute.from || shown.to !== absolute.to)
+      return override;
+  }
   const range = {
     ...(reference && mode === 'anchor'
       ? captureTextRange(reference, absolute)

@@ -272,6 +272,7 @@ export {
   variantNameFromValues,
 } from './componentIdentity';
 export {
+  appliesToInstanceBody,
   componentLayerPathsEqual,
   getInstancePropertyOverride,
   instanceOverrideKey,

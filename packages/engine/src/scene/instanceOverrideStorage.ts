@@ -7,8 +7,11 @@ import {
   type RGBA,
 } from '@repo/paint';
 import type * as Y from 'yjs';
+import { textOverrideMarkStart } from '../nodes/text/plainText';
 import {
   captureTextRange,
+  resolvePinnedTextRange,
+  type TextRange,
   resolveTextRange,
   subtractTextRange,
 } from '../nodes/text/textRange';
@@ -317,6 +320,22 @@ function replacedCollection(property: PropertyTarget): string | null {
     : null;
 }
 
+/**
+ * Keep a live anchor's positions, otherwise keep the original address.
+ * Clamping to the current label is for drawing only.
+ */
+export function storedInstanceTextRange(
+  range: TextRange,
+  reference?: Y.XmlFragment,
+) {
+  return (
+    (reference && resolvePinnedTextRange(reference, range)) ?? {
+      from: range.from,
+      to: range.to,
+    }
+  );
+}
+
 /** The characters an override is limited to, if any. */
 function overrideRange(property: PropertyTarget) {
   return 'range' in property ? property.range : undefined;
@@ -331,9 +350,19 @@ function overrideRange(property: PropertyTarget) {
 export function joinInstancePropertyOverrides(
   inner: readonly InstancePropertyOverride[],
   outer: readonly InstancePropertyOverride[],
+  referenceFor: (path: ComponentLayerPath) => Y.XmlFragment | undefined,
 ): readonly InstancePropertyOverride[] {
   const collections = new Set<string>();
-  const texts = new Map<string, string>();
+  const texts = new Map<
+    string,
+    {
+      length: number;
+      source?: {
+        reference: Y.XmlFragment | undefined;
+        start: number | undefined;
+      };
+    }
+  >();
   const partKey = (path: ComponentLayerPath, part: string) =>
     JSON.stringify([path, part]);
   for (const { layerPath, property, value } of outer) {
@@ -344,7 +373,9 @@ export function joinInstancePropertyOverrides(
       property.field === 'content' &&
       value.kind === 'value'
     )
-      texts.set(partKey(layerPath, 'content'), value.value as string);
+      texts.set(partKey(layerPath, 'content'), {
+        length: (value.value as string).length,
+      });
   }
   let joined: readonly InstancePropertyOverride[] =
     collections.size === 0 && texts.size === 0
@@ -355,14 +386,25 @@ export function joinInstancePropertyOverrides(
           if (range !== undefined) {
             const text = texts.get(partKey(layerPath, 'content'));
             if (text === undefined) return [override];
-            // The new text is one run with the marks the first one had.
-            return range.from <= 1
+            // Only the first run's marks survive a content replacement.
+            if (!text.length) return [];
+            if (!text.source) {
+              const reference = referenceFor(layerPath);
+              text.source = {
+                reference,
+                start: reference && textOverrideMarkStart(reference),
+              };
+            }
+            const { reference, start } = text.source;
+            if (!reference) return [override];
+            const { from, to } = storedInstanceTextRange(range, reference);
+            return start !== undefined && from <= start && to > start
               ? [
                   {
                     ...override,
                     property: {
                       ...property,
-                      range: { from: 1, to: 1 + text.length },
+                      range: { from: start, to: start + text.length },
                     },
                   } as InstancePropertyOverride,
                 ]
@@ -403,6 +445,24 @@ export function listInstancePropertyOverridesAtPath(
   );
 }
 
+export function isConcreteInstanceSourceProperty(
+  override: InstancePropertyOverride,
+): boolean {
+  return (
+    override.property.kind === 'component-field' &&
+    override.property.component === 'instance'
+  );
+}
+
+/** An instance owns its appearance. Its variant has an independent one. */
+export function appliesToInstanceBody({
+  property,
+}: InstancePropertyOverride): boolean {
+  return (
+    property.kind !== 'component-field' || property.component !== 'appearance'
+  );
+}
+
 /** Build a detached effective node by applying only direct overrides at a path. */
 export function materializeInstancePropertyOverrides(
   node: BaseNode,
@@ -419,8 +479,10 @@ export function materializeInstancePropertyOverrides(
 export function materializeInstancePropertyOverrideList(
   node: BaseNode,
   overrides: readonly InstancePropertyOverride[],
+  select?: (override: InstancePropertyOverride) => boolean,
 ): BaseNode {
   if (overrides.length === 0) return node;
+  if (select) overrides = overrides.filter(select);
   let effective = node;
   const content = overrides.find(
     ({ property }) =>

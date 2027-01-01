@@ -1,4 +1,5 @@
 import {
+  appliesToInstanceBody,
   materializeInstancePropertyOverrides,
   normalizedInstanceOverridesHash,
   resolveInstanceTreeResult,
@@ -73,6 +74,7 @@ export interface FlatInstanceOverrides {
   readonly records: readonly FlatInstanceOverrideRecord[];
   /** Settled occurrence transform used by the outer instance CORE record. */
   readonly rootTransform: BaseNode['components']['transform'];
+  readonly rootAppearance: BaseNode['components']['appearance'];
 }
 
 function pathKey(path: ComponentLayerPath): string {
@@ -296,7 +298,6 @@ function undeliveredOverrides(
   at: NestedRecordReach,
   below: NestedRecordReach,
 ): readonly InstancePropertyOverride[] {
-  if (at === 'same') return NO_OVERRIDES;
   const reached = typeof at === 'string' ? undefined : at;
   const activeVariantId = layer.activeVariant?.id;
   const standsIn =
@@ -315,7 +316,7 @@ function undeliveredOverrides(
       below.ownerKey === layer.occurrenceKey);
   if (own !== undefined && !ownRecordStands)
     for (const override of own)
-      if (override.layerPath.length === 0)
+      if (override.layerPath.length === 0 && appliesToInstanceBody(override))
         undelivered = undelivered.concat(override);
   return undelivered;
 }
@@ -379,16 +380,19 @@ function planLayerRecord(
 ): RecordPlan | undefined {
   const { sourceNode: source, node: shown, directOverrides: direct } = layer;
   const box = shown.components.transform;
-  let coreMask = changedBoxFields(source.components.transform, box);
-  if (at !== 'same') {
-    const drawn =
-      typeof at === 'string'
-        ? batch.sentTransform(source.id)
-        : at.node.components.transform;
-    if (drawn !== undefined) coreMask |= changedBoxFields(drawn, box);
+  if (at === 'same') return undefined;
+  // Only differences from what the inner records draw need another contour.
+  const reached = typeof at !== 'string';
+  const drawn = reached
+    ? at.node.components.transform
+    : source.components.transform;
+  let coreMask = changedBoxFields(drawn, box);
+  if (!reached) {
+    const sent = batch.sentTransform(source.id);
+    if (sent !== undefined) coreMask |= changedBoxFields(sent, box);
   }
   const undelivered = undeliveredOverrides(layer, at, entry.below);
-  const sendsText = typeof at !== 'string' && keepsBoundText(layer);
+  const sendsText = reached && keepsBoundText(layer);
   if (
     coreMask === 0 &&
     direct.length === 0 &&
@@ -396,11 +400,13 @@ function planLayerRecord(
     !sendsText
   )
     return undefined;
-  coreMask |= coreMaskFor(direct) | coreMaskFor(undelivered);
+  const explicit = coreMaskFor(direct) | coreMaskFor(undelivered);
+  coreMask |= reached ? explicit & ~(X | Y | SIZE) : explicit;
   const domains = new Set<SectionDomain>();
   addSectionDomains(domains, direct);
   addSectionDomains(domains, undelivered);
   if (sendsText) domains.add('text');
+  if (coreMask === 0 && domains.size === 0) return undefined;
   addBoxDrawnDomains(domains, shown, coreMask);
   return {
     source,
@@ -578,7 +584,8 @@ export function collectInstanceOverrideWire(
   const rootDirect: InstancePropertyOverride[] = [];
   for (const override of properties) {
     requestedPathKeys.add(pathKey(override.layerPath));
-    if (override.layerPath.length === 0) rootDirect.push(override);
+    if (override.layerPath.length === 0 && appliesToInstanceBody(override))
+      rootDirect.push(override);
   }
   const rootPlan = planRootRecord(
     rootSource,
@@ -605,6 +612,9 @@ export function collectInstanceOverrideWire(
       },
     ],
   ]);
+  const measuredPageId = textProjection?.admittedInstanceIds.has(instance.id)
+    ? resolution.pageId
+    : undefined;
   for (const layer of occurrence.layers) {
     const parent = entriesByKey.get(layer.occurrenceParentKey);
     if (parent === undefined) {
@@ -615,7 +625,7 @@ export function collectInstanceOverrideWire(
       source: layer.sourceNode,
       layer,
       parent,
-      below: recordReachBelow(at, parent, layer, batch),
+      below: recordReachBelow(at, parent, layer, batch, measuredPageId),
       scope: scopeBelow(parent, registry),
     };
     entriesByKey.set(layer.occurrenceKey, entry);
@@ -683,6 +693,7 @@ export function collectInstanceOverrideWire(
     hashLow: Number.parseInt(hex.slice(8, 16), 16) >>> 0,
     records,
     rootTransform: rootAfter,
+    rootAppearance: occurrence.root.node.components.appearance,
   };
 }
 

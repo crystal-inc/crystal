@@ -200,6 +200,7 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
         components: {
           ...source.components,
           transform: occurrence.root.node.components.transform,
+          appearance: occurrence.root.node.components.appearance,
         },
       };
     }

@@ -34,6 +34,8 @@ import {
   type InstanceTreeMemoPass,
 } from './instanceTreeMemo';
 import {
+  appliesToInstanceBody,
+  isConcreteInstanceSourceProperty,
   materializeInstancePropertyOverrideList,
   materializeInstancePropertyOverrides,
 } from './instanceOverrideStorage';
@@ -517,17 +519,23 @@ function applyEnclosingOverrides(
   node: BaseNode,
   path: PersistentLayerPath,
   parentVisible: boolean,
+  select?: (override: InstancePropertyOverride) => boolean,
 ): BaseNode {
   let effective = node;
   if (path.kept !== null) {
     for (const { direct } of path.kept)
-      effective = materializeInstancePropertyOverrideList(effective, direct);
+      effective = materializeInstancePropertyOverrideList(
+        effective,
+        direct,
+        select,
+      );
     // An instance inside the component cannot show a layer of a hidden parent.
     if (!parentVisible) effective = withVisibility(effective, false);
   }
   return materializeInstancePropertyOverrideList(
     effective,
     path.overrides?.direct ?? NO_OVERRIDES,
+    select,
   );
 }
 
@@ -556,22 +564,21 @@ function effectiveNode(
           { kind: 'text-field', field: 'content' },
           { kind: 'value', value: boundText },
         );
-  const propertyEffective = applyEnclosingOverrides(
-    withVisibility(
-      withBoundText,
-      parentVisible &&
-        (boundVisible ?? withBoundText.components.appearance.visible),
-    ),
-    path,
-    parentVisible,
-  );
-  const nested = instanceNode(propertyEffective);
-  if (nested === undefined) return propertyEffective;
-  const own = resolveEffectiveInstanceRoot({
-    pageId: referencePageId,
-    components: context.components,
-    rootInstance: nested,
-  }).node;
+  const nested = instanceNode(withBoundText);
+  // Select the source before inheriting its size and layout.
+  const own =
+    nested === undefined
+      ? withBoundText
+      : resolveEffectiveInstanceRoot({
+          pageId: referencePageId,
+          components: context.components,
+          rootInstance: applyEnclosingOverrides(
+            nested,
+            path,
+            parentVisible,
+            isConcreteInstanceSourceProperty,
+          ) as InstanceNode,
+        }).node;
   // What the nested instance keeps on itself is the layer: a bound property,
   // a hidden parent and the instances around it still decide over it.
   return applyEnclosingOverrides(
@@ -581,6 +588,7 @@ function effectiveNode(
     ),
     path,
     parentVisible,
+    source.components.componentVariant && appliesToInstanceBody,
   );
 }
 
@@ -589,8 +597,10 @@ function effectiveNode(
 function changedInsideComponent(
   source: BaseNode,
   path: PersistentLayerPath,
+  boundText: string | null,
 ): boolean {
   return (
+    boundText !== null ||
     path.kept !== null ||
     (source.components.instanceOverrides?.properties.length ?? 0) > 0
   );
@@ -1110,7 +1120,7 @@ function resolveLayerPrefix(
     if (
       source.id === found.source.id &&
       found.consumed === remaining.length &&
-      changedInsideComponent(source, path)
+      changedInsideComponent(source, path, boundText)
     )
       inheritedNode = path.overrides?.direct.length
         ? effectiveNode(
@@ -1459,7 +1469,7 @@ function walkComponentScopes(
       boundText,
     );
     let inheritedNode: BaseNode | undefined;
-    if (changedInsideComponent(source, layerPath)) {
+    if (changedInsideComponent(source, layerPath, boundText)) {
       control?.allocate(1);
       inheritedNode = layerPath.overrides?.direct.length
         ? effectiveNode(

@@ -2,6 +2,7 @@ import {
   withNumberedNodeNames,
   type NodeNameAssigner,
 } from './assignNumberedNodeNames';
+import { textRangeReferenceForTarget } from '../scene/resolveSceneTarget';
 import type { NodeGeometryResize } from '../geometry';
 import { cloneNode } from '../nodes/clone';
 import { hasComponent } from '../nodes/guards';
@@ -30,12 +31,14 @@ import {
 } from '../scene/componentProperties';
 import {
   isComponentLayerPathPrefix,
+  isConcreteInstanceSourceProperty,
   joinInstancePropertyOverrides,
   materializeInstancePropertyOverrides,
   removeInstancePropertyOverride,
 } from '../scene/instanceOverrideStorage';
 import { COMPONENT_PREFIXES } from '../scene/keys';
 import {
+  createInstanceLayerLookup,
   resolveEffectiveInstanceRoot,
   resolveInstanceTree,
 } from '../scene/resolvedInstanceTree';
@@ -159,16 +162,9 @@ function logicalPathWithinVariant(
   return current?.id === variantId ? path : undefined;
 }
 
-function isConcreteInstanceSourceProperty(
-  override: InstancePropertyOverride,
-): boolean {
-  return (
-    override.property.kind === 'component-field' &&
-    override.property.component === 'instance'
-  );
-}
-
 function materializeNestedInstanceOverrides(
+  input: ResolvedDetachInstanceInput,
+  source: BaseNode,
   clone: BaseNode,
   prefix: ComponentLayerPath,
   outerOverrides: readonly InstancePropertyOverride[],
@@ -188,6 +184,7 @@ function materializeNestedInstanceOverrides(
     }
     outer.push({ ...override, layerPath });
   }
+  let lookup: ReturnType<typeof createInstanceLayerLookup> | undefined;
   return {
     ...effective,
     components: {
@@ -196,6 +193,17 @@ function materializeNestedInstanceOverrides(
         properties: joinInstancePropertyOverrides(
           clone.components.instanceOverrides?.properties ?? [],
           outer,
+          (path) => {
+            // The original instance still has the document its marks were anchored to.
+            lookup ??= createInstanceLayerLookup({
+              graph: input.sourceGraph,
+              pageId: input.source.address.pageId,
+              instanceId: source.id,
+              components: input.components,
+            });
+            const layer = lookup(path);
+            return layer && textRangeReferenceForTarget(layer);
+          },
         ),
       },
     },
@@ -231,7 +239,13 @@ function materializeDetachedClone(
   let effective = clone;
   if (layerPath !== undefined) {
     effective = hasComponent(clone, 'instance')
-      ? materializeNestedInstanceOverrides(clone, layerPath, overrides)
+      ? materializeNestedInstanceOverrides(
+          input,
+          source,
+          clone,
+          layerPath,
+          overrides,
+        )
       : materializeInstancePropertyOverrides(clone, layerPath, overrides);
     const geometry = occurrenceGeometry.get(JSON.stringify(layerPath));
     if (geometry !== undefined) {
