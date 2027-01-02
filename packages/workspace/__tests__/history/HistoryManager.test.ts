@@ -453,16 +453,16 @@ describe('HistoryManager (store-agnostic)', () => {
     const close = { apply: () => (closed += 1), revert: () => (closed -= 1) };
     const other = [...node.slice(0, -1), 'other'];
     // No step to end: the change stays outside history.
-    manager.endWithLocalEffect(close);
+    manager.endWithLocalEffect(close, null);
     expect(manager.undoDepth).toBe(0);
 
     store.write(remote, () => store.create(node, { x: 0 }));
     store.write({ label: 'Edit' }, () => store.set(node, 'x', 1));
-    manager.endWithLocalEffect(close);
+    manager.endWithLocalEffect(close, null);
     // Added and removed again in one step: nothing to undo.
     store.write({ label: 'Nothing' }, () => store.create(other, {}));
     store.write({ label: 'Nothing' }, () => store.remove(other));
-    manager.endWithLocalEffect(close);
+    manager.endWithLocalEffect(close, null);
     expect(manager.undoDepth).toBe(2);
 
     expect(manager.undo(store)?.label).toBe('Edit');

@@ -170,6 +170,32 @@ describe('WorkspaceDoc editing session (local, history-carried)', () => {
     await doc.destroy();
   });
 
+  it('leaving a text an undo opened does not end a step made before it', async () => {
+    const doc = await openDoc();
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const [before, inside] = [createTestNode('rect'), createTestNode('rect')];
+    await doc.atomic('Before', () => graph.addNode(before));
+    await doc.atomic('Enter editing', () => doc.setLocalEditingNodeId('n1'));
+    await doc.atomic('Inside', () => graph.addNode(inside));
+    await doc.leaveLocalEditing('n1');
+    // Left in between, the entry is passed over and gone: redone, `Inside`
+    // follows `Before` directly.
+    await doc.undo.undoAsync();
+    await doc.leaveLocalEditing('n1');
+    await doc.undo.undoAsync();
+    await doc.undo.redoAsync();
+    await doc.undo.redoAsync();
+
+    await doc.undo.undoAsync();
+    expect(doc.getLocalEditingNodeId()).toBe('n1');
+    await doc.leaveLocalEditing('n1');
+    await doc.undo.undoAsync();
+
+    expect(graph.getNode(before.id)).toBeUndefined();
+    expect(doc.getLocalEditingNodeId()).toBeNull();
+    await doc.destroy();
+  });
+
   it('entering and leaving without a change leaves nothing to undo', async () => {
     const doc = await openDoc();
     const graph = doc.getPages()[0]!.sceneGraph;

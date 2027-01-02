@@ -38,6 +38,7 @@ import {
 import type { CanvasStateBinding } from '../engine/canvasStateBinding';
 import { useSyncExternalStore, useMemo, useRef } from 'react';
 import { useMountEffect } from '@repo/shared/react';
+import { nodeSceneTarget, type SceneTarget } from '@repo/engine/scene';
 import type { WorkspaceDoc, UndoEvent } from '@repo/workspace';
 import { useSelectionStore } from '../stores/selection';
 import {
@@ -75,6 +76,18 @@ function restoreSelection(
   selection.restoreSelection(snapshot);
   selection.setHovered(snapshot.hoveredTarget);
   selection.setEditingPathId(snapshot.editingPathId);
+}
+
+/** A text the step opened is what is selected, whatever was when it was redone. */
+function withEditedText(
+  snapshot: SelectionSnapshot,
+  nodeId: string | null,
+): SelectionSnapshot {
+  const selected = (target: SceneTarget) =>
+    target.kind === 'node' && target.nodeId === nodeId;
+  return nodeId === null || snapshot.targets.some(selected)
+    ? snapshot
+    : { ...snapshot, targets: [nodeSceneTarget(nodeId)], editingPathId: null };
 }
 
 /**
@@ -216,7 +229,10 @@ function createSelectionSidecar(doc: WorkspaceDoc): SelectionSidecar {
     const snapshot = event.stackItem.meta.get(SELECTION_KEY) as
       SelectionSnapshot | undefined;
     if (owner && snapshot)
-      restoreSelection(snapshot, owner.binding?.state.selection.getState());
+      restoreSelection(
+        withEditedText(snapshot, doc.getLocalEditingNodeId()),
+        owner.binding?.state.selection.getState(),
+      );
     // A redo first takes back an action made over it: that is not its end.
     if (event.type !== doc.undo.activeHistoryAction) return;
     const history = currentHistoryOwner(doc);

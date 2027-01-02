@@ -481,15 +481,18 @@ export class Undo {
   }
 
   /**
-   * End the newest step with a change to state outside the document, made by
-   * `change` once the actions before it have finished: one undo takes both
-   * back, and the redo branch stays. `change` answers null when it changed
+   * End the newest step, if it was made in `place`, with the user leaving it.
+   * `leave` does so once the actions before it have finished: one undo takes
+   * both back, and the redo branch stays. It answers null when it changed
    * nothing.
    */
-  endStepWith(change: () => LocalHistoryEffect | null): Promise<void> {
+  endStepWith(
+    place: unknown,
+    leave: () => LocalHistoryEffect | null,
+  ): Promise<void> {
     return this.scheduleHistoryAction(() => {
-      const effect = change();
-      if (effect) this.history.endWithLocalEffect(effect);
+      const effect = leave();
+      if (effect) this.history.endWithLocalEffect(effect, place);
     });
   }
 

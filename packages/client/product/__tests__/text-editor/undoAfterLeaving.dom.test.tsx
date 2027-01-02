@@ -16,6 +16,7 @@ import { renderWithDoc } from '../_test-utils';
 import { useResolvedNodeTargets } from '../_sceneTargetTestUtils';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { useToolStore } from '@/features/editor/core/stores/tools';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { useUndoSelectionSidecar } from '@/features/editor/core/workspace/useUndo';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
@@ -116,6 +117,7 @@ afterEach(() => {
   act(() => {
     useEditingStore.getState().exitEditingSilently();
     useSelectionStore.getState().clearSelection();
+    useToolStore.getState().setTool('move');
     useSceneStore.setState({ graph: null } as never);
   });
 });
@@ -172,6 +174,27 @@ describe('undo after leaving a text', () => {
     expect(heading.editing()).toBe(false);
   });
 
+  it('selects the text it opens, whatever was selected when it was redone', async () => {
+    const heading = await openHeading('Heading');
+    const other = createNode('rect');
+    act(() => heading.graph.addNode(other));
+    heading.doc.undo.clear();
+    await heading.enter();
+    heading.type('abc');
+    await heading.leave();
+    await heading.undo();
+    await heading.leave();
+    act(() => useSelectionStore.getState().select(nodeSceneTarget(other.id)));
+    await heading.redo();
+
+    await heading.undo();
+
+    expect(heading.editing()).toBe(true);
+    expect([
+      ...useSelectionStore.getState().selection.targets.values(),
+    ]).toEqual([nodeSceneTarget(heading.node.id)]);
+  });
+
   it('adds no step for a text entered and left without a change', async () => {
     const heading = await openHeading('Heading');
     await heading.doc.atomic('Move', () =>
@@ -216,6 +239,17 @@ describe('undo after leaving a text', () => {
 
     await text.leave();
     expect(text.shown()).toBeNull();
+  });
+
+  it('takes an emptied text away when a tool is picked instead', async () => {
+    const text = await drawText('abc');
+    await text.undo();
+
+    act(() => useToolStore.getState().setTool('frame'));
+
+    await waitFor(() => expect(text.shown()).toBeNull());
+    await text.redo();
+    expect(text.shown()).toContain('abc');
   });
 
   it('brings the words back with one redo after the emptied text was left', async () => {

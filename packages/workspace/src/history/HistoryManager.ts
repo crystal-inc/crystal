@@ -123,6 +123,8 @@ interface MutableEntry extends HistoryEntry {
   retained: HistoryRetention[];
   /** Shared with this entry's undo and redo counterparts. */
   lineage: Lineage;
+  /** Where its last write was made, see {@link HistoryManagerOptions.place}. */
+  madeIn: unknown;
   /** The redo entry an action that kept redo was made over, by id: while it
    * is on the redo stack, this entry stands between it and the state it
    * redoes from (see {@link HistoryManager.keepRedo}). */
@@ -230,6 +232,8 @@ export interface HistoryManagerOptions {
   readonly now?: () => number;
   readonly captureTimeout?: number;
   readonly limit?: number;
+  /** What the user works in, outside the document: a text open for typing. */
+  readonly place?: () => unknown;
 }
 
 /** A property value an undo or redo is about to write. */
@@ -339,6 +343,7 @@ export class HistoryManager {
   private readonly now: () => number;
   private readonly captureTimeout: number;
   private readonly limit: number;
+  private readonly place: () => unknown;
 
   constructor(options: HistoryManagerOptions) {
     this.mergeText = options.mergeText;
@@ -346,6 +351,7 @@ export class HistoryManager {
     this.now = options.now ?? (() => Date.now());
     this.captureTimeout = options.captureTimeout ?? CAPTURE_TIMEOUT;
     this.limit = options.limit ?? HISTORY_LIMIT;
+    this.place = options.place ?? (() => null);
   }
 
   // --- recording ---------------------------------------------------------
@@ -384,6 +390,7 @@ export class HistoryManager {
     this.noteWrites(entry, batch.steps);
     this.appendSteps(entry, batch.steps);
     if (batch.retention) entry.retained.push(batch.retention);
+    entry.madeIn = this.place();
     if (target) entry.localOnly = false;
     else {
       this.undoStack.push(entry);
@@ -1106,6 +1113,7 @@ export class HistoryManager {
         : null;
     if (joins) {
       joins.effects.push(effect);
+      joins.madeIn = this.place();
       return false;
     }
     if (!scope) this.clearRedo();
@@ -1124,14 +1132,14 @@ export class HistoryManager {
   }
 
   /**
-   * End the newest step with an already-applied change outside the document:
-   * one undo takes both back, and the change is no step of its own. Without a
-   * document change on top there is no step to end, and it stays outside
+   * End the newest step with the user leaving `place`, already done: one undo
+   * takes both back, and leaving is no step of its own. Without a document
+   * change made in `place` on top there is no step to end, and it stays outside
    * history.
    */
-  endWithLocalEffect(effect: HistoryEffect): void {
+  endWithLocalEffect(effect: HistoryEffect, place: unknown): void {
     const top = this.undoStack[this.undoStack.length - 1];
-    if (top && top.steps.length > 0)
+    if (top && top.steps.length > 0 && top.madeIn === place)
       top.effects.push({
         apply: effect.apply,
         revert: effect.revert,
@@ -1502,6 +1510,7 @@ export class HistoryManager {
     counterpart.label = entry.label;
     counterpart.origin = entry.origin;
     counterpart.lineage = entry.lineage;
+    counterpart.madeIn = entry.madeIn;
     this.counterpart = counterpart;
     try {
       const performed = this.invertSteps(entry.steps, target, {
@@ -1847,6 +1856,7 @@ export class HistoryManager {
       localOnly: false,
       retained: [],
       lineage,
+      madeIn: this.place(),
     };
     lineage.entry = entry;
     return entry;

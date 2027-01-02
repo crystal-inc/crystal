@@ -2089,9 +2089,9 @@ export class WorkspaceDoc {
 
   /**
    * This view leaves `nodeId` and changes nothing else. Leaving is no undo
-   * step: it ends the last step made while editing, so undoing that step opens
-   * the text again and redoing it closes it. After an entry that changed
-   * nothing it leaves no trace. Runs in order with the document's actions;
+   * step: it ends the newest step if that was made in the text, so undoing the
+   * step opens the text again and redoing it closes it. After an entry that
+   * changed nothing it leaves no trace. Runs in order with the document's actions;
    * `applies` is asked then, whatever is being edited by that time, so it sees
    * what those actions made of the text and a newer session can keep it.
    */
@@ -2099,7 +2099,7 @@ export class WorkspaceDoc {
     nodeId: string,
     applies: () => boolean = () => true,
   ): Promise<void> {
-    return this.undo.endStepWith(() => {
+    return this.undo.endStepWith(nodeId, () => {
       if (!applies() || this.editingSession.get() !== nodeId) return null;
       this.editingSession.set(null);
       return this.editingSession.change(nodeId, null);
@@ -2844,7 +2844,11 @@ export class WorkspaceDoc {
     ]);
     const target = new YjsHistoryTarget(this.ydoc, historyRoots);
     const binding = {
-      manager: new HistoryManager({ mergeText: mergeYjsTextChanges, target }),
+      manager: new HistoryManager({
+        mergeText: mergeYjsTextChanges,
+        target,
+        place: () => this.editingSession.get(),
+      }),
       target,
     };
     const undo = this.undoFactory
@@ -3158,7 +3162,11 @@ export class WorkspaceDoc {
       },
     ]);
     const binding = {
-      manager: new HistoryManager({ mergeText: mergeYjsTextChanges, target }),
+      manager: new HistoryManager({
+        mergeText: mergeYjsTextChanges,
+        target,
+        place: () => this.editingSession.get(),
+      }),
       target,
     };
     const undo = this.undoFactory
