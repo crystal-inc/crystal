@@ -1540,7 +1540,8 @@ export class DeltaSerializerV2 {
         for (const consumer of change.dependentInstances ?? []) {
           if (
             consumer.pageId === this.instanceResolution?.pageId &&
-            this.consumerSources.get(consumer.nodeId) === key
+            this.consumerSources.get(consumer.nodeId) === key &&
+            !this.showsComponent(consumer.nodeId)
           ) {
             this.blockedConsumerIds.add(consumer.nodeId);
           }
@@ -1581,6 +1582,12 @@ export class DeltaSerializerV2 {
         ...this.dependencyConsumers(this.invalidatedDependencies),
       ]),
     ];
+  }
+
+  /** Whether an instance has its component somewhere, another page included. */
+  private showsComponent(instanceId: string): boolean {
+    const node = this.graph.getNode(instanceId);
+    return node !== undefined && this.wireInstance(node) !== undefined;
   }
 
   private invalidateAuthoredUsers(setId: string, active: Set<string>): boolean {

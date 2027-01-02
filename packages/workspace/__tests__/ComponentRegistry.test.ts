@@ -720,6 +720,42 @@ describe('ComponentRegistry', () => {
     });
   });
 
+  describe('a component that moves to another page', () => {
+    it.each(['arrives first', 'leaves first'])(
+      'names every instance of it when it %s',
+      (order) => {
+        const registry = new ComponentRegistry();
+        const [from, to, other] = ['from', 'to', 'other'].map((pageId) => {
+          const { graph } = freshGraph();
+          graph.setHooks(registry.createHooksForPage(pageId, () => graph));
+          return graph;
+        }) as [SceneGraph, SceneGraph, SceneGraph];
+        addFamily(from, 'set', 'variant');
+        addFamily(from, 'kept', 'kept-variant');
+        from.addNode(instance('beside', 'set', 'variant'));
+        from.addNode(instance('unrelated', 'kept', 'kept-variant'));
+        other.addNode(instance('elsewhere', 'set', 'variant'));
+        const named = new Set<string>();
+        registry.subscribeComponentIndex((change) => {
+          for (const { nodeId } of registry.affectedInstances(change))
+            if (
+              registry.resolveComponentSet({
+                pageId: nodeId === 'beside' ? 'from' : 'other',
+                nodeId: 'set',
+              })?.address.pageId === 'to'
+            )
+              named.add(nodeId);
+        });
+
+        if (order === 'leaves first') from.removeNode('set');
+        addFamily(to, 'set', 'variant');
+        if (order === 'arrives first') from.removeNode('set');
+
+        expect(named).toEqual(new Set(['beside', 'elsewhere']));
+      },
+    );
+  });
+
   describe('removePage', () => {
     it('publishes page-qualified dependent instances before their source page disappears', () => {
       const registry = new ComponentRegistry();

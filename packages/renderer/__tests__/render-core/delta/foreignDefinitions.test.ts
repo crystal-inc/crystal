@@ -476,3 +476,85 @@ describe('a layer that changes the component it is in', () => {
     f.expectAsSentWhole();
   });
 });
+
+describe('a component that leaves the open page', () => {
+  type Design = Awaited<ReturnType<typeof design>>;
+  /** What the open page shows `card` through, each with its face drawn. */
+  const users: Record<string, (f: Design) => void> = {
+    'an instance': (f) =>
+      f.page.addNode(instance('placed', 'card', 'cardOnly', 60), null),
+    'instances of two variants': (f) => {
+      f.page.addNode(instance('placed', 'card', 'cardOnly', 60), null);
+      f.page.addNode(instance('second', 'card', 'cardOther', 60), null);
+    },
+    'a component that holds it': (f) => {
+      addComponent(f.library, 'panel', {
+        panelOnly: [instance('slot', 'card', 'cardOnly', 60)],
+      });
+      f.page.addNode(instance('placed', 'panel', 'panelOnly', 60), null);
+    },
+    'a swap to it': (f) => {
+      addComponent(f.library, 'plain', { plainOnly: [rect('mark')] });
+      addComponent(f.library, 'panel', {
+        panelOnly: [instance('slot', 'plain', 'plainOnly', 60)],
+      });
+      f.page.addNode(
+        instance('placed', 'panel', 'panelOnly', 60, [
+          override('slot', 'instance', ['componentSetId'], 'card'),
+          override('slot', 'instance', ['variantId'], 'cardOnly'),
+        ]),
+        null,
+      );
+    },
+  };
+  const cases = Object.keys(users).flatMap((shown) =>
+    [false, true].map((preview) => ({ shown, preview })),
+  );
+
+  it.each(cases)(
+    'stays drawn in $shown, preview $preview',
+    async ({ shown, preview }) => {
+      const f = await design();
+      await f.doc.atomic('Create', () => {
+        addComponent(f.page, 'card', {
+          cardOnly: [rect('face')],
+          cardOther: [rect('back')],
+        });
+        users[shown]!(f);
+        f.page.addNode(rect('layer'), null);
+      });
+      f.open();
+      if (preview)
+        f.scene
+          .forOwner('drag')
+          .replaceOverride('layer', { transform: { ...box(10), x: 30 } });
+      f.frame();
+      const step = async (change: () => Promise<unknown>) => {
+        await change();
+        f.frame();
+        expect(f.pool.get(f.wire.internedId('face')!)).toBeDefined();
+        f.expectAsSentWhole();
+      };
+      const move = (to: SceneGraph, from: SceneGraph) =>
+        step(() =>
+          f.doc.atomic('Move', () =>
+            to.transferSubtreeFrom(from, 'card', null, 0),
+          ),
+        );
+      await move(f.library, f.page);
+      await step(() =>
+        f.doc.atomic('Edit', () =>
+          f.library.updateComponent('face', 'appearance', { opacity: 0.5 }),
+        ),
+      );
+      await move(f.page, f.library);
+      // The page is sent whole again, as after a visit to another page.
+      f.open();
+      await move(f.library, f.page);
+      for (let i = 0; i < 2; i++) {
+        await step(() => f.doc.undo.undoAsync());
+        await step(() => f.doc.undo.redoAsync());
+      }
+    },
+  );
+});
