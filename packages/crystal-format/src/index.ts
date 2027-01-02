@@ -64,6 +64,11 @@ export {
   printOpenTag,
   type PrintOptions,
 } from './text/print';
+export {
+  overriddenPropertyId,
+  showPropertyOverrides,
+  storePropertyOverrides,
+} from './text/agentDialect/propertyOverrides';
 export { bindKeyAttribute } from './text/inlineReferences';
 export {
   overrideTypographyFields,
