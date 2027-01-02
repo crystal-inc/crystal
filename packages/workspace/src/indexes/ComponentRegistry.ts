@@ -740,7 +740,36 @@ export class ComponentRegistry
     }
   }
 
-  private publish(change: ComponentIndexChange): void {
+  /**
+   * Name the instances of a component that went to another page and is there
+   * already. Each page publishes its own half of such a move; where the arrival
+   * comes first, the instances still show the component that is about to leave,
+   * and once it left no reverse lookup by this page leads to them.
+   */
+  private withMovedInstances(
+    change: ComponentIndexChange,
+  ): ComponentIndexChange {
+    const page = this.pages.get(change.pageId);
+    if (page === undefined) return change;
+    const moved: ComponentNodeAddress[] = [];
+    for (const nodeId of change.componentSetIds) {
+      if (page.componentSetIds.has(nodeId)) continue;
+      for (const pageId of this.componentSetPages(nodeId))
+        for (const address of this.getInstances({ pageId, nodeId }))
+          moved.push(address);
+    }
+    if (moved.length === 0) return change;
+    return {
+      ...change,
+      dependentInstances: uniqueAddresses([
+        ...componentIndexChangeInstances(this, change),
+        ...moved,
+      ]),
+    };
+  }
+
+  private publish(published: ComponentIndexChange): void {
+    const change = this.withMovedInstances(published);
     this.revision += 1;
     // Match scene observer dispatch: one broken listener must not suppress the
     // coherent update for every other subscriber or interrupt index maintenance.
@@ -995,6 +1024,16 @@ function trackRefs(
   refs.byNode.set(nodeId, values);
   for (const value of values)
     getOrCreate(refs.byValue, value, () => new Set()).add(nodeId);
+}
+
+function uniqueAddresses(
+  addresses: readonly ComponentNodeAddress[],
+): readonly ComponentNodeAddress[] {
+  return [
+    ...new Map(
+      addresses.map((address) => [componentNodeAddressKey(address), address]),
+    ).values(),
+  ];
 }
 
 function copyRefs(refs: NodeRefs): NodeRefs {

@@ -99,10 +99,10 @@ export interface ComponentIndexChange {
   /** Source sets whose dependent instances may have changed effectively. */
   readonly componentSetIds: ReadonlySet<NodeId>;
   /**
-   * Exact consumers captured before an index removal makes reverse lookup
-   * impossible. Ordinary source edits omit this and readers resolve the live
-   * reverse index; destructive lifecycle events carry the page-qualified
-   * snapshot.
+   * Exact consumers where the reverse lookup by `pageId` cannot find them: a
+   * removed page's, captured before the removal, and those of a component that
+   * moved to another page, which show it there by now. Ordinary source edits
+   * omit this and readers resolve the live reverse index.
    */
   readonly dependentInstances?: readonly ComponentNodeAddress[];
 }
