@@ -14,6 +14,37 @@
   <a href="https://x.com/crystal_dsgn"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/buttons/x-dark.svg" /><img src=".github/assets/buttons/x-light.svg" height="40" alt="Follow us on X" /></picture></a>
 </p>
 
+## Crystal × Blood
+
+We wrote 13,500 lines of [Blood](https://github.com/anomalyco/blood) to see
+if we could make Crystal’s canvas faster. We ported scene traversal, tile
+management and parts of the drawing pipeline. Rust still owns the native
+bindings. Both versions use Skia, Metal and the full Crystal editor.
+
+**Pan latency barely changed.** Switching renderers changed median latency
+by less than 0.6 ms. Letting AppKit preview a gesture while the editor
+processed it saved 2–3 ms with either renderer.
+
+| Renderer     | Gesture handling |   Median |      p95 |
+| ------------ | ---------------- | -------: | -------: |
+| Rust         | Standard         | 33.62 ms | 39.29 ms |
+| Blood + Rust | Standard         | 34.18 ms | 39.92 ms |
+| Rust         | AppKit preview   | 31.54 ms | 37.88 ms |
+| Blood + Rust | AppKit preview   | 31.28 ms | 37.90 ms |
+
+Each row covers 2,160 pan inputs on a 10,000-object document on an Apple M1.
+We timed each input until Metal displayed a frame that reached or passed
+the requested position.
+
+**Rust won 47 of 48 paired runs** when we measured the renderer alone with
+matching work per frame. The biggest gap came from zooming.
+
+[See the renderer results and run the benchmarks](packages/render-core/BLOOD.md#benchmark-results) ·
+[Browse the Blood code](packages/render-core/src/blood)
+
+This branch is a macOS experiment. The download links install the regular
+release of Crystal.
+
 ## Meet Crystal
 
 As code gets faster to write, designers can try more ideas before committing
@@ -154,7 +185,7 @@ an image or make a layer respond to the pointer.
 Your agent can add controls to the properties panel so you can fine-tune the
 effect by hand. Reuse the program across layers or export an animation as MP4.
 
-[![Three cobalt image effects: a tulip in halftone dots, a horse drawn in lines and an octopus in bitmap dots](.github/assets/crystal-effects.webp)](https://crystal.design/#effects)
+[![Three red image effects: a tulip in halftone dots, a horse drawn in lines and an octopus in bitmap dots](.github/assets/crystal-effects.webp)](https://crystal.design/#effects)
 
 ### Performance on large canvases
 
@@ -163,7 +194,7 @@ Crystal’s native renderer is built to keep panning, zooming and editing
 responsive as your file grows. One of our performance tests selects and drags
 **10,005 objects at once**.
 
-![More than a hundred blue artworks on one canvas, a tulip and the tiles around it selected](.github/assets/crystal-canvas.webp)
+![More than a hundred red artworks on one canvas, a tulip and the tiles around it selected](.github/assets/crystal-canvas.webp)
 
 ### Hands-on editing
 
