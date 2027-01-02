@@ -71,8 +71,8 @@ const PaperFrameSchema = z
 export type PaperFrame = z.infer<typeof PaperFrameSchema>;
 
 /**
- * Reads the connected account's Paper files one frame at a time, so the app shows how far it is,
- * can stop, and keeps what it has read when the account's own limit in Paper ends. Failures carry
+ * Reads the connected account's Paper files, each frame on its own, so the app can stop and keeps
+ * what it has read when the account's own limit in Paper ends. Failures carry
  * the codes of `figmaFilesContract` and `DESIGN_FILE_EDIT_ACCESS_REQUIRED`: Paper answers only
  * accounts that can edit the file.
  */

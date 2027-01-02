@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { connectionEnded } from '@/features/design-connections/askDesignTool';
 import type { DesignConnection } from '@/features/design-connections/queries/useDesignConnection';
 import { orpc } from '@/shared/api/orpc';
 import { orpcErrorCode } from '@/shared/api/orpcError';
@@ -16,7 +17,7 @@ export function usePaperFiles(connection: DesignConnection) {
     retry: (tries, error) => tries < 1 && !isLimit(error),
   });
   // Ended in Paper since the last import.
-  const ended = orpcErrorCode(files.error) === 'DESIGN_TOOL_NOT_CONNECTED';
+  const ended = connectionEnded(files.error);
   const unreachable =
     connection.state === 'unavailable' || (files.isError && !ended);
 

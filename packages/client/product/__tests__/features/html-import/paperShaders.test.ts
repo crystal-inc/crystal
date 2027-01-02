@@ -3,7 +3,10 @@ import * as library from '@paper-design/shaders-react';
 import { PROGRAM_LIMITS } from '@repo/paint';
 import { SKSL_WORDS } from '@/features/html-import/shaders/glslToSksl';
 import { programMoves } from '@/features/editor/core/operations/export/video/programMoves';
-import { paperShaderProgram } from '@/features/html-import/paper/paperShaders';
+import { drawPaperShader } from '@/features/html-import/paper/paperShaders';
+
+const paperShaderProgram = (...shader: Parameters<typeof drawPaperShader>) =>
+  drawPaperShader(...shader)?.definition ?? null;
 
 /** Every shader of the package but those that draw over a picture. */
 const DRAWN =
@@ -62,6 +65,16 @@ it.each(['Heatmap', 'LiquidMetal', 'GemSmoke'])(
     expect(program!.source).not.toMatch(/\bu_\w+|\btexture\w*\(|sampler/);
   },
 );
+
+it('says where the picture of a shader stands, or gives the one it prepared', () => {
+  expect(
+    drawPaperShader('Water', 'Water', { image, fit: 'contain', originX: 0 }),
+  ).toMatchObject({ placement: { size: 'contain', position: '0% 50%' } });
+  const drawn = drawPaperShader('Heatmap', 'Heatmap', { image }, prepared);
+  expect(drawn).toMatchObject({ picture: prepared.url });
+  expect(drawn).not.toHaveProperty('placement');
+  expect(drawPaperShader('Warp', 'Warp', {})).not.toHaveProperty('placement');
+});
 
 it('has nothing to draw for a picture shader without a picture', () => {
   for (const name of PICTURE)

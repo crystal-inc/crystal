@@ -1,20 +1,22 @@
 import { expect, it } from 'vitest';
 import { finalizeSourceImport } from '@repo/workspace/operations';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import type { HtmlDesignFormat } from '@/features/html-import/core/htmlDesignFormat';
 import {
-  htmlFragmentFormat,
-  plainHtmlFormat,
-} from '@/features/html-import/core/htmlDesignFormat';
-import { convertHtmlDesign } from '@/features/html-import/core/importHtmlDesign';
-import { paperFormat } from '@/features/html-import/paper/paperFormat';
+  htmlFragment,
+  htmlPage,
+  type HtmlDesign,
+} from '@/features/html-import/core/htmlDesign';
+import { convertDesign } from '@/features/html-import/core/importHtmlDesign';
+import { paperCopy, paperFrame } from './_paperDesign';
 
-const convert = (format: HtmlDesignFormat, text: string) =>
-  convertHtmlDesign(format, text, 'Landing', new AbortController().signal);
+const convert = async (
+  read: (text: string) => HtmlDesign | Promise<HtmlDesign>,
+  text: string,
+) => convertDesign(await read(text), 'Landing', new AbortController().signal);
 
 it('turns an HTML file into one named frame of editable layers', async () => {
   const ir = await convert(
-    plainHtmlFormat,
+    htmlPage,
     '<style>body{margin:0}.row{display:flex;gap:16px;padding:24px;background:#eee}</style><div class="row" id="row"><p style="margin:0">Hello</p><p style="margin:0">World</p></div>',
   );
   const [page] = ir.pages;
@@ -27,7 +29,7 @@ it('turns an HTML file into one named frame of editable layers', async () => {
 
 it('turns code copied from Paper into its frame, without a page around it', async () => {
   const ir = await convert(
-    paperFormat,
+    paperFrame,
     `<div style={{ display: 'flex', flexDirection: 'column', gap: '24px', width: 1600, height: 'fit-content', padding: '48px', backgroundColor: '#F4F1EA' }}>
       <GrainGradient colors={['#e0eaff', '#241d9a']} style={{ width: 600, height: 300, borderRadius: '16px' }} />
       <div style={{ fontSize: '48px', lineHeight: '56px', color: 'oklch(0.3 0.1 260)' }}>Hello <span style={{ fontWeight: 700 }}>Paper</span></div>
@@ -63,7 +65,7 @@ it.each([
     { root: { width: 50, height: 20 }, second: undefined, fills: 1 },
   ],
 ])('takes a piece of a page: %s', async (_name, html, expected) => {
-  const ir = await convert(htmlFragmentFormat, html);
+  const ir = await convert(htmlFragment, html);
   const [root, , second] = ir.pages[0]!.nodes;
   expect(root!.components.transform).toMatchObject(expected.root);
   expect(root!.components.fills?.fills ?? []).toHaveLength(expected.fills);
@@ -71,7 +73,7 @@ it.each([
 });
 
 it.each(['   ', '<script>x</script>'])('refuses %j as empty', async (text) => {
-  await expect(convert(plainHtmlFormat, text)).rejects.toMatchObject({
+  await expect(convert(htmlPage, text)).rejects.toMatchObject({
     code: 'empty',
   });
 });
@@ -79,7 +81,7 @@ it.each(['   ', '<script>x</script>'])('refuses %j as empty', async (text) => {
 it('measures text in the font Crystal draws it in', async () => {
   const width = async (family: string) => {
     const ir = await convert(
-      plainHtmlFormat,
+      htmlPage,
       `<div style="${family}"><span id="pill" style="display:inline-block;font-size:40px">iiiiiiiiiiiiiiiiiiii</span></div>`,
     );
     const node = ir.pages[0]!.nodes.find(({ name }) => name === 'pill');
@@ -180,7 +182,7 @@ it('lands Paper tokens as Crystal tokens that drive the layers using them', asyn
     },
   };
   const ir = await convert(
-    paperFormat,
+    paperCopy,
     `<!--<paper-paste-start data-embed="${JSON.stringify(payload)}"></paper-paste-start>-->`,
   );
   expect(
@@ -261,7 +263,7 @@ it('keeps a shader copied on its own', async () => {
     },
   };
   const ir = await convert(
-    paperFormat,
+    paperCopy,
     `<!--<paper-paste-start data-embed="${JSON.stringify(payload)}"></paper-paste-start>-->`,
   );
   expect(ir.programs).toHaveLength(1);
@@ -280,7 +282,7 @@ const box = (label: string, color: string) => ({
 
 it('lands frames copied together as frames of their own, where they stood', async () => {
   const ir = await convert(
-    paperFormat,
+    paperCopy,
     pasted({
       topLevelNodeIds: ['a', 'b'],
       nodes: { a: box('Home', '#ff0000'), b: box('About', '#00ff00') },
@@ -302,7 +304,7 @@ it('lands frames copied together as frames of their own, where they stood', asyn
 
 it('keeps the healthy layers of a copy with damaged parts', async () => {
   const ir = await convert(
-    paperFormat,
+    paperCopy,
     pasted({
       topLevelNodeIds: ['a'],
       nodes: { a: box('Home', '#ff0000'), b: box('Button', '#0000ff'), c: 7 },
@@ -319,7 +321,7 @@ it.each([
   ],
   ['a text', `<p style={{ color: '#f00' }}>Alone</p>`],
 ])('takes %s copied on its own', async (_name, code) => {
-  const ir = await convert(paperFormat, code);
+  const ir = await convert(paperFrame, code);
   expect(ir.pages[0]!.nodes.length).toBeGreaterThan(1);
   expect(ir.pages[0]!.rootIds).toHaveLength(1);
 });
@@ -327,7 +329,7 @@ it.each([
 it('keeps artwork nested deeper than any page made by hand', async () => {
   const depth = 200;
   const ir = await convert(
-    plainHtmlFormat,
+    htmlPage,
     `${'<div style="padding:1px;background:#eee">'.repeat(depth)}<p>Deep</p>${'</div>'.repeat(depth)}`,
   );
   expect(ir.pages[0]!.nodes.some(({ type }) => type === 'text')).toBe(true);
@@ -336,7 +338,7 @@ it('keeps artwork nested deeper than any page made by hand', async () => {
 it('gives each stop of a gradient the token its own place names', async () => {
   const token = (name: string) => ({ name, type: 'color', value: '#ff0000' });
   const ir = await convert(
-    paperFormat,
+    paperCopy,
     pasted({
       topLevelNodeIds: ['a'],
       nodes: {

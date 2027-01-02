@@ -1,3 +1,4 @@
+import type { ImportFailureCode } from '@repo/api-contracts';
 import { messageForCode } from '@/shared/messageForCode';
 
 export type HtmlImportErrorCode =
@@ -5,7 +6,6 @@ export type HtmlImportErrorCode =
   | 'limit-exceeded'
   | 'invalid-design'
   | 'paper-unreadable'
-  | 'paper-without-styles'
   | 'paper-empty'
   | 'paper-limit'
   | 'paper-no-access'
@@ -17,10 +17,7 @@ const MESSAGES = {
   empty: 'There is no design in this HTML.',
   'limit-exceeded': 'This HTML is too large. Try importing a smaller part.',
   'invalid-design': 'This HTML contains invalid design data.',
-  'paper-unreadable':
-    'This is not a design copied from Paper. In Paper, select a frame and choose Copy (⌘C) or Copy as React CSS (⌥R).',
-  'paper-without-styles':
-    'This code has no styles of its own. In Paper, choose Copy (⌘C) or Copy as React CSS (⌥R), not Tailwind.',
+  'paper-unreadable': 'This Paper design could not be read.',
   'paper-empty': 'There is nothing to import in this Paper file.',
   'paper-limit':
     'Paper limit ran out. You can still copy and paste frames from Paper.',
@@ -30,11 +27,21 @@ const MESSAGES = {
   'paper-disconnected': 'Connect Paper again to import this file.',
   'paper-unavailable': 'Paper cannot be reached now. Please try again.',
 } satisfies Record<HtmlImportErrorCode, string>;
+/** What each counts as in analytics, when not as a design that cannot be read. */
+const FAILURES: Partial<Record<HtmlImportErrorCode, ImportFailureCode>> = {
+  'limit-exceeded': 'too-large',
+  'paper-limit': 'capture-failed',
+  'paper-no-access': 'capture-failed',
+  'paper-edit-access': 'capture-failed',
+  'paper-disconnected': 'capture-failed',
+  'paper-unavailable': 'capture-failed',
+};
 
 /** Stable failure category and owned user copy, separate from parser diagnostics. */
 export class HtmlImportError extends Error {
   readonly userMessage: string;
   readonly code: HtmlImportErrorCode;
+  readonly failure: ImportFailureCode;
   constructor(
     code: HtmlImportErrorCode,
     diagnostic: string,
@@ -43,6 +50,7 @@ export class HtmlImportError extends Error {
     super(diagnostic, options);
     this.name = 'HtmlImportError';
     this.code = code;
+    this.failure = FAILURES[code] ?? 'invalid-page';
     this.userMessage = messageForCode(
       MESSAGES,
       code,

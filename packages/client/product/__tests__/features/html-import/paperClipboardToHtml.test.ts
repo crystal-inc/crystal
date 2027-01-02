@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { withDesignPrograms } from '@/features/html-import/core/withDesignPrograms';
-import { paperFormat } from '@/features/html-import/paper/paperFormat';
+import { paperCopy } from './_paperDesign';
 
 type Payload = Record<string, unknown>;
 
@@ -10,7 +10,7 @@ const copied = (payload: Payload): string =>
     ...payload,
   })}"></paper-paste-start>--><span>Node IDs: a1</span>`;
 
-const read = (payload: Payload) => paperFormat.read(copied(payload));
+const read = (payload: Payload) => paperCopy(copied(payload));
 
 const frame = (more: Payload = {}): Payload => ({
   label: 'Frame',
@@ -449,7 +449,7 @@ it('keeps the paint a shape has of its own', async () => {
 
 it('refuses data it cannot read', async () => {
   await expect(
-    paperFormat.read(
+    paperCopy(
       '<!--<paper-paste-start data-embed="{oops"></paper-paste-start>-->',
     ),
   ).rejects.toMatchObject({ code: 'paper-unreadable' });

@@ -1,8 +1,5 @@
 import { recognizeFigmaPaste } from '@/features/figma-import';
-import {
-  recognizeDesign,
-  type RecognizedDesign,
-} from '@/features/html-import/core/recognizeDesign';
+import { recognizeDesign } from '@/features/html-import/core/recognizeDesign';
 import type { PastedDesign } from '@/features/import-jobs/core/pastedDesign';
 
 /**
@@ -14,23 +11,5 @@ export function recognizePastedDesign(pasted: {
   readonly plain: string;
 }): Promise<PastedDesign | null> | null {
   const figma = recognizeFigmaPaste(pasted.html);
-  if (figma) return Promise.resolve(figma);
-  const html = recognizeDesign(pasted);
-  return html && html.then((found) => found && htmlPaste(found));
+  return figma ? Promise.resolve(figma) : recognizeDesign(pasted);
 }
-
-const htmlPaste = ({
-  format,
-  text,
-  name,
-  size,
-}: RecognizedDesign): PastedDesign => ({
-  source: format.source,
-  name,
-  size,
-  async convert(signal) {
-    const { convertHtmlDesign } =
-      await import('@/features/html-import/core/importHtmlDesign');
-    return convertHtmlDesign(format, text, name, signal);
-  },
-});

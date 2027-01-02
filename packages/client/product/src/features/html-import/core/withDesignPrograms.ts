@@ -1,7 +1,7 @@
 import type { SourceImportIR } from '@repo/engine/import';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { ProgramDefinition } from '@repo/paint';
-import type { HtmlDesignProgram } from './htmlDesignFormat';
+import type { HtmlDesignProgram } from './htmlDesign';
 
 /**
  * Gives the layers that stand for shaders those shaders, as their fill or an effect on them, and

@@ -2,18 +2,12 @@
  * One frame of a Paper file, as the code Paper writes for it with its components drawn out
  * (`designConnections.paper.frame`). The file's tokens stand beside it, by name and CSS value.
  */
-import type { HtmlDesign, HtmlDesignToken } from '../core/htmlDesignFormat';
+import type { HtmlDesign, HtmlDesignToken } from '../core/htmlDesign';
 import { Component, evaluateModule, JsxElement } from './evaluateJsx';
 import { jsxToHtml, type DrawShader } from './jsxToHtml';
 import { paperToken } from './paperToken';
 import { parseReactCode } from './parseReactCode';
-
-export interface PaperFileToken {
-  /** The custom property the code uses: `--color-ink`. */
-  readonly name: string;
-  readonly type: string;
-  readonly value: string;
-}
+import type { PaperFile } from './readPaperOutline';
 
 export interface PaperFileTokens {
   /** `:root` with every value. */
@@ -22,9 +16,7 @@ export interface PaperFileTokens {
 }
 
 /** The tokens every frame of a file shares, as one set. */
-export function paperFileTokens(
-  tokens: readonly PaperFileToken[],
-): PaperFileTokens {
+export function paperFileTokens(tokens: PaperFile['tokens']): PaperFileTokens {
   const known = tokens.filter(({ name }) => /^--[\w-]+$/.test(name));
   const sources = new Map(known.map(({ name, value }) => [name, value]));
   const paths = new Set<string>();

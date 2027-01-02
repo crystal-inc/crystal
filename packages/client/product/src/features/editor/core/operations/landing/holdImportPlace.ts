@@ -48,6 +48,8 @@ export async function holdImportPlace(target: {
   readonly centered?: boolean;
   /** The canvas preparing the content; the current one by default. */
   readonly engine?: CanvasEngineResetPort | null;
+  /** Gives the place up (`cancel`) until the content shows. */
+  readonly signal?: AbortSignal;
 }): Promise<HeldImportPlace> {
   const job = await beginPlaceholderImport(target.doc, {
     label: target.label,
@@ -64,10 +66,14 @@ export async function holdImportPlace(target: {
     );
   track();
   let done = false;
-  const cancel = () => {
-    if (done) return;
+  const finish = () => {
     done = true;
     stopWatching();
+    target.signal?.removeEventListener('abort', cancel);
+  };
+  const cancel = () => {
+    if (done) return;
+    finish();
     job.cancel();
     tracking.end();
   };
@@ -83,6 +89,8 @@ export async function holdImportPlace(target: {
       takenAway.abort();
     });
   });
+  target.signal?.addEventListener('abort', cancel, { once: true });
+  if (target.signal?.aborted) cancel();
   return {
     placeholderIds: () => job.placeholderIds(),
     describe: (lead) => job.describe(lead),
@@ -127,8 +135,7 @@ export async function holdImportPlace(target: {
           // The frames go and the content shows in the same frame. Only once
           // it did is the import done: a failed reveal is given up below.
           shown = job.reveal();
-          done = true;
-          stopWatching();
+          finish();
         } finally {
           // A held reveal never outlives the import, revealed or not.
           landing?.release();

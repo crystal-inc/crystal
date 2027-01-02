@@ -1,6 +1,6 @@
 /**
- * Where the layers of a resized instance go when the source does not say. Figma's
- * copies and links state none of it; a `.fig` file states all, and is left as it is.
+ * Where the layers of a resized instance go when the source does not say. Layers
+ * copied in Figma state none of it; a `.fig` file states all, and is left as it is.
  *
  * Every layer keeps to its parent by its constraints, measured by its bounds there,
  * so a turned layer follows the side it shows. A group has no say: the frame around

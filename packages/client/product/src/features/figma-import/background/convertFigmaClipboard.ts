@@ -13,6 +13,7 @@ import { parseFigFile, type ParsedFigFile } from '../parseFigFile';
 import {
   convertParsedFig,
   isShownCanvas,
+  pictureBytes,
   type ConvertFigFileResult,
 } from './convertFigFile';
 
@@ -66,10 +67,7 @@ export const convertFigmaClipboardTask = defineBackgroundTask<
         const parsed = await (ahead?.archive === archive
           ? ahead.parsed
           : readCopy(archive));
-        const images = new Map<string, Uint8Array>();
-        for (const [hash, picture] of pictures)
-          images.set(hash, new Uint8Array(await picture.arrayBuffer()));
-        return { ...parsed, zipImages: images };
+        return { ...parsed, zipImages: await pictureBytes(pictures) };
       },
       emit,
       // The components it uses come along on a canvas of their own; their layers are in it already.

@@ -10,7 +10,11 @@ import type { SourceIRNodesPart } from '@/shared/background/sourceIRParts';
 import { FigImportError } from '../FigImportError';
 import type { ApiFile, ApiNode } from '../link/figmaApiTypes';
 import { figmaFileToParsedFig, pathTo } from '../link/figmaFileToParsedFig';
-import { convertParsedFig, type ConvertFigFileResult } from './convertFigFile';
+import {
+  convertParsedFig,
+  pictureBytes,
+  type ConvertFigFileResult,
+} from './convertFigFile';
 
 export const figmaPictureRefsTask = defineBackgroundTask<
   Pick<ConvertFigmaLinkInput, 'file' | 'nodeId'>,
@@ -51,9 +55,7 @@ export const convertFigmaLinkTask = defineBackgroundTask<
   run: ({ file, pictures, nodeId }, { emit }) =>
     convertParsedFig(async () => {
       const parsed = readJson(await file.text());
-      const images = new Map<string, Uint8Array>();
-      for (const [ref, picture] of pictures)
-        images.set(ref, new Uint8Array(await picture.arrayBuffer()));
+      const images = await pictureBytes(pictures);
       return figmaFileToParsedFig({ file: parsed, images, nodeId });
     }, emit),
 });

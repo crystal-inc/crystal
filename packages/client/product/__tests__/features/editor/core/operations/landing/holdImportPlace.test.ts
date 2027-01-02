@@ -71,7 +71,7 @@ const settles = (promise: Promise<unknown>, within = 5_000) =>
     new Promise<boolean>((resolve) => setTimeout(() => resolve(false), within)),
   ]);
 
-async function hold(engine: CanvasEngineResetPort) {
+async function hold(engine: CanvasEngineResetPort, signal?: AbortSignal) {
   const doc = await WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
   const pageId = doc.getPages()[0]!.id;
   const place = await holdImportPlace({
@@ -80,6 +80,7 @@ async function hold(engine: CanvasEngineResetPort) {
     label: 'Import web page',
     frame: { x: 0, y: 0, width: 400, height: 300, name: 'example.com' },
     engine,
+    signal,
   });
   return { doc, pageId, place };
 }
@@ -114,6 +115,28 @@ describe('holdImportPlace', () => {
     await Promise.resolve();
     expect(deleted.place.takenAway.aborted).toBe(true);
     expect(cancelled.place.takenAway.aborted).toBe(false);
+  });
+
+  it('leaves nothing once its signal ends it, before the content or while it is written', async () => {
+    const early = await hold(frozenCanvas().engine, AbortSignal.abort());
+    const gone = new AbortController();
+    const late = await hold(frozenCanvas().engine, gone.signal);
+    const writing = late.place.fill(ir());
+    gone.abort();
+    expect(await writing).toBeNull();
+    expect(await early.place.fill(ir())).toBeNull();
+    for (const { doc, pageId } of [early, late])
+      expect(doc.getPage(pageId)!.sceneGraph.getAllNodes().size).toBe(0);
+  });
+
+  it('keeps content that shows when its signal ends later', async () => {
+    stubPage('hidden');
+    const gone = new AbortController();
+    const held = await hold(frozenCanvas().engine, gone.signal);
+    const shown = await held.place.fill(ir());
+    gone.abort();
+    const graph = held.doc.getPage(held.pageId)!.sceneGraph;
+    expect(graph.getRootIds()).toEqual([...shown!.values()]);
   });
 
   it('claims only the content roots for the canvas landing', async () => {

@@ -79,47 +79,48 @@ export interface ApiPath {
 }
 
 /** Fields that mean the same, under the same name, in a `.fig` file. */
-type SharedFields = Pick<
-  FigmaNodeChange,
-  | 'name'
-  | 'visible'
-  | 'locked'
-  | 'opacity'
-  | 'blendMode'
-  | 'strokeWeight'
-  | 'individualStrokeWeights'
-  | 'strokeAlign'
-  | 'strokeCap'
-  | 'cornerRadius'
-  | 'cornerSmoothing'
-  | 'arcData'
-  | 'layoutMode'
-  | 'layoutWrap'
-  | 'itemSpacing'
-  | 'counterAxisSpacing'
-  | 'counterAxisAlignContent'
-  | 'paddingTop'
-  | 'paddingRight'
-  | 'paddingBottom'
-  | 'paddingLeft'
-  | 'primaryAxisAlignItems'
-  | 'counterAxisAlignItems'
-  | 'primaryAxisSizingMode'
-  | 'counterAxisSizingMode'
-  | 'layoutSizingHorizontal'
-  | 'layoutSizingVertical'
-  | 'strokesIncludedInLayout'
-  | 'itemReverseZIndex'
-  | 'layoutPositioning'
-  | 'layoutGrow'
-  | 'layoutAlign'
-  | 'minWidth'
-  | 'maxWidth'
-  | 'minHeight'
-  | 'maxHeight'
->;
+export const SHARED_FIELDS = [
+  'name',
+  'visible',
+  'locked',
+  'opacity',
+  'blendMode',
+  'strokeWeight',
+  'individualStrokeWeights',
+  'strokeAlign',
+  'strokeCap',
+  'cornerRadius',
+  'cornerSmoothing',
+  'arcData',
+  'layoutMode',
+  'layoutWrap',
+  'itemSpacing',
+  'counterAxisSpacing',
+  'counterAxisAlignContent',
+  'paddingTop',
+  'paddingRight',
+  'paddingBottom',
+  'paddingLeft',
+  'primaryAxisAlignItems',
+  'counterAxisAlignItems',
+  'primaryAxisSizingMode',
+  'counterAxisSizingMode',
+  'layoutSizingHorizontal',
+  'layoutSizingVertical',
+  'strokesIncludedInLayout',
+  'itemReverseZIndex',
+  'layoutPositioning',
+  'layoutGrow',
+  'layoutAlign',
+  'minWidth',
+  'maxWidth',
+  'minHeight',
+  'maxHeight',
+] as const satisfies readonly (keyof FigmaNodeChange)[];
 
-export interface ApiNode extends Readonly<SharedFields> {
+export type SharedField = (typeof SHARED_FIELDS)[number];
+
+export interface ApiNode extends Readonly<Pick<FigmaNodeChange, SharedField>> {
   readonly id: string;
   readonly type: string;
   readonly children?: readonly ApiNode[];

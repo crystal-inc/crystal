@@ -1,3 +1,4 @@
+import type { ImportFailureCode } from '@repo/api-contracts';
 import { messageForCode } from '@/shared/messageForCode';
 
 export type PenpotImportErrorCode =
@@ -13,11 +14,16 @@ const MESSAGES = {
   'unsupported-environment':
     'Penpot import is unavailable in this environment. Try again in the desktop app or another browser.',
 } satisfies Record<PenpotImportErrorCode, string>;
+/** What each counts as in analytics, when not as a design that cannot be read. */
+const FAILURES: Partial<Record<PenpotImportErrorCode, ImportFailureCode>> = {
+  'limit-exceeded': 'too-large',
+};
 
 /** Stable failure category and owned user copy, separate from parser diagnostics. */
 export class PenpotImportError extends Error {
   readonly userMessage: string;
   readonly code: PenpotImportErrorCode;
+  readonly failure: ImportFailureCode;
   constructor(
     code: PenpotImportErrorCode,
     diagnostic: string,
@@ -26,6 +32,7 @@ export class PenpotImportError extends Error {
     super(diagnostic, options);
     this.name = 'PenpotImportError';
     this.code = code;
+    this.failure = FAILURES[code] ?? 'invalid-page';
     this.userMessage = messageForCode(
       MESSAGES,
       code,

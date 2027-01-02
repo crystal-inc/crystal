@@ -1,7 +1,4 @@
-import {
-  CommittedWorkspaceRecovery,
-  type ResourceOrigin,
-} from '@/features/workspace-catalog';
+import { CommittedWorkspaceRecovery } from '@/features/workspace-catalog';
 /**
  * Workspace collection action: import a live URL into a brand-new workspace.
  *
@@ -17,19 +14,14 @@ import { Button } from '@repo/ui-kit/buttons/Button';
 import { DASHBOARD_BUTTON_SHAPE_CLASS } from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
 import { DashboardFormDialog } from '@/shared/app-shell/dashboard-dialog/DashboardFormDialog';
 import { captureErrorMessage } from '@/features/web-import/api/captureClient';
-import type { WorkspaceLocation } from '@repo/workspace';
+import type { ImportDestination } from '@/features/import-jobs/ui/useNewFileImport';
 import {
   useImportWebPageMutation,
   useWebImportAvailable,
 } from '../mutations/useImportWebPageMutation';
 import { DIALOG_FIELD_CLASS } from '@/shared/components/form/fields';
 
-interface ImportFromWebButtonProps {
-  /** Called with the new workspace id once the user proceeds. */
-  onImported: (workspaceId: string) => void;
-  location: WorkspaceLocation;
-  origin?: ResourceOrigin;
-  disabled?: boolean;
+interface ImportFromWebButtonProps extends ImportDestination {
   /** The button that opens the dialog, in the clothes of where it stands. */
   Trigger: ComponentType<WebImportTriggerProps>;
 }

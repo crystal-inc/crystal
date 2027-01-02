@@ -1,6 +1,6 @@
 import type { AtomicTokenType } from '@repo/engine/tokens';
 import { cssToRgba } from '@repo/paint';
-import type { HtmlDesignToken } from '../core/htmlDesignFormat';
+import type { HtmlDesignToken } from '../core/htmlDesign';
 
 const TYPES: Readonly<Record<string, AtomicTokenType>> = {
   color: 'color',

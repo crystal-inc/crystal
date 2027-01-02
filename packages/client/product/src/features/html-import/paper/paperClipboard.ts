@@ -79,7 +79,7 @@ export type PaperClipboard = z.infer<typeof PaperClipboardSchema>;
 export type PaperNode = z.infer<typeof PaperNode>;
 
 /** Whether clipboard HTML holds layers copied in Paper. */
-export function isPaperClipboard(html: string): boolean {
+function isPaperClipboard(html: string): boolean {
   return html.includes(MARKER);
 }
 

@@ -1,9 +1,19 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { paperJsxToHtml } from '@/features/html-import/paper/paperJsxToHtml';
+import { evaluateModule } from '@/features/html-import/paper/evaluateJsx';
+import { jsxToHtml } from '@/features/html-import/paper/jsxToHtml';
+import { parseReactCode } from '@/features/html-import/paper/parseReactCode';
+
+const draw = (jsx: string) => {
+  const program = parseReactCode(jsx);
+  return jsxToHtml((budget) => evaluateModule(program, budget), {
+    css: '',
+    tokens: { set: 'Paper', values: new Map() },
+  });
+};
 
 const code = (jsx: string) => {
-  const { html, ...rest } = paperJsxToHtml(jsx);
+  const { html, ...rest } = draw(jsx);
   return { ...rest, body: html.slice(html.indexOf('</style>') + 8) };
 };
 
@@ -76,7 +86,7 @@ it('stands a shader in with its own colours and says so', () => {
 });
 
 it('draws the components Paper copies along, each with its own props', () => {
-  const { html, warnings, rootSelector } = paperJsxToHtml(
+  const { html, warnings, rootSelector } = draw(
     readFileSync(
       new URL('./fixtures/paperComponents.tsx.txt', import.meta.url),
       'utf8',
@@ -95,14 +105,7 @@ it('draws the components Paper copies along, each with its own props', () => {
   expect(html.match(/aria-label="Route Card"/g)).toHaveLength(3);
   expect(html).toContain('padding:32px;');
   expect(rootSelector).toBeDefined();
-  // Paper leaves the values of tokens out of the code; nothing else is lost.
-  expect(warnings).toEqual([
-    {
-      feature: 'Token',
-      reason:
-        'Paper copies the names of tokens without their values: --radius-card, --color-ink, --color-tide, --font-display, --color-buoy',
-    },
-  ]);
+  expect(warnings).toEqual([]);
 });
 
 it.each([
@@ -225,7 +228,7 @@ it.each([
 ])(
   'stops at %s',
   (_name, source) => {
-    expect(() => paperJsxToHtml(source)).toThrow(
+    expect(() => draw(source)).toThrow(
       expect.objectContaining({ code: 'limit-exceeded' }),
     );
   },
@@ -257,11 +260,12 @@ it('never runs the code: what is computed is left out and reported', () => {
 });
 
 it.each([
-  ['hello there', 'paper-unreadable'],
-  ['const a = 1;', 'paper-unreadable'],
-  ['<div className="flex p-4">x</div>', 'paper-without-styles'],
-])('refuses %s', (source, expected) => {
-  expect(() => paperJsxToHtml(source)).toThrow(
-    expect.objectContaining({ code: expected }),
+  'hello there',
+  'const a = 1;',
+  // Its styles are somewhere else.
+  '<div className="flex p-4">x</div>',
+])('refuses %s', (source) => {
+  expect(() => draw(source)).toThrow(
+    expect.objectContaining({ code: 'paper-unreadable' }),
   );
 });

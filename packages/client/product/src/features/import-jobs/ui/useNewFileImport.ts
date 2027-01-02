@@ -35,7 +35,8 @@ export interface NewFileImporter {
  */
 type ImportAll = (starts: readonly StartFileImport[]) => Promise<boolean>;
 
-interface Destination {
+/** Where an import's new file goes, and who opens it. */
+export interface ImportDestination {
   readonly location: WorkspaceLocation;
   readonly origin?: ResourceOrigin;
   onImported(workspaceId: string): void;
@@ -44,7 +45,7 @@ interface Destination {
 }
 
 /** Imports from a tool that has no files on this device to pick. */
-export function useNewFilesImport(destination: Destination): ImportAll {
+export function useNewFilesImport(destination: ImportDestination): ImportAll {
   return useImportGesture(destination).importAll;
 }
 
@@ -53,7 +54,7 @@ export function useNewFileImport({
   accept,
   importer,
   ...destination
-}: Destination & {
+}: ImportDestination & {
   readonly accept: { readonly label: string; readonly extensions: string[] };
   importer(
     file: File,
@@ -94,7 +95,7 @@ function useImportGesture({
   origin,
   onImported,
   disabled = false,
-}: Destination) {
+}: ImportDestination) {
   const context = useWorkspaceCatalog();
   const { catalog, hosted, identity, mutationOptions } = context;
   const documents = useOptionalWorkspaceDocumentService();
@@ -221,7 +222,6 @@ function useImportGesture({
       const options = capture();
       const chosen = await choose();
       if (!chosen || !live()) return null;
-      assertLive();
       const result = await mutation.mutateAsync({ start: chosen, options });
       jobStarted = true;
       return show(result, attempt, options, navigate);

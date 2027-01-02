@@ -11,8 +11,22 @@ const MAX_WAIT_S = 60;
 export type AskDesignTool = <T>(
   ask: () => Promise<T>,
   signal: AbortSignal,
-  waits?: readonly number[],
 ) => Promise<T>;
+
+/** What a failure of the server's is to an importer, by the server's code; unset for any other. */
+export function designToolError<Code extends string>(
+  errors: Readonly<Record<string, Code>>,
+  error: unknown,
+): Code | undefined {
+  const known = orpcErrorCode(error);
+  return known !== undefined && Object.hasOwn(errors, known)
+    ? errors[known]
+    : undefined;
+}
+
+/** Whether the tool no longer lets Crystal in, so the user has to connect again. */
+export const connectionEnded = (error: unknown): boolean =>
+  orpcErrorCode(error) === 'DESIGN_TOOL_NOT_CONNECTED';
 
 /**
  * Reads of a connected design tool: at most `atOnce` of them, each asked again while the tool is
@@ -40,25 +54,22 @@ export function createDesignToolAsk<Code extends string>({
   importError(code: Code, cause: unknown): Error;
 }): AskDesignTool {
   const limit = createTaskLimit(atOnce);
-  return async (ask, signal, waits = RETRY_MS) => {
+  return async (ask, signal) => {
     for (let tries = 0; ; tries += 1) {
       try {
         return await limit(ask, signal);
       } catch (error) {
         signal.throwIfAborted();
         if (isImportError(error)) throw error;
-        const known = orpcErrorCode(error);
-        const code =
-          (known !== undefined && Object.hasOwn(errors, known)
-            ? errors[known]
-            : undefined) ?? unavailable;
+        const code = designToolError(errors, error) ?? unavailable;
         const soon = retryAfterMs(error);
         const askAgain =
           soon !== null ||
           (code === unavailable &&
-            (!counted || known === 'DESIGN_IMPORT_BUSY'));
-        if (!askAgain || tries >= waits.length) throw importError(code, error);
-        await pause(soon ?? waits[tries]!, signal);
+            (!counted || orpcErrorCode(error) === 'DESIGN_IMPORT_BUSY'));
+        if (!askAgain || tries >= RETRY_MS.length)
+          throw importError(code, error);
+        await pause(soon ?? RETRY_MS[tries]!, signal);
       }
     }
   };

@@ -1,4 +1,5 @@
 import * as library from '@paper-design/shaders';
+import { readFileAsDataURL } from '@repo/shared';
 import { fetchAssetInPage, withinMs } from '@repo/web-capture';
 
 /** What a shader draws from instead of the picture it was given. */
@@ -76,11 +77,5 @@ async function kept(blob: Blob): Promise<PreparedPicture> {
     png = await canvas.convertToBlob({ type: 'image/png' });
   }
   bitmap.close();
-  const url = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result as string);
-    reader.onerror = () => reject(reader.error!);
-    reader.readAsDataURL(png);
-  });
-  return { url, width, height };
+  return { url: await readFileAsDataURL(png), width, height };
 }

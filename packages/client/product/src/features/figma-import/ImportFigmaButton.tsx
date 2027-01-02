@@ -1,20 +1,18 @@
 import { useState } from 'react';
 import { FigmaMark } from '@repo/ui-kit/icons';
 import { MenuRow } from '@repo/ui-kit/overlays';
+import type { ImportDestination } from '@/features/import-jobs/ui/useNewFileImport';
 import { apiClient } from '@/shared/api/client';
 import { importFigmaLink } from './importFigmaLink';
 import { FigmaImportDialog } from './ui/FigmaImportDialog';
 import { useFigmaAccounts } from './useFigmaAccounts';
-import {
-  useFigFileImport,
-  type FigmaImportDestination,
-} from './useFigFileImport';
+import { useFigFileImport } from './useFigFileImport';
 
 /**
  * The import menu's row for a Figma account: files by their links, where the server can connect
  * accounts. Its window takes a `.fig` file too.
  */
-export function ImportFigmaButton(destination: FigmaImportDestination) {
+export function ImportFigmaButton(destination: ImportDestination) {
   const importer = useFigFileImport(destination);
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);

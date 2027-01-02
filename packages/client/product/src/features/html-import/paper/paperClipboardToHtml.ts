@@ -1,12 +1,17 @@
 /**
  * Layers copied in Paper (`paperClipboard`) as HTML. Each layer becomes the element Paper itself
  * exports for it, named as in Paper's layer list; a component's instance is drawn from the
- * component's source by the same interpreter as copied code (`evaluateJsx`), then given the
- * instance's own style and overrides.
+ * component's source (`evaluateJsx`), then given the instance's own style and overrides.
  */
 import type { ImportWarning } from '@repo/engine/import';
-import type { HtmlDesign } from '../core/htmlDesignFormat';
-import { Component, evaluateComponent, JsxElement } from './evaluateJsx';
+import type { HtmlDesign } from '../core/htmlDesign';
+import {
+  Component,
+  evaluateComponent,
+  isValues,
+  JsxElement,
+  type Values,
+} from './evaluateJsx';
 import {
   EvaluationLimitError,
   type EvaluationBudget,
@@ -14,14 +19,12 @@ import {
 import { jsxToHtml, type DrawShader } from './jsxToHtml';
 import {
   paperLayerName,
-  parsePaperClipboard,
   type PaperClipboard,
   type PaperNode,
 } from './paperClipboard';
 import { PaperStyles, type Style } from './paperStyles';
 import { parseReactCode } from './parseReactCode';
 
-type Props = Record<string, unknown>;
 type Overrides = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
 
 const MAX_DEPTH = 200;
@@ -32,24 +35,10 @@ const FRAME_TEXT: Style = {
   overflowWrap: 'anywhere',
 };
 
-const isProps = (value: unknown): value is Props =>
-  typeof value === 'object' &&
-  value !== null &&
-  !Array.isArray(value) &&
-  !(value instanceof JsxElement) &&
-  !(value instanceof Component);
-
-const element = (
-  type: string | Component,
-  name: string,
-  props: Props,
-): JsxElement => new JsxElement(type, name, props);
-
 export function paperClipboardToHtml(
-  html: string,
+  clipboard: PaperClipboard,
   drawShader?: DrawShader,
 ): HtmlDesign {
-  const clipboard = parsePaperClipboard(html);
   const styles = new PaperStyles(clipboard);
   const warnings: ImportWarning[] = [];
   const { values, leftOut } = styles.designTokens();
@@ -131,7 +120,7 @@ class LayerReader {
     const left = Math.min(...frames.map(({ x }) => x));
     const top = Math.min(...frames.map(({ y }) => y));
     return [
-      element('div', 'div', {
+      new JsxElement('div', 'div', {
         'aria-label': 'Paper',
         style: {
           position: 'relative',
@@ -149,7 +138,7 @@ class LayerReader {
     ];
   }
 
-  private named(node: PaperNode): Props {
+  private named(node: PaperNode): Values {
     const name = paperLayerName(this.clipboard, node);
     return name ? { 'aria-label': name } : {};
   }
@@ -178,20 +167,23 @@ class LayerReader {
       ...this.styles.style(node, isText),
     };
     keepSize(style, parent);
-    const props: Props = { style, ...this.named(node) };
+    const props: Values = { style, ...this.named(node) };
     if (isText)
-      return element('div', 'div', { ...props, children: this.text(node.b) });
+      return new JsxElement('div', 'div', {
+        ...props,
+        children: this.text(node.b),
+      });
     if (node.component === 'SVG') return this.svg(id, node, props, depth);
     if (node.component.startsWith('Shader')) {
       const name = node.component.slice('Shader'.length);
-      return element(name, name, {
+      return new JsxElement(name, name, {
         ...node.props,
         ...this.shaderColors(node.propMeta),
         image: this.shaderImage(node),
         ...props,
       });
     }
-    return element('div', 'div', {
+    return new JsxElement('div', 'div', {
       ...props,
       children: this.children(id, depth, style),
     });
@@ -199,19 +191,19 @@ class LayerReader {
 
   /** Paragraphs in order, a line break between them; a run is text, or text with its style. */
   private text(blocks: unknown): unknown[] {
-    if (!isProps(blocks)) return [];
+    if (!isValues(blocks)) return [];
     return Object.values(blocks)
       .filter(Array.isArray)
       .map(([order, runs]: unknown[]) => ({ order: String(order), runs }))
       .sort((a, b) => (a.order < b.order ? -1 : a.order > b.order ? 1 : 0))
       .flatMap(({ runs }, index) => [
-        ...(index > 0 ? [element('br', 'br', {})] : []),
+        ...(index > 0 ? [new JsxElement('br', 'br', {})] : []),
         ...(Array.isArray(runs) ? runs : []).map((run: unknown) => {
           this.budget.visit();
           this.budget.copy(String(Array.isArray(run) ? run[0] : run).length);
           return Array.isArray(run)
-            ? element('span', 'span', {
-                style: this.styles.style(isProps(run[1]) ? run[1] : {}, true),
+            ? new JsxElement('span', 'span', {
+                style: this.styles.style(isValues(run[1]) ? run[1] : {}, true),
                 children: String(run[0]),
               })
             : String(run);
@@ -219,9 +211,9 @@ class LayerReader {
       ]);
   }
 
-  private shaderColors(meta: Props): Props {
+  private shaderColors(meta: Values): Values {
     const color = (value: unknown) =>
-      isProps(value) && value.isVisible !== false
+      isValues(value) && value.isVisible !== false
         ? this.styles.color(value.color, true)
         : null;
     return Object.fromEntries(
@@ -234,9 +226,9 @@ class LayerReader {
 
   /** The picture a shader draws over: an address, or one of the file's pictures. */
   private shaderImage({ props, propMeta, ...node }: PaperNode): string | null {
-    const ids = isProps(node.imageIds) ? node.imageIds.image : undefined;
+    const ids = isValues(node.imageIds) ? node.imageIds.image : undefined;
     for (const value of [ids, propMeta.image, props.image]) {
-      const url = this.styles.imageUrl(isProps(value) ? value.imageId : value);
+      const url = this.styles.imageUrl(isValues(value) ? value.imageId : value);
       if (url) return url;
     }
     return typeof props.image === 'string' && /^https:/.test(props.image)
@@ -247,7 +239,7 @@ class LayerReader {
   private svg(
     id: string,
     node: PaperNode,
-    props: Props,
+    props: Values,
     depth: number,
   ): JsxElement {
     // Two icons on one page may both call a gradient `a`.
@@ -256,7 +248,7 @@ class LayerReader {
       svgPart(part, 0),
     );
     return scopeIds(
-      element('svg', 'svg', {
+      new JsxElement('svg', 'svg', {
         ...node.props,
         ...props,
         children: [...hidden, ...this.shapes(id, depth)],
@@ -271,7 +263,7 @@ class LayerReader {
       const node = this.clipboard.nodes[child];
       if (!node?.isVisible || !node.tag || !this.first(child)) return [];
       return [
-        element(node.tag, node.tag, {
+        new JsxElement(node.tag, node.tag, {
           ...(node.tag === 'g' ? {} : { fill: 'none' }),
           ...node.props,
           // A group paints nothing and passes nothing on.
@@ -291,7 +283,7 @@ class LayerReader {
   ): JsxElement | null {
     const component = this.component(ref.id);
     const name = this.clipboard.components[ref.id]?.name ?? 'Component';
-    const props: Props = { ...ref.props };
+    const props: Values = { ...ref.props };
     for (const [prop, image] of Object.entries(ref.imageIds))
       props[prop] = this.styles.imageUrl(image) ?? props[prop];
     // A component that cannot be drawn still shows what this instance puts in it.
@@ -306,10 +298,10 @@ class LayerReader {
     }
     props.style = {
       ...this.styles.style(node),
-      ...(isProps(ref.props.style) ? ref.props.style : {}),
+      ...(isValues(ref.props.style) ? ref.props.style : {}),
     };
     Object.assign(props, this.named(node));
-    return element(
+    return new JsxElement(
       component ? this.overridden(component, ref.overrides) : name,
       name,
       props,
@@ -325,9 +317,9 @@ class LayerReader {
     let base: Component | undefined;
     const component = new Component((args) => {
       const drawn = base?.invoke(args);
-      const props = isProps(args[0]) ? args[0] : {};
+      const props = isValues(args[0]) ? args[0] : {};
       if (!(drawn instanceof JsxElement)) return drawn;
-      const styled = isProps(props.style)
+      const styled = isValues(props.style)
         ? withStyle(drawn, props.style as Style)
         : drawn;
       return props['aria-label'] === undefined
@@ -421,20 +413,20 @@ class LayerReader {
         ),
       ]),
     );
-    return element(this.overridden(changed.type, inner), changed.name, {
+    return new JsxElement(this.overridden(changed.type, inner), changed.name, {
       ...slots,
       $id: changed.props.$id,
     });
   }
 
-  private changed(value: JsxElement, override: Props): JsxElement {
+  private changed(value: JsxElement, override: Values): JsxElement {
     const isText =
       override.b !== undefined ||
       [...this.budget.leaves(value.props.children)].some(
         (child) => typeof child === 'string',
       );
     return withProps(withStyle(value, this.styles.style(override, isText)), {
-      ...(isProps(override.props) ? override.props : {}),
+      ...(isValues(override.props) ? override.props : {}),
       ...(override.b === undefined ? {} : { children: this.text(override.b) }),
     });
   }
@@ -450,12 +442,12 @@ class LayerReader {
   }
 }
 
-function withProps(value: JsxElement, props: Props): JsxElement {
-  return element(value.type, value.name, { ...value.props, ...props });
+function withProps(value: JsxElement, props: Values): JsxElement {
+  return new JsxElement(value.type, value.name, { ...value.props, ...props });
 }
 
 function withStyle(value: JsxElement, style: Style): JsxElement {
-  const own = isProps(value.props.style) ? value.props.style : {};
+  const own = isValues(value.props.style) ? value.props.style : {};
   return withProps(value, { style: { ...own, ...style } });
 }
 
@@ -475,13 +467,13 @@ function keepSize(style: Style, parent: Style): void {
 
 /** A gradient, clip path or mask, which Paper keeps as parsed markup. */
 function svgPart(part: unknown, depth: number): unknown[] {
-  if (!isProps(part) || depth > MAX_DEPTH) return [];
+  if (!isValues(part) || depth > MAX_DEPTH) return [];
   if (part.type === 'text') return [String(part.value)];
   if (typeof part.name !== 'string') return [];
   const children = Array.isArray(part.children) ? part.children : [];
   return [
-    element(part.name, part.name, {
-      ...(isProps(part.attributes) ? part.attributes : {}),
+    new JsxElement(part.name, part.name, {
+      ...(isValues(part.attributes) ? part.attributes : {}),
       children: children.flatMap((child) => svgPart(child, depth + 1)),
     }),
   ];
@@ -504,5 +496,5 @@ function scopeIds(value: JsxElement, scope: string): JsxElement {
       return [name, prop.replace(/url\((["']?)#/g, `url($1#${scope}`)];
     },
   );
-  return element(value.type, value.name, Object.fromEntries(scoped));
+  return new JsxElement(value.type, value.name, Object.fromEntries(scoped));
 }

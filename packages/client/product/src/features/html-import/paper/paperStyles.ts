@@ -4,7 +4,7 @@
  * Lists there run from the bottom up, CSS's from the top down.
  */
 import { cssToRgba, rgbaToHex, rgbaToHex8 } from '@repo/paint';
-import type { HtmlDesignToken } from '../core/htmlDesignFormat';
+import type { HtmlDesignToken } from '../core/htmlDesign';
 import type { PaperClipboard } from './paperClipboard';
 import { paperToken } from './paperToken';
 

@@ -1,4 +1,3 @@
-import type { ImportSource } from '@repo/api-contracts';
 import type { ImportWarning } from '@repo/engine/import';
 import type { AtomicTokenType } from '@repo/engine/tokens';
 import type { ProgramDefinition } from '@repo/paint';
@@ -35,7 +34,10 @@ export interface HtmlDesignTokens {
   >;
 }
 
-/** A design as HTML the capture can measure. */
+/**
+ * A design as HTML the capture can measure. This is all a tool brings: everything after it
+ * (measuring, layout, text, images, landing in a file) is shared (`convertDesign`).
+ */
 export interface HtmlDesign {
   /** A document or a fragment, with its styles in it. */
   readonly html: string;
@@ -50,25 +52,12 @@ export interface HtmlDesign {
    */
   readonly programs?: ReadonlyMap<string, HtmlDesignProgram>;
   readonly tokens?: HtmlDesignTokens;
-  /** What the format's own reading had to drop or replace. */
+  /** What reading the design had to drop or replace. */
   readonly warnings: readonly ImportWarning[];
 }
 
-/**
- * A tool whose designs are HTML, or nearly. This is all a tool brings: everything after `read`
- * (measuring, layout, text, images, landing in a file) is shared by every format.
- */
-export interface HtmlDesignFormat {
-  readonly source: ImportSource;
-  /** Turns the tool's own text into HTML; never runs any of it. Throws `HtmlImportError`. */
-  read(text: string): Promise<HtmlDesign>;
-}
-
-/** HTML itself: nothing to translate. */
-export const plainHtmlFormat: HtmlDesignFormat = {
-  source: 'html',
-  read: async (html) => ({ html, warnings: [] }),
-};
+/** A whole page is the design as it is. */
+export const htmlPage = (html: string): HtmlDesign => ({ html, warnings: [] });
 
 /** What a page holds without showing. */
 export const UNSEEN_HTML =
@@ -82,26 +71,22 @@ const PAINTS_PAGE =
  * A piece of a page: its one element is the design, or the body where there are several or the
  * piece paints it, so the styles written for either still hold.
  */
-export const htmlFragmentFormat: HtmlDesignFormat = {
-  source: 'html',
-  read: async (html) => {
-    const { head, body } = new DOMParser().parseFromString(html, 'text/html');
-    const shown = body.querySelectorAll(`:scope > :not(${UNSEEN_HTML})`);
-    const isLone =
-      shown.length === 1 &&
-      [...body.childNodes].every(
-        (node) => node.nodeType !== Node.TEXT_NODE || !node.nodeValue?.trim(),
-      );
-    const isPainted = [
-      ...head.querySelectorAll('style'),
-      ...body.querySelectorAll('style'),
-    ].some(({ textContent }) => PAINTS_PAGE.test(textContent ?? ''));
-    return {
-      // The body holds the margins of what is in it, unless the piece lays it out otherwise.
-      html: `<style>:where(body){display:flow-root}</style>${head.innerHTML}<style>body{margin:0}</style>${body.innerHTML}`,
-      rootSelector:
-        isLone && !isPainted ? `body > :not(${UNSEEN_HTML})` : 'body',
-      warnings: [],
-    };
-  },
-};
+export function htmlFragment(html: string): HtmlDesign {
+  const { head, body } = new DOMParser().parseFromString(html, 'text/html');
+  const shown = body.querySelectorAll(`:scope > :not(${UNSEEN_HTML})`);
+  const isLone =
+    shown.length === 1 &&
+    [...body.childNodes].every(
+      (node) => node.nodeType !== Node.TEXT_NODE || !node.nodeValue?.trim(),
+    );
+  const isPainted = [
+    ...head.querySelectorAll('style'),
+    ...body.querySelectorAll('style'),
+  ].some(({ textContent }) => PAINTS_PAGE.test(textContent ?? ''));
+  return {
+    // The body holds the margins of what is in it, unless the piece lays it out otherwise.
+    html: `<style>:where(body){display:flow-root}</style>${head.innerHTML}<style>body{margin:0}</style>${body.innerHTML}`,
+    rootSelector: isLone && !isPainted ? `body > :not(${UNSEEN_HTML})` : 'body',
+    warnings: [],
+  };
+}

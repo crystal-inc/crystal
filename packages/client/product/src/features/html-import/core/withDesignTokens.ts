@@ -11,7 +11,7 @@ import {
   generateId,
   uniformValueOrNull,
 } from '@repo/shared';
-import type { HtmlDesignToken, HtmlDesignTokens } from './htmlDesignFormat';
+import type { HtmlDesignToken, HtmlDesignTokens } from './htmlDesign';
 
 type Target = SourceImportTokenBinding['target'];
 /** A token as one property uses it: a colour may be used at another opacity. */

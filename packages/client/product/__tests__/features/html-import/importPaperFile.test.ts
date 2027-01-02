@@ -9,7 +9,7 @@ import {
 import { readPaperOutline } from '@/features/html-import/paper/readPaperOutline';
 
 const converted = vi.hoisted(() => ({ names: [] as string[] }));
-// Measuring needs a browser (`convertHtmlDesign.browser.test.ts`); this is about what is read.
+// Measuring needs a browser (`convertDesign.browser.test.ts`); this is about what is read.
 vi.mock('@/features/html-import/core/importHtmlDesign', () => ({
   convertDesign: async (_design: unknown, name: string) => {
     converted.names.push(name);
@@ -232,7 +232,10 @@ it.each([
   ['DESIGN_TOOL_NOT_CONNECTED', 'paper-disconnected'],
 ])('fails with its own reason: %s', async (code, expected) => {
   api.frame.mockRejectedValue(failure(code));
-  await expect(read()).rejects.toMatchObject({ code: expected });
+  await expect(read()).rejects.toMatchObject({
+    code: expected,
+    failure: 'capture-failed',
+  });
 });
 
 it('asks again while Paper is out of reach', async () => {
@@ -241,11 +244,20 @@ it('asks again while Paper is out of reach', async () => {
     .mockRejectedValueOnce(new TypeError('network'))
     .mockRejectedValueOnce(failure('DESIGN_IMPORT_BUSY'))
     .mockResolvedValue('answer');
-  expect(await askPaper(ask, signal, [0, 0])).toBe('answer');
-  ask.mockRejectedValue(failure('DESIGN_TOOL_UNAVAILABLE'));
-  await expect(askPaper(ask, signal, [0])).rejects.toMatchObject({
-    code: 'paper-unavailable',
-  });
+  vi.useFakeTimers();
+  try {
+    const answer = askPaper(ask, signal);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(await answer).toBe('answer');
+    ask.mockRejectedValue(failure('DESIGN_TOOL_UNAVAILABLE'));
+    const refused = expect(askPaper(ask, signal)).rejects.toMatchObject({
+      code: 'paper-unavailable',
+    });
+    await vi.advanceTimersByTimeAsync(14_000);
+    await refused;
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 const many = Array.from({ length: 40 }, (_, at) => frame(`f${at}`));

@@ -72,10 +72,8 @@ export async function placeCapturedLayers(
       height: size.height,
       name: root?.name ?? 'Page',
     },
+    signal,
   });
-  const giveUp = () => held.cancel();
-  signal?.addEventListener('abort', giveUp, { once: true });
-  if (signal?.aborted) giveUp();
   let shown: Awaited<ReturnType<typeof held.fill>>;
   try {
     onHeld?.();
@@ -84,8 +82,6 @@ export async function placeCapturedLayers(
     // A throw before filling would otherwise leave the held frame behind.
     held.cancel();
     throw error;
-  } finally {
-    signal?.removeEventListener('abort', giveUp);
   }
   if (!shown) signal?.throwIfAborted();
   // Only the declared roots are answered, never a definition beside them.

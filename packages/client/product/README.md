@@ -981,31 +981,29 @@ parsed in the background and converted on the editor's thread inside the job
 (its text is measured with a DOM canvas); the file is named after the archive.
 
 **HTML and tools whose designs are HTML** (`features/html-import`). One path
-imports them all: `importHtmlDesign(format, file)` reads the text (`readHtmlText`, in the
-encoding the page says), measures it
+imports them all: `convertDesign` takes an `HtmlDesign`, measures it
 in a sandboxed frame (`@repo/web-capture/hosts/iframe`), and converts it with
-the task a captured web page uses. A tool brings only an `HtmlDesignFormat`: its
-analytics source and `read(text)`, which answers HTML, the one element that is
-the design (or none for a page) and what it had to drop. Nothing of the input
-ever runs. Paper has no file: whole files come from a connected account (below), and
+the task a captured web page uses. That is all a tool brings: HTML, the one element
+that is the design (or none for a page) and what reading it had to drop. A file is
+read by `importHtmlDesign` (`readHtmlText`, in the encoding the page says), a paste by
+`recognizeDesign`. Nothing of the input ever runs. Paper has no file: whole files come from a connected account (below), and
 what Paper copies is pasted on the canvas. Copy (⌘C) carries the layers themselves, with their names, their
 tokens' values and their components' source (`paperClipboard`, an undocumented
 format: whatever is not recognised is left out, never refused).
 `paperClipboardToHtml` writes each layer as the element Paper exports for it.
 WebKit removes that data from a page's paste, so the macOS app reads it through
-`ClientHost.files.readClipboardHtml`, only while handling the paste. `paperFormat` also
-reads what Copy as React CSS (⌥R) gives, a module that only names its tokens and
-drops the layers' names; the canvas leaves that as text. Both draw components
+`ClientHost.files.readClipboardHtml`, only while handling the paste. React code copied
+in Paper stays text. Components are drawn
 with `evaluateJsx`, an interpreter with no access to anything outside the
 design, so each instance is drawn with its own props; what it cannot answer is
-left out and reported. `paperShaderProgram`
+left out and reported. `drawPaperShader`
 turns a shader into a fill program with its settings as inputs: Paper's own
 package works out the uniforms, and `shaders/glslToSksl` converts any GLSL
 shader by the rules of the two languages, never by its name. A shader over a
 picture is an effect program on a layer with that picture; for one that prepares
 its picture first (Heatmap, Liquid Metal, Gem Smoke), `drawPaperShaders` has Paper's
 package prepare it and the layer holds the result, stretched, which only the shader
-places. Any other picture stands where the shader has it (`paperPicturePlacement`). A
+places. Any other picture stands where the shader has it (`PicturePlacement`). A
 picture that cannot be read leaves the shader out. A shader's random grain is of the same kind as Paper's, not the same pixels.
 `HtmlDesign.programs` carries the shaders past the capture
 (`withDesignPrograms`). `HtmlDesign.tokens` does the same for tokens
@@ -1020,8 +1018,8 @@ origin, cannot be read and is imported without its pixels.
 The user signs in at Paper in their browser; the server keeps the tokens and reads
 the files (`designConnections` in `@repo/api-contracts`), and the client only
 ever holds the one-time code of the attempt it started. The row opens
-Paper's sign-in at once, and the window to pick files only once an account is
-connected (one file imported opens, several only join Recents); **Change account** there asks Paper for its sign-in again and replaces
+Paper's sign-in at once, and the window to pick files once an account is
+connected, or when that failed (one file imported opens, several only join Recents); **Change account** there asks Paper for its sign-in again and replaces
 the connection when it ends. A sign-in outlives the menu it was started from. A
 server without connections, or one out of reach, has no row. Paper counts what an
 account reads, so a file is read frame by frame and what was read is kept for
@@ -1116,9 +1114,12 @@ The importers use it:
   on-device agent's page capture), is
   checked against the layer-tree contract, converted to the source IR and,
   for a browser capture, renamed and validated there.
-- **`.fig`** (`figma-import/convert-fig-file`): parse, tree, component
-  library and conversion. The size limit is checked before the file is
-  created.
+- **Figma**: a `.fig` file (`figma-import/convert-fig-file`), a file read by its
+  link (`convert-figma-link`) and copied layers (`convert-figma-clipboard`) share one
+  conversion (`convertParsedFig`, run by `runFigConversion`): parse, tree, component
+  library and source IR. A `.fig` file's size limit is checked before the file is
+  created. Two smaller tasks go first: which pictures a linked file uses
+  (`figma-picture-refs`) and what copied layers are led by (`figma-clipboard-lead`).
 - **`.crystal`** (`crystal-file/prepare-import`): see File exchange. Writing
   one uses it too (`crystal-file/pack`).
 - **`.penpot`** (`penpot-import/parse-penpot-file`): the archive parse only;

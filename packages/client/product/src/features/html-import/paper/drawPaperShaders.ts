@@ -1,4 +1,4 @@
-import type { HtmlDesign } from '../core/htmlDesignFormat';
+import type { HtmlDesign } from '../core/htmlDesign';
 import type { DrawShader } from './jsxToHtml';
 import type { PreparedPicture } from './preparePaperPicture';
 
@@ -16,34 +16,24 @@ export async function drawPaperShaders(
   signal?: AbortSignal,
 ): Promise<HtmlDesign> {
   if (!SHADER.test(text)) return read();
-  const [
-    { paperPicturePlacement, paperShaderProgram },
-    { preparePaperPicture, preparesPicture },
-  ] = await Promise.all([
-    import('./paperShaders'),
-    import('./preparePaperPicture'),
-  ]);
+  const [{ drawPaperShader }, { preparePaperPicture, preparesPicture }] =
+    await Promise.all([
+      import('./paperShaders'),
+      import('./preparePaperPicture'),
+    ]);
   const pictures = new Map<string, PreparedPicture | null>();
   const wanted = new Map<string, { name: string; image: string }>();
   const drawShader: DrawShader = (name, title, props) => {
     const { image } = props;
-    if (typeof image !== 'string' || !image || !preparesPicture(name)) {
-      const definition = paperShaderProgram(name, title, props);
-      return (
-        definition && {
-          definition,
-          placement: paperPicturePlacement(name, props) ?? undefined,
-        }
-      );
-    }
+    if (typeof image !== 'string' || !image || !preparesPicture(name))
+      return drawPaperShader(name, title, props);
     const key = `${name} ${image}`;
     const picture = pictures.get(key);
     if (!picture) {
       if (picture === undefined) wanted.set(key, { name, image });
       return null;
     }
-    const definition = paperShaderProgram(name, title, props, picture);
-    return definition && { definition, picture: picture.url };
+    return drawPaperShader(name, title, props, picture);
   };
   const design = read(drawShader);
   if (wanted.size === 0) return design;

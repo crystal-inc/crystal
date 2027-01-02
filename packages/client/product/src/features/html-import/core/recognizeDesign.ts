@@ -1,24 +1,20 @@
+import type {
+  DesignLead,
+  PastedDesign,
+} from '@/features/import-jobs/core/pastedDesign';
+import { drawPaperShaders } from '../paper/drawPaperShaders';
 import {
   paperLayerName,
   parsePaperClipboard,
   readPaperClipboard,
+  type PaperClipboard,
 } from '../paper/paperClipboard';
-import { paperFormat } from '../paper/paperFormat';
 import {
-  htmlFragmentFormat,
-  plainHtmlFormat,
+  htmlFragment,
+  htmlPage,
   UNSEEN_HTML,
-  type HtmlDesignFormat,
-} from './htmlDesignFormat';
-
-/** A design another tool, or a code editor, put on the clipboard. */
-export interface RecognizedDesign {
-  readonly format: HtmlDesignFormat;
-  readonly text: string;
-  readonly name: string;
-  /** About the size it will have, for the frame that holds its place. */
-  readonly size: { readonly width: number; readonly height: number };
-}
+  type HtmlDesign,
+} from './htmlDesign';
 
 const PAGE = { width: 1440, height: 900 };
 
@@ -29,7 +25,7 @@ const PAGE = { width: 1440, height: 900 };
 export function recognizeDesign(pasted: {
   readonly html: string;
   readonly plain: string;
-}): Promise<RecognizedDesign | null> | null {
+}): Promise<PastedDesign | null> | null {
   const paper = readPaperClipboard(pasted);
   if (paper !== null)
     return Promise.resolve(paper).then((html) =>
@@ -39,26 +35,55 @@ export function recognizeDesign(pasted: {
   return code && Promise.resolve(code);
 }
 
-function paperDesign(html: string): RecognizedDesign {
-  const design = { format: paperFormat, text: html };
+/** A design that becomes HTML (`read`) only once it is converted. */
+const pastedDesign = (
+  source: PastedDesign['source'],
+  lead: DesignLead,
+  read: (signal: AbortSignal) => HtmlDesign | Promise<HtmlDesign>,
+): PastedDesign => ({
+  source,
+  ...lead,
+  async convert(signal) {
+    const { convertDesign } = await import('./importHtmlDesign');
+    const design = await read(signal);
+    signal.throwIfAborted();
+    return convertDesign(design, lead.name, signal);
+  },
+});
+
+function paperDesign(html: string): PastedDesign {
+  let copied: PaperClipboard;
   try {
-    const copied = parsePaperClipboard(html);
-    // A hidden layer does not come in.
-    const first = copied.topLevelNodeIds
-      .map((id) => copied.nodes[id])
-      .find((node) => node?.isVisible);
-    return {
-      ...design,
+    copied = parsePaperClipboard(html);
+  } catch (error) {
+    // Importing it says what is wrong.
+    return pastedDesign('paper', { name: 'Paper design', size: PAGE }, () => {
+      throw error;
+    });
+  }
+  // A hidden layer does not come in.
+  const first = copied.topLevelNodeIds
+    .map((id) => copied.nodes[id])
+    .find((node) => node?.isVisible);
+  return pastedDesign(
+    'paper',
+    {
       name: (first && paperLayerName(copied, first)) || 'Paper design',
       size: {
         width: pixels(first?.styles.width) ?? PAGE.width,
         height: pixels(first?.styles.height) ?? PAGE.height,
       },
-    };
-  } catch {
-    // Importing it says what is wrong.
-    return { ...design, name: 'Paper design', size: PAGE };
-  }
+    },
+    async (signal) => {
+      const { paperClipboardToHtml } =
+        await import('../paper/paperClipboardToHtml');
+      return drawPaperShaders(
+        html,
+        (drawShader) => paperClipboardToHtml(copied, drawShader),
+        signal,
+      );
+    },
+  );
 }
 
 function pixels(value: unknown): number | null {
@@ -67,7 +92,7 @@ function pixels(value: unknown): number | null {
 }
 
 /** HTML written as code: words of a web page, SVG and React code are left to others. */
-function htmlCode(plain: string): RecognizedDesign | null {
+function htmlCode(plain: string): PastedDesign | null {
   const text = plain.trim().replace(/^(?:<!--[\s\S]*?-->\s*)+/, '');
   const tag = /^<(!doctype(?=\s+html)|[a-z][\w-]*)(?=[\s/>])/i.exec(text)?.[1];
   if (!tag || !text.endsWith('>')) return null;
@@ -76,12 +101,14 @@ function htmlCode(plain: string): RecognizedDesign | null {
   if (isComponentCode(text)) return null;
   const { body, title } = new DOMParser().parseFromString(text, 'text/html');
   if (!body.querySelector(`:not(${UNSEEN_HTML})`)) return null;
-  return {
-    format: isPage ? plainHtmlFormat : htmlFragmentFormat,
-    text,
-    name: title.trim() || 'HTML',
-    size: isPage ? PAGE : { width: 400, height: 300 },
-  };
+  return pastedDesign(
+    'html',
+    {
+      name: title.trim() || 'HTML',
+      size: isPage ? PAGE : { width: 400, height: 300 },
+    },
+    () => (isPage ? htmlPage(text) : htmlFragment(text)),
+  );
 }
 
 /**

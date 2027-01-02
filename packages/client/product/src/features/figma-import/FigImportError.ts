@@ -1,3 +1,4 @@
+import type { ImportFailureCode } from '@repo/api-contracts';
 import { messageForCode } from '@/shared/messageForCode';
 
 export type FigImportErrorCode =
@@ -45,11 +46,23 @@ const MESSAGES = {
   'figma-copy-too-large':
     'This is too much to paste at once. Copy fewer frames, or import the file as .fig.',
 } satisfies Record<FigImportErrorCode, string>;
+/** What each counts as in analytics, when not as a design that cannot be read. */
+const FAILURES: Partial<Record<FigImportErrorCode, ImportFailureCode>> = {
+  'limit-exceeded': 'too-large',
+  'figma-too-large': 'too-large',
+  'figma-copy-too-large': 'too-large',
+  'figma-limit': 'capture-failed',
+  'figma-link': 'capture-failed',
+  'figma-no-access': 'capture-failed',
+  'figma-disconnected': 'capture-failed',
+  'figma-unavailable': 'capture-failed',
+};
 
 /** Stable failure category and owned user copy, separate from parser diagnostics. */
 export class FigImportError extends Error {
   readonly userMessage: string;
   readonly code: FigImportErrorCode;
+  readonly failure: ImportFailureCode;
   constructor(
     code: FigImportErrorCode,
     diagnostic: string,
@@ -58,6 +71,7 @@ export class FigImportError extends Error {
     super(diagnostic, options);
     this.name = 'FigImportError';
     this.code = code;
+    this.failure = FAILURES[code] ?? 'invalid-page';
     this.userMessage = messageForCode(
       MESSAGES,
       code,

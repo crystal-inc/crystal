@@ -16,7 +16,7 @@ import { programSourceHash } from '@repo/engine/programs';
 import { glslToSksl, SKSL_WORDS } from '../shaders/glslToSksl';
 import { ShaderUnsupportedError } from '@repo/paint/glsl-syntax';
 import { paperVertexShader } from './paperVertexShader';
-import type { PicturePlacement } from './jsxToHtml';
+import type { DrawnShader, PicturePlacement } from './jsxToHtml';
 import type { PreparedPicture } from './preparePaperPicture';
 
 type Props = Readonly<Record<string, unknown>>;
@@ -39,36 +39,33 @@ const MAX_COLOR_INPUTS = 10;
 
 /**
  * A Paper shader as a program, or null when it is not one Crystal can draw: a fill, or an effect
- * on the layer that holds the picture (`props.image`) when it draws over one. A shader that works
- * another picture out of it needs that one, `prepared`, stretched over the layer.
+ * on the layer that holds the picture (`props.image`) when it draws over one, placed where the
+ * package has it. A shader that works another picture out of it needs that one, `prepared`,
+ * stretched over the layer.
  */
-export function paperShaderProgram(
+export function drawPaperShader(
   name: string,
   title: string,
   props: Props,
   prepared?: PreparedPicture,
-): ProgramDefinition | null {
+): DrawnShader | null {
   const image = typeof props.image === 'string' ? props.image : '';
   const mount = mounted(name, props, image);
   // A shader that prepares its picture first hands the canvas another one than it was given.
   if (!mount || (image && !prepared && mount.uniforms.u_image !== image))
     return null;
   // Every setting stays editable where the source has room for that, else only the colors.
-  return (
+  const definition =
     program(title, mount, { image, prepared, numbers: true }) ??
-    program(title, mount, { image, prepared, numbers: false })
-  );
+    program(title, mount, { image, prepared, numbers: false });
+  if (!definition) return null;
+  if (prepared) return { definition, picture: prepared.url };
+  return image
+    ? { definition, placement: placementIn(mount.uniforms) }
+    : { definition };
 }
 
-/** Where a shader has the picture it draws over, as its package works it out; null for none. */
-export function paperPicturePlacement(
-  name: string,
-  props: Props,
-): PicturePlacement | null {
-  const { image } = props;
-  const uniforms =
-    typeof image === 'string' ? mounted(name, props, image)?.uniforms : null;
-  if (!uniforms) return null;
+function placementIn(uniforms: Props): PicturePlacement {
   const along = (origin: unknown) =>
     `${(isNumber(origin) ? origin : 0.5) * 100}%`;
   return {

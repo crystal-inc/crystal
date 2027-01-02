@@ -146,18 +146,22 @@ it('waits as long as Figma asks when it is short, and gives up on a real limit',
 });
 
 it.each([
-  ['DESIGN_FILE_NO_ACCESS', 'figma-no-access'],
-  ['DESIGN_FILE_TOO_LARGE', 'figma-too-large'],
-  ['DESIGN_TOOL_NOT_CONNECTED', 'figma-disconnected'],
-])('fails with its own reason: %s', async (code, expected) => {
+  ['DESIGN_FILE_NO_ACCESS', 'figma-no-access', 'capture-failed'],
+  ['DESIGN_FILE_TOO_LARGE', 'figma-too-large', 'too-large'],
+  ['DESIGN_TOOL_NOT_CONNECTED', 'figma-disconnected', 'capture-failed'],
+])('fails with its own reason: %s', async (code, expected, failed) => {
   api.read.mockRejectedValue(failure(code));
-  await expect(read()).rejects.toMatchObject({ code: expected });
+  await expect(read()).rejects.toMatchObject({
+    code: expected,
+    failure: failed,
+  });
 });
 
 it('never speaks of a .fig file the user did not have', async () => {
   api.read.mockResolvedValue(new Blob(['<html>']));
   await expect(read()).rejects.toMatchObject({
     code: 'figma-unreadable',
+    failure: 'invalid-page',
     userMessage: 'This Figma file could not be read.',
   });
   expect(figmaLinkProblem(failure('DESIGN_FILE_LINK_INVALID'))).toBe(

@@ -5,7 +5,7 @@ import type {
   HtmlDesign,
   HtmlDesignProgram,
   HtmlDesignTokens,
-} from '../core/htmlDesignFormat';
+} from '../core/htmlDesign';
 import { HtmlImportError } from '../HtmlImportError';
 import { cssFromStyleObject } from './cssFromStyleObject';
 import { Component, JsxElement, UNKNOWN } from './evaluateJsx';
@@ -66,8 +66,8 @@ const MAX_COMPONENT_DEPTH = 100;
 const MAX_ELEMENTS = 1_000_000;
 
 /**
- * Writes what `draw` answers, both within one budget. `css` declares the values of the design's `tokens`; without them
- * the tokens it names are reported.
+ * Writes what `draw` answers, both within one budget. `css` declares the values of the design's
+ * `tokens`.
  */
 export function jsxToHtml(
   draw: (budget: EvaluationBudget) => readonly unknown[],
@@ -78,16 +78,16 @@ export function jsxToHtml(
     drawShader,
     stage,
   }: {
-    css?: string;
-    tokens?: Pick<HtmlDesignTokens, 'set' | 'values'>;
+    css: string;
+    tokens: Pick<HtmlDesignTokens, 'set' | 'values'>;
     warnings?: ImportWarning[];
     drawShader?: DrawShader;
     /** Whether what was drawn only holds several frames where they stood; asked after drawing. */
     stage?: () => boolean;
-  } = {},
+  },
 ): HtmlDesign {
   const budget = new EvaluationBudget();
-  const writer = new HtmlWriter(budget, warnings, drawShader, tokens?.values);
+  const writer = new HtmlWriter(budget, warnings, tokens.values, drawShader);
   let frames: string[];
   try {
     frames = [...budget.leaves(draw(budget))]
@@ -103,15 +103,14 @@ export function jsxToHtml(
   if (frames.length === 0)
     throw new HtmlImportError('paper-unreadable', 'no JSX element');
   if (!writer.styled && writer.classed)
-    throw new HtmlImportError('paper-without-styles', 'only class names');
-  if (css === undefined) writer.reportTokens();
+    throw new HtmlImportError('paper-unreadable', 'only class names');
   return {
-    html: `<!doctype html><style>*,::before,::after{box-sizing:border-box}body{margin:0}${css ?? ''}</style>${frames.join('')}`,
+    html: `<!doctype html><style>*,::before,::after{box-sizing:border-box}body{margin:0}${css}</style>${frames.join('')}`,
     // One frame copied is one frame on the canvas, without a page around it.
     ...(frames.length === 1 ? { rootSelector: 'body > :not(style)' } : {}),
     ...(stage?.() ? { stage: true } : {}),
     ...(writer.programs.size ? { programs: writer.programs } : {}),
-    ...(tokens?.values.size
+    ...(tokens.values.size
       ? { tokens: { ...tokens, layers: writer.layers } }
       : {}),
     warnings: writer.warnings,
@@ -137,10 +136,9 @@ class HtmlWriter {
   readonly programs = new Map<string, HtmlDesignProgram>();
   /** The elements that use tokens (`HtmlDesignTokens.layers`). */
   readonly layers = new Map<string, { name: string; style: TokenStyle }>();
+  private readonly values: HtmlDesignTokens['values'];
   private readonly drawShader?: DrawShader;
-  private readonly values?: HtmlDesignTokens['values'];
   private elements = 0;
-  private readonly tokens = new Set<string>();
   /** Components being drawn inside one another. */
   private depth = 0;
   /** The text styles that name tokens where the writer is. */
@@ -151,21 +149,13 @@ class HtmlWriter {
   constructor(
     budget: EvaluationBudget,
     warnings: ImportWarning[],
+    values: HtmlDesignTokens['values'],
     drawShader?: DrawShader,
-    values?: HtmlDesignTokens['values'],
   ) {
     this.budget = budget;
     this.warnings = warnings;
     this.values = values;
     this.drawShader = drawShader;
-  }
-
-  reportTokens(): void {
-    if (this.tokens.size > 0)
-      this.dropped(
-        'Token',
-        `Paper copies the names of tokens without their values: ${[...this.tokens].join(', ')}`,
-      );
   }
 
   /** What React would put in the page for a drawn value. `title` names the layer it becomes. */
@@ -240,7 +230,7 @@ class HtmlWriter {
     props: Readonly<Record<string, unknown>>,
   ): string | null {
     const { values } = this;
-    if (!values?.size) return null;
+    if (values.size === 0) return null;
     const style = isRecord(props.style) ? props.style : {};
     const named = (value: unknown): value is string =>
       typeof value === 'string' &&
@@ -387,7 +377,7 @@ class HtmlWriter {
             : name);
         if (value === true) return ` ${attribute}=""`;
         return typeof value === 'string' || typeof value === 'number'
-          ? ` ${attribute}="${escapeHtml(this.noting(String(value)))}"`
+          ? ` ${attribute}="${escapeHtml(String(value))}"`
           : '';
       })
       .join('');
@@ -409,18 +399,11 @@ class HtmlWriter {
     for (const [name, value] of Object.entries(style)) this.spend(name, value);
     if (Object.values(style).includes(UNKNOWN))
       this.dropped('Layer type', 'A style computed by code was left out');
-    return this.noting(cssFromStyleObject(style)).replace(
+    return cssFromStyleObject(style).replace(
       // Paper leaves out the colour space, which older engines require.
       /color-mix\((?!\s*in\s)\s*/gi,
       'color-mix(in oklab, ',
     );
-  }
-
-  /** Remembers the tokens a value names. */
-  private noting(value: string): string {
-    for (const [, token] of value.matchAll(/var\(\s*(--[\w-]+)\s*\)/g))
-      this.tokens.add(token!);
-    return value;
   }
 
   private dropped(feature: string, reason: string): void {

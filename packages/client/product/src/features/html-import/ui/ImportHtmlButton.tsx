@@ -1,38 +1,22 @@
-import type { WorkspaceLocation } from '@repo/workspace';
-import type { ResourceOrigin } from '@/features/workspace-catalog';
 import { FileCode } from '@repo/ui-kit/icons';
 import { MenuRow } from '@repo/ui-kit/overlays';
-import { useNewFileImport } from '@/features/import-jobs/ui/useNewFileImport';
-import { plainHtmlFormat } from '../core/htmlDesignFormat';
+import {
+  useNewFileImport,
+  type ImportDestination,
+} from '@/features/import-jobs/ui/useNewFileImport';
 import { importHtmlDesign } from '../core/importHtmlDesign';
 
-interface Props {
-  onImported(id: string): void;
-  location: WorkspaceLocation;
-  origin?: ResourceOrigin;
-  disabled?: boolean;
-}
-
 /** The import menu's row for an HTML file. */
-export function ImportHtmlButton({
-  onImported,
-  location,
-  origin,
-  disabled = false,
-}: Props) {
+export function ImportHtmlButton(destination: ImportDestination) {
   const importer = useNewFileImport({
-    location,
-    origin,
-    onImported,
-    disabled,
+    ...destination,
     accept: { label: 'HTML', extensions: ['html', 'htm'] },
-    importer: (file, options) =>
-      importHtmlDesign(plainHtmlFormat, file, options),
+    importer: importHtmlDesign,
   });
   return (
     <MenuRow
       icon={<FileCode strokeWidth={1.5} />}
-      disabled={disabled}
+      disabled={destination.disabled}
       onClick={() => {
         importer.pick();
       }}

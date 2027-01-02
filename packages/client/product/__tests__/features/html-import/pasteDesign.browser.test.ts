@@ -238,7 +238,7 @@ it('says why a design cannot be pasted, and leaves nothing', async () => {
     await paste('<!--<paper-paste-start {oops</paper-paste-start-->'),
   ).toEqual([]);
   expect(notify).toHaveBeenCalledExactlyOnceWith(
-    expect.stringContaining('This is not a design copied from Paper'),
+    'This Paper design could not be read.',
     { severity: 'error' },
   );
   expect(graph.getAllNodes().size).toBe(0);

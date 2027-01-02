@@ -1,8 +1,9 @@
 /**
  * Imports a whole file of the connected Paper account (`designConnections.paper`). Paper counts
- * what an account reads, so frames are read one at a time and kept: a retry reads only what is
- * missing, and what was read before the account's limit ended is imported.
+ * what an account reads, so its frames are read each on its own (`askPaper`) and kept: a retry
+ * reads only what is missing, and what was read before the account's limit ended is imported.
  */
+import type { PaperFrame } from '@repo/api-contracts';
 import type { ImportWarning } from '@repo/engine/import';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import {
@@ -22,16 +23,14 @@ import {
   readPaperOutline,
   type PaperApi,
   type PaperFile,
-  type PaperFrame,
   type PaperOutline,
   type PaperPageFrames,
 } from './readPaperOutline';
 
 export interface PaperFileChoice {
-  /** The file's id, or a link copied in Paper. */
+  /** The file's id. */
   readonly file: string;
-  /** Unknown for a link: Paper is asked before the new file is made. */
-  readonly name: string | null;
+  readonly name: string;
   /** Where it is known already, so that Paper is not asked, and does not count, twice. */
   readonly outline?: PaperOutline;
   /** The account's calls may be used up: no file is made before Paper gave a frame for it. */
@@ -74,14 +73,11 @@ export async function importPaperFile(
     code: new Map(),
     refused: new Map(),
   };
-  const workspaceName =
-    name ??
-    (reading.file = await askPaper(() => api.open({ file }), signal, [])).name;
   if (outline && frameFirst)
     await readFirstFrame(outline, api, reading, signal);
   const spec = convertedFileImport({
     source: 'paper',
-    workspaceName,
+    workspaceName: name,
     convert: async (signal) => {
       const { ir, limited } = await readPaperFile(file, api, reading, signal);
       limitRanOut = limited;
@@ -95,10 +91,6 @@ export async function importPaperFile(
   return importIntoNewFile(
     {
       ...spec,
-      prepareFailure: (error) =>
-        error instanceof HtmlImportError && error.code.startsWith('paper-')
-          ? 'capture-failed'
-          : spec.prepareFailure(error),
       write: async (...args) => {
         const warnings = await spec.write(...args);
         if (limitRanOut)
@@ -146,7 +138,7 @@ async function readFirstFrame(
 }
 
 export async function readPaperFile(
-  link: string,
+  id: string,
   api: PaperApi,
   reading: Reading,
   given: AbortSignal,
@@ -155,7 +147,7 @@ export async function readPaperFile(
   const stop = new AbortController();
   const signal = AbortSignal.any([given, stop.signal]);
   try {
-    return await readPages(link, api, reading, signal);
+    return await readPages(id, api, reading, signal);
   } catch (error) {
     stop.abort(error);
     throw error;
@@ -163,7 +155,7 @@ export async function readPaperFile(
 }
 
 async function readPages(
-  link: string,
+  id: string,
   api: PaperApi,
   reading: Reading,
   signal: AbortSignal,
@@ -187,7 +179,7 @@ async function readPages(
     }
   };
   const file = (reading.file ??= await ask(() =>
-    api.open({ file: link }, { signal }),
+    api.open({ file: id }, { signal }),
   ));
   const tokens = paperFileTokens(file.tokens);
   const warnings: ImportWarning[] = [];

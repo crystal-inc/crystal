@@ -77,6 +77,16 @@ export async function convertParsedFig(
   }
 }
 
+/** Pictures fetched for a design that came without them, as a `.fig` file has them. */
+export async function pictureBytes(
+  pictures: ReadonlyMap<string, Blob>,
+): Promise<Map<string, Uint8Array>> {
+  const bytes = new Map<string, Uint8Array>();
+  for (const [name, picture] of pictures)
+    bytes.set(name, new Uint8Array(await picture.arrayBuffer()));
+  return bytes;
+}
+
 export const convertFigFileTask = defineBackgroundTask<
   ArrayBuffer,
   ConvertFigFileResult,

@@ -1,11 +1,9 @@
+import type { PaperFrame } from '@repo/api-contracts';
 import type { ApiClient } from '@/shared/api/client';
 import { askPaper } from './askPaper';
 
 export type PaperApi = ApiClient['designConnections']['paper'];
 export type PaperFile = Awaited<ReturnType<PaperApi['open']>>;
-export type PaperFrame = NonNullable<
-  PaperFile['pages'][number]['frames']
->[number];
 
 export interface PaperPageFrames {
   readonly frames: readonly PaperFrame[];

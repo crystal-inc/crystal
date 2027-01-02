@@ -1,85 +1,70 @@
 import type { SourceImportIR } from '@repo/engine/import';
-import { IMPORT_ARCHIVE_LIMITS } from '@repo/shared';
 import type { PastedDesign } from '@/features/import-jobs/core/pastedDesign';
 import {
   runBackgroundTask,
   type BackgroundTaskRunner,
 } from '@/shared/background/runBackgroundTask';
-import { receiveSourceIR } from '@/shared/background/sourceIRParts';
+import { createTaskLimit } from '@/shared/createTaskLimit';
 import { abortableWriteSlices } from '@/shared/mainThreadWriteSlices';
 import {
   convertFigmaClipboardTask,
   figmaClipboardLeadTask,
 } from '../background/convertFigmaClipboard';
-import { FigImportError } from '../FigImportError';
+import { runFigConversion } from '../background/runFigConversion';
+import { fetchPictures } from '../fetchPictures';
 import type { FigmaClipboard } from './readFigmaClipboard';
 
 const PICTURES_AT_ONCE = 6;
 
 /** Layers copied in Figma as a design to land: no account, Figma's own pictures included. */
 export function figmaPaste(
-  { archive, pictures }: FigmaClipboard,
+  { archive, pictures: addresses }: FigmaClipboard,
   runner: Pick<BackgroundTaskRunner, 'run'> = { run: runBackgroundTask },
 ): Required<Pick<PastedDesign, 'lead' | 'convert'>> {
   return {
     // Converting says what is wrong.
     lead: runner.run(figmaClipboardLeadTask, archive, {}).catch(() => null),
     async convert(signal): Promise<SourceImportIR> {
-      const parts = receiveSourceIR();
-      const converted = await runner.run(
+      const limit = createTaskLimit(PICTURES_AT_ONCE);
+      const pictures = new Map<string, Blob>();
+      await fetchPictures(addresses.keys(), pictures, {
+        read: (hash, signal) =>
+          limit(() => fetchPicture(addresses.get(hash)!, signal), signal),
+        tooLarge: 'figma-copy-too-large',
+        signal,
+      });
+      return runFigConversion(
         convertFigmaClipboardTask,
-        { archive, pictures: await fetchPictures(pictures, signal) },
-        { signal, onPart: parts.onPart },
+        { archive, pictures },
+        {
+          signal,
+          runner,
+          slices: abortableWriteSlices(signal),
+          failed: (code) =>
+            code === 'limit-exceeded'
+              ? 'figma-copy-too-large'
+              : 'figma-copy-unreadable',
+        },
       );
-      if (!converted.ok)
-        // The converter speaks of a `.fig` file, which the user never had.
-        throw new FigImportError(
-          converted.code === 'limit-exceeded'
-            ? 'figma-copy-too-large'
-            : 'figma-copy-unreadable',
-          converted.message,
-        );
-      return parts.revive(converted.ir, abortableWriteSlices(signal));
     },
   };
 }
 
-/** One that cannot be read is left out, and its layer comes in empty with a warning. */
-async function fetchPictures(
-  addresses: ReadonlyMap<string, string>,
+/** Null for one that cannot be read. */
+async function fetchPicture(
+  address: string,
   signal: AbortSignal,
-): Promise<ReadonlyMap<string, Blob>> {
-  const pictures = new Map<string, Blob>();
-  const waiting = [...addresses];
-  let bytes = 0;
-  const work = async () => {
-    for (let next = waiting.pop(); next; next = waiting.pop()) {
-      const [hash, address] = next;
-      let picture: Blob;
-      try {
-        const answer = await fetch(address, {
-          signal,
-          credentials: 'omit',
-          referrerPolicy: 'no-referrer',
-          redirect: 'error',
-        });
-        if (!answer.ok) continue;
-        picture = await answer.blob();
-      } catch {
-        signal.throwIfAborted();
-        continue;
-      }
-      bytes += picture.size;
-      if (bytes > IMPORT_ARCHIVE_LIMITS.maxTotalExpandedBytes) {
-        waiting.length = 0;
-        throw new FigImportError(
-          'figma-copy-too-large',
-          'The copied pictures are over the limit',
-        );
-      }
-      pictures.set(hash, picture);
-    }
-  };
-  await Promise.all(Array.from({ length: PICTURES_AT_ONCE }, work));
-  return pictures;
+): Promise<Blob | null> {
+  try {
+    const answer = await fetch(address, {
+      signal,
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      redirect: 'error',
+    });
+    return answer.ok ? await answer.blob() : null;
+  } catch {
+    signal.throwIfAborted();
+    return null;
+  }
 }

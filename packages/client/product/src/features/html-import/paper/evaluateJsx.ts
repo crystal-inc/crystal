@@ -51,7 +51,8 @@ class Unanswerable extends Error {}
 const MAX_DEPTH = 200;
 
 type Scope = { readonly names: Map<string, unknown>; readonly parent?: Scope };
-type Values = Record<string, unknown>;
+/** An object of the code, or the props of an element. */
+export type Values = Record<string, unknown>;
 type Method = (target: never, args: readonly unknown[]) => unknown;
 /** What a statement answers when it does not return. */
 const NEXT = Symbol('next');
@@ -62,7 +63,7 @@ const record = (entries: Iterable<readonly [string, unknown]> = []): Values => {
   return values;
 };
 
-function isValues(value: unknown): value is Values {
+export function isValues(value: unknown): value is Values {
   return (
     typeof value === 'object' &&
     value !== null &&

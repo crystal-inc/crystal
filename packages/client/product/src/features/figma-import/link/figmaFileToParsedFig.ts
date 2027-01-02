@@ -21,12 +21,13 @@ import { apply2x3, invert2x3 } from '../gradientGeometry';
 import type { ImportWarning } from '../importWarnings';
 import { apiTextFields } from './apiText';
 import { encodeVectorCommands } from './encodeVectorCommands';
-import type {
-  ApiFile,
-  ApiNode,
-  ApiPaint,
-  ApiPath,
-  ApiTransform,
+import {
+  SHARED_FIELDS,
+  type ApiFile,
+  type ApiNode,
+  type ApiPaint,
+  type ApiPath,
+  type ApiTransform,
 } from './figmaApiTypes';
 import { gradientTransform } from './gradientTransform';
 import { splitPaintedRegions } from './splitPaintedRegions';
@@ -137,45 +138,6 @@ const ARROWS: Readonly<Record<string, string>> = {
   LINE_ARROW: 'ARROW_LINES',
   TRIANGLE_ARROW: 'ARROW_EQUILATERAL',
 };
-
-const SHARED_FIELDS = [
-  'name',
-  'visible',
-  'locked',
-  'opacity',
-  'blendMode',
-  'strokeWeight',
-  'individualStrokeWeights',
-  'strokeAlign',
-  'strokeCap',
-  'cornerRadius',
-  'cornerSmoothing',
-  'arcData',
-  'layoutMode',
-  'layoutWrap',
-  'itemSpacing',
-  'counterAxisSpacing',
-  'counterAxisAlignContent',
-  'paddingTop',
-  'paddingRight',
-  'paddingBottom',
-  'paddingLeft',
-  'primaryAxisAlignItems',
-  'counterAxisAlignItems',
-  'primaryAxisSizingMode',
-  'counterAxisSizingMode',
-  'layoutSizingHorizontal',
-  'layoutSizingVertical',
-  'strokesIncludedInLayout',
-  'itemReverseZIndex',
-  'layoutPositioning',
-  'layoutGrow',
-  'layoutAlign',
-  'minWidth',
-  'maxWidth',
-  'minHeight',
-  'maxHeight',
-] as const satisfies readonly (keyof ApiNode & keyof FigmaNodeChange)[];
 
 const guidOf = (id: string): FigmaGUID | undefined => {
   const [, sessionID, localID] = /^(\d+):(\d+)$/.exec(id) ?? [];

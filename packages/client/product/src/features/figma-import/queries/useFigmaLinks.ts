@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
+import { connectionEnded } from '@/features/design-connections/askDesignTool';
 import { orpc } from '@/shared/api/orpc';
-import { orpcErrorCode } from '@/shared/api/orpcError';
 import { figmaLinkProblem, type LinkedFigmaFile } from '../importFigmaLink';
 
 /** Up to the next space or link: Figma writes `;` inside the address of a layer in an instance. */
@@ -35,9 +35,7 @@ export function useFigmaLinks(connected: boolean) {
       enabled: connected,
     })),
   });
-  const ended = answers.some(
-    ({ error }) => orpcErrorCode(error) === 'DESIGN_TOOL_NOT_CONNECTED',
-  );
+  const ended = answers.some(({ error }) => connectionEnded(error));
   const added = links.map((link, index): FigmaLink => {
     const { data, isError, error } = answers[index]!;
     return {
