@@ -1805,8 +1805,16 @@ function kindOfRooted(pageId: string, rooted: RootedInstance): InstanceKind {
     root: rooted.instance,
     hasVariant: rooted.variant !== undefined,
     ownedByParent: rooted.placement.owned,
-    parentLayout: rooted.placement.parentLayout,
+    parentLayout: fillsAnAxis(rooted.effective)
+      ? rooted.placement.parentLayout
+      : null,
   });
+}
+
+/** Also where the instance says so as a change of its own root. */
+function fillsAnAxis(root: InstanceNode): boolean {
+  const sizing = root.components.layoutChild?.sizing;
+  return sizing?.horizontal === 'fill' || sizing?.vertical === 'fill';
 }
 
 /** An instance's root as its layers left it, and where it stands. */

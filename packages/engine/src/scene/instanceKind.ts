@@ -28,7 +28,7 @@ export interface InstanceKind {
   /** Stands in for the instance and holds only the inputs named above. */
   readonly root: InstanceNode;
   readonly ownedByParent: ParentOwnedAxes;
-  /** The parent's layout, where it decides the size of an axis. */
+  /** The parent's layout, where the instance fills an axis of it. */
   readonly parentLayout: FlexLayout | null;
   /**
    * False where the stand-in is the instance itself: its layers are its own
@@ -43,6 +43,7 @@ export interface InstanceKindInput {
   /** Whether the component's variant is in the document: it sizes the root. */
   readonly hasVariant: boolean;
   readonly ownedByParent: ParentOwnedAxes;
+  /** The parent's layout, where the root fills an axis of it. */
   readonly parentLayout: FlexLayout | null;
 }
 
@@ -59,11 +60,7 @@ function isPlainPlacement(transform: TransformComponent): boolean {
 }
 
 export function instanceKindOf(input: InstanceKindInput): InstanceKind {
-  const { pageId, root, ownedByParent } = input;
-  const parentLayout =
-    ownedByParent.horizontal || ownedByParent.vertical
-      ? input.parentLayout
-      : null;
+  const { pageId, root, ownedByParent, parentLayout } = input;
   const { transform } = root.components;
   // Without a variant the instance is laid out by the snapshot it carries.
   if (!input.hasVariant || !isPlainPlacement(transform))
