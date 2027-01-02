@@ -11,6 +11,7 @@ describe('public API contract', () => {
       'capture',
       'catalog',
       'externalDocument',
+      'feedback',
       'imageSearch',
       'localAi',
       'notifications',

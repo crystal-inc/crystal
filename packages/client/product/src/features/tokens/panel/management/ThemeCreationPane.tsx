@@ -16,9 +16,11 @@ import {
   WORK_SURFACE_SECONDARY_ACTION_CLASS,
 } from '@/shared/app-shell/workSurfaceCard';
 import { membershipOf } from '../../shared/domain/themeMembership';
-import { PANEL_SEGMENTS_CLASS } from '../panelSegments';
 import { useTokenThemeManagement } from '../../themes/hooks/useTokenThemeManagement';
-import { FORM_FIELD_CLASS } from '@/shared/components/form/fields';
+import {
+  FORM_FIELD_CLASS,
+  FORM_SEGMENTS_CLASS,
+} from '@/shared/components/form/fields';
 
 /** Labels are captions; every control under one is 30px tall with the same corners. */
 const FIELD_LABEL = 'text-caption text-app-label-muted';
@@ -154,7 +156,7 @@ export function ThemeCreationPane({
               {set.name}
             </span>
             <SegmentedControl
-              className={PANEL_SEGMENTS_CLASS}
+              className={FORM_SEGMENTS_CLASS}
               value={membership.get(set.id) ?? 'disabled'}
               onChange={(status) =>
                 setMembership((previous) =>

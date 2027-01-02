@@ -10,8 +10,8 @@ import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment'
 
 export interface AiAttachmentChipProps {
   readonly attachment: AiAttachmentRef;
-  /** Its place among the draft's attachments: the `#n` the text shows for it. */
-  readonly number: number;
+  /** Its place among the draft's attachments: the `#n` the text shows for it, where it does. */
+  readonly number?: number;
   readonly resolvePreview?: ResolveAttachmentPreview;
   readonly onRemove?: (attachmentId: string) => void;
 }
@@ -48,12 +48,14 @@ export function AiAttachmentChip({
         ) : (
           <AiAttachmentIcon attachment={attachment} size={18} />
         )}
-        <span
-          aria-hidden='true'
-          className='absolute bottom-1 left-1 rounded-[5px] bg-app-inverted/80 px-1 text-caption leading-4 font-medium text-app-inverted-foreground tabular-nums'
-        >
-          #{number}
-        </span>
+        {number === undefined ? null : (
+          <span
+            aria-hidden='true'
+            className='absolute bottom-1 left-1 rounded-[5px] bg-app-inverted/80 px-1 text-caption leading-4 font-medium text-app-inverted-foreground tabular-nums'
+          >
+            #{number}
+          </span>
+        )}
       </AiAttachmentTrigger>
       {onRemove ? (
         <Tooltip label={`Remove ${attachment.name}`}>

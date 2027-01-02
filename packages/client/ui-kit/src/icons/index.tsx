@@ -65,6 +65,7 @@ import {
   LockSlash as IconoirLockSlash,
   LogOut as IconoirLogOut,
   MediaImage as IconoirMediaImage,
+  Megaphone as IconoirMegaphone,
   MediaVideo as IconoirMediaVideo,
   Message as IconoirMessage,
   Minus as IconoirMinus,
@@ -496,6 +497,7 @@ export const Rocket = createIcon(IconoirRocket, 'Rocket');
 export const GraphUp = createIcon(IconoirGraphUp, 'GraphUp');
 export const Youtube = createIcon(IconoirYoutube, 'Youtube');
 export const Mail = createIcon(IconoirMail, 'Mail');
+export const Megaphone = createIcon(IconoirMegaphone, 'Megaphone');
 export const AppWindow = createIcon(IconoirAppWindow, 'AppWindow');
 export const SkipNext = createIcon(IconoirSkipNext, 'SkipNext');
 

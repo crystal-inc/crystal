@@ -30,6 +30,7 @@ export function Sidebar({
   resizeLabel,
   sidebar: { open, setOpen, panel, reveal },
   lead,
+  footRows,
   foot,
   children,
 }: {
@@ -38,6 +39,8 @@ export function Sidebar({
   resizeLabel: string;
   sidebar: SidebarPanel;
   lead: ReactNode;
+  /** Rows that stay at the bottom, over the `foot`; folded, over the icon that unfolds it. */
+  footRows?: ReactNode;
   /** The row that stays at the bottom: the account. */
   foot?: ReactNode;
   children?: ReactNode;
@@ -101,16 +104,24 @@ export function Sidebar({
               </SidebarScroller>
             </PanelRevealBody>
           </div>
-          {foot || setOpen ? (
+          {footRows || foot || setOpen ? (
             <div
               className={cn(
-                'flex min-w-0 shrink-0 gap-px pt-2 pb-2',
-                open ? 'items-center' : 'flex-col-reverse',
+                'shrink-0 pt-2 pb-2',
+                SIDEBAR_LIST_CLASS_NAME,
                 COLUMN_INSET,
               )}
             >
-              <div className='min-w-0 flex-1'>{foot}</div>
-              {setOpen ? <SidebarToggle /> : null}
+              {footRows}
+              <div
+                className={cn(
+                  'flex min-w-0 gap-px',
+                  open ? 'items-center' : 'flex-col-reverse',
+                )}
+              >
+                <div className='min-w-0 flex-1'>{foot}</div>
+                {setOpen ? <SidebarToggle /> : null}
+              </div>
             </div>
           ) : null}
         </div>

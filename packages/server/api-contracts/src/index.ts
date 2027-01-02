@@ -15,6 +15,7 @@ import { profileContract } from './profile/contract';
 import { onboardingContract } from './onboarding/contract';
 import { tourContract } from './tour/contract';
 import { appUsageContract } from './app-usage/contract';
+import { feedbackContract } from './feedback/contract';
 import { imageSearchContract } from './image-search/contract';
 
 export * from './image-search/contract';
@@ -51,6 +52,7 @@ export * from './onboarding/contract';
 export * from './onboarding/flow';
 export * from './tour/contract';
 export * from './app-usage/contract';
+export * from './feedback/contract';
 export * from './workspace-realtime/protocol';
 export * from './workspace-realtime/author';
 export * from './workspace-realtime/collaboration';
@@ -82,6 +84,7 @@ type ApiContract = {
   appUsage: typeof appUsageContract;
   productAnalytics: typeof productAnalyticsContract;
   imageSearch: typeof imageSearchContract;
+  feedback: typeof feedbackContract;
 };
 
 export const apiContract: ApiContract = {
@@ -100,6 +103,7 @@ export const apiContract: ApiContract = {
   appUsage: appUsageContract,
   productAnalytics: productAnalyticsContract,
   imageSearch: imageSearchContract,
+  feedback: feedbackContract,
 };
 
 export type {

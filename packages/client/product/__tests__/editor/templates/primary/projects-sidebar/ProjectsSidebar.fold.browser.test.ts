@@ -68,7 +68,8 @@ it('folds to a narrow column of icons at the heights they had', async () => {
   // Every icon stands in the middle between the window's edge and the container's.
   const middle = (SIDEBAR_FOLDED_WIDTH + WORK_SURFACE_GUTTER) / 2;
   const buttons = [...sidebar.querySelectorAll('button')];
-  expect(buttons).toHaveLength(ICONS.length + 1);
+  // With Feedback and what unfolds it at the foot.
+  expect(buttons).toHaveLength(ICONS.length + 2);
   for (const button of buttons) {
     const row = button.getBoundingClientRect();
     const mark = button.querySelector('svg')!.getBoundingClientRect();

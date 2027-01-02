@@ -27,6 +27,13 @@ export const FORM_TEXT_AREA_CLASS = cn(
   'min-h-[60px] py-[5px] leading-5 disabled:opacity-50',
 );
 
+/**
+ * A segmented control as one of the fields around it: their height, corners, fill and edge. The
+ * fill does not set the chosen segment apart, so the others' text is lighter.
+ */
+export const FORM_SEGMENTS_CLASS =
+  'h-[30px] rounded-[8px] bg-[var(--app-field-bg)] shadow-[var(--app-control-shadow)] [&>button]:h-full [&>button[aria-pressed=false]:not(:hover)]:text-[var(--app-menu-fg)] [&>button[aria-pressed=true]]:rounded-[8px] [&>button:first-child]:rounded-l-[8px] [&>button:last-child]:rounded-r-[8px]';
+
 /** The name standing over a field. */
 export const FORM_LABEL_CLASS =
   'text-label font-medium leading-4 text-app-menu';

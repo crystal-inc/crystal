@@ -28,6 +28,7 @@ import {
   useWorkspaceCollection,
 } from '@/features/workspace-catalog';
 import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
+import { FeedbackRow } from '@/features/feedback/ui/FeedbackRow';
 import {
   CreateProjectAction,
   type ProjectCreationTeam,
@@ -59,9 +60,9 @@ const NEXT_ROWS_CLASS_NAME = cn(SIDEBAR_LIST_CLASS_NAME, 'mt-[15px]');
 
 /**
  * Where the dashboard can go, on every one of its pages: its places, then Search and New file,
- * then the projects, and at the foot the account, whose menu leads to Settings. It is the editor's
- * sidebar, with the same rows, and Home and the account in the same spots, except that it does not
- * fold.
+ * then the projects, and at the foot Feedback and the account, whose menu leads to Settings. It is
+ * the editor's sidebar, with the same rows, and Home and the foot in the same spots, except that it
+ * does not fold.
  */
 export function DashboardSidebar({
   route,
@@ -139,6 +140,7 @@ export function DashboardSidebar({
           ) : null}
         </>
       }
+      footRows={<FeedbackRow />}
       foot={<AccountMenu appearance='sidebar' />}
     >
       {cloud ? (
