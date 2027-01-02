@@ -642,7 +642,13 @@ describe('NativeSceneSnapshotV4', () => {
   });
 
   it.each([
-    ['a property without a default', {}, { values: ['Default'] }, false],
+    [
+      'nothing for a property without a default',
+      {},
+      { values: ['Default'] },
+      true,
+    ],
+    ['nothing for a property that says no values at all', {}, {}, true],
     [
       'nothing for an empty value',
       { [variantAxisId('state')]: '' },

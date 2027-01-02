@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { createNode } from '../../src/nodes/factory';
 import { cloneNode } from '../../src/nodes/clone';
 import { prepareDuplicateForest } from '../../src/operations/duplicateNodes';
-import { componentLayerId } from '../../src/scene/componentIdentity';
+import {
+  componentLayerId,
+  type VariantAxis,
+} from '../../src/scene/componentIdentity';
 import { deepCloneSubtree } from '../../src/scene/componentHelpers';
 import { createStandaloneSceneGraph } from '../../src/testing';
 
@@ -107,6 +110,16 @@ describe('component-aware clone modes', () => {
         ? sourceProperties[1]!.value.valueSource
         : undefined,
     );
+  });
+
+  it('copies a component whose property lists no values', () => {
+    const { set } = componentFamily();
+    const property = { id: 'state', name: 'State' } as unknown as VariantAxis;
+    set.components.componentSet!.variantAxes = [property];
+
+    expect(
+      cloneNode(set, 'independent').components.componentSet?.variantAxes,
+    ).toEqual([{ ...property, values: [], defaultValue: 'Default' }]);
   });
 
   it('variant cloning preserves every logical layer identity', () => {

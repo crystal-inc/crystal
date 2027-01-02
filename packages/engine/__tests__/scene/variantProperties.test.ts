@@ -88,14 +88,21 @@ describe('readVariantProperties', () => {
     });
   });
 
-  it('offers what the variants have when the property lists nothing', () => {
+  it.each([
+    ['lists nothing', 'Default'],
+    ['says no values at all', undefined],
+  ])('offers what the variants have when the property %s', (_, initial) => {
+    const stored = { id: STATE, name: 'State', defaultValue: initial };
     const read = readVariantProperties(
-      [axis(STATE, undefined as never, 'Default')],
+      [stored as unknown as VariantAxis],
       [variant('a', {}), variant('b', { state: 'Hover' })],
       'a',
     );
 
-    expect(read.axes[0]!.values).toEqual(['Default', 'Hover']);
+    expect(read.axes[0]).toMatchObject({
+      values: ['Default', 'Hover'],
+      defaultValue: 'Default',
+    });
   });
 
   it('leaves out a value no variant has', () => {

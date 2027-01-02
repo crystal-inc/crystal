@@ -50,7 +50,8 @@ export function isVariantAxis(value: VariantAxis): boolean {
 
 /**
  * A stored axis with its values as text, each once and those that are no value
- * left out. One that says what it is already is returned as it is.
+ * left out. One without a default has the one a new property gets. One that says
+ * what it is already is returned as it is.
  */
 export function axisInText(axis: VariantAxis): VariantAxis {
   const { values, defaultValue } = axis;
@@ -62,7 +63,7 @@ export function axisInText(axis: VariantAxis): VariantAxis {
     values: [
       ...new Set(listed.flatMap((value) => variantValueText(value) ?? [])),
     ],
-    defaultValue: variantValueText(defaultValue) ?? defaultValue,
+    defaultValue: variantValueText(defaultValue) ?? INITIAL_VARIANT_VALUE,
   };
 }
 

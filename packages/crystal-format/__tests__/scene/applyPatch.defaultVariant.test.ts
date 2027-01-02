@@ -195,7 +195,7 @@ describe.each(['yjs', 'compact'] as const)(
       ]);
     });
 
-    it('writes the rest of the patch beside axes that say no values', async () => {
+    it('gives axes that say no values those of the variants that stay', async () => {
       const { doc, apply, button } = await open(backend);
       const axes = [{ id: 'state', name: 'State', options: ['Default'] }];
       const broken = await apply(
@@ -220,7 +220,9 @@ describe.each(['yjs', 'compact'] as const)(
       });
       expect(button()).toEqual({
         defaultVariantId: 'hover',
-        variantAxes: axes,
+        variantAxes: [
+          { ...axes[0], values: ['Hover', 'Pressed'], defaultValue: 'Hover' },
+        ],
       });
     });
 

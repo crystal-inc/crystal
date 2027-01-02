@@ -1,5 +1,6 @@
 import type { BaseNode, ComponentPropertyDef } from '../nodes/types';
 import {
+  INITIAL_VARIANT_VALUE,
   variantValueText,
   type VariantAxis,
   type VariantAxisId,
@@ -23,7 +24,7 @@ export function variantValuesFor(
     out[axis.id] =
       variantValueText(coords[axis.id]) ??
       variantValueText(axis.defaultValue) ??
-      axis.defaultValue;
+      INITIAL_VARIANT_VALUE;
   return out;
 }
 
