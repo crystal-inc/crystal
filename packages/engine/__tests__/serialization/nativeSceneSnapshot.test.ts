@@ -648,19 +648,27 @@ describe('NativeSceneSnapshotV4', () => {
       Readonly<Record<string, unknown>>,
       Readonly<Record<string, unknown>>,
       string?,
+      string?,
     ]
   >([
     [
       'a property without a default, and a value for every variant',
       { [variantAxisId('state')]: 'Hover' },
-      { values: ['Rest', 'Hover'] },
+      { values: ['Hover', 'Rest'] },
       'Rest',
     ],
     [
       'a default no variant has and the property does not list',
       { [variantAxisId('state')]: 'Hover' },
-      { values: ['Rest', 'Hover'], defaultValue: 'Gone' },
+      { values: ['Hover', 'Rest'], defaultValue: 'Gone' },
       'Rest',
+    ],
+    [
+      'a default the property lists and its default variant does not have',
+      { [variantAxisId('state')]: 'Rest' },
+      { values: ['Rest', 'Hover'], defaultValue: 'Hover' },
+      'Rest',
+      'Hover',
     ],
     ['a property without a default', {}, { values: ['Default'] }],
     ['a property that says no values at all', {}, {}],
@@ -679,6 +687,8 @@ describe('NativeSceneSnapshotV4', () => {
       'a property that says its values as booleans',
       { [variantAxisId('state')]: true },
       { values: [false, true], defaultValue: false },
+      'Default',
+      'false',
     ],
     [
       'a property whose list holds what is no text',
@@ -687,7 +697,7 @@ describe('NativeSceneSnapshotV4', () => {
     ],
   ])(
     'draws a component with %s',
-    (_, coordinates, property, base = 'Default') => {
+    (_, coordinates, property, base = 'Default', exported = base) => {
       const graph = createStandaloneSceneGraph();
       graph.addNode(node('frame', 'screen'));
       graph.addNode(node('rect', 'beside'), 'screen');
@@ -730,6 +740,9 @@ describe('NativeSceneSnapshotV4', () => {
       const drawn = snapshot.nodes.map(({ id }) => id);
       expect(drawn).toContain('beside');
       expect(drawn).toEqual(expect.arrayContaining(['set', 'base', 'odd']));
+      const [axis] = snapshot.nodes.find(({ id }) => id === 'set')!.components
+        .componentSet!.variantAxes;
+      expect(axis!.defaultValue).toBe(exported);
     },
   );
 

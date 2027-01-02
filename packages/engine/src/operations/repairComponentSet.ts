@@ -6,11 +6,12 @@ import { writeVariantProperties } from './writeVariantProperties';
 
 /**
  * Keep a component set that loses variants whole: one of the variants that stay
- * is its default, and its properties list the values those have. Properties that
- * are not well formed are left as they are, and so is what a variant says about
- * a property the set does not have. Returns whether the set has another
- * default now, which changes what a slot swapped to it shows. A set none of
- * whose variants stay is left as it is.
+ * is its default, and its properties list the values those have, also where they
+ * listed none or said no default. Properties are left as they are while one of
+ * them has no id or no name, and so is what a variant says about a property the
+ * set does not have. Returns whether the set has another default now, which
+ * changes what a slot swapped to it shows. A set none of whose variants stay is
+ * left as it is.
  *
  * Atomicity is owned by the caller.
  */

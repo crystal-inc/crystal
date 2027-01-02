@@ -7,7 +7,7 @@ import {
   type TextDocJson,
 } from '../nodes/text/textDocFragment';
 import { getVariantsOf } from '../scene/componentHelpers';
-import { axisInText } from '../scene/componentIdentity';
+import { axisInText, type VariantAxis } from '../scene/componentIdentity';
 import { variantValuesFor } from '../scene/componentProperties';
 import { SceneGraph } from '../scene/SceneGraph';
 import { portableTextFillSources } from '../scene/textFillSourceHydration';
@@ -616,6 +616,7 @@ function encodeSnapshotInput(
 
   const nodes: NativeSceneNodeSnapshot[] = [];
   const portableInstanceRanges = nativeInstanceTextRangeMapper(graph);
+  const variantIdentityOf = variantIdentityReader(graph);
   const emitted = new Set<string>();
   const emit = (rootId: string, rootParentId: string | null): void =>
     visitSceneHierarchy([rootId], (id) => {
@@ -630,7 +631,7 @@ function encodeSnapshotInput(
       if (emitted.has(id) || omitted.has(id)) return;
       emitted.add(id);
       const properties = portableInstanceRanges(runtime, false);
-      const identity = variantIdentityOf(graph, runtime);
+      const identity = variantIdentityOf(runtime);
       nodes.push(
         runtimeNodeToSnapshot(
           properties || identity
@@ -664,41 +665,55 @@ function encodeSnapshotInput(
  * contract refuses that, and with it the whole scene. Only what is missing is
  * filled in: a listed value no variant has is valid, and stays, unless it is no
  * text. Data that is no property is left for the contract to refuse where it is.
+ * The reader lives for one snapshot: it reads a set's properties once for all
+ * its variants.
  */
-function variantIdentityOf(
+function variantIdentityReader(
   graph: SceneGraph,
+): (
   node: BaseNode,
-): Pick<NodeComponents, 'componentSet' | 'componentVariant'> | undefined {
-  const { componentSet, componentVariant } = node.components;
-  if (componentSet) {
-    const stored = componentSet.variantAxes.map(axisInText);
-    const { axes } = readVariantProperties(
-      stored,
-      getVariantsOf(node.id, (id) => graph.getChildren(id)),
-      componentSet.defaultVariantId,
-    );
-    const variantAxes = stored.map((axis, index) => {
-      const held = axes[index]!;
-      const values = [...new Set([...axis.values, ...held.values])];
-      return {
-        ...axis,
-        values,
-        defaultValue: values.includes(axis.defaultValue)
-          ? axis.defaultValue
-          : held.defaultValue,
-      };
-    });
-    return { componentSet: { ...componentSet, variantAxes } };
-  }
-  const axes =
-    componentVariant && node.parentId !== null
-      ? graph
-          .getNode(node.parentId)
-          ?.components.componentSet?.variantAxes.map(axisInText)
+) => Pick<NodeComponents, 'componentSet' | 'componentVariant'> | undefined {
+  const axesBySet = new Map<string, readonly VariantAxis[] | undefined>();
+  const axesOf = (setId: string): readonly VariantAxis[] | undefined => {
+    if (!axesBySet.has(setId))
+      axesBySet.set(
+        setId,
+        graph
+          .getNode(setId)
+          ?.components.componentSet?.variantAxes.map(axisInText),
+      );
+    return axesBySet.get(setId);
+  };
+  return (node) => {
+    const { componentSet, componentVariant } = node.components;
+    if (componentSet) {
+      const stored = axesOf(node.id)!;
+      const { axes } = readVariantProperties(
+        stored,
+        getVariantsOf(node.id, (id) => graph.getChildren(id)),
+        componentSet.defaultVariantId,
+      );
+      const variantAxes = stored.map((axis, index) => {
+        const held = axes[index]!;
+        const values = [...new Set([...axis.values, ...held.values])];
+        return {
+          ...axis,
+          values,
+          defaultValue: values.includes(axis.defaultValue)
+            ? axis.defaultValue
+            : held.defaultValue,
+        };
+      });
+      return { componentSet: { ...componentSet, variantAxes } };
+    }
+    const axes =
+      componentVariant && node.parentId !== null
+        ? axesOf(node.parentId)
+        : undefined;
+    return axes
+      ? { componentVariant: { coordinates: variantValuesFor(node, axes) } }
       : undefined;
-  return axes
-    ? { componentVariant: { coordinates: variantValuesFor(node, axes) } }
-    : undefined;
+  };
 }
 
 function runtimeNodeToSnapshot(
