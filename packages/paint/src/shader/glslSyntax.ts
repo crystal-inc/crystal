@@ -103,7 +103,7 @@ const POSTFIX = 15;
 
 function tokenize(source: string): string[] {
   let text = source
-    .replace(/\/\/[^\n]*|\/\*[^]*?\*\//g, ' ')
+    .replace(/\/\/[^\n]*|\/\*[^]*?(?:\*\/|$)/g, ' ')
     // No condition of a picture shader's preprocessor is set here.
     .replace(/^[^\S\n]*#ifdef[^]*?^[^\S\n]*#endif.*$/gm, '')
     .replace(/^[^\S\n]*#(?:version|extension).*$/gm, '')
@@ -409,10 +409,16 @@ class Parser {
 }
 
 function printNumber(value: string): string {
-  if (/^\d+$/.test(value)) return value;
-  const [, digits = '', exponent = ''] = /^([\d.]+)(.*)$/.exec(value) ?? [];
-  const short = digits.replace(/(\.\d*?)0+$/, '$1').replace(/^0+(?=\.\d)/, '');
-  return `${short === '.' ? '0.' : short}${exponent}`;
+  const point = value.indexOf('.');
+  if (point < 0) return value;
+  const mark = value.search(/e/i);
+  const exponent = mark < 0 ? '' : value.slice(mark);
+  let end = mark < 0 ? value.length : mark;
+  while (value[end - 1] === '0') end -= 1;
+  const whole = value.slice(0, point);
+  const fraction = value.slice(point + 1, end);
+  const shown = fraction ? (Number(whole) === 0 ? '' : whole) : whole || '0';
+  return `${shown}.${fraction}${exponent}`;
 }
 
 function binds(e: Expr): number {

@@ -323,6 +323,12 @@ describe('stillInputs', () => {
   });
 });
 
+it('gives up at once on comments that never end', () => {
+  const start = performance.now();
+  expect(read(`${'/* '.repeat(200_000)} time * speed`)).toEqual([]);
+  expect(performance.now() - start).toBeLessThan(2_000);
+});
+
 it('holds a use still by its values, unless one of them is out of all proportion', () => {
   const def: ProgramDefinition = {
     id: 'p',
