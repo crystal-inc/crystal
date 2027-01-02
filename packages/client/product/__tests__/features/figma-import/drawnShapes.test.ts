@@ -295,6 +295,9 @@ it('works a boolean out from its layers, each where it stands', () => {
           layer('Bottom', 0),
           layer('Top', 6),
           layer('Hidden', 2, { visible: false }),
+          treeNode('FRAME', 'Hidden group', { visible: false }, [
+            layer('In it', 40),
+          ]),
         ]),
       ],
       [],

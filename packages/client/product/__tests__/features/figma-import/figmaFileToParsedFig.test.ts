@@ -559,9 +559,9 @@ describe('components', () => {
     expect(set.componentPropertyDefs?.definitions).toEqual([
       { id: 'cpd:9:1', name: 'Label', type: 'text', defaultValue: 'Buy' },
     ]);
-    expect(named('Used').components.componentProperties?.values).toEqual({
-      'cpd:9:1': 'Order',
-    });
+    // It came in as plain layers, which have no properties to follow.
+    expect(named('Used').components.componentProperties).toBeUndefined();
+    expect(named('Shown').components.componentPropertyRefs).toBeUndefined();
     expect(named('Shown').parentId).toBe(named('Used').id);
     expect(nodes).toHaveLength(5);
     expect(warnings).toEqual([]);
@@ -603,6 +603,24 @@ describe('a link to a part', () => {
     expect(pages).toEqual(['Work']);
     expect(nodes.map(({ name }) => name)).toEqual(['Inner']);
     expect(nodes[0]!.components.transform).toMatchObject({ x: 105, y: 206 });
+  });
+
+  it('keeps an empty instance whose component is somewhere else', () => {
+    const line = layer('INSTANCE', {
+      id: '6:1',
+      name: 'Line',
+      componentId: '5:2',
+      size: { x: 320, y: 1 },
+      fills: [{ type: 'SOLID', color: { r: 1, g: 0, b: 0, a: 1 } }],
+    });
+    const { nodes, warnings } = convert(
+      fileOf([layer('COMPONENT', { id: '5:2', name: 'Divider' }), line]),
+      { nodeId: '6:1' },
+    );
+    expect(nodes.map(({ name }) => name)).toEqual(['Line']);
+    expect(nodes[0]!.components.transform).toMatchObject({ width: 320 });
+    expect(nodes[0]!.components.fills!.fills).toHaveLength(1);
+    expect(warnings).toEqual([]);
   });
 
   it('brings one page', () => {

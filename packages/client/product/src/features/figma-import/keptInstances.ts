@@ -14,6 +14,7 @@
  *   layers went that follow it;
  * - it shows a vector with a contour its component lacks, such as the area of
  *   a line that it fills;
+ * - it gives another shape to a layer that a combined shape is worked out from;
  * - it shows a text that needs more than one style (see `canShowText`).
  */
 import { parseTransformGeometry } from '@repo/engine/nodes';
@@ -37,6 +38,7 @@ import {
   type ResolvedFields,
 } from './instanceChanges';
 import { canShowText, isPlain, TEXT_FIELDS } from './instanceText';
+import { CORNER_FIELDS } from './layerFields';
 import { mapNodeType } from './layerType';
 import type {
   FigmaComponentPropAssignment,
@@ -71,6 +73,8 @@ export class KeptInstances {
   readonly #turned = new Map<string, FigmaMatrix>();
   /** The contours that vectors have none of there. */
   readonly #lacking = new Map<string, readonly Contour[]>();
+  /** Layers that only show in a combined shape the file has no contour of. */
+  readonly #combined = new Set<FigmaTreeNode>();
   /** Components shown inside each component; none for those holding themselves. */
   readonly #inside = new Map<FigmaTreeNode, ReadonlySet<FigmaTreeNode>>();
   readonly #kept = new Map<FigmaTreeNode, boolean>();
@@ -140,7 +144,8 @@ export class KeptInstances {
       level.factor === 1
     )
       return true;
-    if (this.#reshapes(scope, inner)) return false;
+    if (this.#reshapes(scope, inner) || this.#recombines(scope, inner))
+      return false;
     for (const layer of this.#components.layersOf(scope.component).instances) {
       const change = changesAt(level.changes, layer);
       if (
@@ -244,6 +249,30 @@ export class KeptInstances {
     return false;
   }
 
+  /** Whether the outermost level changes what a combined shape is made of. */
+  #recombines(scope: ComponentScope, inner: ComponentScope): boolean {
+    if (this.#combined.size === 0) return false;
+    const components = this.#components;
+    const { byKey, bound } = components.layersOf(scope.component);
+    const isCombined = (layer: FigmaTreeNode | undefined) =>
+      layer !== undefined && this.#combined.has(layer);
+    for (const [key, { fields, layers }] of scope.levels.at(-1)!.changes
+      ?.layers ?? [])
+      if (
+        isCombined(byKey.get(key)) &&
+        (layers || (fields && hasAny(fields, SHAPE_FIELDS)))
+      )
+        return true;
+    return bound.some(
+      (layer) =>
+        isCombined(layer) &&
+        (components.propertyShown(scope, layer, 'VISIBLE') !==
+          components.propertyShown(inner, layer, 'VISIBLE') ||
+          components.componentShown(scope, layer) !==
+            components.componentShown(inner, layer)),
+    );
+  }
+
   #gained(
     key: string,
     resolved: ResolvedFields | undefined,
@@ -301,7 +330,12 @@ export class KeptInstances {
         );
     }
     if (isInstance(layer)) instances.push(layer);
-    if (type === 'path') return true;
+    if (type === 'path') {
+      const { fillGeometry, strokeGeometry } = layer.node;
+      if (!fillGeometry?.length && !strokeGeometry?.length)
+        this.#collectCombined(layer);
+      return true;
+    }
     let hasDefault = false;
     for (const child of layer.children) {
       const converts = this.#survey(child, instances);
@@ -311,6 +345,13 @@ export class KeptInstances {
       hasDefault = true;
     }
     return true;
+  }
+
+  #collectCombined(shape: FigmaTreeNode): void {
+    for (const layer of shape.children) {
+      this.#combined.add(layer);
+      this.#collectCombined(layer);
+    }
   }
 
   /** Components are settled from the innermost out; what is never settled holds
@@ -477,6 +518,19 @@ function losesLayout(
     ) && !statesBoxes(instanceChangesOf(instance))
   );
 }
+
+/** What decides the shape a layer adds to a combined one. */
+const SHAPE_FIELDS: ReadonlySet<string> = new Set([
+  'visible',
+  'size',
+  'transform',
+  'booleanOperation',
+  'arcData',
+  'vectorData',
+  'overriddenSymbolID',
+  'symbolData',
+  ...CORNER_FIELDS,
+]);
 
 const SIZE_TOLERANCE = 0.01;
 const OPACITY_TOLERANCE = 1e-3;

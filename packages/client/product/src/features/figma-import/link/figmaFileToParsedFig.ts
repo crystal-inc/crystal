@@ -236,6 +236,7 @@ export function figmaFileToParsedFig({
   const blobs: FigmaBlob[] = [];
   const zipImages = new Map<string, Uint8Array>();
   const warnings: ImportWarning[] = [];
+  const readComponents = new Set<string>();
   let unnamed = 0;
 
   const paints = (list: readonly ApiPaint[]): FigmaPaint[] =>
@@ -401,6 +402,23 @@ export function figmaFileToParsedFig({
     };
   }
 
+  function readComponentsIn({ type, id, children }: ApiNode): void {
+    if (type === 'COMPONENT') readComponents.add(id);
+    children?.forEach(readComponentsIn);
+  }
+
+  function typeOf({ type, componentId, children }: ApiNode): string {
+    if (type === 'TRANSFORM_GROUP') return 'GROUP';
+    // Text on a path is kept as the shape of its letters.
+    if (type === 'TEXT_PATH') return 'VECTOR';
+    // Nothing is in it, and its component is not read: what it shows is its own.
+    return type === 'INSTANCE' &&
+      !children?.length &&
+      !readComponents.has(componentId ?? '')
+      ? 'FRAME'
+      : type;
+  }
+
   function add(
     given: ApiNode,
     parent: FigmaGUID | null,
@@ -423,13 +441,7 @@ export function figmaFileToParsedFig({
           }
         : {}),
       transform: place.local,
-      // Text on a path is kept as the shape of its letters.
-      type:
-        node.type === 'TRANSFORM_GROUP'
-          ? 'GROUP'
-          : node.type === 'TEXT_PATH'
-            ? 'VECTOR'
-            : node.type,
+      type: typeOf(node),
     });
     // The outline a boolean operation draws is already the result.
     if (node.type === 'BOOLEAN_OPERATION') return;
@@ -443,6 +455,7 @@ export function figmaFileToParsedFig({
   const { document } = file;
   const pagePlace = { ...PAGE, local: IDENTITY };
   if (nodeId === null || nodeId === document.id) {
+    readComponentsIn(document);
     add(document, null, 0, pagePlace);
     return { nodeChanges, blobs, zipImages, warnings };
   }
@@ -453,6 +466,7 @@ export function figmaFileToParsedFig({
       'missing-document',
       `No layer ${nodeId} in the Figma file`,
     );
+  readComponentsIn(target ?? page);
   const root = { sessionID: -1, localID: ++unnamed };
   nodeChanges.push({ guid: root, type: 'DOCUMENT' });
   if (!target) add(page, root, 0, pagePlace);

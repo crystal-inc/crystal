@@ -32,7 +32,7 @@ import type { CarriedMember, Scope } from './types';
  */
 export function carrySubtrees(
   scopes: readonly Scope[],
-  graph: SceneGraphLike,
+  graph: Pick<SceneGraphLike, 'getNode' | 'getChildIds'>,
 ): readonly Scope[] {
   const selected = new Set<string>();
   for (const scope of scopes) {
@@ -63,7 +63,7 @@ export function carrySubtrees(
  * inside a scaled frame travels with everything else in it.
  */
 function collectSubtree(
-  graph: SceneGraphLike,
+  graph: Pick<SceneGraphLike, 'getNode' | 'getChildIds'>,
   containerId: string,
   selected: ReadonlySet<string>,
   out: CarriedMember[],

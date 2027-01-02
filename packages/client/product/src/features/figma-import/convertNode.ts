@@ -3,13 +3,9 @@
  * every node of the import (instances, component identity and properties).
  */
 import { jsonEqual } from '@repo/engine/compact';
-import {
-  encodeImageDataUrl,
-  generateId,
-  mapCornerValue,
-  mapSideValue,
-  uniformValue,
-} from '@repo/shared';
+import { resizeNodeGeometry } from '@repo/engine/geometry';
+import { resizeContainerContents } from '@repo/engine/operations';
+import { encodeImageDataUrl, generateId, uniformValue } from '@repo/shared';
 import type {
   FigmaBlob,
   FigImages,
@@ -19,6 +15,7 @@ import type { FigmaTreeNode } from './buildTree';
 import { convertTransform } from './convertTransform';
 import { convertEffects } from './convertEffects';
 import {
+  alongLine,
   convertAppearance,
   convertCornerRadius,
   convertLayerFills,
@@ -53,7 +50,10 @@ import {
   guidKey,
   instanceComponentGuid,
 } from './resolveInstances';
-import { establishImportedComponentIdentity } from './establishImportedComponentIdentity';
+import {
+  childrenByParent,
+  establishImportedComponentIdentity,
+} from './establishImportedComponentIdentity';
 import {
   applyComponentPropertyRefs,
   applyComponentPropertyDefs,
@@ -97,57 +97,38 @@ export function buildComponentLibrary(
 }
 
 /**
- * Scale a freshly-flattened instance subtree so component-authored content fits
- * an instance that was resized. The engine doesn't scale a frame's children, so
- * the ratio is baked into every descendant's LOCAL transform + path geometry
- * (+ corner radii / stroke widths). No-op when the instance matches the
- * component size (the common case, e.g. a 24×24 icon used at 24×24).
+ * Lay out the content of a resized instance by its constraints, as Figma does,
+ * where the source does not say what came of it. `layers` is everything inside
+ * `instance`, as its component has it at `size`.
  */
-function scaleFlattenedSubtree(
-  nodes: readonly BaseNode[],
-  instanceSize: { x: number; y: number } | undefined,
-  componentSize: { x: number; y: number } | undefined,
+function reflowInstance(
+  instance: BaseNode,
+  layers: readonly BaseNode[],
+  size: { readonly x: number; readonly y: number },
 ): void {
-  if (
-    !instanceSize ||
-    !componentSize ||
-    componentSize.x === 0 ||
-    componentSize.y === 0
-  )
-    return;
-  const sx = instanceSize.x / componentSize.x;
-  const sy = instanceSize.y / componentSize.y;
-  if (Math.abs(sx - 1) < 1e-6 && Math.abs(sy - 1) < 1e-6) return;
-
-  for (const node of nodes) {
-    const t = node.components.transform;
-    node.components.transform = {
-      ...t,
-      x: t.x * sx,
-      y: t.y * sy,
-      width: t.width * sx,
-      height: t.height * sy,
-    };
-
-    const p = node.components.path;
-    if (p) node.components.path = scalePath(p, sx, sy);
-
-    const cr = node.components.cornerRadius;
-    if (cr) {
-      node.components.cornerRadius = {
-        cornerRadius: mapCornerValue(cr.cornerRadius, (radius) => radius * sx),
-      };
-    }
-
-    const st = node.components.strokes;
-    if (st) {
-      node.components.strokes = {
-        strokes: st.strokes.map((s) => ({
-          ...s,
-          weight: mapSideValue(s.weight, (weight) => weight * sx),
-        })),
-      };
-    }
+  const resized = instance.components.transform;
+  const before = {
+    ...instance,
+    components: {
+      ...instance.components,
+      transform: { ...resized, width: size.x, height: size.y },
+    },
+  };
+  const byId = new Map([before, ...layers].map((node) => [node.id, node]));
+  const children = childrenByParent(layers);
+  const boxes = resizeContainerContents(
+    {
+      getNode: (id) => byId.get(id),
+      getChildIds: (id) => children.get(id)?.map((child) => child.id) ?? [],
+    },
+    instance.id,
+    resized,
+  );
+  for (const [id, box] of boxes) {
+    const node = byId.get(id)!;
+    const geometry = resizeNodeGeometry(node, box);
+    node.components.transform = { ...node.components.transform, ...box };
+    Object.assign(node.components, geometry);
   }
 }
 
@@ -511,13 +492,9 @@ function processNode(
       node.components.fills = { fills: [] };
       conversion.strokeOnly.set(node.id, 'line');
     }
-    // An open line has no inside to keep its stroke in.
     if (geometrySource === 'line' || geometrySource === 'fill-and-line')
       node.components.strokes = {
-        strokes: (node.components.strokes?.strokes ?? []).map((stroke) => ({
-          ...stroke,
-          position: 'center',
-        })),
+        strokes: alongLine(node.components.strokes?.strokes ?? []),
       };
     if (geometrySource === 'outline') {
       // strokeGeometry is an already-outlined region: paint it with the stroke
@@ -610,14 +587,13 @@ function processNode(
       if (imported?.parentId === node.id) directChildren.push(imported);
       if (fill?.content) fill.filled = true;
     }
-    // Without the layout Figma resolved for a resized instance, its content is
-    // stretched with it. A filled slot gives the instance its own size.
+    // A filled slot gives the instance its own size.
     if (
       componentSize &&
       ![...ownSlotFills.values()].some(({ filled }) => filled) &&
       !statesBoxes(instanceChangesOf(treeNode))
     )
-      scaleFlattenedSubtree(nodes.slice(firstInside), nc.size, componentSize);
+      reflowInstance(node, nodes.slice(firstInside), componentSize);
 
     if (isBoxlessContainer) {
       // A group keeps its default box-less children bag (clipContent: false, no
@@ -760,8 +736,8 @@ export function convertCanvases(
   establishImportedComponentIdentity(nodes);
   // Definitions come after identity, so the sets are complete; assignments
   // resolve swaps against the full guid map.
-  applyComponentPropertyRefs(nodes, ncMap, push, instances);
   applyComponentPropertyDefs(nodes, ncMap, guidMap, push, instances);
+  applyComponentPropertyRefs(nodes, ncMap, push, instances);
   applyComponentPropertyAssignments(nodes, ncMap, guidMap, push, instances);
   convertInstanceOverrides(conversion, components, instances, images, push);
   return results;

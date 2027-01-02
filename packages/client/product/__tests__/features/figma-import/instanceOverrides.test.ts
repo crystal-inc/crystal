@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import { readPlainText, type BaseNode } from '@repo/engine/nodes';
 import { resolveInstanceTree } from '@repo/engine/scene';
-import { validateInstanceOverride } from '@repo/engine/serialization';
+import {
+  encodeRenderableNativeSceneSnapshot,
+  validateInstanceOverride,
+} from '@repo/engine/serialization';
 import { finalizeSourceImport } from '@repo/workspace/operations';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { FigmaTreeNode } from '@/features/figma-import/buildTree';
@@ -37,6 +40,27 @@ const SQUARE = (() => {
     const at = Math.floor(index / 2) * 9;
     if (index % 2 === 0) view.setUint8(at, index === 0 ? 1 : 2);
     view.setFloat32(at + 1 + (index % 2) * 4, value, true);
+  });
+  return { bytes: new Uint8Array(view.buffer) };
+})();
+
+/** Three lines that close, as the file stores what was drawn. */
+const TRIANGLE = (() => {
+  const view = new DataView(new ArrayBuffer(4 * (3 + 3 * 3 + 3 * 7)));
+  [3, 3, 0].forEach((count, index) => view.setUint32(index * 4, count, true));
+  [
+    [0, 0],
+    [10, 0],
+    [10, 10],
+  ].forEach((point, index) =>
+    point.forEach((value, axis) =>
+      view.setFloat32(4 * (3 + index * 3 + 1 + axis), value, true),
+    ),
+  );
+  [0, 1, 2].forEach((start) => {
+    const segment = 4 * (12 + start * 7);
+    view.setUint32(segment + 4, start, true);
+    view.setUint32(segment + 16, (start + 1) % 3, true);
   });
   return { bytes: new Uint8Array(view.buffer) };
 })();
@@ -91,7 +115,7 @@ async function importPages(...pages: FigmaTreeNode[][]) {
   );
   const ir = convertFigmaTreeToSourceIR(
     canvases,
-    [SQUARE],
+    [SQUARE, TRIANGLE],
     new Map(),
     buildComponentLibrary(canvases),
   );
@@ -101,6 +125,19 @@ async function importPages(...pages: FigmaTreeNode[][]) {
       validateInstanceOverride(override, name);
   const doc = await WorkspaceTesting.open({ workspaceId: 'figma-instances' });
   await finalizeSourceImport(doc, ir, { label: 'Import Figma file' });
+  /** How many layers an agent can look at; what cannot be drawn throws. */
+  const look = () =>
+    doc
+      .getPages()
+      .flatMap(({ sceneGraph }) =>
+        sceneGraph
+          .getRootIds()
+          .map((id) =>
+            expect(
+              encodeRenderableNativeSceneSnapshot(sceneGraph, [id]).omitted,
+            ).toEqual([]),
+          ),
+      ).length;
   const show = (name: string) => {
     for (const page of doc.getPages())
       for (const node of page.sceneGraph.getAllNodes().values()) {
@@ -147,7 +184,7 @@ async function importPages(...pages: FigmaTreeNode[][]) {
             'path' in property ? property.path.join('.') : property.field
           }`,
       );
-  return { nodes, show, writtenOut, overridesOf, warnings: ir.warnings };
+  return { nodes, show, writtenOut, overridesOf, look, warnings: ir.warnings };
 }
 
 const fillOf = (node: BaseNode) =>
@@ -945,5 +982,127 @@ describe('an instance the engine could not draw', () => {
         writtenOut(name).layer('Line').components.path!.subPaths,
         name,
       ).toHaveLength(1);
+  });
+
+  it('is written out when it changes what a combined shape is made of', async () => {
+    const shape = (id: number, fields: Partial<FigmaNodeChange> = {}) =>
+      treeNode(
+        'BOOLEAN_OPERATION',
+        'Shape',
+        { guid: g(id), booleanOperation: 'UNION', fillPaints: RED, ...fields },
+        [
+          box(id + 1, 'Left'),
+          box(id + 2, 'Right', {
+            transform: at(20, 0),
+            componentPropRefs: [
+              { defID: g(90), componentPropNodeField: 'VISIBLE' },
+            ],
+          }),
+        ],
+      );
+    const shows: Partial<FigmaNodeChange> = {
+      componentPropDefs: [
+        {
+          id: g(90),
+          name: 'Right',
+          type: 'BOOL',
+          initialValue: { boolValue: true },
+        },
+      ],
+    };
+    const assigned = (boolValue: boolean) => ({
+      componentPropAssignments: [{ defID: g(90), value: { boolValue } }],
+    });
+    const { show, writtenOut } = await importPages([
+      component(1, 'Badge', [shape(2)], shows),
+      use(
+        50,
+        'Same',
+        1,
+        {
+          ...assigned(true),
+          derivedSymbolData: [change([3], { size: { x: 10, y: 10 } })],
+        },
+        [change([2], { fillPaints: BLUE }), change([3], { fillPaints: BLUE })],
+      ),
+      use(51, 'Without left', 1, {}, [change([3], { visible: false })]),
+      use(52, 'Without right', 1, assigned(false)),
+      component(
+        10,
+        'Outlined',
+        [shape(11, { fillGeometry: [{ commandsBlob: 0 }] })],
+        shows,
+      ),
+      use(53, 'Has its outline', 10, {}, [change([12], { visible: false })]),
+    ]);
+    expect(show('Same').layer('Shape').components.path!.subPaths).toHaveLength(
+      2,
+    );
+    for (const name of ['Without left', 'Without right'])
+      expect(
+        writtenOut(name).layer('Shape').components.path!.subPaths,
+        name,
+      ).toHaveLength(1);
+    show('Has its outline');
+  });
+
+  it('leaves nothing of its properties that an agent could not look at', async () => {
+    const properties: Partial<FigmaNodeChange> = {
+      componentPropDefs: [
+        {
+          id: g(90),
+          name: 'Label',
+          type: 'TEXT',
+          initialValue: { textValue: { characters: 'Buy' } },
+        },
+      ],
+    };
+    const assigned = {
+      componentPropAssignments: [
+        { defID: g(90), value: { textValue: { characters: 'Order' } } },
+      ],
+    };
+    const { show, writtenOut, look } = await importPages([
+      component(
+        1,
+        'Dim',
+        [
+          label(2, 'Buy', {
+            componentPropRefs: [
+              { defID: g(90), componentPropNodeField: 'TEXT_DATA' },
+            ],
+          }),
+        ],
+        { opacity: 0.5, ...properties },
+      ),
+      use(50, 'Kept', 1, { opacity: 0.5, ...assigned }),
+      use(51, 'Layers', 1, { opacity: 1, ...assigned }),
+    ]);
+    expect(textOf(show('Kept').layer('Label'))).toBe('Order');
+    expect(textOf(writtenOut('Layers').layer('Label'))).toBe('Order');
+    expect(look()).toBe(3);
+  });
+
+  it('keeps the line of a closed shape centred when only its color changes', async () => {
+    const { overridesOf, show } = await importPages([
+      component(1, 'Icon', [
+        treeNode('VECTOR', 'Triangle', {
+          guid: g(2),
+          size: { x: 10, y: 10 },
+          strokePaints: RED,
+          strokeWeight: 2,
+          strokeAlign: 'INSIDE',
+          vectorData: {
+            vectorNetworkBlob: 1,
+            normalizedSize: { x: 10, y: 10 },
+          },
+        }),
+      ]),
+      use(50, 'Recolored', 1, {}, [change([2], { strokePaints: BLUE })]),
+    ]);
+    expect(overridesOf('Recolored')).toContain('1 strokes');
+    expect(
+      show('Recolored').layer('Triangle').components.strokes!.strokes,
+    ).toMatchObject([{ position: 'center', paint: { color: { b: 1 } } }]);
   });
 });

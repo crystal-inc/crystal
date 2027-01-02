@@ -42,8 +42,10 @@ function enclosedBy(nodes: readonly BaseNode[]): PathComponent {
       return [];
     let place = nodeLocalAffine(node);
     let parent = byId.get(node.parentId ?? '');
-    for (; parent; parent = byId.get(parent.parentId ?? ''))
+    for (; parent; parent = byId.get(parent.parentId ?? '')) {
+      if (!parent.components.appearance.visible) return [];
       place = concatAffine(nodeLocalAffine(parent), place);
+    }
     const subPaths = nodeToSubPaths(node)
       .filter(({ closed }) => closed)
       .map((subPath) => transformSubPath(subPath, place));

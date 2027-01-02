@@ -9,10 +9,10 @@ import { hasAutoLayout } from '../layout/access';
 import {
   collectConstraintParticipants,
   resolveFrameConstraints,
+  type ConstraintTreeReader,
 } from '../layout/frameConstraints';
 import { getParentingConfig } from '../nodes/typeConfig/accessors';
 import type { BaseNode, TransformComponent } from '../nodes/types';
-import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import { applyScopeTransform } from '../selection/applyScopeTransform';
 import { carrySubtrees } from '../selection/carrySubtrees';
 import type { Scope } from '../selection/types';
@@ -44,7 +44,7 @@ export interface ResizeContainerContentsOptions {
  * size it actually writes.
  */
 export function resizeContainerContents(
-  read: SceneGraphLike,
+  read: ConstraintTreeReader,
   containerId: string,
   next: TransformComponent,
   options: ResizeContainerContentsOptions = {},
@@ -69,7 +69,7 @@ export function resizeContainerContents(
 
 /** Whether `id`, or a node between it and the container, owns its box. */
 function ownedWithin(
-  read: SceneGraphLike,
+  read: ConstraintTreeReader,
   containerId: string,
   ownsBox: ((id: string) => boolean) | undefined,
 ): (id: string) => boolean {
@@ -91,7 +91,7 @@ function ownedWithin(
  * descendant through the boxes it is nested in.
  */
 function scaleContents(
-  read: SceneGraphLike,
+  read: ConstraintTreeReader,
   container: BaseNode,
   next: TransformComponent,
   leftAlone: (id: string) => boolean,
@@ -136,7 +136,7 @@ function scaleContents(
  * whose size changed, off its new size.
  */
 function reflowByConstraints(
-  read: SceneGraphLike,
+  read: ConstraintTreeReader,
   frameId: string,
   before: Size,
   next: Size,

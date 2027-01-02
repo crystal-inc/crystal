@@ -1066,9 +1066,10 @@ and shares every conversion rule with the file. Its pictures are addresses Figma
 for some days: only Figma's own are asked, and one that does not answer is left out. The
 copy carries no flattened outlines, so a shape is drawn from what it was made of:
 `vectorNetwork` for a vector, `arcSubPaths` for a pie or a ring, and its layers for a
-boolean (`combineShapes` in `@repo/engine/paths`). An instance lands as plain layers
-showing its own property values, slots, overrides, swaps, scale and layout
-(`instanceContent`, the file's rule too).
+boolean (`combineShapes` in `@repo/engine/paths`). An instance stays one when its
+component is copied with it and the engine can show the same (`keptInstances`, the
+file's rule too). Any other lands as plain layers showing its own property values,
+slots, overrides, swaps, scale and layout (`writeOutInstance`).
 
 Known gaps. FONTS: `restoreAssets` registers a bundle's fonts, but the editor
 loads fonts by family from its cache / CDN and the product never calls

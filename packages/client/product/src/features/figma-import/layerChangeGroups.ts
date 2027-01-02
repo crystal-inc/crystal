@@ -12,6 +12,7 @@ import { convertBlendMode } from './convertBlendMode';
 import { convertEffects } from './convertEffects';
 import { resolveLayerImage, type ImageSources } from './convertImage';
 import {
+  alongLine,
   convertCornerRadius,
   convertLayerFills,
   convertLayerStrokes,
@@ -104,16 +105,19 @@ export const STYLE_GROUPS: readonly ChangeGroup[] = [
       ],
     ];
   }),
-  group(STROKE_FIELDS, (fields, layer, { push }) =>
-    isBoxless(layer) || layer.strokeOnly === 'outline'
-      ? NO_READINGS
-      : [
-          [
-            componentField('strokes', 'strokes'),
-            convertLayerStrokes(fields, push),
-          ],
-        ],
-  ),
+  group(STROKE_FIELDS, (fields, layer, { push }) => {
+    if (isBoxless(layer) || layer.strokeOnly === 'outline') return NO_READINGS;
+    const strokes = convertLayerStrokes(fields, push);
+    const isLine =
+      layer.strokeOnly === 'line' ||
+      layer.node.components.path?.subPaths.some(({ closed }) => !closed);
+    return [
+      [
+        componentField('strokes', 'strokes'),
+        isLine ? alongLine(strokes) : strokes,
+      ],
+    ];
+  }),
   group(['effects'], ({ effects }, _layer, { push }) => [
     [componentField('effects', 'effects'), convertEffects(effects, push)],
   ]),

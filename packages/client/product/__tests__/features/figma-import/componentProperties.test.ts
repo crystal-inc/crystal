@@ -9,7 +9,10 @@ import {
 } from '@/features/figma-import/importWarnings';
 import { treeNode } from './_fixtures';
 import type { FigmaTreeNode } from '@/features/figma-import/buildTree';
-import type { FigmaGUID } from '@/features/figma-import/parseFigFile';
+import type {
+  FigmaComponentPropDef,
+  FigmaGUID,
+} from '@/features/figma-import/parseFigFile';
 import type { BaseNode, ComponentPropertyDef } from '@repo/engine/nodes';
 
 const g = (localID: number): FigmaGUID => ({ sessionID: 0, localID });
@@ -57,6 +60,57 @@ const defsOf = (set: BaseNode): ComponentPropertyDef[] =>
   set.components.componentPropertyDefs?.definitions ?? [];
 const cpWarn = (warnings: ImportWarning[]) =>
   warnings.filter((w) => w.feature === 'Component property');
+
+const star = treeNode('COMPONENT', 'Star', { guid: g(60) }, [
+  treeNode('RECTANGLE', 'Star shape', { guid: g(61) }),
+]);
+const THREE_PROPERTIES: FigmaComponentPropDef[] = [
+  {
+    id: g(100),
+    name: 'Shows icon',
+    type: 'BOOL',
+    initialValue: { boolValue: true },
+  },
+  {
+    id: g(101),
+    name: 'Label',
+    type: 'TEXT',
+    initialValue: { textValue: { characters: 'x' } },
+  },
+  {
+    id: g(102),
+    name: 'Icon',
+    type: 'INSTANCE_SWAP',
+    initialValue: { guidValue: g(60) },
+  },
+];
+/** A component with a layer bound to each of three properties, which its set
+ *  need not define. */
+const host = (componentPropDefs: FigmaComponentPropDef[]) =>
+  treeNode('COMPONENT_SET', 'Button', { guid: g(10), componentPropDefs }, [
+    treeNode('COMPONENT', 'Default', { guid: g(1) }, [
+      treeNode('RECTANGLE', 'icon', {
+        guid: g(20),
+        componentPropRefs: [
+          { defID: g(100), componentPropNodeField: 'VISIBLE' },
+        ],
+      }),
+      treeNode('TEXT', 'label', {
+        guid: g(21),
+        textData: { characters: 'x' },
+        componentPropRefs: [
+          { defID: g(101), componentPropNodeField: 'TEXT_DATA' },
+        ],
+      }),
+      treeNode('INSTANCE', 'nested', {
+        guid: g(22),
+        symbolData: { symbolID: g(60) },
+        componentPropRefs: [
+          { defID: g(102), componentPropNodeField: 'OVERRIDDEN_SYMBOL_ID' },
+        ],
+      }),
+    ]),
+  ]);
 
 // ── Explicit variant axes and typed defs ────────────────────────────────────
 
@@ -224,30 +278,7 @@ describe('component-property import: explicit axes + typed defs', () => {
 
 describe('component-property import: child refs', () => {
   it('maps VISIBLE / TEXT_DATA / OVERRIDDEN_SYMBOL_ID node fields onto refs', () => {
-    const set = treeNode('COMPONENT_SET', 'Button', { guid: g(10) }, [
-      treeNode('COMPONENT', 'Default', { guid: g(1) }, [
-        treeNode('RECTANGLE', 'icon', {
-          guid: g(20),
-          componentPropRefs: [
-            { defID: g(100), componentPropNodeField: 'VISIBLE' },
-          ],
-        }),
-        treeNode('TEXT', 'label', {
-          guid: g(21),
-          textData: { characters: 'x' },
-          componentPropRefs: [
-            { defID: g(101), componentPropNodeField: 'TEXT_DATA' },
-          ],
-        }),
-        treeNode('INSTANCE', 'nested', {
-          guid: g(22),
-          componentPropRefs: [
-            { defID: g(102), componentPropNodeField: 'OVERRIDDEN_SYMBOL_ID' },
-          ],
-        }),
-      ]),
-    ]);
-    const { nodes } = convert([set]);
+    const { nodes } = convert([host(THREE_PROPERTIES), star]);
 
     expect(byName(nodes, 'icon').components.componentPropertyRefs).toEqual({
       visible: 'cpd:0:100',
@@ -258,6 +289,36 @@ describe('component-property import: child refs', () => {
     expect(byName(nodes, 'nested').components.componentPropertyRefs).toEqual({
       mainComponent: 'cpd:0:102',
     });
+  });
+
+  it('binds no layer to a property its component does not define', () => {
+    const { nodes } = convert([host([THREE_PROPERTIES[0]!]), star]);
+    const refsOf = (name: string) =>
+      byName(nodes, name).components.componentPropertyRefs;
+    expect(refsOf('icon')).toEqual({ visible: 'cpd:0:100' });
+    expect(refsOf('label')).toBeUndefined();
+    expect(refsOf('nested')).toBeUndefined();
+    // The layers of an instance that is not kept stand in no component.
+    const library = buildComponentLibrary([
+      treeNode('CANVAS', 'lib', {}, [host(THREE_PROPERTIES), star]),
+    ]);
+    const use = treeNode('INSTANCE', 'Use', {
+      guid: g(200),
+      symbolData: { symbolID: g(1) },
+      componentPropAssignments: [
+        { defID: g(100), value: { boolValue: false } },
+        { defID: g(101), value: { textValue: { characters: 'Hello' } } },
+      ],
+    });
+    const writtenOut = convert([use], library).nodes;
+    expect(byName(writtenOut, 'icon').components.appearance.visible).toBe(
+      false,
+    );
+    for (const { name, components } of writtenOut)
+      expect(
+        [components.componentPropertyRefs, components.componentProperties],
+        name,
+      ).toEqual([undefined, undefined]);
   });
 
   it('skips a deleted ref', () => {
@@ -286,12 +347,15 @@ describe('component-property import: instance values', () => {
   it('maps componentPropAssignments (bool + text) onto componentProperties.values', () => {
     const instance = treeNode('INSTANCE', 'Use', {
       guid: g(200),
+      symbolData: { symbolID: g(1) },
       componentPropAssignments: [
         { defID: g(100), value: { boolValue: false } },
         { defID: g(101), value: { textValue: { characters: 'Hello' } } },
+        // A property its component no longer has.
+        { defID: g(109), value: { boolValue: false } },
       ],
     });
-    const { nodes } = convert([instance]);
+    const { nodes } = convert([host(THREE_PROPERTIES), star, instance]);
     expect(byName(nodes, 'Use').components.componentProperties).toEqual({
       values: { 'cpd:0:100': false, 'cpd:0:101': 'Hello' },
     });
@@ -303,11 +367,17 @@ describe('component-property import: instance values', () => {
     ]);
     const instance = treeNode('INSTANCE', 'Use', {
       guid: g(200),
+      symbolData: { symbolID: g(1) },
       componentPropAssignments: [
         { defID: g(102), value: { guidValue: g(51) } },
       ],
     });
-    const { nodes } = convert([iconSet, instance]);
+    const { nodes } = convert([
+      host(THREE_PROPERTIES),
+      star,
+      iconSet,
+      instance,
+    ]);
     const iconSetNode = byName(nodes, 'IconSet');
     expect(
       byName(nodes, 'Use').components.componentProperties!.values['cpd:0:102'],

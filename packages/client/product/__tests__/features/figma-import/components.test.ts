@@ -347,8 +347,14 @@ describe('the changes of an instance written out as layers', () => {
 
   // Component "Icon" 24×24 → frame "inner" @(3,6) 18×12 → vector "glyph" @(0,0) 18×12 (base black).
   // Mirrors a real icon: the content sits offset (centered) inside the 24×24 frame.
+  /** Follows the size of what it is in, as the layers of most icons do. */
+  const scaling = {
+    horizontalConstraint: 'SCALE',
+    verticalConstraint: 'SCALE',
+  };
   function iconLibrary() {
     const glyph = treeNode('VECTOR', 'glyph', {
+      ...scaling,
       guid: makeGuid(52),
       overrideKey: makeGuid(152),
       transform: tx(0, 0),
@@ -364,6 +370,7 @@ describe('the changes of an instance written out as layers', () => {
         overrideKey: makeGuid(151),
         transform: tx(3, 6),
         size: { x: 18, y: 12 },
+        ...scaling,
       },
       [glyph],
     );

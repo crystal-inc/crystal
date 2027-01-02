@@ -181,9 +181,9 @@ it('lets the outer instance have the last word', () => {
   );
 });
 
-it("keeps Figma's own layout of a resized instance instead of stretching it", () => {
+it("keeps Figma's own layout of a resized instance instead of working it out", () => {
   const wide = { size: { x: 160, y: 40 } };
-  const [laidOut, stretched] = show(
+  const [laidOut, pinned] = show(
     {
       ...wide,
       derivedSymbolData: [
@@ -196,9 +196,9 @@ it("keeps Figma's own layout of a resized instance instead of stretching it", ()
     x: 60,
     width: 40,
   });
-  expect(stretched!('Label').components.transform).toMatchObject({
-    x: 40,
-    width: 80,
+  expect(pinned!('Label').components.transform).toMatchObject({
+    x: 20,
+    width: 40,
   });
 });
 
@@ -425,21 +425,71 @@ it('scales type, corners and lines with an instance, through the ones inside it'
   expect(dot.strokes!.strokes[0]!.weight).toEqual(uniformValue(4));
 });
 
-it('stretches a resized instance only where nothing lays it out', () => {
-  const component = (stackMode: string) =>
+it('lays a resized instance out by the constraints of its layers where the file does not', () => {
+  const mark = (
+    localID: number,
+    horizontalConstraint: string,
+    children: FigmaTreeNode[] = [],
+  ) =>
     treeNode(
-      'SYMBOL',
-      'Header',
-      { guid: id(130), size: { x: 100, y: 40 }, stackMode },
-      [
-        treeNode('RECTANGLE', 'Mark', {
-          guid: id(131),
-          size: { x: 10, y: 10 },
-        }),
-      ],
+      children.length > 0 ? 'FRAME' : 'RECTANGLE',
+      horizontalConstraint,
+      {
+        guid: id(localID),
+        size: { x: 10, y: 10 },
+        transform: at(80, 0),
+        horizontalConstraint,
+      },
+      children,
     );
-  const width = (stackMode: string) =>
-    placed(130, [component(stackMode)], { size: { x: 200, y: 40 } })('Mark')!
-      .transform.width;
-  expect([width('HORIZONTAL'), width('NONE')]).toEqual([10, 20]);
+  const boxes = (stackMode: string) => {
+    const shown = placed(
+      130,
+      [
+        treeNode(
+          'SYMBOL',
+          'Header',
+          { guid: id(130), size: { x: 100, y: 40 }, stackMode },
+          [
+            mark(131, 'MIN'),
+            mark(132, 'MAX'),
+            mark(133, 'CENTER'),
+            mark(134, 'STRETCH', [
+              treeNode('RECTANGLE', 'Inside', {
+                guid: id(135),
+                size: { x: 4, y: 4 },
+                transform: at(6, 0),
+                horizontalConstraint: 'MAX',
+              }),
+            ]),
+            mark(136, 'SCALE'),
+          ],
+        ),
+      ],
+      { size: { x: 200, y: 40 } },
+    );
+    return ['MIN', 'MAX', 'CENTER', 'STRETCH', 'Inside', 'SCALE'].map(
+      (name) => {
+        const { x, width } = shown(name)!.transform;
+        return [x, width];
+      },
+    );
+  };
+  expect(boxes('NONE')).toEqual([
+    [80, 10],
+    [180, 10],
+    [130, 10],
+    [80, 110],
+    [106, 4],
+    [160, 20],
+  ]);
+  // Auto layout places its layers by itself.
+  expect(boxes('HORIZONTAL')).toEqual([
+    [80, 10],
+    [80, 10],
+    [80, 10],
+    [80, 10],
+    [6, 4],
+    [80, 10],
+  ]);
 });

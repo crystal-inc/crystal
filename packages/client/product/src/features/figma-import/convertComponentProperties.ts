@@ -264,10 +264,23 @@ function makePreferredSwapResolver(
   };
 }
 
+/** The type of every property a component set defines, by its id. */
+function propertyTypesOf(
+  set: BaseNode | undefined,
+): ReadonlyMap<string, ComponentPropertyDef['type']> {
+  return new Map(
+    set?.components.componentPropertyDefs?.definitions.map(({ id, type }) => [
+      id,
+      type,
+    ]),
+  );
+}
+
 /**
  * Pass: map every child's `componentPropRefs` onto `componentPropertyRefs`.
- * No guid resolution needed (a ref is `defID` + a field), so this is independent
- * of the other passes.
+ * Runs after the definitions: a layer is bound only to a property its own
+ * component defines. The layers of an instance that became plain ones, or of a
+ * component that is not in the import, have none to follow.
  */
 export function applyComponentPropertyRefs(
   nodes: BaseNode[],
@@ -275,6 +288,20 @@ export function applyComponentPropertyRefs(
   push: PushWarning,
   instances: HeldSwaps,
 ): void {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const typesIn = new Map<
+    BaseNode | undefined,
+    ReturnType<typeof propertyTypesOf>
+  >();
+  const typesAround = (node: BaseNode) => {
+    const set = findEnclosingComponentSet(
+      node,
+      ({ parentId }) => byId.get(parentId ?? '') ?? null,
+    )?.set;
+    let types = typesIn.get(set);
+    if (!types) typesIn.set(set, (types = propertyTypesOf(set)));
+    return types;
+  };
   for (const node of nodes) {
     const refs = mapComponentPropRefs(
       ncMap
@@ -287,7 +314,16 @@ export function applyComponentPropertyRefs(
       push,
       node.id,
     );
-    if (refs) node.components.componentPropertyRefs = refs;
+    if (!refs) continue;
+    const types = typesAround(node);
+    const { text, instance } = node.components;
+    if (types.get(refs.visible ?? '') !== 'boolean') delete refs.visible;
+    if (!text || types.get(refs.characters ?? '') !== 'text')
+      delete refs.characters;
+    if (!instance || types.get(refs.mainComponent ?? '') !== 'instanceSwap')
+      delete refs.mainComponent;
+    if (Object.keys(refs).length > 0)
+      node.components.componentPropertyRefs = refs;
   }
 }
 
@@ -342,13 +378,11 @@ export function applyComponentPropertyDefs(
 }
 
 /**
- * Pass: map every node's `componentPropAssignments` (an instance's per-property
- * values) onto `componentProperties.values` (`def id → value`). Instance-swap
- * values resolve their target guid to a componentSet id; an unresolved swap
- * warns + drops that value.
- *
- * Attached to any node carrying assignments: an instance written out as layers
- * keeps the authored values as data.
+ * Pass: map an instance's `componentPropAssignments` (its per-property values)
+ * onto `componentProperties.values` (`def id → value`). Instance-swap values
+ * resolve their target guid to a componentSet id; an unresolved swap warns +
+ * drops that value. An instance that became plain layers shows its values in
+ * them and keeps none.
  */
 export function applyComponentPropertyAssignments(
   nodes: BaseNode[],
@@ -366,6 +400,9 @@ export function applyComponentPropertyAssignments(
     )?.componentPropAssignments;
     if (!assignments?.length) continue;
 
+    const types = propertyTypesOf(
+      byId.get(node.components.instance?.componentSetId ?? ''),
+    );
     const values: Record<string, string | boolean> = {};
     for (const assignment of assignments) {
       const id = componentPropDefId(assignment.defID);
@@ -389,7 +426,7 @@ export function applyComponentPropertyAssignments(
         }
         continue;
       }
-      values[id] = value;
+      if (types.has(id)) values[id] = value;
     }
 
     if (Object.keys(values).length > 0) {
