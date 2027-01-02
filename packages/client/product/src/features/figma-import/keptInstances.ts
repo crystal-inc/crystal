@@ -113,9 +113,27 @@ export class KeptInstances {
       scope !== undefined &&
       this.#canShow(scope.component) &&
       !isMoreVisible(() => instance.node, scope.component.node) &&
-      !losesLayout(instance, scope.component) &&
+      !this.#losesLayout(instance, scope) &&
       !this.#fillsSlot(instance.node.componentPropAssignments) &&
       this.#canChange(scope, [scope.component])
+    );
+  }
+
+  /** Whether shown layers of the component follow the size of the instance to a
+   *  place the source does not state. */
+  #losesLayout(instance: FigmaTreeNode, scope: ComponentScope): boolean {
+    const { size } = instance.node;
+    const { node, children } = scope.component;
+    const before = scaleBox(node, scaleFactorOf(instance.node)).size;
+    if (!size || !before) return false;
+    const isWider = Math.abs(size.x - before.x) > SIZE_TOLERANCE;
+    const isTaller = Math.abs(size.y - before.y) > SIZE_TOLERANCE;
+    const isShown = (layer: FigmaTreeNode) =>
+      this.#components.layerShown(scope, layer).visible !== false;
+    return (
+      (isWider || isTaller) &&
+      followsSize(children, node, { isWider, isTaller, isShown }) &&
+      !statesBoxes(instanceChangesOf(instance))
     );
   }
 
@@ -501,24 +519,6 @@ function isMoreVisible(
   if (component.visible === false) return true;
   const most = (component.opacity ?? 1) + OPACITY_TOLERANCE;
   return most < 1 && (instance().opacity ?? 1) > most;
-}
-
-/** Whether layers of the component follow the size of the instance to a place
- *  the source does not state. */
-function losesLayout(
-  instance: FigmaTreeNode,
-  { node, children }: FigmaTreeNode,
-): boolean {
-  const { size } = instance.node;
-  const before = scaleBox(node, scaleFactorOf(instance.node)).size;
-  if (!size || !before) return false;
-  const isWider = Math.abs(size.x - before.x) > SIZE_TOLERANCE;
-  const isTaller = Math.abs(size.y - before.y) > SIZE_TOLERANCE;
-  return (
-    (isWider || isTaller) &&
-    followsSize(children, node, { isWider, isTaller }) &&
-    !statesBoxes(instanceChangesOf(instance))
-  );
 }
 
 /** What decides the shape a layer adds to a combined one. */

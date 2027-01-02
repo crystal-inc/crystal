@@ -893,6 +893,7 @@ describe('an instance the engine could not draw', () => {
         ...wide,
         derivedSymbolData: [change([2], { size: { x: 20, y: 10 } })],
       }),
+      use(54, 'Hidden', 1, wide, [change([2], { visible: false })]),
       component(
         3,
         'Row',
@@ -904,6 +905,7 @@ describe('an instance the engine could not draw', () => {
     expect(writtenOut('Wide').root.components.transform.width).toBe(200);
     expect(show('Stated').layer('Bar').components.transform.width).toBe(20);
     show('Tall');
+    show('Hidden');
     show('Wide row');
   });
 

@@ -49,21 +49,24 @@ export function layOutCopies(
   if (before) layOutInside(copies, component, { before, after }, factor);
 }
 
-/** Whether a layer of `frame` goes elsewhere when the frame gets another size. */
+/** Whether a layer that `frame` shows goes elsewhere when the frame gets another size. */
 export function followsSize(
   layers: readonly FigmaTreeNode[],
   frame: FigmaNodeChange,
-  { isWider, isTaller }: { isWider: boolean; isTaller: boolean },
+  resize: {
+    readonly isWider: boolean;
+    readonly isTaller: boolean;
+    readonly isShown: (layer: FigmaTreeNode) => boolean;
+  },
 ): boolean {
   return layers.some((layer) => {
     if (isPlacedByLayout(layer.node, frame)) return false;
     const { horizontal, vertical } = convertConstraints(layer.node) ?? STAYS;
-    return (
-      (isWider && horizontal !== 'min') ||
-      (isTaller && vertical !== 'min') ||
-      (passesThrough(layer) &&
-        followsSize(layer.children, layer.node, { isWider, isTaller }))
-    );
+    const follows =
+      (resize.isWider && horizontal !== 'min') ||
+      (resize.isTaller && vertical !== 'min') ||
+      (passesThrough(layer) && followsSize(layer.children, layer.node, resize));
+    return follows && resize.isShown(layer);
   });
 }
 
