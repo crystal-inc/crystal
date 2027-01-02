@@ -1147,7 +1147,7 @@ fn position_equality_witness_follows_dense_storage_and_owner_lifecycle() {
                 "id {}",
                 shape.id
             );
-            assert_eq!(pool.id_to_idx.get(&shape.id), Some(&idx));
+            assert_eq!(pool.slot_of(shape.id), Some(idx));
         }
     };
     for id in 1..=40 {
@@ -1275,4 +1275,42 @@ fn paint_stamps_follow_body_inputs_only_and_never_repeat() {
         pool.paint_stamp(1) > resized_stamp,
         "a reinserted id is a new body"
     );
+}
+
+#[test]
+fn dense_ids_still_resolve_after_swaps_and_sparse_insertions() {
+    let mut pool = ShapesPool::new();
+    for id in 1..=4 {
+        pool.upsert(text_shape(id, ROOT_PARENT));
+    }
+    let fourth = pool.version_of(4);
+    assert_eq!(pool.slot_of(0), None);
+    assert_eq!(pool.slot_of(u32::MAX), None);
+    assert!(pool.displaced_slots.is_empty());
+
+    pool.remove(2);
+    assert_eq!(pool.get(2), None);
+    assert_eq!(pool.version_of(4), fourth);
+    assert_eq!(pool.slot_of(4), Some(1));
+
+    pool.upsert(text_shape(2, ROOT_PARENT));
+    let second = pool.version_of(2);
+    assert_eq!(pool.update_position(4, 9.0, 0.0), Some(true));
+    assert_eq!(pool.get(4).unwrap().x, 9.0);
+    assert_eq!(pool.get(2).unwrap().x, 0.0);
+    pool.remove(4);
+    assert_eq!(pool.slot_of(2), Some(1));
+    assert_eq!(pool.version_of(2), second);
+    assert_eq!(pool.version_of(4), 0);
+    assert!(pool.displaced_slots.is_empty());
+
+    pool.upsert(shape(u32::MAX, ROOT_PARENT));
+    pool.remove(1);
+    assert_eq!(pool.get(1), None);
+    assert_eq!(pool.slot_of(u32::MAX), Some(0));
+    assert_eq!(pool.get(u32::MAX).unwrap().id, u32::MAX);
+    assert_eq!(sorted(pool.ids()), vec![2, 3, u32::MAX]);
+    pool.clear();
+    assert!(pool.displaced_slots.is_empty());
+    assert_eq!(pool.slot_of(u32::MAX), None);
 }

@@ -56,6 +56,178 @@ fn populate_cold(state: &mut RenderState, stale: bool) {
 }
 
 #[test]
+fn settled_simple_text_skips_scans_until_the_plan_or_layouts_change() {
+    fn scan(state: &mut RenderState) -> u32 {
+        crate::metrics::set_text_scanned(0);
+        resource_needs::prepare_resource_needs(
+            state,
+            &crate::render::InstantClock::new(),
+            f64::MAX,
+        );
+        text_nodes::layout_text_nodes(state, f64::MAX, || 0.);
+        crate::metrics::frame_metrics().text_nodes_scanned
+    }
+
+    let mut state = fresh();
+    let mut other = state.pool.get(1).unwrap().clone();
+    other.id = 2;
+    other.x = 100_000.;
+    state.pool.upsert(other);
+    tiles::reindex_grid(&mut state);
+    assert_eq!(scan(&mut state), 1);
+    assert_eq!(scan(&mut state), 0);
+    assert!(state.valid_cached_text(1).is_some());
+
+    // Cross a tile boundary and zoom without changing the visible text.
+    assert!(state.set_viewport(16., 0., 2., 256., 128., 1.));
+    assert_eq!(scan(&mut state), 0);
+
+    // A new viewport can see a different paragraph without changing
+    // the total count or the scene revision.
+    state.set_viewport(-100_000., 0., 1., 256., 128., 1.);
+    assert_eq!(scan(&mut state), 1);
+    assert!(state.text_layout.contains_key(&2));
+    assert!(!state.text_layout.contains_key(&1));
+    state.set_viewport(0., 0., 1., 256., 128., 1.);
+    assert_eq!(scan(&mut state), 1);
+    assert!(state.text_layout.contains_key(&1));
+    assert_eq!(scan(&mut state), 0);
+
+    // A font eviction followed by an offscreen read restores the count, but
+    // the paragraph the view needs is no longer present.
+    state.register_font(
+        99,
+        1,
+        include_bytes!("../../text/text_fonts/Inter-Regular.ttf"),
+        400,
+        0,
+        1,
+    );
+    assert!(!state.text_layout.contains_key(&1));
+    assert!(state.prepare_text_read(2));
+    assert_eq!(state.text_layout.len(), 1);
+    assert_eq!(scan(&mut state), 1);
+    assert!(state.valid_cached_text(1).is_some());
+    assert_eq!(scan(&mut state), 0);
+
+    assert!(state.set_modifier_box(1, 0., 0., 47., 17., 0., 0., false));
+    assert_eq!(scan(&mut state), 1);
+    assert!(state.valid_cached_text(1).is_some());
+    assert_eq!(scan(&mut state), 0);
+}
+
+#[test]
+fn a_drag_leaves_settled_text_alone_and_a_resize_lays_it_out() {
+    let mut state = fresh();
+    let mut still = state.pool.get(1).unwrap().clone();
+    still.id = 2;
+    still.y += 40.;
+    state.pool.upsert(still);
+    tiles::reindex_grid(&mut state);
+    let clock = crate::render::InstantClock::new();
+    for _ in 0..4 {
+        state.render(1000., &clock);
+    }
+    let scanned = || crate::metrics::frame_metrics().text_nodes_scanned;
+    assert_eq!(scanned(), 0);
+
+    assert!(state.set_modifier_group(&[1], 1., 1.));
+    state.render(1000., &clock);
+    for step in 2..6 {
+        assert!(state.update_modifier_group(step as f32, step as f32));
+        state.render(1000., &clock);
+        assert_eq!(scanned(), 0, "step {step}");
+    }
+
+    assert!(state.set_modifier_box(1, 0., 0., 47., 17., 0., 0., false));
+    state.render(1000., &clock);
+    assert!(scanned() > 0);
+    assert!(state.valid_cached_text(1).is_some());
+}
+
+#[test]
+fn replacing_a_solid_text_fill_with_a_pending_image_resumes_paint_checks() {
+    use crate::scene::paint_data::{ImageRef, Paint};
+
+    let has_red_ink = |state: &mut RenderState| {
+        let pixels = state.sample_pixels(0, 0, 256, 128);
+        assert_eq!(pixels.len(), 256 * 128 * 4);
+        pixels
+            .chunks_exact(4)
+            .any(|p| p[0] > 200 && p[1] < 40 && p[2] < 40 && p[3] > 200)
+    };
+    let mut state = fresh();
+    let clock = crate::render::InstantClock::new();
+    state.render(1000., &clock);
+    state.render(1000., &clock);
+    assert_eq!(crate::metrics::frame_metrics().text_nodes_scanned, 0);
+
+    let mut label = state.pool.get(1).unwrap().clone();
+    label.text.as_mut().unwrap().paragraphs[0].spans[0].fills[0].paint = Paint::Image {
+        image: ImageRef {
+            asset_id: 707,
+            ..Default::default()
+        },
+    };
+    state.pool.upsert(label);
+    tiles::reindex_grid(&mut state);
+    state.render(1000., &clock);
+    assert!(!has_red_ink(&mut state));
+
+    state.register_asset_rgba(707, vec![255, 0, 0, 255], 1, 1);
+    state.render(1000., &clock);
+    assert!(has_red_ink(&mut state));
+}
+
+#[test]
+fn an_instance_source_with_a_nan_constraint_still_needs_layout() {
+    use crate::scene::shape::{Kind, Shape};
+
+    for (w, h) in [(200., f32::NAN), (f32::NAN, 100.)] {
+        let mut state = fresh();
+        let mut label = state.pool.get(1).unwrap().clone();
+        let variant = Shape {
+            id: 10,
+            parent: label.parent,
+            kind: Kind::Frame,
+            x: 100_000.,
+            w: 200.,
+            h: 100.,
+            visible: true,
+            opacity: 1.,
+            ..Shape::default()
+        };
+        label.parent = variant.id;
+        label.w = w;
+        label.h = h;
+        state.pool.upsert(variant.clone());
+        state.pool.upsert(label);
+        state.pool.upsert(Shape {
+            id: 20,
+            kind: Kind::Instance,
+            x: 0.,
+            instance_variant: Some(variant.id),
+            ..variant
+        });
+        tiles::reindex_grid(&mut state);
+        for _ in 0..2 {
+            resource_needs::prepare_resource_needs(
+                &mut state,
+                &crate::render::InstantClock::new(),
+                f64::MAX,
+            );
+            let before = crate::metrics::frame_metrics().text_nodes_laid_out;
+            text_nodes::layout_text_nodes(&mut state, f64::MAX, || 0.);
+            assert_eq!(
+                crate::metrics::frame_metrics().text_nodes_laid_out,
+                before + 1
+            );
+            assert!(state.valid_cached_text(1).is_none());
+        }
+    }
+}
+
+#[test]
 fn position_preserves_layout_with_fresh_readback_revision() {
     for cold in [false, true] {
         let mut state = fresh();

@@ -1,3 +1,4 @@
+use super::resource_needs::BaseTextPlan;
 use super::tiles::update_subtree_tiles;
 use super::{RenderState, TextLayoutCache};
 #[cfg(debug_assertions)]
@@ -474,15 +475,19 @@ pub(super) fn layout_text_nodes(
     // set remains pinned so budgeted layout always converges.
     #[cfg(debug_assertions)]
     let traversal_timer = PhaseTimer::start(Phase::Traversal);
-    // Derive at the existing preparation boundary, so a plan rebuild does not
-    // move this work ahead of the frame's text budget. Only membership is reused:
-    // retention and the batch still check every paragraph's real inputs below.
-    let membership = if let Some(cached) = &state.resource_needs.text_candidates {
-        std::sync::Arc::clone(cached)
-    } else {
-        let membership = std::sync::Arc::new(text_candidates(state));
-        state.resource_needs.text_candidates = Some(std::sync::Arc::clone(&membership));
-        membership
+    // A ready plan covers exactly the hot set. Font evictions and a rejected
+    // delta shrink it; a readback adding any paragraph drops the plan. The
+    // sizes are checked here because the key of a translation leaves them out.
+    if matches!(
+        state.resource_needs.base_text,
+        BaseTextPlan::Ready { paragraphs, sizes }
+            if paragraphs == state.text_layout.len() && sizes == state.modifiers.size_revision()
+    ) {
+        return;
+    }
+    let membership = match std::mem::take(&mut state.resource_needs.base_text) {
+        BaseTextPlan::Candidates(membership) => membership,
+        _ => text_candidates(state),
     };
     let visible = &membership.visible;
 
@@ -606,6 +611,22 @@ pub(super) fn layout_text_nodes(
         hard_extra_ms: MIN_PROGRESS_HARD_EXTRA_MS,
     };
     publish_text_layout_batch(state, fresh, result);
+    // A NaN constraint never matches the batch's cache key, even immediately
+    // after layout. A visible instance can still require that source paragraph.
+    if state.text_layout.values().all(|cached| {
+        cached.has_simple_paints() && !cached.box_w.is_nan() && !cached.box_h.is_nan()
+    }) {
+        state.resource_needs.base_text =
+            if state.deferred_text_ids.is_empty() && state.text_layout.len() == visible.len() {
+                BaseTextPlan::Ready {
+                    paragraphs: visible.len(),
+                    sizes: state.modifiers.size_revision(),
+                }
+            } else {
+                BaseTextPlan::Candidates(membership)
+            };
+        return;
+    }
     let paints = refresh_text_node_paints(
         &state.pool,
         &state.fonts,
@@ -633,6 +654,7 @@ pub(super) fn layout_text_nodes(
         },
     );
     crate::metrics::bump_text_laid_out(prepared);
+    state.resource_needs.base_text = BaseTextPlan::Candidates(membership);
 }
 
 /// Hidden text queued for layout ahead of its reveal, each id once: a hidden
@@ -765,18 +787,18 @@ pub(super) fn refresh_text_node_paints(
     let mut changed = Vec::new();
     let mut deferred = Vec::new();
     for &id in candidates {
+        let Some(cached) = layouts.get_mut(&id) else {
+            continue;
+        };
+        if cached.has_simple_paints() || !layout_is_current(pool, modifiers, id, cached) {
+            continue;
+        }
         let Some(shape) = pool.get(id) else {
             continue;
         };
         let Some(text) = shape.text.as_ref() else {
             continue;
         };
-        let Some(cached) = layouts.get_mut(&id) else {
-            continue;
-        };
-        if !layout_is_current(pool, modifiers, id, cached) {
-            continue;
-        }
         let eff = modifiers.effective_local(shape);
         if !crate::render::text::text_paints_need_refresh(cached, images, eff.w, eff.h) {
             continue;
@@ -887,6 +909,11 @@ impl RenderState {
             || 0.0,
         );
         let prepared = !fresh.is_empty();
+        // An offscreen read can replace an evicted paragraph without
+        // changing the total. Keep the order of a still pending batch.
+        if prepared && matches!(self.resource_needs.base_text, BaseTextPlan::Ready { .. }) {
+            self.resource_needs.base_text = BaseTextPlan::New;
+        }
         publish_text_layout_batch(self, fresh, result);
         prepared
     }
@@ -1122,6 +1149,77 @@ pub(super) mod testing {
 #[cfg(test)]
 mod layout_batch_tests {
     use super::*;
+
+    #[test]
+    fn simple_text_paint_refresh_needs_no_scene_reads() {
+        use crate::render::images::EmptyImageProvider;
+        use crate::render::text::{OccurrenceTextLayoutKey, OccurrenceTextSource};
+        use crate::scene::Shape;
+
+        struct NoReads;
+        impl ShapeSource for NoReads {
+            fn get(&self, _: u32) -> Option<&Shape> {
+                panic!("simple foregrounds cannot depend on the current box or images")
+            }
+            fn children_of(&self, _: u32) -> &[u32] {
+                unreachable!()
+            }
+            fn text_version(&self, _: u32) -> u64 {
+                unreachable!()
+            }
+        }
+
+        let shape = super::testing::text_shape(1);
+        let fonts = FontStore::with_bundled();
+        let key = OccurrenceTextLayoutKey::new(
+            1,
+            OccurrenceTextSource::Base { node: 1 },
+            200.,
+            100.,
+            None,
+        );
+        let cached = layout_text(
+            &fonts,
+            shape.text.as_ref().unwrap(),
+            200.,
+            100.,
+            key.revision,
+            None,
+        );
+        let mut budget = TextPreparationBudget {
+            spent: 0,
+            deadline_ms: f64::INFINITY,
+            max_work: 2,
+            min_progress: 1,
+            hard_extra_ms: 0.,
+        };
+        let mut layouts = TextLayoutCache::new();
+        layouts.insert(1, cached);
+        let base = refresh_text_node_paints(
+            &NoReads,
+            &fonts,
+            &Modifiers::new(),
+            &EmptyImageProvider,
+            &[1],
+            &mut layouts,
+            &mut budget,
+            || 0.,
+        );
+        assert!(base.changed.is_empty() && base.deferred.is_empty());
+
+        let mut overrides = super::super::OverrideTextLayoutCache::new();
+        overrides.insert((1, key), layouts.remove(&1).unwrap());
+        let effective = super::super::text_overrides::refresh_effective_text_paints(
+            &NoReads,
+            &fonts,
+            &EmptyImageProvider,
+            &mut overrides,
+            &mut budget,
+            || 0.,
+        );
+        assert!(effective.changed.is_empty() && effective.deferred.is_empty());
+        assert_eq!(budget.spent, 0);
+    }
 
     #[test]
     fn fresh_and_hot_complex_paints_obey_the_canonical_work_budget() {

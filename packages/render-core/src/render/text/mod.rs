@@ -514,6 +514,12 @@ impl TextLayoutProvider for EmptyTextLayoutProvider {
 }
 
 impl CachedText {
+    /// Simple foregrounds are part of the shaped paragraph. No image or box
+    /// change can require a separate refresh of their Fill paints.
+    pub(super) fn has_simple_paints(&self) -> bool {
+        self.fill_paint_simple
+    }
+
     /// Translation of an authored fractional visual line, shared with vector export.
     pub fn line_translation(&self, paragraph: usize, line: usize) -> f32 {
         self.fractional_paragraphs
