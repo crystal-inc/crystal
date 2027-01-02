@@ -3,6 +3,7 @@ import * as Y from 'yjs';
 import { textBodyRevision } from '../nodes/text/textBody';
 import type { BaseNode } from '../nodes/types';
 import type { ComponentIndexReader } from './ComponentIndexReader';
+import { isInComponentDefinitionByLookup } from './componentHelpers';
 import type { SceneGraphLike } from './SceneGraphLike';
 import type {
   InstanceOccurrence,
@@ -458,19 +459,6 @@ interface StillView {
   readonly refused: Set<InstanceTreeMemoEntry>;
 }
 
-/** Whether a component holds this node: nothing else is read by a walk. */
-function isInsideComponent(graph: InstanceTreeGraph, nodeId: string): boolean {
-  for (let id: string | null = nodeId; id !== null;) {
-    const node = graph.getNode(id);
-    // An ancestor this view does not know may be one.
-    if (node === undefined) return true;
-    if (node.components.componentVariant || node.components.componentSet)
-      return true;
-    id = node.parentId;
-  }
-  return false;
-}
-
 function isSameView(a: InstanceTreeView | null, b: InstanceTreeView): boolean {
   return (
     a !== null &&
@@ -551,7 +539,14 @@ export class InstanceTreeMemo {
   changed(nodeId: string): void {
     const { still } = this;
     if (still === null || still.view === null) return;
-    if (!isInsideComponent(still.view.graph, nodeId)) return;
+    const { graph } = still.view;
+    // A walk reads only what a component holds. A node the view does not know
+    // may have been there.
+    if (
+      graph.getNode(nodeId) !== undefined &&
+      !isInComponentDefinitionByLookup(nodeId, (id) => graph.getNode(id))
+    )
+      return;
     const { standing, refused } = still;
     refused.clear();
     for (const entry of standing.keys())
