@@ -618,3 +618,24 @@ export function normalizeFigmaAutoLayout(
 
   return { flexLayout: layout, childLayoutPatches: patches };
 }
+
+/**
+ * The Auto Layout of an imported frame. One whose values this importer does not know, or that is
+ * incomplete, never costs the file: the frame's layers stay where they stand.
+ */
+export function importFigmaAutoLayout(
+  input: FigmaAutoLayoutNormalizationInput,
+  push: PushWarning,
+): NormalizedFigmaAutoLayout | null {
+  try {
+    return normalizeFigmaAutoLayout(input, push);
+  } catch (error) {
+    if (!(error instanceof FigImportError) || error.code !== 'invalid-layout')
+      throw error;
+    push(
+      'Auto Layout',
+      `${error.message}; snapshot geometry was retained as a regular frame`,
+    );
+    return null;
+  }
+}

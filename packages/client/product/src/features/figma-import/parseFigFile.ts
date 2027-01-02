@@ -1,3 +1,4 @@
+import type { ImportWarning } from './importWarnings';
 import { FigImportError } from './FigImportError';
 import { decodeFigMessage } from './decodeFigMessage';
 import { Inflate } from 'pako';
@@ -11,6 +12,8 @@ export interface ParsedFigFile {
   nodeChanges: FigmaNodeChange[];
   blobs: FigmaBlob[];
   zipImages: FigImages; // hash → image bytes from ZIP images/ folder
+  /** What the reader itself left out. */
+  warnings?: readonly ImportWarning[];
 }
 
 export type FigImportLimits = ImportZipLimits;
@@ -469,6 +472,8 @@ export interface FigmaNodeChange {
   maxWidth?: number | null;
   minHeight?: number | null;
   maxHeight?: number | null;
+  /** A frame that fits its layers: how a file keeps a group. */
+  resizeToFit?: boolean;
   // Constraints (pin/scale relative to the containing frame). Enum:
   // 'MIN' | 'CENTER' | 'MAX' | 'STRETCH' | 'SCALE'.
   horizontalConstraint?: string;
@@ -500,6 +505,8 @@ export interface FigmaNodeChange {
   // Arc/donut parameters on ellipses. Full disc = { 0, 2π, 0 }; a ring has
   // innerRadius > 0 and/or a partial angular sweep (progress indicators).
   arcData?: { startingAngle: number; endingAngle: number; innerRadius: number };
+  /** 'UNION' | 'INTERSECT' | 'SUBTRACT' | 'XOR', of the layers inside, the bottom one first. */
+  booleanOperation?: string;
   // Parametric radial shapes (REGULAR_POLYGON / STAR). `count` is the number of
   // outer points; `starInnerScale` (STAR only) is the inner-radius ratio in
   // [0,1]. Figma ALSO pre-flattens the shape into `fillGeometry`, so a shape

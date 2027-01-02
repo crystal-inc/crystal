@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import type { WorkspaceLocation } from '@repo/workspace';
+import type { WorkspaceId, WorkspaceLocation } from '@repo/workspace';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
 import { notifyFailure } from '@/shared/notifyFailure';
@@ -16,13 +16,70 @@ import type {
   ImportIntoNewFileDeps,
   NewFileImportResult,
 } from '../core/importIntoNewFile';
-import { useNewFileImportMutation } from '../mutations/useNewFileImportMutation';
+import {
+  useNewFileImportMutation,
+  type StartFileImport,
+} from '../mutations/useNewFileImportMutation';
 
 /** Imports a file into a new workspace and opens it; each picked file completes, the latest opens. */
 export interface NewFileImporter {
   pick(): Promise<void>;
   /** Answers the id of the file it opened, or null when none opened. */
   importFile(file: File): Promise<string | null>;
+  importAll: ImportAll;
+}
+
+/**
+ * Starts imports that read no file of this device, each into a file of its own. A single one
+ * opens; several open nothing and join Recents, in the order given. Answers whether any got a file.
+ */
+type ImportAll = (starts: readonly StartFileImport[]) => Promise<boolean>;
+
+/** Where an import's new file goes, and who opens it. */
+export interface ImportDestination {
+  readonly location: WorkspaceLocation;
+  readonly origin?: ResourceOrigin;
+  onImported(workspaceId: string): void;
+  /** While set, no gesture starts (the server still checks a started one). */
+  readonly disabled?: boolean;
+}
+
+/** Imports from a tool that has no files on this device to pick. */
+export function useNewFilesImport(destination: ImportDestination): ImportAll {
+  return useImportGesture(destination).importAll;
+}
+
+/** Imports picked or dropped files of one format. */
+export function useNewFileImport({
+  accept,
+  importer,
+  ...destination
+}: ImportDestination & {
+  readonly accept: { readonly label: string; readonly extensions: string[] };
+  importer(
+    file: File,
+    options: ImportIntoNewFileDeps,
+  ): Promise<NewFileImportResult>;
+}): NewFileImporter {
+  const { importAll, start, latest, shown } = useImportGesture(destination);
+  return {
+    importAll,
+    importFile: (file) =>
+      start(async () => (options) => importer(file, options)),
+    pick: async () => {
+      const attempt = latest.current + 1;
+      await start(async () => {
+        const files = await pickFilesWithFeedback({
+          selection: 'single',
+          filters: [accept],
+        });
+        const file = files ? await files[0].toFile() : null;
+        return file && shown(attempt)
+          ? (options) => importer(file, options)
+          : null;
+      });
+    },
+  };
 }
 
 /**
@@ -33,27 +90,14 @@ export interface NewFileImporter {
  * outlives the page that started it: an earlier file keeps importing and
  * stays in its project when a later one is opened instead.
  */
-export function useNewFileImport({
+function useImportGesture({
   location,
   origin,
   onImported,
   disabled = false,
-  accept,
-  importer,
-}: {
-  readonly location: WorkspaceLocation;
-  readonly origin?: ResourceOrigin;
-  onImported(workspaceId: string): void;
-  /** While set, no gesture starts (the server still checks a started one). */
-  readonly disabled?: boolean;
-  readonly accept: { readonly label: string; readonly extensions: string[] };
-  importer(
-    file: File,
-    options: ImportIntoNewFileDeps,
-  ): Promise<NewFileImportResult>;
-}): NewFileImporter {
+}: ImportDestination) {
   const context = useWorkspaceCatalog();
-  const { catalog, hosted, mutationOptions } = context;
+  const { catalog, hosted, identity, mutationOptions } = context;
   const documents = useOptionalWorkspaceDocumentService();
   const { captureNavigation } = useNavigation();
   const mounted = useRef(true);
@@ -65,7 +109,7 @@ export function useNewFileImport({
       latest.current += 1;
     };
   });
-  const mutation = useNewFileImportMutation(importer, mutationOptions);
+  const mutation = useNewFileImportMutation(mutationOptions);
   // An attempt lives as long as the account it was started for.
   const live = () => !hosted?.scope.signal.aborted;
   const assertLive = () => {
@@ -115,18 +159,15 @@ export function useNewFileImport({
     if (!jobStarted)
       observeProduct({ type: 'output', kind: 'import', status: 'failed' });
     console.error('Import failed:', error);
-    notifyFailure(error, 'Import failed');
+    notifyFailure(error, 'Import failed', 'import');
   };
-  const run = async (
+  /** Opens the new file, unless the user went on to something else. */
+  const show = (
+    result: NewFileImportResult,
     attempt: number,
-    file: File,
     options: ImportIntoNewFileDeps,
     navigate: ReturnType<typeof captureNavigation> | null,
-    started: () => void,
-  ): Promise<string | null> => {
-    assertLive();
-    const result = await mutation.mutateAsync({ file, options });
-    started();
+  ): string | null => {
     if (!live()) {
       result.dispose();
       return null;
@@ -153,8 +194,25 @@ export function useNewFileImport({
     }
     return result.workspaceId;
   };
+  /**
+   * Leaves the new files closed. They are the user's own work, so they count as visited, or
+   * Recents would not have them.
+   */
+  const list = (made: readonly NewFileImportResult[]) => {
+    const at = Date.now();
+    made.forEach(({ workspaceId, dispose }, index) => {
+      dispose();
+      // The file exists either way: without the visit it only misses its place in Recents.
+      catalog
+        .recordVisit(workspaceId as WorkspaceId, identity.userId, at - index)
+        .catch((error: unknown) =>
+          console.warn('Recording an imported file failed:', error),
+        );
+    });
+  };
+  /** `choose` answers what to start, or null when the gesture was given up. */
   const start = async (
-    choose: () => Promise<File | null>,
+    choose: () => Promise<StartFileImport | null>,
   ): Promise<string | null> => {
     const attempt = begin();
     if (attempt === null) return null;
@@ -162,27 +220,49 @@ export function useNewFileImport({
     try {
       const navigate = hosted?.version === 2 ? captureNavigation() : null;
       const options = capture();
-      const file = await choose();
-      // A later gesture supersedes a pick still choosing its file, not one already importing.
-      if (!file || !live() || !shown(attempt)) return null;
-      return await run(attempt, file, options, navigate, () => {
-        jobStarted = true;
-      });
+      const chosen = await choose();
+      if (!chosen || !live()) return null;
+      const result = await mutation.mutateAsync({ start: chosen, options });
+      jobStarted = true;
+      return show(result, attempt, options, navigate);
     } catch (error) {
       failed(error, jobStarted);
       return null;
     }
   };
-  return {
-    importFile: (file) => start(async () => file),
-    pick: async () => {
-      await start(async () => {
-        const files = await pickFilesWithFeedback({
-          selection: 'single',
-          filters: [accept],
-        });
-        return files ? files[0].toFile() : null;
-      });
-    },
+  const importAll: ImportAll = async (starts) => {
+    const attempt = begin();
+    if (attempt === null) return false;
+    let options: ImportIntoNewFileDeps;
+    let navigate: ReturnType<typeof captureNavigation> | null;
+    try {
+      navigate = hosted?.version === 2 ? captureNavigation() : null;
+      options = capture();
+    } catch (error) {
+      failed(error, false);
+      return false;
+    }
+    const outcomes = await Promise.allSettled(
+      starts.map((importing) =>
+        mutation.mutateAsync({ start: importing, options }),
+      ),
+    );
+    const made: NewFileImportResult[] = [];
+    for (const outcome of outcomes)
+      if (outcome.status === 'fulfilled') made.push(outcome.value);
+      else failed(outcome.reason, false);
+    if (starts.length > 1) {
+      list(made);
+      return made.length > 0;
+    }
+    const [only] = made;
+    if (!only) return false;
+    try {
+      show(only, attempt, options, navigate);
+    } catch (error) {
+      failed(error, true);
+    }
+    return true;
   };
+  return { importAll, start, latest, shown };
 }

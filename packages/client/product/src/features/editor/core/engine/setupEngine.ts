@@ -23,7 +23,13 @@ import { stageImagePaint } from '@/features/editor/core/images/stageImagePaint';
 import { stageRasterImage } from '@/features/editor/core/images/stageImage';
 import { ImageConversionError } from '@/shared/images/convertImage';
 import type { WorkspaceDoc } from '@repo/workspace';
+import {
+  getCanvasVisibleRect,
+  useCanvasViewportSizeStore,
+} from '../stores/canvasViewportSize';
 import { getCurrentDoc } from './currentDoc';
+import { pasteDesign } from '../operations/pasteDesign';
+import { recognizePastedDesign } from '../operations/recognizePastedDesign';
 import { createWorkspaceClipboardTransfer } from '../clipboard/createWorkspaceClipboardTransfer';
 
 /**
@@ -46,6 +52,10 @@ export function createRenderCoreEngine(
   canvas: HTMLCanvasElement,
   document?: WorkspaceDoc,
   publishLegacyTextSources = true,
+  viewportSize: Pick<
+    typeof useCanvasViewportSizeStore,
+    'getState'
+  > = useCanvasViewportSizeStore,
 ): RenderCoreCanvasEngine {
   const engine = new RenderCoreCanvasEngine(core, canvas, {
     publishLegacyTextSources,
@@ -102,6 +112,15 @@ export function createRenderCoreEngine(
         }
         return stageRasterImage(doc, file);
       },
+      readDesign: (pasted) => {
+        const doc = document ?? getCurrentDoc();
+        const design = doc && recognizePastedDesign(pasted);
+        if (!design) return null;
+        return design.then(
+          (found) => found && ((at) => pasteDesign(doc, found, at)),
+        );
+      },
+      uncoveredRect: () => getCanvasVisibleRect(viewportSize),
       onExternalError: (error, action) => {
         if (error instanceof ImageConversionError)
           notify(error.userMessage, { severity: 'error' });

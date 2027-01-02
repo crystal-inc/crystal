@@ -11,7 +11,8 @@
  * From the first content write to the reveal the document's outbound updates
  * are held, so peers never see the content (hidden or not) before it shows.
  *
- * `write` lands the IR's first page with every root hidden; `reveal` puts each
+ * `write` lands the IR's first page with every root hidden, with the shader
+ * definitions and tokens it uses; `reveal` puts each
  * root in its placeholder's place (parent, index, position) and removes the
  * placeholders in one write, so the content appears at once wherever the user
  * left its frame. Roots after the first (component definitions beside a page)
@@ -43,9 +44,19 @@ import {
   liftForeignChildren,
   removeOwnedNodes,
 } from '../operations/removeOwnedNodes';
-import { runStepsInSlices } from '../operations/writeInSlices';
+import { runStepsInSlices, writeInSlices } from '../operations/writeInSlices';
+import { createWorkspaceMutationContext } from '../mutations/WorkspaceMutationContext';
 import { prepareSourceFonts } from '../resources/prepareSourceFonts';
 import { SourceImportValidationError } from './finalizeSourceImport';
+import {
+  bringDefinitions,
+  sharedDefinitionsUnderWay,
+} from './importedDefinitions';
+import {
+  bindSourceTokens,
+  writeSourceTokens,
+  type WrittenSourceTokens,
+} from './writeSourceTokens';
 
 /** The place an import holds before its content is known. */
 export interface PlaceholderFrame {
@@ -56,6 +67,13 @@ export interface PlaceholderFrame {
   readonly name: string;
 }
 
+/** What a frame shows of the content it waits for. */
+export interface PlaceholderLead {
+  readonly name: string;
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface PlaceholderImport {
   /** The frames holding the import's place, the page's first. */
   placeholderIds(): readonly string[];
@@ -64,8 +82,14 @@ export interface PlaceholderImport {
   /** The import was taken away: its page frame deleted, or cancelled. */
   abandoned(): boolean;
   /**
-   * Fit the placeholders to the IR's first page: the page frame takes its
-   * size, every further root gets a frame of its own. Rejects with
+   * Say more of the content before it is known: the page frame takes this name and, around the
+   * same middle, this size. What the user gave it meanwhile stays.
+   */
+  describe(lead: PlaceholderLead): void;
+  /**
+   * Fit the placeholders to the IR's first page: the page frame takes the
+   * size and name of its first root (a name the user gave it stays), every
+   * further root gets a frame of its own. Rejects with
    * `PlaceholderImportAbandoned` once the import was taken away.
    */
   place(ir: SourceImportIR, slices: ForestInsertSlices): Promise<void>;
@@ -159,6 +183,31 @@ async function registerResourcesInSlices(
   }
 }
 
+interface Box {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** How far a frame moves for the boxes, the first of them in it, to share its middle. */
+function centering(
+  frame: Box,
+  boxes: readonly Box[],
+): { x: number; y: number } {
+  const [first] = boxes;
+  if (!first) return { x: 0, y: 0 };
+  const along = (at: 'x' | 'y', size: 'width' | 'height') => {
+    let [start, end] = [Infinity, -Infinity];
+    for (const box of boxes) {
+      start = Math.min(start, box[at]);
+      end = Math.max(end, box[at] + box[size]);
+    }
+    return Math.round(frame[size] / 2 - ((start + end) / 2 - first[at]));
+  };
+  return { x: along('x', 'width'), y: along('y', 'height') };
+}
+
 /** Run every step even after one throws; rethrow the first failure. */
 function runAll(steps: readonly (() => unknown)[]): void {
   let failure: { error: unknown } | null = null;
@@ -178,6 +227,8 @@ export async function beginPlaceholderImport(
     readonly label: string;
     readonly pageId: string;
     readonly frame: PlaceholderFrame;
+    /** The content's middle goes where the frame's was, not its top left corner. */
+    readonly centered?: boolean;
   },
 ): Promise<PlaceholderImport> {
   const page = doc.getPage(options.pageId);
@@ -198,6 +249,11 @@ export async function beginPlaceholderImport(
   };
   const holdings: Holding[] = [];
   let content: readonly BaseNode[] = [];
+  let source: SourceImportIR | null = null;
+  /** Takes back the shader definitions and tokens the content brought. */
+  let removeShared: (() => void) | null = null;
+  /** Lets the next import that shares those definitions go on. */
+  let endShared = () => {};
   // The content is the held action's alone until it shows: what the user
   // does to it meanwhile (deleting a hidden root from the layers panel) never
   // enters their history, so undo cannot bring back a root never shown.
@@ -255,6 +311,7 @@ export async function beginPlaceholderImport(
         frames.write(() =>
           removeOwnedNodes(graph, new Set(content.map((node) => node.id))),
         );
+        if (removeShared) doc.writeOutsideHistory(removeShared);
         removed = true;
       },
       // Content that could not be taken back lands, for undo to take back.
@@ -262,12 +319,37 @@ export async function beginPlaceholderImport(
       releaseContentHistory,
       frames.remove,
       releaseHold,
+      endShared,
     ]);
   };
   const cancel = () => {
     if (ended) return;
     ended = true;
     takeBack();
+  };
+
+  let told: PlaceholderLead = options.frame;
+  /** Names the page frame after the content, unless the user named it. */
+  const nameFrame = (name: string) => {
+    if (graph.getNode(first)?.name === told.name)
+      graph.updateNode(first, { name });
+  };
+  const describe = (lead: PlaceholderLead) => {
+    const frame = graph.getNode(first);
+    if (ended || !frame || holdings.length > 0) return;
+    const own = frame.components.transform;
+    const isSized = own.width !== told.width || own.height !== told.height;
+    frames.write(() => {
+      nameFrame(lead.name);
+      if (!isSized)
+        graph.updateComponent(first, 'transform', {
+          x: Math.round(own.x + (own.width - lead.width) / 2),
+          y: Math.round(own.y + (own.height - lead.height) / 2),
+          width: lead.width,
+          height: lead.height,
+        });
+    });
+    told = lead;
   };
 
   const turnOf = (slices: ForestInsertSlices) => async () => {
@@ -312,8 +394,16 @@ export async function beginPlaceholderImport(
       ...nodes.filter((node) => node.parentId === null && node !== lead),
     ];
     const anchor = roots[0]?.components.transform;
+    const own = graph.getNode(first)!.components.transform;
+    const shift = options.centered
+      ? centering(
+          own,
+          roots.map((root) => root.components.transform),
+        )
+      : { x: 0, y: 0 };
     // Roots and further frames land on the page: the frame's world place.
-    const held = getWorldTransform(graph, first);
+    const at = getWorldTransform(graph, first);
+    const held = { x: at.x + shift.x, y: at.y + shift.y };
     const landed = new Map<string, BaseNode>();
     const more: BaseNode[] = [];
     roots.forEach((root, index) => {
@@ -346,20 +436,34 @@ export async function beginPlaceholderImport(
         visible: root.components.appearance.visible,
       });
     });
-    // Once the content is known, the page frame takes its size.
-    const size = roots[0]?.components.transform;
-    if (size)
-      frames.write(() =>
+    // Once the content is known, the page frame takes its size and name.
+    if (roots[0]) {
+      const { name, components } = roots[0];
+      const { width, height } = components.transform;
+      frames.write(() => {
+        nameFrame(name);
         graph.updateComponent(first, 'transform', {
-          width: size.width,
-          height: size.height,
-        }),
-      );
+          x: own.x + shift.x,
+          y: own.y + shift.y,
+          width,
+          height,
+        });
+      });
+    }
     if (more.length > 0) {
       frames.add(more);
       watch(more.map((frame) => frame.id));
     }
     content = nodes.map((node) => landed.get(node.id) ?? node);
+    source = ir;
+    // One import at a time brings a definition, so each lands, and is undone, with its own.
+    for (;;) {
+      const other = sharedDefinitionsUnderWay(doc, ir);
+      if (!other) break;
+      await other;
+    }
+    if (ended) throw new PlaceholderImportAbandoned();
+    endShared = bringDefinitions(doc, ir);
     // A canvas takes the frames in before anything lands behind them, so a
     // landing opened next never counts them as its own.
     await turnOf(slices)();
@@ -392,6 +496,7 @@ export async function beginPlaceholderImport(
     );
     const turn = turnOf(slices);
     await turn();
+    const tokens = writeShared();
     await insertNodeForestInSlices(graph, nodes, {
       ...slices,
       write: (slice) =>
@@ -401,6 +506,55 @@ export async function beginPlaceholderImport(
         }),
       yield: turn,
     });
+    if (tokens) await bindContent(tokens, slices, turn);
+  };
+
+  /** What the content refers to but the document keeps for every page. */
+  const writeShared = (): WrittenSourceTokens | undefined => {
+    let tokens: WrittenSourceTokens | undefined;
+    action.write(() => {
+      const added = (source?.programs ?? []).filter(
+        ({ id }) => !doc.programs.has(id),
+      );
+      // Set first: a refusal below still takes back what was written before it.
+      removeShared = () => {
+        tokens?.remove();
+        for (const { id } of added) doc.programs.remove(id);
+      };
+      for (const program of added) doc.programs.upsert(program);
+      if (source?.tokens)
+        tokens = writeSourceTokens(doc.tokenStore, source.tokens);
+    });
+    return tokens;
+  };
+
+  const bindContent = async (
+    tokens: WrittenSourceTokens,
+    slices: ForestInsertSlices,
+    turn: () => Promise<void>,
+  ) => {
+    const mutation = createWorkspaceMutationContext(doc);
+    try {
+      const steps = bindSourceTokens(
+        doc,
+        mutation.context,
+        source!.tokens!,
+        tokens,
+        new Map(content.map((node) => [node.id, page.id])),
+      );
+      await turn();
+      await writeInSlices(
+        { budgetMs: slices.budgetMs, yield: turn, write: action.write },
+        (more) => {
+          let done: boolean | undefined;
+          do done = steps.next().done;
+          while (!done && more());
+          return !done;
+        },
+      );
+    } finally {
+      mutation.close();
+    }
   };
 
   const hideWrittenRoots = () => {
@@ -472,7 +626,7 @@ export async function beginPlaceholderImport(
           graph.moveNode(rootId, null, from);
       }
       moveToFrame(rootId, placeholderId);
-      // The content keeps the name its frame showed (or the user gave it).
+      // The content keeps its own name, or takes the one the user gave its frame.
       if (root.name !== placeholder.name)
         graph.updateNode(rootId, { name: placeholder.name });
       if (hidden) graph.updateComponent(rootId, 'appearance', { visible });
@@ -503,7 +657,13 @@ export async function beginPlaceholderImport(
       }
       throw error;
     }
-    runAll([action.commit, releaseContentHistory, frames.remove, releaseHold]);
+    runAll([
+      action.commit,
+      releaseContentHistory,
+      frames.remove,
+      releaseHold,
+      endShared,
+    ]);
     return shown;
   };
 
@@ -511,6 +671,7 @@ export async function beginPlaceholderImport(
     placeholderIds: () => frames.ids(),
     contentRootIds: () => holdings.map((holding) => holding.rootId),
     abandoned,
+    describe,
     place,
     write,
     align,

@@ -502,6 +502,14 @@ describe('createNativeHost', () => {
     expect(createNativeHost().files.readClipboardFiles).toBeUndefined();
   });
 
+  it('reads the clipboard HTML only where the shell can', async () => {
+    vi.mocked(invoke).mockResolvedValue('<b>copied</b>');
+    const { files } = createNativeHost({ enableHtmlClipboard: true });
+    await expect(files.readClipboardHtml?.()).resolves.toBe('<b>copied</b>');
+    expect(invoke).toHaveBeenCalledWith('read_clipboard_html');
+    expect(createNativeHost().files.readClipboardHtml).toBeUndefined();
+  });
+
   it.each([
     { platform: 'macos', scale: 1 },
     { platform: 'linux', scale: 1 },

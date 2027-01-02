@@ -13,7 +13,10 @@ interface ProviderProps {
   min?: number;
   max?: number;
   step?: number;
+  /** Decimals a drag lands on, and by default a typed number too. */
   precision?: number;
+  /** Decimals a typed number keeps and the field shows, where they are more than a drag's. */
+  typedPrecision?: number;
   /** Absolute Shift-scrub grid; defaults to ten ordinary steps. */
   shiftSnapStep?: number;
   /** Steps per pixel of drag; the shared default unless a caller says otherwise. */
@@ -51,6 +54,7 @@ export function Provider({
   max,
   step = 1,
   precision = 0,
+  typedPrecision = precision,
   shiftSnapStep,
   scrubStepsPerPixel,
   readOnly = false,
@@ -75,8 +79,8 @@ export function Provider({
     [min, max],
   );
   const clamp = useCallback(
-    (v: number) => Number(constrain(v).toFixed(precision)),
-    [constrain, precision],
+    (v: number) => Number(constrain(v).toFixed(typedPrecision)),
+    [constrain, typedPrecision],
   );
   const handleScrubStart = useCallback(() => {
     setEditing(false);
@@ -100,8 +104,8 @@ export function Provider({
     onScrubCancel,
   });
   const editValue =
-    precision > 0
-      ? String(Number(scrubDisplayValue.toFixed(precision)))
+    typedPrecision > 0
+      ? String(Number(scrubDisplayValue.toFixed(typedPrecision)))
       : String(Math.round(scrubDisplayValue));
   const displayValue = scrubbing
     ? editValue

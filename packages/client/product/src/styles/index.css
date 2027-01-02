@@ -194,6 +194,17 @@
     height: 10px;
     clip-path: polygon(14% 47%, 4% 57%, 38% 90%, 96% 24%, 85% 14%, 37% 68%);
   }
+  /* Some of what it stands for is chosen. */
+  input[type='checkbox']:indeterminate {
+    background: var(--app-check-bg);
+  }
+  input[type='checkbox']:indeterminate::before {
+    content: '';
+    width: 8px;
+    height: 2px;
+    background: var(--app-check-mark);
+    border-radius: 999px;
+  }
   input[type='radio']:checked::before {
     width: 6px;
     height: 6px;

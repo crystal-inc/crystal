@@ -93,7 +93,7 @@ it('imports a page into a Free account’s local library and opens it there, not
   );
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Import into Project' }));
-  await user.click(screen.getByRole('button', { name: /Import from web/ }));
+  await user.click(screen.getByRole('button', { name: 'Web page' }));
   await user.type(
     screen.getByRole('textbox', { name: 'Website URL' }),
     'example.com',

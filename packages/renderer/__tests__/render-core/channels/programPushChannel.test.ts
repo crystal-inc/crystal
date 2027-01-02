@@ -11,7 +11,8 @@ const WAVE: ProgramDefinition = {
   id: 'wave',
   name: 'Wave',
   role: 'fill',
-  source: 'half4 main(float2 p) { return half4(1); }',
+  source:
+    'uniform float speed; half4 main(float2 p) { return half4(sin(time * speed)); }',
   inputs: [
     {
       name: 'speed',
@@ -32,6 +33,10 @@ const GLOW: ProgramDefinition = {
   inputs: [],
   bleed: 8,
 };
+
+/** What holds each still: its speed at 0, or nothing at all. */
+const SPEED = 0b01;
+const NO_CLOCK = 0;
 
 type ProgramCall =
   | { kind: 'register'; wireId: number; bytes: number[] }
@@ -118,14 +123,14 @@ describe('programPushChannel', () => {
     const glow = {
       kind: 'register',
       wireId: glowId,
-      bytes: [...encodeProgramDefinition(GLOW, glowId)],
+      bytes: [...encodeProgramDefinition(GLOW, glowId, [NO_CLOCK])],
     };
     const initial = [
       glow,
       {
         kind: 'register',
         wireId,
-        bytes: [...encodeProgramDefinition(WAVE, wireId)],
+        bytes: [...encodeProgramDefinition(WAVE, wireId, [SPEED])],
       },
     ];
     expect(t.calls).toEqual(initial);
@@ -149,7 +154,7 @@ describe('programPushChannel', () => {
       {
         kind: 'register',
         wireId,
-        bytes: [...encodeProgramDefinition(edited, wireId)],
+        bytes: [...encodeProgramDefinition(edited, wireId, [NO_CLOCK])],
       },
     ]);
     expect(t.pushes()).toBe(pushesBefore + 1);
@@ -158,6 +163,19 @@ describe('programPushChannel', () => {
     programs.upsert({ ...edited, name: 'Renamed' });
     expect(t.calls).toEqual([]);
 
+    // Whatever the speed, a state pass goes on.
+    const pass = { source: 'half4 main(float2 p) { return half4(0); }' };
+    const stateful = { ...WAVE, pass: { ...pass, resolutionScale: 1 } };
+    programs.upsert(stateful);
+    expect(t.calls).toEqual([
+      {
+        kind: 'register',
+        wireId,
+        bytes: [...encodeProgramDefinition(stateful, wireId)],
+      },
+    ]);
+
+    t.calls.length = 0;
     programs.remove('wave');
     expect(t.calls).toEqual([{ kind: 'unregister', wireId }]);
 
@@ -189,7 +207,7 @@ describe('programPushChannel', () => {
       {
         kind: 'register',
         wireId: waveId,
-        bytes: [...encodeProgramDefinition(otherWave, waveId)],
+        bytes: [...encodeProgramDefinition(otherWave, waveId, [NO_CLOCK])],
       },
       { kind: 'unregister', wireId: glowId },
     ]);
@@ -223,7 +241,7 @@ describe('programPushChannel', () => {
       {
         kind: 'register',
         wireId,
-        bytes: [...encodeProgramDefinition(WAVE, wireId)],
+        bytes: [...encodeProgramDefinition(WAVE, wireId, [SPEED])],
       },
     ]);
 

@@ -430,7 +430,9 @@ export function convertLayout(
       nc.counterAxisSizingMode !== undefined
         ? 'counterAxisSizingMode'
         : 'stackCounterSizing',
-    ) ?? 'fixed';
+      // Left out where it is the default: Figma's own files fix this axis and hug the main one,
+      // its API hugs both.
+    ) ?? (nc.layoutMode === undefined ? 'fixed' : 'hug');
   const horizontalSizing =
     mapPhysicalContainerSizing(
       nc.layoutSizingHorizontal,

@@ -4,6 +4,7 @@ import {
   beginPlaceholderImport,
   PlaceholderImportAbandoned,
   type PlaceholderFrame,
+  type PlaceholderLead,
 } from '@repo/workspace/operations';
 import {
   getCurrentCanvasEngine,
@@ -17,6 +18,8 @@ import { trackPendingImport } from './pendingImports';
 export interface HeldImportPlace {
   /** The frames holding the place now, the page's first. */
   placeholderIds(): readonly string[];
+  /** Name and size the frame after the content, before that is there. */
+  describe(lead: PlaceholderLead): void;
   /**
    * Land `ir` into the held place: hidden while it is written and prepared,
    * then shown at once where the frames are. Answers placeholder id → root
@@ -25,6 +28,8 @@ export interface HeldImportPlace {
   fill(ir: SourceImportIR): Promise<ReadonlyMap<string, string> | null>;
   /** Give the place up: the frames go, and anything written behind them. */
   cancel(): void;
+  /** Aborted once the user takes the import away by deleting its frame. */
+  readonly takenAway: AbortSignal;
 }
 
 /**
@@ -39,13 +44,18 @@ export async function holdImportPlace(target: {
   readonly pageId: string;
   readonly label: string;
   readonly frame: PlaceholderFrame;
+  /** The content's middle goes where the frame's was. */
+  readonly centered?: boolean;
   /** The canvas preparing the content; the current one by default. */
   readonly engine?: CanvasEngineResetPort | null;
+  /** Gives the place up (`cancel`) until the content shows. */
+  readonly signal?: AbortSignal;
 }): Promise<HeldImportPlace> {
   const job = await beginPlaceholderImport(target.doc, {
     label: target.label,
     pageId: target.pageId,
     frame: target.frame,
+    centered: target.centered,
   });
   const tracking = trackPendingImport();
   const graph = target.doc.getPage(target.pageId)!.sceneGraph;
@@ -56,24 +66,36 @@ export async function holdImportPlace(target: {
     );
   track();
   let done = false;
-  const cancel = () => {
-    if (done) return;
+  const finish = () => {
     done = true;
     stopWatching();
+    target.signal?.removeEventListener('abort', cancel);
+  };
+  const cancel = () => {
+    if (done) return;
+    finish();
     job.cancel();
     tracking.end();
   };
+  const takenAway = new AbortController();
   // A frame the user deleted is no longer listed; deleting the page's frame gives the import up.
   const stopWatching = graph.subscribeStructure(() => {
     if (done) return;
     if (!job.abandoned()) return track();
     // Subscribers must not write synchronously.
     tracking.end();
-    queueMicrotask(cancel);
+    queueMicrotask(() => {
+      cancel();
+      takenAway.abort();
+    });
   });
+  target.signal?.addEventListener('abort', cancel, { once: true });
+  if (target.signal?.aborted) cancel();
   return {
     placeholderIds: () => job.placeholderIds(),
+    describe: (lead) => job.describe(lead),
     cancel,
+    takenAway: takenAway.signal,
     async fill(ir) {
       if (done) return null;
       try {
@@ -113,8 +135,7 @@ export async function holdImportPlace(target: {
           // The frames go and the content shows in the same frame. Only once
           // it did is the import done: a failed reveal is given up below.
           shown = job.reveal();
-          done = true;
-          stopWatching();
+          finish();
         } finally {
           // A held reveal never outlives the import, revealed or not.
           landing?.release();

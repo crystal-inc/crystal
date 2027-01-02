@@ -44,6 +44,11 @@ src/
 │   ├── gradient.ts         # linear/radial/conic/diamond gradients
 │   ├── fill.ts             # fill layer lists with opacity/blend/hidden modifiers
 │   └── effect.ts           # box-shadow, blur(), backdrop-blur()
+├── shader/                 # reading a program's source
+│   ├── glslSyntax.ts       # parses and prints GLSL ES 3.00 and SkSL
+│   ├── shaderNames.ts      # what each name of a shader means and where it is used
+│   └── stillInputs.ts      # stillInputs, holdsStill: which inputs stop the clock
+├── program.ts              # reading, writing and validating program definitions and inputs
 ├── gradient.ts             # interpolateColor, sampleGradient
 ├── gradientAngle.ts        # cssDegreesFromModelAngle, modelAngleFromCssDegrees
 ├── colorStop.ts            # stable-id color-stop construction
@@ -254,6 +259,37 @@ prints `null`. Where the text and CSS differ:
   hints, px stop positions, `currentColor`, tokens. Free-transformed
   gradients print `null`.
 
+## Which inputs hold a program still (`shader/`)
+
+A program that reads `time` is redrawn on every frame, which a use of it with
+speed 0 has no need of. `stillInputs(source, inputs)` answers for which inputs at 0
+the clock never reaches the picture, as sets of inputs (a bit each, in their
+order): one is enough, so a shader with a speed and a switch has two. The canvas
+and the video export both go by this answer, for the document's programs and for
+imported shaders alike.
+
+**Any doubt means live.** A canvas that redraws for nothing costs a little; a
+moving shader that stands still is broken. The answer is empty for whatever the
+reader does not know, so leave a form out rather than add a rule for it.
+
+- Every read of `time` has to be multiplied by an input while it is still only
+  multiplied, in the function that reads it. The product is then the same 0 at every
+  time, and what is made of it does not matter. `input > 0.5 ? time : 0.` is as good,
+  with a number on both sides that are not the clock's; no other condition is.
+- A compiler multiplies in any order it likes, so `time * speed * 1e38` can be
+  infinity times 0. The reader follows the clock through locals, helpers and loops
+  and adds up how large everything it is multiplied by can be; more than a float
+  holds means live. `sin`, `fract`, `min(1e6, …)` and the like end that: no factor
+  moves past them.
+- A declared function with a built-in one's name means live: a call can be either.
+- `time * speed / speed` is the clock to a compiler. An input whose 0 can make any
+  divisor 0 stops nothing.
+
+`holdsStill(def, sets, inputs)` applies the sets to one use, with its values as the
+32-bit numbers a shader is given. The sets are worked out for inputs that are 0 or
+from 1e-6 to 1e6 in size; with any other the use is live. A program whose own numbers
+overflow without the clock draws noise either way.
+
 ## Usage
 
 ```ts
@@ -278,16 +314,17 @@ import { createDefaultFill, createDefaultStroke } from '@repo/paint';
 import { uniformValue, perSideValue } from '@repo/shared';
 ```
 
-No subpath exports: everything comes from the top-level barrel.
+Everything comes from the top-level barrel but the shader parser,
+`@repo/paint/glsl-syntax`, which only a converter of shaders needs.
 
 ## Who imports this
 
-| Package               | What it uses                                                                                                            |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `@repo/engine`        | `Fill`, `Stroke`, `Effect` types on node components; `createDefaultFill`/`createDefaultStroke` for factory defaults     |
-| `@repo/renderer`      | `cssToRgb24` for packed renderer colors; gradient types for fill/stroke rendering; `RGBA` + `BLACK`/`WHITE` for effects |
-| `@repo/client-ui-kit` | `Paint`, `RGBA`, `HSVA` for color picker components; `rgbaToHex`, `hexToRgba` for input fields                          |
-| `@repo/product`       | `Paint`, `RGBA` for property hooks; `BlendMode` for dropdowns                                                           |
+| Package               | What it uses                                                                                                                                                    |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@repo/engine`        | `Fill`, `Stroke`, `Effect` types on node components; `createDefaultFill`/`createDefaultStroke` for factory defaults                                             |
+| `@repo/renderer`      | `cssToRgb24` for packed renderer colors; gradient types for fill/stroke rendering; `RGBA` + `BLACK`/`WHITE` for effects; `stillInputs` for registering programs |
+| `@repo/client-ui-kit` | `Paint`, `RGBA`, `HSVA` for color picker components; `rgbaToHex`, `hexToRgba` for input fields                                                                  |
+| `@repo/product`       | `Paint`, `RGBA` for property hooks; `BlendMode` for dropdowns; `holdsStill` for the video export; the shader parser for imports                                 |
 
 ## Conventions
 

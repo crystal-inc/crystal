@@ -62,7 +62,7 @@ export function DashboardImportMenu({ target }: { target?: ImportTarget }) {
         icon={Download}
         aria-haspopup='dialog'
         aria-expanded={open}
-        // A project says where its files go, as the menu's heading does.
+        // A project says where its files go.
         aria-label={target ? `Import into ${target.label}` : undefined}
         onClick={() => setOpen((wasOpen) => !wasOpen)}
       >
@@ -152,20 +152,22 @@ function TargetImports({
   );
   return (
     <>
-      <p className={MENU_LABEL_CLASS_NAME}>Into {target.label}</p>
       {target.allowed === false ? (
         <p className={MENU_NOTE_CLASS_NAME}>
           Ask a project admin for access to add files here.
         </p>
       ) : (
-        <WorkspaceImportActions
-          location={location}
-          origin={origin}
-          disabled={target.disabled}
-          crystalImport={crystalImport}
-          onImported={openEditor}
-          web={web}
-        />
+        <>
+          <p className={MENU_LABEL_CLASS_NAME}>Import from</p>
+          <WorkspaceImportActions
+            location={location}
+            origin={origin}
+            disabled={target.disabled}
+            crystalImport={crystalImport}
+            onImported={openEditor}
+            web={web}
+          />
+        </>
       )}
     </>
   );

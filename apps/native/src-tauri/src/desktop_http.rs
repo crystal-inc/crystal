@@ -85,7 +85,8 @@ fn route_limit(method: &Method, route: &str) -> Option<usize> {
         (
             &Method::POST,
             ["teams" | "catalog" | "sharing" | "notifications" | "agent" | "localAi" | "capture"
-            | "profile" | "onboarding" | "tour" | "appUsage" | "productAnalytics" | "imageSearch", _, ..],
+            | "profile" | "onboarding" | "tour" | "appUsage" | "productAnalytics" | "imageSearch"
+            | "designConnections", _, ..],
         ) => Some(8 * MIB),
         _ => None,
     }

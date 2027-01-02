@@ -276,6 +276,21 @@ painted as the placeholder and reported as `image-budget-rejected`, one without
 readable bytes as `image-asset-missing`. What a raster island shows is prepared for
 the island's scale, as a raster export prepares it.
 
+## Programs that hold still
+
+A node whose program reads `time` is painted again every frame, unless its own
+knobs keep the clock out of it: `sin(time * speed)` at speed 0 is drawn once, like
+any other content, until an edit starts it. Which inputs do that is read from the
+source by `stillInputs` of `@repo/paint` and registered with the definition, as
+sets of inputs. `ProgramStore::animates_with` asks whether a use has every input of
+one set at 0, and no knob, when not 0, beyond 1e-6 to 1e6: the sets are worked out
+for such numbers. A program registered without sets stays live while it reads the
+clock, and one with a state pass is always live.
+
+The video export decides what moves by the same sets (`programMoves` in
+`@repo/product`). Its test of a use is `holdsStill` of `@repo/paint`: change it and
+`animates_with` together.
+
 ## Programs in exports
 
 Agent-written program fills and effects (`render/programs`) render in raster and PDF

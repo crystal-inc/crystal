@@ -44,7 +44,7 @@ export function createCaptureImageReader(
       host.evaluate(fetchAssetInPage, {
         url,
         cap: limits.maxImageBytes,
-        timeout: limits.maxEvaluateMs,
+        timeout: Math.min(20_000, limits.maxEvaluateMs),
       }),
       limits.maxEvaluateMs,
       'inline image',

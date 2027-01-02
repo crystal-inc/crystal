@@ -25,8 +25,14 @@ export interface ProviderSignInPorts {
   onOpenUrl(handler: (urls: string[]) => void): Promise<() => void>;
 }
 
-/** The code a well-formed callback carries, or `null` for anything else. */
-export function callbackCode(link: string): string | null {
+/**
+ * The code a well-formed callback carries, or `null` for anything else. A start that names its
+ * attempt is answered only by a callback naming the same one.
+ */
+export function callbackCode(
+  link: string,
+  attempt: string | null = null,
+): string | null {
   let url: URL;
   try {
     url = new URL(link);
@@ -35,6 +41,7 @@ export function callbackCode(link: string): string | null {
   }
   if (url.protocol !== CALLBACK_PROTOCOL || url.host !== CALLBACK_HOST)
     return null;
+  if (url.searchParams.get('attempt') !== attempt) return null;
   const code = url.searchParams.get('code');
   return code !== null && code.length > 0 && code.length <= MAX_CODE_LENGTH
     ? code
@@ -78,9 +85,10 @@ export function createProviderSignIn(ports: ProviderSignInPorts) {
 
     // Listening BEFORE the browser opens: a fast provider (an existing session there) can
     // redirect back before an `openUrl` call has even resolved.
+    const asked = new URL(startUrl).searchParams.get('attempt');
     const stopListening = await ports.onOpenUrl((urls) => {
       for (const link of urls) {
-        const code = callbackCode(link);
+        const code = callbackCode(link, asked);
         if (code !== null) {
           finish(Object.freeze({ code }));
           return;

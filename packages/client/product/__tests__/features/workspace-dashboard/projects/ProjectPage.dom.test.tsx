@@ -36,7 +36,10 @@ import {
 } from '../../workspace-catalog/_fakeCatalog';
 import { signedInProductAuth } from '../../auth/_testProductRuntime';
 import { pickFiles as hostPickFiles } from '../../../_setup/clientHost';
-import { getToastsSnapshot } from '@repo/ui-kit/feedback/notify';
+import {
+  clearAllToasts,
+  getToastsSnapshot,
+} from '@repo/ui-kit/feedback/notify';
 
 const mocks = vi.hoisted(() => ({
   importFigFile: vi.fn(),
@@ -190,13 +193,13 @@ function queryImporter(name: string) {
   return screen.queryByRole('button', { name });
 }
 
-function expectPendingImportMenu(importer: 'Import .fig' | 'Import .crystal') {
+function expectPendingImportMenu(importer: '.fig file' | '.crystal file') {
   const menu = screen.getByRole('dialog', { name: 'Import a file' });
   expect(
     within(menu)
       .getAllByRole('button')
       .map((button) => button.textContent),
-  ).toEqual(['Import .fig', 'Import .crystal', 'Import from web']);
+  ).toEqual(['.fig file', '.crystal file', '.html file', 'Web page']);
   expect(getImporter(importer).hasAttribute('disabled')).toBe(false);
 }
 
@@ -208,7 +211,7 @@ async function uploadFig(name = 'Launch.fig') {
       { name, size: file.size, mediaType: file.type, toFile: async () => file },
     ],
   });
-  await userEvent.click(await findImporter('Import .fig'));
+  await userEvent.click(await findImporter('.fig file'));
 }
 
 beforeEach(() => {
@@ -217,6 +220,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  clearAllToasts();
   cleanup();
   onlineManager.setOnline(true);
   Object.defineProperty(navigator, 'onLine', {
@@ -370,7 +374,7 @@ describe('Project page', () => {
     });
     renderProject(fake.catalog);
 
-    await findImporter('Import .fig');
+    await findImporter('.fig file');
     await uploadFig();
     expect(hostPickFiles).toHaveBeenCalledWith({
       selection: 'single',
@@ -388,7 +392,7 @@ describe('Project page', () => {
     );
     expect(mocks.importFigFile).toHaveBeenCalledOnce();
     expect(mocks.importCrystalFile).not.toHaveBeenCalled();
-    expectPendingImportMenu('Import .fig');
+    expectPendingImportMenu('.fig file');
     pendingFig.resolve(figResult);
     // No warnings step: the file opens while its content is written in.
     await waitFor(() =>
@@ -401,7 +405,7 @@ describe('Project page', () => {
     await waitFor(() =>
       expect(window.location.pathname).toBe('/projects/project-1'),
     );
-    await user.click(await findImporter('Import from web'));
+    await user.click(await findImporter('Web page'));
     await user.type(
       screen.getByRole('textbox', { name: 'Website URL' }),
       'crystal.dev',
@@ -453,7 +457,7 @@ describe('Project page', () => {
         },
       ],
     });
-    await user.click(await findImporter('Import .crystal'));
+    await user.click(await findImporter('.crystal file'));
     expect(hostPickFiles).toHaveBeenCalledWith({
       selection: 'single',
       filters: [{ label: 'Crystal', extensions: ['crystal'] }],
@@ -473,7 +477,7 @@ describe('Project page', () => {
     );
     expect(mocks.importCrystalFile).toHaveBeenCalledOnce();
     expect(mocks.importFigFile).not.toHaveBeenCalled();
-    expectPendingImportMenu('Import .crystal');
+    expectPendingImportMenu('.crystal file');
     pendingCrystal.resolve(crystalResult);
     await waitFor(() =>
       expect(window.location.pathname).toBe('/editor/crystal-workspace'),
@@ -490,7 +494,7 @@ describe('Project page', () => {
     const zone = await screen.findByRole('region', {
       name: 'Launch file collection',
     });
-    await findImporter('Import .crystal');
+    await findImporter('.crystal file');
     const dropped = [
       new File([], 'a.png', { type: 'image/png' }),
       new File([new Uint8Array([80, 75])], 'Drop.crystal'),
@@ -518,7 +522,7 @@ describe('Project page', () => {
     );
   });
 
-  it.each(['Import .fig', 'Import .crystal'] as const)(
+  it.each(['.fig file', '.crystal file'] as const)(
     'a %s that fails after its file exists shows only the failure toast',
     async (importer) => {
       const user = userEvent.setup();
@@ -532,12 +536,12 @@ describe('Project page', () => {
         },
         new Error('navigation refused'),
       );
-      (importer === 'Import .fig'
+      (importer === '.fig file'
         ? mocks.importFigFile
         : mocks.importCrystalFile
       ).mockRejectedValueOnce(committed);
       renderProject(fake.catalog);
-      const name = importer === 'Import .fig' ? 'Late.fig' : 'Late.crystal';
+      const name = importer === '.fig file' ? 'Late.fig' : 'Late.crystal';
       const file = new File([], name);
       hostPickFiles.mockResolvedValueOnce({
         status: 'selected',
@@ -567,7 +571,7 @@ describe('Project page', () => {
     mocks.importWebPage.mockReturnValue(result.promise);
     const view = renderProject(fake.catalog);
 
-    await user.click(await findImporter('Import from web'));
+    await user.click(await findImporter('Web page'));
     await user.type(
       screen.getByRole('textbox', { name: 'Website URL' }),
       'crystal.dev',
@@ -680,7 +684,7 @@ it.each(['retired scope', 'revoked creation', 'unmounted'] as const)(
       />,
     );
     try {
-      await userEvent.click(await findImporter('Import .fig'));
+      await userEvent.click(await findImporter('.fig file'));
       await waitFor(() => expect(hostPickFiles).toHaveBeenCalledTimes(1));
       if (reason === 'retired scope') fixture.runtime.scope.destroy();
       if (reason === 'unmounted') view.unmount();
@@ -692,7 +696,7 @@ it.each(['retired scope', 'revoked creation', 'unmounted'] as const)(
             'Actual catalog invalidation subscription must exist',
           );
         notify();
-        await waitFor(() => expect(queryImporter('Import .fig')).toBeNull());
+        await waitFor(() => expect(queryImporter('.fig file')).toBeNull());
       }
       const file = new File([], 'Late.fig');
       await act(async () => {
@@ -765,7 +769,7 @@ it('a committed hosted import never repeats automatically and shows only the fai
     />,
   );
   try {
-    await findImporter('Import .fig');
+    await findImporter('.fig file');
     await uploadFig('Committed.fig');
     await waitFor(() =>
       expect(getToastsSnapshot().at(-1)?.message).toBe('Import failed'),
@@ -774,7 +778,7 @@ it('a committed hosted import never repeats automatically and shows only the fai
       screen.queryByText('File created, but setup did not finish.'),
     ).toBeNull();
     expect(mocks.importFigFile).toHaveBeenCalledOnce();
-    expect(getImporter('Import .fig').hasAttribute('disabled')).toBe(false);
+    expect(getImporter('.fig file').hasAttribute('disabled')).toBe(false);
     expect(
       fixture.requests.filter(
         (r) => new URL(r.url).pathname === '/rpc/catalog/workspaces/create',
@@ -821,19 +825,20 @@ it('all hosted project import triggers pause while actual parent authority refet
   try {
     await screen.findByRole('heading', { name: 'Hosted project' });
     await screen.findByRole('button', { name: 'New file' });
-    await findImporter('Import .fig');
-    expect(getImporter('Import .crystal')).toBeTruthy();
-    expect(getImporter('Import from web')).toBeTruthy();
+    await findImporter('.fig file');
+    expect(getImporter('.crystal file')).toBeTruthy();
+    expect(getImporter('Web page')).toBeTruthy();
     fixture.waitForParentRead(() => held.promise);
     const notify = vi.mocked(fake.catalog.subscribe).mock.calls[0]?.[0];
     if (!notify)
       throw new Error('Actual catalog invalidation subscription must exist');
     notify();
     await waitFor(() =>
-      expect(getImporter('Import .fig').hasAttribute('disabled')).toBe(true),
+      expect(getImporter('.fig file').hasAttribute('disabled')).toBe(true),
     );
-    expect(getImporter('Import .crystal').hasAttribute('disabled')).toBe(true);
-    expect(getImporter('Import from web').hasAttribute('disabled')).toBe(true);
+    expect(getImporter('.crystal file').hasAttribute('disabled')).toBe(true);
+    expect(getImporter('.html file').hasAttribute('disabled')).toBe(true);
+    expect(getImporter('Web page').hasAttribute('disabled')).toBe(true);
   } finally {
     held.resolve();
     view.unmount();
@@ -873,7 +878,7 @@ function reviewHostedImport(format: 'fig' | 'penpot' | 'web') {
       })}
     />,
   );
-  const trigger = format === 'web' ? 'Import from web' : `Import .${format}`;
+  const trigger = format === 'web' ? 'Web page' : `.${format} file`;
   let triggerNode: HTMLElement | undefined;
   const start = async () => {
     triggerNode = await findImporter(trigger);

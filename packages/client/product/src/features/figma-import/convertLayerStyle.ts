@@ -71,6 +71,11 @@ export function convertLayerStrokes(
   );
 }
 
+/** An open line has no inside to keep its stroke in. */
+export function alongLine(strokes: readonly Stroke[]): Stroke[] {
+  return strokes.map((stroke) => ({ ...stroke, position: 'center' }));
+}
+
 export function convertCornerRadius(nc: NodeChange): CornerRadius {
   if (nc.rectangleCornerRadiiIndependent) {
     return perCornerValue({

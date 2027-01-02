@@ -4,8 +4,15 @@ import type {
   FigmaVectorData,
 } from './parseFigFile';
 import type { PathComponent, PathVertex, SubPath } from '@repo/engine/nodes';
+import { arcSubPaths, isArc } from './arcSubPaths';
 import { decodeVectorCommands } from './decodeVectorCommands';
+import { decodeVectorNetwork } from './decodeVectorNetwork';
 import { strokedLine } from './strokedLine';
+import {
+  arrowheads,
+  thereAndBack,
+  vectorNetworkSubPaths,
+} from './vectorNetwork';
 
 type Segment = NonNullable<FigmaVectorData['segments']>[number];
 type Vertex = NonNullable<FigmaVectorData['vertices']>[number];
@@ -26,9 +33,19 @@ type GeometryEntry = { commandsBlob?: number; windingRule?: string };
  * How the geometry is painted. `'fill'` takes the node's fills and strokes. A
  * stroke-only vector (outline icon) has nothing to fill: it is a `'line'` with
  * the node's strokes, or `'outline'`, the area of its stroke, which we fill with
- * the `strokePaints` instead. `'none'` means no blob geometry was found.
+ * the `strokePaints` instead. `'fill-and-line'` has open lines beside what it
+ * fills. `'none'` means no geometry was found.
  */
-export type VectorGeometrySource = 'fill' | 'line' | 'outline' | 'none';
+export type VectorGeometrySource =
+  'fill' | 'line' | 'outline' | 'fill-and-line' | 'none';
+
+export interface VectorPath {
+  readonly path: PathComponent;
+  readonly geometrySource: VectorGeometrySource;
+  /** Drawn for the layer's own size, whichever size its component has, as a
+   *  `'line'` always is. */
+  readonly fitsLayer?: true;
+}
 
 /**
  * Resolve a node's vector geometry. Modern `.fig` files don't store the vector
@@ -37,7 +54,9 @@ export type VectorGeometrySource = 'fill' | 'line' | 'outline' | 'none';
  *   1. inline `vectorData` (legacy / synthetic nodes),
  *   2. `fillGeometry` (filled shapes, incl. pre-flattened boolean-op results),
  *   3. the designer's own points, for a stroke-only vector (`strokedLine`),
- *   4. `strokeGeometry`, the area of its stroke, where the line would differ.
+ *   4. `strokeGeometry`, the area of its stroke, where the line would differ,
+ *   5. the shape as it was drawn: a vector network or an arc. Figma's clipboard
+ *      leaves the flattened paths out, for the reader to work out itself.
  * Each geometry array may hold several entries (a compound path); their
  * subpaths are concatenated. The returned `geometrySource` tells the caller
  * which paint to apply as the fill.
@@ -45,7 +64,7 @@ export type VectorGeometrySource = 'fill' | 'line' | 'outline' | 'none';
 export function convertVectorPath(
   nc: FigmaNodeChange,
   blobs: FigmaBlob[],
-): { path: PathComponent; geometrySource: VectorGeometrySource } {
+): VectorPath {
   const inline = convertPath(nc.vectorData);
   if (inline.subPaths.length > 0)
     return { path: inline, geometrySource: 'fill' };
@@ -62,11 +81,71 @@ export function convertVectorPath(
       : { path: fromStroke, geometrySource: 'outline' };
   }
 
+  const drawn = drawnNetwork(nc, blobs);
+  if (drawn) return drawn;
+  if (nc.arcData && nc.size && isArc(nc.arcData))
+    return {
+      path: { subPaths: arcSubPaths(nc.size, nc.arcData), fillRule: 'evenodd' },
+      geometrySource: 'fill',
+      fitsLayer: true,
+    };
+
   return {
     path: { subPaths: [], fillRule: 'nonzero' },
     geometrySource: 'none',
   };
 }
+
+function drawnNetwork(
+  { vectorData, size, strokeCap, strokeWeight }: FigmaNodeChange,
+  blobs: FigmaBlob[],
+): VectorPath | null {
+  const bytes = blobs[vectorData?.vectorNetworkBlob ?? -1]?.bytes;
+  const network = bytes && decodeVectorNetwork(bytes);
+  if (!network) return null;
+  const drawn = vectorData?.normalizedSize;
+  const scale = {
+    x: size && drawn?.x ? size.x / drawn.x : 1,
+    y: size && drawn?.y ? size.y / drawn.y : 1,
+  };
+  const caps = new Map(
+    vectorData?.styleOverrideTable?.map((style) => [
+      style.styleID,
+      style.strokeCap,
+    ]),
+  );
+  const subPaths = [
+    ...vectorNetworkSubPaths(network, scale),
+    ...arrowheads(
+      network,
+      (styleID) => ARROWS.has(caps.get(styleID) ?? strokeCap),
+      strokeWeight ?? 1,
+      scale,
+    ),
+  ];
+  if (subPaths.length === 0) return null;
+  const { regions } = network;
+  if (regions.length === 0)
+    return {
+      path: { subPaths, fillRule: 'nonzero' },
+      geometrySource: 'line',
+    };
+  return {
+    path: {
+      subPaths: subPaths.map(thereAndBack),
+      fillRule: regions.some(({ evenodd }) => evenodd) ? 'evenodd' : 'nonzero',
+    },
+    geometrySource: subPaths.every(({ closed }) => closed)
+      ? 'fill'
+      : 'fill-and-line',
+    fitsLayer: true,
+  };
+}
+const ARROWS = new Set<string | undefined>([
+  'ARROW_LINES',
+  'ARROW_EQUILATERAL',
+  'TRIANGLE_FILLED',
+]);
 
 function decodeGeometry(
   geometry: GeometryEntry[] | undefined,

@@ -265,7 +265,7 @@ export function teamsUi(driver: TeamsBrowser = browser) {
       else await option.click();
     },
     async importWorkspace() {
-      await this.control('Import .crystal').waitForDisplayed({
+      await this.control('.crystal file').waitForDisplayed({
         timeout: TEAMS_TIMEOUT,
       });
       const selectFile = async () => {
@@ -283,7 +283,7 @@ export function teamsUi(driver: TeamsBrowser = browser) {
           await driver.$('input[type="file"]').addValue(uploaded);
         }
       };
-      await Promise.all([selectFile(), this.click('Import .crystal')]);
+      await Promise.all([selectFile(), this.click('.crystal file')]);
       await driver.waitUntil(
         async () =>
           new URL(await driver.getUrl()).pathname.startsWith('/editor/'),

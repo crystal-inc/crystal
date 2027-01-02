@@ -114,6 +114,23 @@ export function extractPropValue(
   return resolveSwap(assignedComponent(assigned));
 }
 
+/** Whether the component `set` has the property `id`, of a kind that takes what is
+ *  assigned. The engine refuses an instance with any other value. */
+export function takesValue(
+  set: BaseNode | undefined,
+  id: string,
+  assigned: AssignedValue,
+): boolean {
+  const definition = set?.components.componentPropertyDefs?.definitions.find(
+    (candidate) => candidate.id === id,
+  );
+  if (assignedVisibility(assigned) !== undefined)
+    return definition?.type === 'boolean';
+  return assignedText(assigned)?.characters != null
+    ? definition?.type === 'text'
+    : definition?.type === 'instanceSwap';
+}
+
 /**
  * Map Figma's typed `componentPropDefs` (BOOL / TEXT / INSTANCE_SWAP) onto crystal
  * `ComponentPropertyDef[]`. Variant axes are a separate domain model and are
@@ -264,10 +281,37 @@ function makePreferredSwapResolver(
   };
 }
 
+/** What a layer bound to a property shows where nothing gives the property a
+ *  value; `undefined` for a layer that cannot follow one of this kind. */
+const OWN_STATE = {
+  visible: {
+    type: 'boolean',
+    of: ({ components }) => components.appearance.visible,
+  },
+  characters: {
+    type: 'text',
+    of: ({ components }, nc) => components.text && convertTextContent(nc),
+  },
+  mainComponent: {
+    type: 'instanceSwap',
+    of: ({ components }) => components.instance?.componentSetId || undefined,
+  },
+} satisfies Record<
+  keyof ComponentPropertyRefsComponent,
+  {
+    type: ComponentPropertyDef['type'];
+    of: (layer: BaseNode, nc: FigmaNodeChange) => string | boolean | undefined;
+  }
+>;
+
 /**
  * Pass: map every child's `componentPropRefs` onto `componentPropertyRefs`.
- * No guid resolution needed (a ref is `defID` + a field), so this is independent
- * of the other passes.
+ * Runs after the definitions. A file can hold a component without the set that
+ * defines its properties, while instances still give them values: such a
+ * property is defined here, by the first layer that follows it. One that shows
+ * something else, in another variant say, keeps that and follows nothing: what
+ * instances make of it becomes their overrides (`convertInstanceOverrides`). A
+ * layer outside of any component has nothing to follow.
  */
 export function applyComponentPropertyRefs(
   nodes: BaseNode[],
@@ -275,19 +319,68 @@ export function applyComponentPropertyRefs(
   push: PushWarning,
   instances: HeldSwaps,
 ): void {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const known = new Map<string, ComponentPropertyDef>();
+  const definedIn = new Map<BaseNode, Map<string, ComponentPropertyDef>>();
+  const definedHere = new Set<ComponentPropertyDef>();
+  for (const set of nodes) {
+    const { componentPropertyDefs } = set.components;
+    if (!componentPropertyDefs) continue;
+    const own = new Map<string, ComponentPropertyDef>();
+    for (const definition of componentPropertyDefs.definitions) {
+      own.set(definition.id, definition);
+      if (!known.has(definition.id)) known.set(definition.id, definition);
+    }
+    definedIn.set(set, own);
+  }
+
   for (const node of nodes) {
+    const nc = ncMap.get(node.id);
     const refs = mapComponentPropRefs(
-      ncMap
-        .get(node.id)
-        ?.componentPropRefs?.filter(
-          ({ defID, componentPropNodeField }) =>
-            componentPropNodeField !== 'OVERRIDDEN_SYMBOL_ID' ||
-            instances.holdsSwap(guidKey(defID) ?? ''),
-        ),
+      nc?.componentPropRefs?.filter(
+        ({ defID, componentPropNodeField }) =>
+          componentPropNodeField !== 'OVERRIDDEN_SYMBOL_ID' ||
+          instances.holdsSwap(guidKey(defID) ?? ''),
+      ),
       push,
       node.id,
     );
-    if (refs) node.components.componentPropertyRefs = refs;
+    if (!nc || !refs) continue;
+    const set = findEnclosingComponentSet(
+      node,
+      ({ parentId }) => byId.get(parentId ?? '') ?? null,
+    )?.set;
+    if (!set) continue;
+    let own = definedIn.get(set);
+    if (!own) definedIn.set(set, (own = new Map()));
+    for (const field of Object.keys(refs) as (keyof typeof refs)[]) {
+      const id = refs[field]!;
+      const { type, of } = OWN_STATE[field];
+      const defaultValue = of(node, nc);
+      if (defaultValue !== undefined && !own.has(id)) {
+        const elsewhere = known.get(id);
+        const definition: ComponentPropertyDef = {
+          ...(elsewhere?.type === type ? elsewhere : { id, name: node.name }),
+          type,
+          defaultValue,
+        };
+        own.set(id, definition);
+        definedHere.add(definition);
+        set.components.componentPropertyDefs = {
+          definitions: [...own.values()],
+        };
+      }
+      const definition = own.get(id);
+      if (
+        defaultValue === undefined ||
+        definition?.type !== type ||
+        (definedHere.has(definition) &&
+          definition.defaultValue !== defaultValue)
+      )
+        delete refs[field];
+    }
+    if (Object.keys(refs).length > 0)
+      node.components.componentPropertyRefs = refs;
   }
 }
 
@@ -342,13 +435,11 @@ export function applyComponentPropertyDefs(
 }
 
 /**
- * Pass: map every node's `componentPropAssignments` (an instance's per-property
- * values) onto `componentProperties.values` (`def id → value`). Instance-swap
- * values resolve their target guid to a componentSet id; an unresolved swap
- * warns + drops that value.
- *
- * Attached to any node carrying assignments: an instance written out as layers
- * keeps the authored values as data.
+ * Pass: map an instance's `componentPropAssignments` (its per-property values)
+ * onto `componentProperties.values` (`def id → value`). Instance-swap values
+ * resolve their target guid to a componentSet id; an unresolved swap warns +
+ * drops that value. A value the component has no property for is left out, and an
+ * instance that became plain layers shows its values in them and keeps none.
  */
 export function applyComponentPropertyAssignments(
   nodes: BaseNode[],
@@ -366,6 +457,7 @@ export function applyComponentPropertyAssignments(
     )?.componentPropAssignments;
     if (!assignments?.length) continue;
 
+    const set = byId.get(node.components.instance?.componentSetId ?? '');
     const values: Record<string, string | boolean> = {};
     for (const assignment of assignments) {
       const id = componentPropDefId(assignment.defID);
@@ -389,7 +481,7 @@ export function applyComponentPropertyAssignments(
         }
         continue;
       }
-      values[id] = value;
+      if (takesValue(set, id, assignment)) values[id] = value;
     }
 
     if (Object.keys(values).length > 0) {

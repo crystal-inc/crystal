@@ -146,6 +146,7 @@ export const NATIVE_COMMANDS = [
   'read_canvas_output_geometry',
   'read_canvas_resource_budget',
   'read_clipboard_file_entries',
+  'read_clipboard_html',
   'read_frame_metrics',
   'read_presentation_state',
   'read_screen_still',

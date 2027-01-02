@@ -1,30 +1,39 @@
-你可以从 Figma 的 `.fig` 文件、`.crystal` 文件或在线网页开始新建 Crystal 文件。每次导入都会创建一个新文件，并填入真实、可编辑的图层：画框、文字、矢量、图片和组件，你可以像在 Crystal 中亲手绘制的一样继续编辑它们。
+把设计带进 Crystal 有两种方式：从 Figma 或 Paper 复制粘贴几个画框，或者导入整个文件。你可以导入 Figma 的 `.fig` 文件、Paper 文件、`.crystal` 文件、HTML 文件或在线网页。无论哪种方式，得到的都是真实、可编辑的图层，你可以像在 Crystal 中亲手绘制的一样继续编辑它们。
 
-## 导入如何运作
+## 从 Figma 或 Paper 复制粘贴
 
-导入总是会创建一个**新**文件。它从不修改你已有的文件，所以你可以把同一份设计导入两次进行对比。
+<Steps>
 
-新文件会立即打开。在 Crystal 读取源文件并写入内容期间，文件显示加载状态；完成后画布出现，导入的页面以标签形式排列。读取在后台进行，所以即使是很大的 `.fig` 文件也不会卡住编辑器。
+1. 在 Figma 或 Paper 中选中画框，按 <Kbd keys='⌘ C' />。
+2. 在 Crystal 中打开一个文件，在画布上按 <Kbd keys='⌘ V' />。
 
-| 来源     | 菜单项              | 读取内容                          | 最大输入 |
-| -------- | ------------------- | --------------------------------- | -------- |
-| Figma    | **Import .fig**     | 保存为 `.fig` 的 Figma 文件       | 256 MB   |
-| Crystal  | **Import .crystal** | 从 Crystal 导出的 `.crystal` 文件 | 256 MB   |
-| 在线网页 | **Import from web** | 某个网址上的页面                  | —        |
+</Steps>
 
-设计令牌需要单独导入，导入到你已有的文件中，使用 Tokens 面板中的 **Import tokens**；参见[设计令牌](/docs/editor/design-tokens)。
+画框会以可编辑图层的形式进入你当前打开的文件。不需要连接账户。
 
-## 打开 Import 菜单
+## 导入整个文件
 
-在仪表盘中，点击顶部栏的 **Import**，或 **Home** 中的 **Import a file**。菜单标题会说明新文件将放在哪里：**Into Drafts**，或放入你当前打开的项目。
+在仪表盘中，点击顶部栏的 **Import**，或 **Home** 中的 **Import a file**，然后选择要导入的内容。
 
 <Figure
   id='import-menu'
-  alt='Import 菜单，标题为 Into Drafts，包含 Import .fig、Import .crystal 和 Import from web。'
-  caption='Import 菜单。标题显示新文件将创建在哪里。'
+  alt='Import 按钮及其打开的菜单，标题为 Import from，包含 .fig file、.crystal file、.html file、Paper 和 Web page。'
+  caption='Import 菜单。'
 />
 
-要导入到某个项目中，先打开该项目，再点击 **Import**。
+新文件会放入你的 Drafts，或放入你当前打开的项目。要导入到某个项目中，先打开该项目。
+
+| 来源      | 菜单项            | 读取内容                          | 最大输入 |
+| --------- | ----------------- | --------------------------------- | -------- |
+| Figma     | **.fig file**     | 保存为 `.fig` 的 Figma 文件       | 256 MB   |
+| Crystal   | **.crystal file** | 从 Crystal 导出的 `.crystal` 文件 | 256 MB   |
+| HTML 文件 | **.html file**    | `.html` 或 `.htm` 文件            | 500 MB   |
+| Paper     | **Paper**         | 你的 Paper 账户中的文件           | —        |
+| 在线网页  | **Web page**      | 某个网址上的页面                  | —        |
+
+导入总是会创建一个**新**文件，从不修改你已有的文件。新文件会立即打开，并显示加载状态，直到画布出现，导入的页面以标签形式排列。
+
+设计令牌需要单独导入，导入到你已有的文件中，使用 Tokens 面板中的 **Import tokens**；参见[设计令牌](/docs/editor/design-tokens)。
 
 ## 导入 Figma 文件
 
@@ -32,12 +41,56 @@
 
 1. 在 Figma 中，把设计保存为电脑上的 `.fig` 文件。
 2. 在 Crystal 中，打开目标项目；如果要放进 Drafts，就停留在 **Home**。
-3. 点击 **Import**，选择 **Import .fig**。
+3. 点击 **Import**，选择 **.fig file**。
 4. 选择该 `.fig` 文件。
 
 </Steps>
 
 新文件会沿用 `.fig` 文件的名称，并立即打开。
+
+## 从 Paper 导入
+
+<Steps>
+
+1. 点击 **Import**，选择 **Paper**。第一次使用时，Paper 会在浏览器中打开，让你登录。
+2. 选择一个或多个文件，点击 **Import**。
+
+</Steps>
+
+每个 Paper 文件都会变成一个新的 Crystal 文件，包含其中的页面、图层和令牌。Crystal 只能读取你在 Paper 中可以编辑的文件。如果选择了多个文件，它们会直接添加，不会打开。
+
+## 导入 .crystal 文件
+
+<Steps>
+
+1. 点击 **Import**，选择 **.crystal file**。
+2. 选择该 `.crystal` 文件。
+
+</Steps>
+
+`.crystal` 文件包含一份完整的设计：每个页面、它的组件、令牌以及使用的图片。导入后，它会以 `.crystal` 文件的名称还原为一个完整的新文件。
+
+在项目页面中，你也可以把 `.crystal` 文件从 Finder 拖到项目的文件列表上，将其导入该项目。
+
+如果 `.crystal` 文件缺少某张图片，导入会保留对这张图片的引用，以便之后恢复它。
+
+如何生成 `.crystal` 文件，参见[导出](/docs/files/export)。格式本身的说明见 [.crystal 格式](/docs/agents/crystal-format)。
+
+## 导入网页
+
+<Steps>
+
+1. 点击 **Import**，选择 **Web page**。
+2. 在 **Import from website** 窗口中输入页面地址，比如 `stripe.com`。不需要输入 `https://`。
+3. 点击 **Import**，或按 Return。
+
+</Steps>
+
+Crystal 会在一个 1,440 像素宽的浏览器窗口中加载页面的最新版本，截取它的完整高度，再把看到的内容转换为可编辑的图层：页面中的盒子变成画框，文字变成文本图层，图片变成图片。Crystal 会创建新文件并打开它；截取完成后（通常只需几秒），页面就会出现在画布上。
+
+你得到的是页面在那一刻的样子。只有在滚动、点击或登录后才出现的内容可能会缺失；结果是一份可编辑的设计，而不是网站的可运行副本。
+
+## Figma 文件的导入结果
 
 ### Figma 导入会保留什么
 
@@ -81,37 +134,6 @@
   使用了自定义字体、布尔形状或特殊效果的页面，并与 Figma 进行对比。
 </Callout>
 
-## 导入 .crystal 文件
-
-<Steps>
-
-1. 点击 **Import**，选择 **Import .crystal**。
-2. 选择该 `.crystal` 文件。
-
-</Steps>
-
-`.crystal` 文件包含一份完整的设计：每个页面、它的组件、令牌以及使用的图片。导入后，它会以 `.crystal` 文件的名称还原为一个完整的新文件。
-
-在项目页面中，你也可以把 `.crystal` 文件从 Finder 拖到项目的文件列表上，将其导入该项目。
-
-如果 `.crystal` 文件缺少某张图片，导入会保留对这张图片的引用，以便之后恢复它。
-
-如何生成 `.crystal` 文件，参见[导出](/docs/files/export)。格式本身的说明见 [.crystal 格式](/docs/agents/crystal-format)。
-
-## 导入网页
-
-<Steps>
-
-1. 点击 **Import**，选择 **Import from web**。
-2. 在 **Import from website** 窗口中输入页面地址，比如 `stripe.com`。不需要输入 `https://`。
-3. 点击 **Import**，或按 Return。
-
-</Steps>
-
-Crystal 会在一个 1,440 像素宽的浏览器窗口中加载页面的最新版本，截取它的完整高度，再把看到的内容转换为可编辑的图层：页面中的盒子变成画框，文字变成文本图层，图片变成图片。Crystal 会创建新文件并打开它；截取完成后（通常只需几秒），页面就会出现在画布上。
-
-你得到的是页面在那一刻的样子。只有在滚动、点击或登录后才出现的内容可能会缺失；结果是一份可编辑的设计，而不是网站的可运行副本。
-
 ## 疑难解答
 
 ### 新文件的画布上出现 “Import failed”
@@ -128,7 +150,7 @@ Crystal 会在一个 1,440 像素宽的浏览器窗口中加载页面的最新�
 
 该文件已损坏、不是 `.crystal` 文件，或大于 256 MB。从它的来源文件重新导出。
 
-### Import from web 显示错误
+### 导入网页时显示错误
 
 **Import from website** 窗口中的消息会说明出了什么问题：
 
@@ -139,13 +161,13 @@ Crystal 会在一个 1,440 像素宽的浏览器窗口中加载页面的最新�
 | “That page is too large to import.”                                               | 导入一个更短的页面，或网站中的单个区块。             |
 | “Import failed. Please try again.”                                                | 稍后再试。                                           |
 
-### 菜单中没有 Import from web
+### 菜单中没有 Web page
 
-**Import from web** 只在 Crystal 能为你截取页面的地方出现。如果菜单中没有它，请改用 **Import .fig** 或 **Import .crystal**。
+**Web page** 只在 Crystal 能为你截取页面的地方出现。如果菜单中没有它，请改用 **.fig file** 或 **.crystal file**。
 
 ### 我想导入 Penpot 文件或代码
 
-Crystal 可以导入 `.fig`、`.crystal` 和在线网页。没有针对 Penpot 文件或源代码的导入功能。
+Crystal 可以导入 `.fig`、Paper、`.crystal` 和 HTML 文件，以及在线网页。没有针对 Penpot 文件或其他源代码的导入功能。
 
 ## 接下来看什么？
 

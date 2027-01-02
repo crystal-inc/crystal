@@ -202,6 +202,7 @@ describe('importWebPage', () => {
       await settled(workspaceId);
       expect(graph.getNode(frame!)).toBeUndefined();
       const [root] = graph.getRootIds();
+      expect(graph.getNode(root!)!.name).toBe('example.com');
       expect(graph.getNode(root!)!.components.transform).toMatchObject({
         x: 900,
         y: 40,

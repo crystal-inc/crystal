@@ -414,7 +414,7 @@ export const zh: Copy = {
         import: {
           title: '导入',
           menuLabel: '从 Figma 和网页导入',
-          description: '从 Figma、.crystal 文件或网页新建文件。',
+          description: '从 Figma、Paper、.crystal 文件或网页带入设计。',
         },
         export: {
           title: '导出',

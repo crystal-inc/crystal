@@ -291,7 +291,11 @@ export {
   PROGRAM_INTERACTION_KEY,
 } from './interactions/handlers/ProgramInteractionHandler';
 export { CreationHandler } from './interactions/handlers/CreationHandler';
-export { ClipboardHandler } from './interactions/handlers/ClipboardHandler';
+export {
+  ClipboardHandler,
+  type PastedText,
+  type PlaceDesign,
+} from './interactions/handlers/ClipboardHandler';
 export {
   publishInternalClipboard,
   setInternalClipboard,

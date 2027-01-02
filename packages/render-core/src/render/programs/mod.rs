@@ -16,7 +16,7 @@ mod frozen;
 mod pointer;
 mod provider;
 mod store;
-mod users;
+pub(crate) mod users;
 
 pub use codec::{decode_program_definition, program_definition_wire_id};
 pub use frozen::ExportPrograms;
@@ -43,6 +43,8 @@ pub const REGISTER_PROGRAM_REFUSED: i32 = 2;
 pub const MAX_SOURCE_BYTES: usize = 16_384;
 /// Most knobs a definition may declare.
 pub const MAX_INPUTS: usize = 16;
+/// Most sets of inputs that may each hold a program still.
+pub const MAX_STILL_SETS: usize = 8;
 /// Furthest an effect may paint outside its box, in layer units.
 pub const MAX_BLEED: f32 = 512.0;
 /// Longest side of a state buffer, in pixels.
@@ -92,6 +94,10 @@ pub struct ProgramDef {
     pub pass: Option<PassDef>,
     /// Effect only: layer units the output may reach outside the box.
     pub bleed: f32,
+    /// What holds it still, as sets of inputs (a bit each, in wire order): with
+    /// every input of one set at zero it never sees the clock. Empty when
+    /// nothing is known to.
+    pub still: Vec<u16>,
 }
 
 /// What the engine hands every program, in the node's local space.

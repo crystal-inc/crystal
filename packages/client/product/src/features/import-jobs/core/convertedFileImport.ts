@@ -1,10 +1,12 @@
 /**
- * An import of a foreign format (`.fig`, `.penpot`): its input is converted to
- * the shared source IR, then written into the new file's untouched pages
+ * An import of a foreign format (`.fig`, `.penpot`, HTML) or of a design read
+ * through an account (Figma, Paper): its input is converted to the shared
+ * source IR, then written into the new file's untouched pages
  * (`finalizeSourceImport`), keeping any page the user already worked on. A
  * new format is its conversion and its error class; `.crystal` needs no
  * conversion and writes its own patch (`importCrystalFile`).
  */
+import type { ImportFailureCode } from '@repo/api-contracts';
 import type { SourceImportIR } from '@repo/engine/import';
 import {
   SourceImportValidationError,
@@ -22,8 +24,10 @@ export interface ConvertedFileImport {
   convert(signal: AbortSignal): Promise<SourceImportIR>;
   /** The undo label of the written content. */
   readonly label: string;
-  /** The importer's own error: `limit-exceeded` means too large, any other code an unreadable file. */
-  isImportError(error: unknown): error is { readonly code: string };
+  /** The importer's own error, which knows what it counts as in analytics. */
+  isImportError(
+    error: unknown,
+  ): error is { readonly failure: ImportFailureCode };
   /** The importer's error for a design the workspace refuses. */
   invalidDesign(error: SourceImportValidationError): Error;
 }
@@ -37,11 +41,7 @@ export function convertedFileImport(
     admit: spec.admit,
     prepare: (signal) => spec.convert(signal),
     prepareFailure: (error) =>
-      spec.isImportError(error)
-        ? error.code === 'limit-exceeded'
-          ? 'too-large'
-          : 'invalid-page'
-        : 'conversion-failed',
+      spec.isImportError(error) ? error.failure : 'conversion-failed',
     write: async (doc, ir, signal, { untouchedPages }) => {
       try {
         await finalizeSourceImport(doc, ir, {

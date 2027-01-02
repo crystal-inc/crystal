@@ -5306,6 +5306,7 @@ fn program_fill_on_text_is_reported_once() {
                 inputs: Vec::new(),
                 pass: None,
                 bleed: 0.0,
+                still: Vec::new(),
             },
         )
         .unwrap();
@@ -5404,6 +5405,7 @@ fn a_raster_canvas_never_allocates_or_steps_program_state() {
                     resolution_scale: 1.0,
                 }),
                 bleed: 0.0,
+                still: Vec::new(),
             },
         )
         .unwrap();
@@ -5473,6 +5475,7 @@ fn a_raster_presentation_reads_each_state_step_back_once() {
                     resolution_scale: 1.0,
                 }),
                 bleed: 0.0,
+                still: Vec::new(),
             },
         )
         .unwrap();

@@ -33,6 +33,7 @@ function InputHarness({
   max,
   step = 1,
   precision,
+  typedPrecision,
   shiftSnapStep,
   scrubStepsPerPixel = 1,
   onScrubCancel,
@@ -44,6 +45,7 @@ function InputHarness({
   max?: number;
   step?: number;
   precision?: number;
+  typedPrecision?: number;
   shiftSnapStep?: number;
   /** The mechanics tests state movement a pixel per step. */
   scrubStepsPerPixel?: number;
@@ -56,6 +58,7 @@ function InputHarness({
       onChange={onChange}
       step={step}
       precision={precision}
+      typedPrecision={typedPrecision}
       shiftSnapStep={shiftSnapStep}
       scrubStepsPerPixel={scrubStepsPerPixel}
       min={min}
@@ -224,6 +227,34 @@ describe('useScrub ownership', () => {
     expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('23');
     await user.pointer('[/MouseLeft]');
   });
+
+  it.each([
+    { typedPrecision: undefined, typed: 3 },
+    { typedPrecision: 2, typed: 2.75 },
+  ])(
+    'types $typed with typedPrecision $typedPrecision, and drags by whole steps either way',
+    async ({ typedPrecision, typed }) => {
+      const change = vi.fn();
+      render(
+        <InputHarness
+          value={2.25}
+          typedPrecision={typedPrecision}
+          onChange={change}
+        />,
+      );
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('textbox'));
+      await user.keyboard('2.75{Enter}');
+      expect(change).toHaveBeenLastCalledWith(typed);
+      await user.pointer({
+        target: screen.getByText('Width'),
+        keys: '[MouseLeft>]',
+      });
+      fireEvent.mouseMove(window, { movementX: 4, buttons: 1 });
+      expect(change).toHaveBeenLastCalledWith(6);
+      await user.pointer('[/MouseLeft]');
+    },
+  );
 
   it('cancels an active scrub exactly once when its owner unmounts', () => {
     const onCancel = vi.fn();

@@ -142,7 +142,7 @@ describe('program definitions on a document switch', () => {
       {
         kind: 'register',
         wireId: waveId,
-        bytes: [...encodeProgramDefinition(wave(SOURCE_B), waveId)],
+        bytes: [...encodeProgramDefinition(wave(SOURCE_B), waveId, [0])],
       },
       { kind: 'unregister', wireId: onlyAId },
     ]);

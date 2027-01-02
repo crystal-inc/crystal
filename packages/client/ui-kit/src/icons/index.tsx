@@ -49,6 +49,7 @@ import {
   Expand as IconoirExpand,
   Eye as IconoirEye,
   EyeClosed as IconoirEyeClosed,
+  Figma as IconoirFigma,
   Flip as IconoirFlip,
   FrameAltEmpty as IconoirFrameAltEmpty,
   Group as IconoirGroup,
@@ -59,7 +60,6 @@ import {
   KeyCommand as IconoirKeyCommand,
   LayoutLeft as IconoirLayoutLeft,
   Link as IconoirLink,
-  Language as IconoirLanguage,
   List as IconoirList,
   Lock as IconoirLock,
   LockSlash as IconoirLockSlash,
@@ -186,16 +186,15 @@ function createIcon(
 
 export type IconComponent = ReturnType<typeof createIcon>;
 
-/** A glyph of our own, on Iconoir's 24 grid with its round caps and joins, where Iconoir has none
- *  that suits the set. `glyph` is drawn on render, so loading this module needs no JSX runtime. */
-function drawIcon(displayName: string, glyph: () => ReactNode): IconComponent {
-  const Icon = ({
-    size,
-    width,
-    height,
-    strokeWidth = 1.5,
-    ...props
-  }: IconProps) => (
+/** Iconoir's 24 grid with its round caps and joins, for a glyph of our own. */
+function Drawing({
+  size,
+  width,
+  height,
+  strokeWidth = 1.5,
+  ...props
+}: IconProps): JSX.Element {
+  return (
     <svg
       width={width ?? size ?? '1.5em'}
       height={height ?? size ?? '1.5em'}
@@ -206,10 +205,14 @@ function drawIcon(displayName: string, glyph: () => ReactNode): IconComponent {
       strokeLinecap='round'
       strokeLinejoin='round'
       {...props}
-    >
-      {glyph()}
-    </svg>
+    />
   );
+}
+
+/** A glyph of our own, where Iconoir has none that suits the set. `glyph` is drawn on render, so
+ *  loading this module needs no JSX runtime. */
+function drawIcon(displayName: string, glyph: () => ReactNode): IconComponent {
+  const Icon = (props: IconProps) => <Drawing {...props}>{glyph()}</Drawing>;
 
   Icon.displayName = displayName;
   return Icon;
@@ -312,11 +315,40 @@ export const Diamond = createIcon(IconoirRhombus, 'Diamond');
 export const Download = createIcon(IconoirDownload, 'Download');
 export const Eye = createIcon(IconoirEye, 'Eye');
 export const EyeOff = createIcon(IconoirEyeClosed, 'EyeOff');
-/** A sheet with soft corners, one of them cut, and two lines of writing. */
+/** A sheet with soft corners, one of them cut. */
+const SHEET =
+  'M12.26 2.5H7.5a3 3 0 0 0-3 3v13a3 3 0 0 0 3 3h9a3 3 0 0 0 3-3V9.74a3 3 0 0 0-.88-2.12l-4.24-4.24a3 3 0 0 0-2.12-.88Z';
+/** The sheet with two lines of writing. */
 export const File = drawIcon('File', () => (
   <>
-    <path d='M12.26 2.5H7.5a3 3 0 0 0-3 3v13a3 3 0 0 0 3 3h9a3 3 0 0 0 3-3V9.74a3 3 0 0 0-.88-2.12l-4.24-4.24a3 3 0 0 0-2.12-.88Z' />
+    <path d={SHEET} />
     <path d='M8.75 13h6.5M8.75 17h3.5' />
+  </>
+));
+/** The sheet with a mark for the kind of file it is, about 9 across and centred on (12, 14.2). */
+export function FileOfKind({ children, ...props }: IconProps): JSX.Element {
+  return (
+    <Drawing {...props}>
+      <path d={SHEET} />
+      {children}
+    </Drawing>
+  );
+}
+/** A Figma file: the sheet with Figma's mark in outline. */
+export const FileFigma = drawIcon('FileFigma', () => (
+  <>
+    <path d={SHEET} />
+    <path
+      strokeWidth={1.16}
+      d='M12 8.74h-1.74a1.74 1.74 0 0 0 0 3.48H12ZM12 8.74h1.74a1.74 1.74 0 0 1 0 3.48H12ZM12 12.22h-1.74a1.74 1.74 0 0 0 0 3.48H12ZM12 15.7h-1.74A1.74 1.74 0 1 0 12 17.44ZM15.48 13.96a1.74 1.74 0 1 1-3.48 0 1.74 1.74 0 0 1 3.48 0Z'
+    />
+  </>
+));
+/** A file of markup: the sheet with a pair of angle brackets. */
+export const FileCode = drawIcon('FileCode', () => (
+  <>
+    <path d={SHEET} />
+    <path d='m9.9 11.7-2.4 2.5 2.4 2.5M14.1 11.7l2.4 2.5-2.4 2.5' />
   </>
 ));
 /** An empty sheet with soft corners, one of them folded. */
@@ -327,6 +359,18 @@ export const FileBlank = drawIcon('FileBlank', () => (
   </>
 ));
 export const FileUp = createIcon(IconoirSubmitDocument, 'FileUp');
+/** Figma's mark in outline, for the app rather than a file of it. */
+export const FigmaMark = createIcon(IconoirFigma, 'FigmaMark');
+/** Paper's mark. Always solid: in outline it reads as Copy. Smaller than the outlines beside it,
+ *  which a solid square outweighs at their size. */
+export const PaperMark = drawIcon('PaperMark', () => (
+  <path
+    fill='currentColor'
+    stroke='none'
+    transform='translate(4.5 4.5) scale(0.7143)'
+    d='M3 0H21V13H13V3H3ZM0 3H3V13H13V21H0Z'
+  />
+));
 /** A closed folder with soft corners and nothing drawn across it. */
 export const Folder = drawIcon('Folder', () => (
   <path d='M2.5 7a3 3 0 0 1 3-3h2.9a3 3 0 0 1 2.4 1.2l.45.6A3 3 0 0 0 13.65 7h4.85a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3h-13a3 3 0 0 1-3-3V7Z' />
@@ -336,7 +380,13 @@ export const FlipVertical2 = createIcon(IconoirFlip, 'FlipVertical2', {
   transform: 'rotate(90deg)',
 });
 export const Frame = createIcon(IconoirFrameAltEmpty, 'Frame');
-export const Globe = createIcon(IconoirLanguage, 'Globe');
+/** A globe with one meridian and the equator: more lines run together at menu size. */
+export const Globe = drawIcon('Globe', () => (
+  <>
+    <circle cx='12' cy='12' r='8.25' />
+    <path d='M3.75 12h16.5M12 3.75c2.38 2.29 3.57 5.04 3.57 8.25s-1.19 5.96-3.57 8.25c-2.38-2.29-3.57-5.04-3.57-8.25S9.62 6.04 12 3.75Z' />
+  </>
+));
 export const Grid3X3 = createIcon(IconoirDotsGrid3x3, 'Grid3X3');
 export const GripVertical = createIcon(IconoirDrag, 'GripVertical');
 export const Group = createIcon(IconoirGroup, 'Group');

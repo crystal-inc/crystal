@@ -204,6 +204,7 @@ it('closes interrupted RPC, MCP, auth and asset responses so clients can reconne
     '/mcp/probe',
     '/auth/probe',
     '/design-assets/probe',
+    '/design-connections/probe',
   ]) {
     const controller = new AbortController();
     try {

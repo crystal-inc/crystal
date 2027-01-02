@@ -2,17 +2,14 @@ import {
   CaptureTimeoutError,
   type CaptureHost,
   type LoadedAssetKind,
-  type LoadedStyleSheet,
   type VisualRegionRequest,
   type VisualRegionSession,
 } from '../capture-host';
 import {
-  base64ToBytes,
   bytesToBase64,
   createCacheScope,
   type CacheScope,
   type CacheSlot,
-  rasterHeaderSize,
 } from '@repo/shared';
 import {
   capturedResourceByteLimit,
@@ -20,8 +17,9 @@ import {
   type CaptureLimits,
 } from '../capture-limits';
 import { fetchAssetInPage } from '../in-page/fetch-asset';
-import { listProtectedStyleSheetUrls } from '../in-page/list-protected-style-sheets';
-import { extractCssImportUrls } from '../resources/css-import-urls';
+import { rasterImageSize } from '../resources/raster-image-size';
+import { readProtectedStyleSheets } from '../resources/read-protected-style-sheets';
+import { closureSource, shimmed } from './closure-source';
 import {
   isolateVisualRegion,
   shiftVisualRegion,
@@ -60,19 +58,6 @@ const NATIVE_KIND: Readonly<Record<LoadedAssetKind, string>> = {
 };
 
 /**
- * A closure as native runs it: `await (source)(JSON.parse(argJson))`. esbuild's keepNames wraps
- * nested functions in `__name(...)`, a helper that lives in this module, not in the page; the
- * shim keeps it inside the serialized source (the server's `evaluateCaptureScript` does the same).
- */
-function closureSource(fn: (arg: never) => unknown): string {
-  return shimmed(fn.toString());
-}
-
-function shimmed(expression: string): string {
-  return `((__name) => (${expression}))((target) => target)`;
-}
-
-/**
  * One region grab's opening call: the layout viewport and scroll the grab is framed in, read
  * before the region is isolated (`isolateVisualRegion`) in the same evaluation; one round trip
  * where reading and isolating would be two. Self-contained once composed: every function it
@@ -107,20 +92,6 @@ function acceptsKind(dataUrl: string, kind: LoadedAssetKind): boolean {
     ].includes(essence)
   );
 }
-
-/** The bytes of a `data:` URL; throws when it is not a well-formed one. */
-function dataUrlBytes(dataUrl: string): Uint8Array {
-  const comma = dataUrl.indexOf(',');
-  if (!dataUrl.startsWith('data:') || comma < 0)
-    throw new Error('not a data URL');
-  const payload = dataUrl.slice(comma + 1);
-  if (!/;base64$/i.test(dataUrl.slice(0, comma)))
-    return new TextEncoder().encode(decodeURIComponent(payload));
-  return base64ToBytes(payload);
-}
-
-/** Most stylesheet bodies one capture fetches, imports included. */
-const MAX_STYLESHEETS = 64;
 
 /**
  * Half a CSS px of the page's fractional layout: a rect that overshoots the viewport by less is
@@ -477,66 +448,15 @@ export function createWebViewCaptureHost(
     // Both reads are bounded (the page fetch by its timeout, native by the session's call
     // timeout) and swallow their failures; this port never rejects.
     readLoadedAsset,
-    async readStyleSheets() {
-      // The page reads every stylesheet whose CSSOM it may, imported ones too, so only the
-      // sheets whose rules it cannot read, at any import depth, need their bodies fetched.
-      const listed = await evaluate(listProtectedStyleSheetUrls, undefined);
-      // A fetched body's own imports are invisible to the page (its rules are unreadable), so
-      // they are followed here; the page's collector parses each body without its imports.
-      const queue = [...listed];
-      const visited = new Set(queue);
-      const sheets: LoadedStyleSheet[] = [];
-      let total = 0;
-      for (let at = 0; at < queue.length && at < MAX_STYLESHEETS; at++) {
-        const url = queue[at]!;
-        const dataUrl = await readLoadedAsset(url, 'Stylesheet');
-        if (!dataUrl) continue;
-        let bytes: Uint8Array;
-        let text: string;
-        try {
-          bytes = dataUrlBytes(dataUrl);
-          text = new TextDecoder().decode(bytes);
-        } catch {
-          continue; // A malformed body is one missing sheet, not a failed capture.
-        }
-        // Like the server: a sheet past the budget is skipped, and smaller ones still fit.
-        if (total + bytes.byteLength > limits.maxRetainedResourceBytes)
-          continue;
-        total += bytes.byteLength;
-        sheets.push({ url, text });
-        for (const href of extractCssImportUrls(text, MAX_STYLESHEETS)) {
-          try {
-            const imported = new URL(href, url).href;
-            if (!visited.has(imported)) {
-              visited.add(imported);
-              queue.push(imported);
-            }
-          } catch {
-            // An unparsable import names nothing to fetch.
-          }
-        }
-      }
-      return sheets;
-    },
+    readStyleSheets: () =>
+      readProtectedStyleSheets(
+        evaluate,
+        readLoadedAsset,
+        limits.maxRetainedResourceBytes,
+      ),
     captureVisualRegion: (request) => captureRegion(request),
     createVisualRegionSession,
     normalizeFont,
-    async imageSize(dataUrl, maxPixels) {
-      try {
-        // The page chose these bytes: refuse a declared size past the budget before
-        // anything decodes them in this process.
-        const declared = rasterHeaderSize(dataUrlBytes(dataUrl));
-        if (declared && declared.width * declared.height > maxPixels)
-          return null;
-        const bitmap = await createImageBitmap(
-          await (await fetch(dataUrl)).blob(),
-        );
-        const size = { width: bitmap.width, height: bitmap.height };
-        bitmap.close();
-        return size.width * size.height > maxPixels ? null : size;
-      } catch {
-        return null;
-      }
-    },
+    imageSize: rasterImageSize,
   };
 }

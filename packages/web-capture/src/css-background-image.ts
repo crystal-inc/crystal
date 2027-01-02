@@ -29,6 +29,45 @@ export function explicitBackgroundImageSize(
   return { width, height };
 }
 
+/**
+ * The size `background-size` draws an image at: `natural` where the image has one of its own, and
+ * as large as it fits for one that has only proportions. Null where CSS says more than lengths,
+ * percentages and `auto`, or the image's own size is needed and not known.
+ */
+export function usedBackgroundImageSize(
+  value: string,
+  box: Size,
+  natural: (Size & { ratioOnly: boolean }) | null,
+  scale: number,
+): Size | null {
+  const [x = '', y = 'auto', extra] = value.trim().split(/\s+/);
+  if (extra !== undefined) return null;
+  const length = (dimension: string, whole: number) => {
+    if (dimension === 'auto') return null;
+    const amount = /^(\d+(?:\.\d+)?|\.\d+)(px|%)$/.exec(dimension);
+    if (!amount) return NaN;
+    return amount[2] === '%'
+      ? (whole * Number(amount[1])) / 100
+      : Number(amount[1]) * scale;
+  };
+  const width = length(x, box.width);
+  const height = length(y, box.height);
+  if (width !== null && height !== null)
+    return width > 0 && height > 0 ? { width, height } : null;
+  if (!natural) return null;
+  if (width === null && height === null) {
+    const drawn = natural.ratioOnly
+      ? Math.min(box.width / natural.width, box.height / natural.height)
+      : scale;
+    return { width: natural.width * drawn, height: natural.height * drawn };
+  }
+  const size =
+    width === null
+      ? { width: (height! * natural.width) / natural.height, height: height! }
+      : { width, height: (width * natural.height) / natural.width };
+  return size.width > 0 && size.height > 0 ? size : null;
+}
+
 /** A CSS position in an already sized image's remaining space. */
 export function backgroundImagePosition(
   value: string,

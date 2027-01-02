@@ -1,4 +1,7 @@
+import type { ProgramDefinition } from '@repo/paint';
 import type { BaseNode } from '../../nodes/types';
+import type { BindingTarget } from '../../tokens/binding/targets';
+import type { AtomicTokenType, ColorModifier } from '../../tokens/types';
 
 /**
  * Source-IR: the off-document representation an importer produces BEFORE any
@@ -60,10 +63,34 @@ export interface SourceImportIR {
    * here: enforced by `validateSourceIR`.
    */
   readonly assets: ReadonlyMap<string, Uint8Array>;
+  /** The shaders the graph's program fills and effects name. */
+  readonly programs?: readonly ProgramDefinition[];
+  /** The design's tokens and the properties they drive. */
+  readonly tokens?: SourceImportTokens;
   /** Exact document-owned font bytes; tuple family names are isolated from global catalogue faces. */
   readonly fonts?: readonly SourceImportFont[];
   /** Every client- and server-side fidelity loss, unified (see {@link ImportWarning}). */
   readonly warnings: readonly ImportWarning[];
+}
+
+/** Tokens an import brings, as one set. */
+export interface SourceImportTokens {
+  readonly set: string;
+  readonly tokens: readonly {
+    readonly path: string;
+    readonly type: AtomicTokenType;
+    readonly source: string;
+  }[];
+  /** Properties that already hold the value of the token they name. */
+  readonly bindings: readonly SourceImportTokenBinding[];
+}
+
+export interface SourceImportTokenBinding {
+  readonly nodeId: string;
+  /** On a text, a `fill` means the one fill of all its words. */
+  readonly target: BindingTarget;
+  readonly path: string;
+  readonly modifier?: ColorModifier;
 }
 
 /** One page of an import: metadata + a parents-first node list + its roots. */

@@ -227,6 +227,7 @@ async function fillFromWebPage(
   const opened = await documents.open(ref, signal);
   reached(() => 'write-failed');
   let converted: Extract<CapturedPageImport, { ok: true }>;
+  const name = pageNameFromUrl(target);
   try {
     const page = opened.doc.getUserPages()[0];
     // The file may already hold work: the frame goes beside it.
@@ -242,57 +243,52 @@ async function fillFromWebPage(
             frame: {
               ...place,
               ...HELD_PAGE_SIZE,
-              name: pageNameFromUrl(target),
+              name,
             },
+            // Until the content lands, aborting gives the place up and stops
+            // whatever is still being written.
+            signal,
           })
         : null;
-    // Until the content lands, aborting gives the held place up and stops
-    // whatever is still being written.
-    const giveUp = () => held?.cancel();
-    signal.addEventListener('abort', giveUp, { once: true });
     try {
-      try {
-        signal.throwIfAborted();
-        reached(captureFailureCode);
-        const source = await untilAborted(render(target, signal), signal);
-        reached((error) =>
-          error instanceof InvalidCapturedPageError
-            ? 'invalid-page'
-            : 'conversion-failed',
-        );
-        // Lower the captured tree into the shared source-IR (content-addressed
-        // image assets + a validated, parents-first node graph + warnings) in
-        // the background, then rebuild its text bodies here a slice at a time,
-        // so the canvas keeps its frames throughout.
-        const outcome = await convertCapturedPageInBackground(
-          { source },
-          { slices: LANDING_WRITE_SLICES, signal },
-        );
-        if (!outcome.ok) throw new InvalidCapturedPageError();
-        converted = outcome;
-        reached(() => 'write-failed');
-        // The capture took a while: write only for an owner still allowed to.
-        signal.throwIfAborted();
-        assertAuthority();
-      } catch (error) {
-        held?.cancel();
-        throw error;
-      }
-      const { ir } = converted;
-      if (held) {
-        // Deleting the held frame abandons the import.
-        if ((await held.fill(ir)) === null) return 'abandoned';
-      } else
-        await finalizeSourceImport(opened.doc, ir, {
-          label: 'Import web page',
-          renamePages: false,
-          slices: abortableWriteSlices(signal),
-        });
-      landed();
       signal.throwIfAborted();
-    } finally {
-      signal.removeEventListener('abort', giveUp);
+      reached(captureFailureCode);
+      const source = await untilAborted(render(target, signal), signal);
+      reached((error) =>
+        error instanceof InvalidCapturedPageError
+          ? 'invalid-page'
+          : 'conversion-failed',
+      );
+      // Lower the captured tree into the shared source-IR (content-addressed
+      // image assets + a validated, parents-first node graph + warnings) in
+      // the background, then rebuild its text bodies here a slice at a time,
+      // so the canvas keeps its frames throughout.
+      const outcome = await convertCapturedPageInBackground(
+        { source, rootName: name },
+        { slices: LANDING_WRITE_SLICES, signal },
+      );
+      if (!outcome.ok) throw new InvalidCapturedPageError();
+      converted = outcome;
+      reached(() => 'write-failed');
+      // The capture took a while: write only for an owner still allowed to.
+      signal.throwIfAborted();
+      assertAuthority();
+    } catch (error) {
+      held?.cancel();
+      throw error;
     }
+    const { ir } = converted;
+    if (held) {
+      // Deleting the held frame abandons the import.
+      if ((await held.fill(ir)) === null) return 'abandoned';
+    } else
+      await finalizeSourceImport(opened.doc, ir, {
+        label: 'Import web page',
+        renamePages: false,
+        slices: abortableWriteSlices(signal),
+      });
+    landed();
+    signal.throwIfAborted();
   } finally {
     await opened.close();
   }

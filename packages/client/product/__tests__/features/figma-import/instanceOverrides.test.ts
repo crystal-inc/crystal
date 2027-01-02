@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import { readPlainText, type BaseNode } from '@repo/engine/nodes';
 import { resolveInstanceTree } from '@repo/engine/scene';
-import { validateInstanceOverride } from '@repo/engine/serialization';
+import {
+  encodeRenderableNativeSceneSnapshot,
+  validateInstanceOverride,
+} from '@repo/engine/serialization';
 import { finalizeSourceImport } from '@repo/workspace/operations';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { FigmaTreeNode } from '@/features/figma-import/buildTree';
@@ -13,7 +16,7 @@ import type {
   FigmaInstanceOverride,
   FigmaNodeChange,
 } from '@/features/figma-import/parseFigFile';
-import { treeNode } from './_fixtures';
+import { network, treeNode } from './_fixtures';
 
 const g = (localID: number): FigmaGUID => ({ sessionID: 0, localID });
 const at = (x: number, y: number) => ({
@@ -40,6 +43,27 @@ const SQUARE = (() => {
   });
   return { bytes: new Uint8Array(view.buffer) };
 })();
+
+const CORNERS = [
+  [0, 0],
+  [10, 0],
+  [10, 10],
+] as const;
+const AROUND = [
+  [0, 1],
+  [1, 2],
+  [2, 0],
+] as const;
+/** Three lines that close. */
+const TRIANGLE = { bytes: network(CORNERS, AROUND) };
+/** The same with its area filled, and a line that ends outside of it. */
+const FLAG = {
+  bytes: network(
+    [...CORNERS, [10, 30]],
+    [...AROUND, [2, 3]],
+    [{ nonzero: true, loops: [[0, 1, 2]] }],
+  ),
+};
 
 const component = (
   id: number,
@@ -91,7 +115,7 @@ async function importPages(...pages: FigmaTreeNode[][]) {
   );
   const ir = convertFigmaTreeToSourceIR(
     canvases,
-    [SQUARE],
+    [SQUARE, TRIANGLE, FLAG],
     new Map(),
     buildComponentLibrary(canvases),
   );
@@ -101,6 +125,19 @@ async function importPages(...pages: FigmaTreeNode[][]) {
       validateInstanceOverride(override, name);
   const doc = await WorkspaceTesting.open({ workspaceId: 'figma-instances' });
   await finalizeSourceImport(doc, ir, { label: 'Import Figma file' });
+  /** How many layers an agent can look at; what cannot be drawn throws. */
+  const look = () =>
+    doc
+      .getPages()
+      .flatMap(({ sceneGraph }) =>
+        sceneGraph
+          .getRootIds()
+          .map((id) =>
+            expect(
+              encodeRenderableNativeSceneSnapshot(sceneGraph, [id]).omitted,
+            ).toEqual([]),
+          ),
+      ).length;
   const show = (name: string) => {
     for (const page of doc.getPages())
       for (const node of page.sceneGraph.getAllNodes().values()) {
@@ -147,7 +184,7 @@ async function importPages(...pages: FigmaTreeNode[][]) {
             'path' in property ? property.path.join('.') : property.field
           }`,
       );
-  return { nodes, show, writtenOut, overridesOf, warnings: ir.warnings };
+  return { nodes, show, writtenOut, overridesOf, look, warnings: ir.warnings };
 }
 
 const fillOf = (node: BaseNode) =>
@@ -856,6 +893,7 @@ describe('an instance the engine could not draw', () => {
         ...wide,
         derivedSymbolData: [change([2], { size: { x: 20, y: 10 } })],
       }),
+      use(54, 'Hidden', 1, wide, [change([2], { visible: false })]),
       component(
         3,
         'Row',
@@ -867,7 +905,30 @@ describe('an instance the engine could not draw', () => {
     expect(writtenOut('Wide').root.components.transform.width).toBe(200);
     expect(show('Stated').layer('Bar').components.transform.width).toBe(20);
     show('Tall');
+    show('Hidden');
     show('Wide row');
+  });
+
+  it('takes the size it gets in an instance that is written out wider', async () => {
+    const grows = { horizontalConstraint: 'STRETCH' };
+    const { show, writtenOut } = await importPages(
+      [use(50, 'Wide', 5, { size: { x: 200, y: 100 } })],
+      [
+        component(1, 'Pinned', [
+          box(2, 'End', {
+            transform: at(85, 0),
+            horizontalConstraint: 'MAX',
+          }),
+        ]),
+        component(3, 'Row', [box(4, 'Cell')], row),
+        component(5, 'Card', [
+          use(6, 'Ends', 1, grows),
+          use(7, 'Cells', 3, grows),
+        ]),
+      ],
+    );
+    expect(writtenOut('Wide').layer('End').components.transform.x).toBe(185);
+    expect(show('Cells').root.components.transform.width).toBe(200);
   });
 
   it('is written out with its layers exactly where Figma drew them', async () => {
@@ -945,5 +1006,190 @@ describe('an instance the engine could not draw', () => {
         writtenOut(name).layer('Line').components.path!.subPaths,
         name,
       ).toHaveLength(1);
+  });
+
+  it('is written out when it changes what a combined shape is made of', async () => {
+    const shape = (id: number, fields: Partial<FigmaNodeChange> = {}) =>
+      treeNode(
+        'BOOLEAN_OPERATION',
+        'Shape',
+        { guid: g(id), booleanOperation: 'UNION', fillPaints: RED, ...fields },
+        [
+          box(id + 1, 'Left'),
+          box(id + 2, 'Right', {
+            transform: at(20, 0),
+            componentPropRefs: [
+              { defID: g(90), componentPropNodeField: 'VISIBLE' },
+            ],
+          }),
+        ],
+      );
+    const shows: Partial<FigmaNodeChange> = {
+      componentPropDefs: [
+        {
+          id: g(90),
+          name: 'Right',
+          type: 'BOOL',
+          initialValue: { boolValue: true },
+        },
+      ],
+    };
+    const assigned = (boolValue: boolean) => ({
+      componentPropAssignments: [{ defID: g(90), value: { boolValue } }],
+    });
+    const { show, writtenOut } = await importPages([
+      component(1, 'Badge', [shape(2)], shows),
+      use(
+        50,
+        'Same',
+        1,
+        {
+          ...assigned(true),
+          derivedSymbolData: [change([3], { size: { x: 10, y: 10 } })],
+        },
+        [change([2], { fillPaints: BLUE }), change([3], { fillPaints: BLUE })],
+      ),
+      use(51, 'Without left', 1, {}, [change([3], { visible: false })]),
+      use(52, 'Without right', 1, assigned(false)),
+      use(54, 'Left minus right', 1, {}, [
+        change([2], { booleanOperation: 'SUBTRACT' }),
+      ]),
+      component(
+        10,
+        'Outlined',
+        [shape(11, { fillGeometry: [{ commandsBlob: 0 }] })],
+        shows,
+      ),
+      use(53, 'Has its outline', 10, {}, [change([12], { visible: false })]),
+    ]);
+    expect(show('Same').layer('Shape').components.path!.subPaths).toHaveLength(
+      2,
+    );
+    for (const name of ['Without left', 'Without right', 'Left minus right'])
+      expect(
+        writtenOut(name).layer('Shape').components.path!.subPaths,
+        name,
+      ).toHaveLength(1);
+    show('Has its outline');
+  });
+
+  it('shows its properties in a way that an agent can look at', async () => {
+    const properties: Partial<FigmaNodeChange> = {
+      componentPropDefs: [
+        {
+          id: g(90),
+          name: 'Label',
+          type: 'TEXT',
+          initialValue: { textValue: { characters: 'Buy' } },
+        },
+      ],
+    };
+    const assigned = {
+      componentPropAssignments: [
+        { defID: g(90), value: { textValue: { characters: 'Order' } } },
+      ],
+    };
+    const mistaken = {
+      componentPropAssignments: [
+        { defID: g(90), value: { boolValue: true } },
+        { defID: g(91), value: { boolValue: true } },
+      ],
+    };
+    const bound = (id: number) =>
+      label(id, 'Buy', {
+        componentPropRefs: [
+          { defID: g(90), componentPropNodeField: 'TEXT_DATA' },
+        ],
+      });
+    const { show, writtenOut, look } = await importPages([
+      component(1, 'Dim', [bound(2)], { opacity: 0.5, ...properties }),
+      component(3, 'Bare', [bound(4)]),
+      use(52, 'Undefined', 3, assigned),
+      use(53, 'Undefined and plain', 3),
+      use(50, 'Kept', 1, { opacity: 0.5, ...assigned }),
+      use(51, 'Layers', 1, { opacity: 1, ...assigned }),
+      // A value of another kind than the property, and one of no property there.
+      use(54, 'Mistaken', 1, { opacity: 0.5, ...mistaken }),
+      component(5, 'Around', [use(6, 'Inner', 1, { opacity: 0.5 })]),
+      use(55, 'Mistaken inside', 5, {}, [change([6], mistaken)]),
+    ]);
+    expect(textOf(show('Mistaken').layer('Label'))).toBe('Buy');
+    expect(textOf(show('Mistaken inside').layer('Label'))).toBe('Buy');
+    expect(textOf(show('Kept').layer('Label'))).toBe('Order');
+    expect(textOf(writtenOut('Layers').layer('Label'))).toBe('Order');
+    // The file need not say that the component has the property.
+    expect(textOf(show('Undefined').layer('Label'))).toBe('Order');
+    expect(textOf(show('Undefined and plain').layer('Label'))).toBe('Buy');
+    expect(look()).toBe(9);
+  });
+
+  it('shows an undefined property of each variant as that variant has it', async () => {
+    const variant = (id: number, name: string, visible: boolean) =>
+      treeNode('COMPONENT', `Kind=${name}`, { guid: g(id) }, [
+        label(id + 1, name, {
+          componentPropRefs: [
+            { defID: g(90), componentPropNodeField: 'TEXT_DATA' },
+          ],
+        }),
+        box(id + 2, 'Dot', {
+          visible,
+          componentPropRefs: [
+            { defID: g(91), componentPropNodeField: 'VISIBLE' },
+          ],
+        }),
+      ]);
+    const assigned: Partial<FigmaNodeChange> = {
+      componentPropAssignments: [
+        { defID: g(90), value: { textValue: { characters: 'Order' } } },
+        { defID: g(91), value: { boolValue: true } },
+      ],
+    };
+    const { show, look } = await importPages([
+      treeNode('COMPONENT_SET', 'Button', { guid: g(1) }, [
+        variant(10, 'Buy', true),
+        variant(20, 'Sell', false),
+      ]),
+      use(50, 'Plain', 20),
+      use(51, 'Changed', 20, assigned),
+      component(30, 'Card', [use(31, 'Inner', 20, assigned)]),
+      use(52, 'Around', 30),
+    ]);
+    const shown = (name: string) => {
+      const { layer } = show(name);
+      return [
+        textOf(layer('Label')),
+        layer('Dot').components.appearance.visible,
+      ];
+    };
+    expect(shown('Plain')).toEqual(['Sell', false]);
+    expect(shown('Changed')).toEqual(['Order', true]);
+    expect(shown('Around')).toEqual(['Order', true]);
+    look();
+  });
+
+  it('keeps a line that has no inside centred when only its color changes', async () => {
+    const vector = (id: number, name: string, vectorNetworkBlob: number) =>
+      treeNode('VECTOR', name, {
+        guid: g(id),
+        size: { x: 10, y: 10 },
+        fillPaints: RED,
+        strokePaints: RED,
+        strokeWeight: 2,
+        strokeAlign: 'INSIDE',
+        vectorData: { vectorNetworkBlob, normalizedSize: { x: 10, y: 10 } },
+      });
+    const { overridesOf, show } = await importPages([
+      component(1, 'Icon', [vector(2, 'Triangle', 1), vector(3, 'Flag', 2)]),
+      use(50, 'Recolored', 1, {}, [
+        change([2], { strokePaints: BLUE }),
+        change([3], { strokePaints: BLUE }),
+      ]),
+    ]);
+    expect(overridesOf('Recolored')).toContain('1 strokes');
+    for (const name of ['Triangle', 'Flag'])
+      expect(
+        show('Recolored').layer(name).components.strokes!.strokes,
+        name,
+      ).toMatchObject([{ position: 'center', paint: { color: { b: 1 } } }]);
   });
 });

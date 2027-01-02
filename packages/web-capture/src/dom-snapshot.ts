@@ -31,6 +31,8 @@ export interface DomLayer {
   backdropFilter: string;
   radius: [number, number, number, number];
   borders: { color: string; width: number; style: string }[];
+  /** The CSS outline, for a host without pixels; others never carried it. */
+  outline?: { color: string; width: number; style: string };
   blendMode: string;
   zIndex: number;
   positioned: boolean;
@@ -42,6 +44,8 @@ export interface DomLayer {
     fontSize: number;
     fontFamily: string;
     color: string;
+    /** `-webkit-text-stroke`, for a host without pixels. */
+    stroke?: { color: string; width: number };
     fontWeight: number;
     fontStyle: 'normal' | 'italic';
     fontOpticalSizing: boolean;
@@ -60,6 +64,8 @@ export interface DomLayer {
   imageFit?: 'fill' | 'contain' | 'cover';
   svg?: string;
   rasterReason?: string;
+  /** What was dropped to keep this layer editable, for a host without pixels (`withoutPixels`). */
+  droppedEffect?: string;
 }
 
 export interface DomSnapshot {
@@ -94,6 +100,8 @@ export interface DomSnapshotOptions {
   rootKey?: string;
   /** Session-scoped DOM identities shared by the document and its local component observations. */
   identityKey?: string;
+  /** The host has no pixels (`CaptureHost.capturesPixels`): drop effects, never subtrees. */
+  withoutPixels?: boolean;
   /** Additional scroll scenes retain only this document-space viewport. */
   viewport?: { x: number; y: number; width: number; height: number };
 }
@@ -357,7 +365,8 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
   const nameOf = (el: Element) =>
     el.getAttribute('aria-label') ||
     el.getAttribute('name') ||
-    el.id ||
+    // Not `el.id`: on a form, a field named "id" answers in its place.
+    el.getAttribute('id') ||
     el.tagName.toLowerCase();
   const transforms = new Map<
     Element,
@@ -1046,6 +1055,13 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     cs: CSSStyleDeclaration,
     paintScale: number,
   ): DomLayer['backgroundPlacement'] => {
+    const border = {
+      top: px(cs.borderTopWidth),
+      right: px(cs.borderRightWidth),
+      bottom: px(cs.borderBottomWidth),
+      left: px(cs.borderLeftWidth),
+    };
+    const isBordered = Object.values(border).some((width) => width !== 0);
     if (
       cs.backgroundImage === 'none' ||
       cs.backgroundRepeat !== 'no-repeat' ||
@@ -1053,12 +1069,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       cs.backgroundOrigin !== 'padding-box' ||
       cs.backgroundClip !== 'border-box' ||
       cs.backgroundBlendMode !== 'normal' ||
-      [
-        cs.borderTopWidth,
-        cs.borderRightWidth,
-        cs.borderBottomWidth,
-        cs.borderLeftWidth,
-      ].some((width) => px(width) !== 0) ||
+      (isBordered && !options.withoutPixels) ||
       [
         cs.borderTopLeftRadius,
         cs.borderTopRightRadius,
@@ -1068,6 +1079,19 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     )
       return;
     const fragments = el.getClientRects();
+    if (fragments.length === 1 && isBordered) {
+      // The image is placed inside the border.
+      const [box] = fragments;
+      return {
+        pixelRatio: devicePixelRatio,
+        fragment: {
+          x: border.left * paintScale,
+          y: border.top * paintScale,
+          width: (box!.width - border.left - border.right) * paintScale,
+          height: (box!.height - border.top - border.bottom) * paintScale,
+        },
+      };
+    }
     if (fragments.length === 1) return { pixelRatio: devicePixelRatio };
     const decorationBreak =
       cs.getPropertyValue('box-decoration-break') ||
@@ -1079,6 +1103,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       cs.writingMode !== 'horizontal-tb' ||
       cs.direction !== 'ltr' ||
       cs.unicodeBidi !== 'normal' ||
+      isBordered ||
       decorationBreak !== 'slice' ||
       !['100%', 'right'].includes(cs.backgroundPositionX) ||
       Array.from(fragments).some(
@@ -1195,6 +1220,17 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
           paintScale,
         style: cs.getPropertyValue(`border-${side.toLowerCase()}-style`),
       })),
+      ...(options.withoutPixels &&
+      cs.outlineStyle !== 'none' &&
+      px(cs.outlineWidth) > 0
+        ? {
+            outline: {
+              color: cs.outlineColor,
+              width: px(cs.outlineWidth) * paintScale,
+              style: cs.outlineStyle,
+            },
+          }
+        : {}),
       blendMode: cs.mixBlendMode,
       zIndex: parseInt(cs.zIndex, 10) || 0,
       positioned: cs.position !== 'static',
@@ -1398,7 +1434,12 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     return new XMLSerializer().serializeToString(clone);
   };
   const simpleBlur = (value: string): boolean =>
-    value === 'none' || /^blur\([\d.]+px\)$/.test(value);
+    value === 'none' ||
+    (options.withoutPixels
+      ? // Blurs and shadows stay editable effects (`parseFilterEffects`).
+        /^(?:(?:blur|drop-shadow)\((?:[^()]|\([^()]*\))*\)\s*)+$/
+      : /^blur\([\d.]+px\)$/
+    ).test(value);
   const unsupportedTransform = (cs: CSSStyleDeclaration): boolean => {
     if ([cs.rotate, cs.scale].some((v) => v && v !== 'none')) return true;
     if (cs.transform === 'none') return false;
@@ -1423,12 +1464,32 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     filter: 'none',
     backdropFilter: 'none',
     borders: [],
+    outline: undefined,
     radius: [0, 0, 0, 0],
     blendMode: 'normal',
     zIndex: 0,
     positioned: false,
   } satisfies Partial<DomLayer>;
   // Zero-size style leaves share the normal source-font normalization path.
+  /**
+   * The colour text is drawn in. Text painted by its background (`background-clip: text`) is
+   * itself transparent; without pixels it takes the first colour of that background.
+   */
+  const textColor = (el: Element, cs: CSSStyleDeclaration): string => {
+    if (!options.withoutPixels) return cs.color;
+    const fill =
+      cs.getPropertyValue('-webkit-text-fill-color') || cs.color || '';
+    if (!/^(transparent|rgba\([^)]*,\s*0\))$/.test(fill)) return fill;
+    for (let owner: Element | null = el; owner; owner = owner.parentElement) {
+      const style = getComputedStyle(owner);
+      if (!style.backgroundClip.includes('text')) continue;
+      const first = /(?:rgba?|hsla?|oklab|oklch|lab|lch|color)\([^()]*\)/.exec(
+        style.backgroundImage,
+      );
+      return first?.[0] ?? style.backgroundColor;
+    }
+    return fill;
+  };
   const addTextLayer = (
     el: Element,
     cs: CSSStyleDeclaration,
@@ -1463,7 +1524,18 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
         ).replace(/[ \t\r\n\f]+$/, ''),
         fontSize: px(cs.fontSize) * textScale,
         fontFamily: cs.fontFamily,
-        color: cs.color,
+        color: textColor(el, cs),
+        ...(options.withoutPixels &&
+        px(cs.getPropertyValue('-webkit-text-stroke-width')) > 0
+          ? {
+              stroke: {
+                color: cs.getPropertyValue('-webkit-text-stroke-color'),
+                width:
+                  px(cs.getPropertyValue('-webkit-text-stroke-width')) *
+                  (contentScales.get(parent) ?? 1),
+              },
+            }
+          : {}),
         fontWeight: parseInt(cs.fontWeight, 10) || 400,
         fontStyle: cs.fontStyle === 'normal' ? 'normal' : 'italic',
         fontOpticalSizing: cs.fontOpticalSizing !== 'none',
@@ -2190,18 +2262,26 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
         nextParent = add(layer, node);
         hollow.add(nextParent);
       } else if (rendered) {
-        if (depth >= options.maxDepth) {
-          layer.kind = 'image';
-          layer.rasterReason = 'DOM nesting exceeds the editable depth budget';
-          terminal = true;
-        } else if (
+        const unsupportedEffect =
           !simpleBlur(cs.filter) ||
           !simpleBlur(cs.backdropFilter) ||
           cs.clipPath !== 'none' ||
           cs.maskImage !== 'none' ||
           cs.backgroundClip.includes('text') ||
-          (transformableElement(node, cs) && unsupportedTransform(cs))
-        ) {
+          (transformableElement(node, cs) && unsupportedTransform(cs));
+        if (unsupportedEffect && options.withoutPixels) {
+          layer.droppedEffect = 'CSS filter, mask, clipping path or transform';
+          // The background paints the glyphs, not the box.
+          if (cs.backgroundClip.includes('text')) {
+            layer.background = 'none';
+            layer.backgroundColor = 'rgba(0, 0, 0, 0)';
+          }
+        }
+        if (depth >= options.maxDepth) {
+          layer.kind = 'image';
+          layer.rasterReason = 'DOM nesting exceeds the editable depth budget';
+          terminal = true;
+        } else if (unsupportedEffect && !options.withoutPixels) {
           layer.kind = 'image';
           layer.rasterReason =
             'CSS filter, mask, clipping path or transform imported as pixels';
@@ -2225,6 +2305,9 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
           ) {
             layer.kind = 'image';
             layer.rasterReason = 'Complex SVG effect imported as pixels';
+            // A host without pixels can still draw the markup on its own.
+            if (options.withoutPixels)
+              layer.src = `data:image/svg+xml,${encodeURIComponent(svgMarkup(node))}`;
           } else {
             layer.kind = 'svg';
             layer.svg = svgMarkup(node);
@@ -2245,8 +2328,14 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
           node instanceof HTMLVideoElement ||
           node instanceof HTMLIFrameElement
         ) {
-          layer.kind = 'image';
-          layer.rasterReason = `${node.tagName.toLowerCase()} imported as pixels`;
+          if (!options.withoutPixels) {
+            layer.kind = 'image';
+            layer.rasterReason = `${node.tagName.toLowerCase()} imported as pixels`;
+          } else if (node instanceof HTMLVideoElement && node.poster) {
+            layer.kind = 'image';
+            layer.src = node.poster;
+            layer.imageFit = cs.objectFit === 'cover' ? 'cover' : 'contain';
+          } else layer.droppedEffect = `${node.tagName.toLowerCase()} content`;
           terminal = true;
         }
         // A TEXT FIELD IS ITS BOX AND ITS TEXT. The browser paints a field's text itself (its value, or the
@@ -2266,8 +2355,12 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
           node instanceof HTMLTextAreaElement ||
           node instanceof HTMLSelectElement
         ) {
-          layer.kind = 'image';
-          layer.rasterReason = 'Form control imported as pixels';
+          if (options.withoutPixels)
+            layer.droppedEffect = 'Form control drawn by the system';
+          else {
+            layer.kind = 'image';
+            layer.rasterReason = 'Form control imported as pixels';
+          }
           terminal = true;
         }
         nextParent = add(layer, node);
@@ -2354,7 +2447,28 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
         ? { x: [-Infinity, Infinity], y: [-Infinity, Infinity] }
         : { x: [0, innerWidth], y: [0, fullHeight] },
     );
-    const htmlColor = getComputedStyle(root).backgroundColor;
+    const alpha = (color: string): number => {
+      const value = /(?:^rgba\([^)]*,|\/)\s*([\d.]+%?)\s*\)$/.exec(color)?.[1];
+      if (value === undefined) return 1;
+      return Number.parseFloat(value) / (value.endsWith('%') ? 100 : 1);
+    };
+    const transparent = (color: string) => alpha(color) === 0;
+    // The canvas takes the root's background, and the body's when the root has none
+    // (CSS Backgrounds 3 §2.11.2), also below a body shorter than the page.
+    const rootStyle = getComputedStyle(root);
+    const bodyColor =
+      transparent(rootStyle.backgroundColor) &&
+      rootStyle.backgroundImage === 'none' &&
+      document.body
+        ? getComputedStyle(document.body).backgroundColor
+        : null;
+    // The body's own layer paints its colour as well: a translucent one would count twice.
+    const pageColor =
+      bodyColor === null
+        ? rootStyle.backgroundColor
+        : alpha(bodyColor) === 1
+          ? bodyColor
+          : 'white';
     if (options.rootKey) {
       const box = captureRoot.getBoundingClientRect();
       const color = getComputedStyle(captureRoot).backgroundColor;
@@ -2364,7 +2478,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
         rootLayer,
         width: box.width,
         height: Math.min(options.maxHeight, box.height),
-        background: color === 'rgba(0, 0, 0, 0)' ? 'transparent' : color,
+        background: transparent(color) ? 'transparent' : color,
         truncated: box.height > options.maxHeight,
       };
     }
@@ -2374,7 +2488,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       rootLayer,
       width: innerWidth,
       height: Math.min(options.maxHeight, fullHeight),
-      background: htmlColor === 'rgba(0, 0, 0, 0)' ? 'white' : htmlColor,
+      background: transparent(pageColor) ? 'white' : pageColor,
       truncated: fullHeight > options.maxHeight,
     };
   } finally {

@@ -14,8 +14,10 @@ import {
   mergeAssignments,
   mergeInstanceChanges,
   scaleResolved,
+  statesBoxes,
   type InstanceChanges,
 } from './instanceChanges';
+import { layOutCopies } from './layOutCopies';
 import type {
   FigmaComponentPropAssignment,
   FigmaNodeChange,
@@ -26,11 +28,14 @@ export function writeOutInstance(
   instance: FigmaTreeNode,
 ): FigmaTreeNode[] {
   const scope = components.scopeOf(instance);
-  return (
-    scope?.component.children.map((layer) =>
-      copyLayer(components, scope, layer),
-    ) ?? []
+  if (!scope) return [];
+  const copies = scope.component.children.map((layer) =>
+    copyLayer(components, scope, layer),
   );
+  const { size } = instance.node;
+  if (size && !statesBoxes(scope.levels[0]?.changes))
+    layOutCopies(copies, scope.component.node, size, factorOf(scope));
+  return copies;
 }
 
 /** `layer` with what the levels of `scope` make of it. */

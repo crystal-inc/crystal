@@ -316,3 +316,17 @@ it('keeps an inline opaque control or unsupported source as measured nodes', () 
     expect(coalesceCapturedText(paragraph)).toBe(paragraph.children);
   }
 });
+it('leaves out the styles of a paragraph it cannot reflow', () => {
+  const split = frame();
+  const [run] = split.children;
+  if (run?.kind !== 'text') throw new Error('no text');
+  const empty = {
+    ...run,
+    rect: { x: 0, y: 0, width: 0, height: 0 },
+    text: { ...run.text, characters: '' },
+  };
+  const { textFlow: _textFlow, ...plain } = split;
+  expect(coalesceCapturedText({ ...plain, children: [empty, run] })).toEqual([
+    run,
+  ]);
+});

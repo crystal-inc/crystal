@@ -230,8 +230,9 @@ workspace-catalog     # the workspace list
 workspace-dashboard   # Home, the file lists and their shell (sidebar, bar)
 workspace-preview     # offscreen preview baking (has its own README)
 workspace-surface     # the WorkspaceSurface implementation
-figma-import          # .fig file import
+figma-import          # Figma import: .fig files, and links read through a connected account
 crystal-file          # .crystal export and import
+html-import           # HTML files, and tools whose designs are HTML (Paper): one path, a small format each
 web-import            # the "import web page" flow (capture → @repo/workspace/web-import → new workspace)
 import-jobs           # the one import path (`startImportJob`) every importer runs
                         through: the job registry, the loading-surface gate, the
@@ -932,7 +933,7 @@ for authenticated authority; the helper never guesses a document store from
 an ID.
 
 **Importing a file into a new one.** Every importer (a web page, `.fig`,
-`.penpot`, `.crystal`) runs through one path (`features/import-jobs`,
+`.penpot`, `.crystal`, HTML, Paper) runs through one path (`features/import-jobs`,
 `startImportJob`): it creates the file, starts its job, reports a failure once
 as a closed code and keeps the file for a retry; an importer brings only how
 it fills the file. A foreign format is a small spec (`convertedFileImport`):
@@ -1000,6 +1001,102 @@ pages beside any page the user already worked on. A `.penpot` archive is
 parsed in the background and converted on the editor's thread inside the job
 (its text is measured with a DOM canvas); the file is named after the archive.
 
+**HTML and tools whose designs are HTML** (`features/html-import`). One path
+imports them all: `convertDesign` takes an `HtmlDesign`, measures it
+in a sandboxed frame (`@repo/web-capture/hosts/iframe`), and converts it with
+the task a captured web page uses. That is all a tool brings: HTML, the one element
+that is the design (or none for a page) and what reading it had to drop. A file is
+read by `importHtmlDesign` (`readHtmlText`, in the encoding the page says), a paste by
+`recognizeDesign`. Nothing of the input ever runs. Paper has no file: whole files come from a connected account (below), and
+what Paper copies is pasted on the canvas. Copy (⌘C) carries the layers themselves, with their names, their
+tokens' values and their components' source (`paperClipboard`, an undocumented
+format: whatever is not recognised is left out, never refused).
+`paperClipboardToHtml` writes each layer as the element Paper exports for it.
+WebKit removes that data from a page's paste, so the macOS app reads it through
+`ClientHost.files.readClipboardHtml`, only while handling the paste. React code copied
+in Paper stays text. Components are drawn
+with `evaluateJsx`, an interpreter with no access to anything outside the
+design, so each instance is drawn with its own props; what it cannot answer is
+left out and reported. `drawPaperShader`
+turns a shader into a fill program with its settings as inputs: Paper's own
+package works out the uniforms, and `shaders/glslToSksl` converts any GLSL
+shader by the rules of the two languages, never by its name. A shader over a
+picture is an effect program on a layer with that picture; for one that prepares
+its picture first (Heatmap, Liquid Metal, Gem Smoke), `drawPaperShaders` has Paper's
+package prepare it and the layer holds the result, stretched, which only the shader
+places. Any other picture stands where the shader has it (`PicturePlacement`). A
+picture that cannot be read leaves the shader out. A shader's random grain is of the same kind as Paper's, not the same pixels.
+`HtmlDesign.programs` carries the shaders past the capture
+(`withDesignPrograms`). `HtmlDesign.tokens` does the same for tokens
+(`withDesignTokens`): the CSS uses them as custom properties, they land as one
+token set, and a layer's property is bound to a token only where it holds the
+token's value, so what Crystal draws another way stays a plain value. Text whose font the document does not bring is measured in the
+catalog family Crystal then draws it in (`loadCatalogFonts`), or its boxes would
+come out the wrong width. A picture on a relative path, or whose server allows no other
+origin, cannot be read and is imported without its pixels.
+
+**A connected Paper account** (`paper/importPaperFile`, `features/design-connections`).
+The user signs in at Paper in their browser; the server keeps the tokens and reads
+the files (`designConnections` in `@repo/api-contracts`), and the client only
+ever holds the one-time code of the attempt it started. The row opens
+Paper's sign-in at once, and the window to pick files once an account is
+connected, or when that failed (one file imported opens, several only join Recents); **Change account** there asks Paper for its sign-in again and replaces
+the connection when it ends. A sign-in outlives the menu it was started from. A
+server without connections, or one out of reach, has no row. Paper counts what an
+account reads, so a file is read frame by frame and what was read is kept for
+a retry. On Paper's free plan, whose limit is small, Import first asks whether to spend the
+calls it takes (`useSpendPaperCalls`): it opens up to ten files to count their frames, and
+the import goes on from what that read. With no calls left the window says so, or the import
+is refused and leaves no empty file: its file is made once Paper gave the first frame. The account's limit ends the reading, and the part read by then is
+imported with a notice; a file the account may not edit, or an ended
+connection, fails the import. Each frame is converted on its own
+(`paperFrameToHtml`) and stands where it stood (`joinDesigns`).
+
+**Figma by link** (`figma-import/importFigmaLink`). Where the server can connect Figma
+accounts, a **Figma** row below **Paper** replaces the **.fig file** one. Its window takes
+links, because Figma lists an account's files to no public app, or a `.fig` file, which
+needs no account. Without one, importing links opens Figma's sign-in and goes on by itself
+after it. A link is asked where it
+leads before anything is imported, which spends none of the account's file
+reads; the file itself is read once and kept for a retry, and only the pictures
+it uses are fetched. `link/figmaFileToParsedFig` reads Figma's API answer as
+what `parseFigFile` answers for a `.fig`, so both share every conversion rule.
+The API gives outlines instead of vector networks and no point count of stars
+and polygons, which come in as paths; a vector whose regions have fills of their
+own comes in as a frame of paths. Variables are not read. A field the reader does
+not know is counted by its name (`link/unreadFields`), so what Figma adds later is too. Masks come in as
+ordinary layers, from both. Without Figma set up on the server there is only the
+`.fig` row.
+
+**What an importer does not support never stops an import.** The layer comes in
+without it, or as plain layers where they stood, and the loss is an `ImportWarning`:
+counted by kind (`import.warning`), never shown. The same holds for a pasted design.
+
+**Pasting a design onto the canvas.** `editor/core/operations/recognizePastedDesign`
+knows layers copied in Figma or in Paper and HTML written as code, a whole page or a piece
+of one; everything else (words of a web page, SVG, React code) stays an ordinary paste. Each answers a
+`PastedDesign` (`import-jobs/core/pastedDesign`): its name and size, and the
+conversion after. What a paste is must be known without reading the design or starting a
+worker: every later edit of the file waits for that answer. A copy from Figma says its name and
+size a moment later (`lead`). `editor/core/operations/pasteDesign` holds
+the place with a frame around the middle of the view (`holdImportPlace`), which takes them
+when they come, and
+lands the design there with its own names, shaders and tokens, as one undo step. Deleting
+the frame, or leaving the file, gives it up.
+
+**Layers copied in Figma** (`figma-import/clipboard`). The copy is a small `.fig`
+archive in the clipboard's HTML, an undocumented format, so a paste needs no account
+and shares every conversion rule with the file. Its pictures are addresses Figma keeps
+for some days: only Figma's own are asked, and one that does not answer is left out. The
+copy carries no flattened outlines, so a shape is drawn from what it was made of:
+`vectorNetwork` for a vector, `arcSubPaths` for a pie or a ring, and its layers for a
+boolean (`combineShapes` in `@repo/engine/paths`). An instance stays one when its
+component is copied with it and the engine can show the same (`keptInstances`, the
+file's rule too). Any other lands as plain layers showing its own property values,
+slots, overrides, swaps and scale (`writeOutInstance`). Where the layers of a resized one
+went is not in the copy either: `layOutCopies` places them by their constraints, as Figma
+does.
+
 Known gaps. FONTS: `restoreAssets` registers a bundle's fonts, but the editor
 loads fonts by family from its cache / CDN and the product never calls
 `addFont`, so a bundle carries zero fonts in practice. NATIVE DROP is not
@@ -1038,9 +1135,12 @@ The importers use it:
   on-device agent's page capture), is
   checked against the layer-tree contract, converted to the source IR and,
   for a browser capture, renamed and validated there.
-- **`.fig`** (`figma-import/convert-fig-file`): parse, tree, component
-  library and conversion. The size limit is checked before the file is
-  created.
+- **Figma**: a `.fig` file (`figma-import/convert-fig-file`), a file read by its
+  link (`convert-figma-link`) and copied layers (`convert-figma-clipboard`) share one
+  conversion (`convertParsedFig`, run by `runFigConversion`): parse, tree, component
+  library and source IR. A `.fig` file's size limit is checked before the file is
+  created. Two smaller tasks go first: which pictures a linked file uses
+  (`figma-picture-refs`) and what copied layers are led by (`figma-clipboard-lead`).
 - **`.crystal`** (`crystal-file/prepare-import`): see File exchange. Writing
   one uses it too (`crystal-file/pack`).
 - **`.penpot`** (`penpot-import/parse-penpot-file`): the archive parse only;
@@ -1147,7 +1247,7 @@ expands its knobs, one control per input of the program definition in the
 definition's order (`ProgramFillRow`, `ProgramEffectRow`, `useProgramKnobs`).
 
 - **Controls follow the input type.** `number` is a scrub field clamped to its
-  range, `point` is an X/Y pair, `color` opens the colour picker, `toggle` is
+  range: a drag moves by the input's step, and a typed number is kept as typed; `point` is an X/Y pair, `color` opens the colour picker, `toggle` is
   a toggle switch and `choice` is a segmented control (a select when it has
   many options).
 - **One edit, one undo step.** A scrub previews through the live-edit overlay

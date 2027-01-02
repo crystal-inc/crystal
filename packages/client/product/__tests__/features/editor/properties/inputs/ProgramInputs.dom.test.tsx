@@ -53,6 +53,27 @@ describe('ProgramInputs', () => {
     expect(onChange).toHaveBeenLastCalledWith(spec, 100);
   });
 
+  it.each([1, 5, 0.1, undefined])(
+    'keeps a typed number whatever the step, here %s',
+    async (step) => {
+      const spec = numberSpec({ step });
+      const { user, onChange, rerender } = await show([spec], { amount: 10 });
+      const input = screen.getByLabelText('Amount');
+      await user.click(input);
+      await user.clear(input);
+      await user.type(input, '7.25{Enter}');
+      expect(onChange).toHaveBeenLastCalledWith(spec, 7.25);
+      rerender(
+        <ProgramInputs
+          specs={[spec]}
+          values={{ amount: 7.25 }}
+          onChange={onChange}
+        />,
+      );
+      expect(screen.getByLabelText('Amount')).toHaveProperty('value', '7.25');
+    },
+  );
+
   it('emits a boolean from a toggle and shows mixed state', async () => {
     const spec: ProgramInputSpec = {
       name: 'on',

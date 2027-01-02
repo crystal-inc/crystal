@@ -29,5 +29,12 @@ export const IMPORT_WARNING_CODE_LIST = Object.keys(IMPORT_WARNING_CODES) as [
 ];
 
 /** Where an import came from. */
-export const IMPORT_SOURCES = ['web', 'crystal', 'figma', 'penpot'] as const;
+export const IMPORT_SOURCES = [
+  'web',
+  'crystal',
+  'figma',
+  'penpot',
+  'html',
+  'paper',
+] as const;
 export type ImportSource = (typeof IMPORT_SOURCES)[number];

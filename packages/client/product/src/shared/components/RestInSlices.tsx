@@ -38,7 +38,7 @@ export function RestInSlices({
     };
     const afterPaint = () => {
       frame = requestAnimationFrame(() => {
-        timer = setTimeout(drawSlice);
+        timer = setTimeout(drawSlice, 0);
       });
     };
     afterPaint();

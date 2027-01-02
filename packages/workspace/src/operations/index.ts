@@ -92,6 +92,7 @@ export {
   beginPlaceholderImport,
   PlaceholderImportAbandoned,
   type PlaceholderFrame,
+  type PlaceholderLead,
   type PlaceholderImport,
   type PlaceholderWriteOptions,
 } from '../import/placeholderImport';

@@ -1,0 +1,55 @@
+import { useState } from 'react';
+import { PaperMark } from '@repo/ui-kit/icons';
+import { MenuRow } from '@repo/ui-kit/overlays';
+import { useDesignConnection } from '@/features/design-connections/queries/useDesignConnection';
+import {
+  useNewFilesImport,
+  type ImportDestination,
+} from '@/features/import-jobs/ui/useNewFileImport';
+import { apiClient } from '@/shared/api/client';
+import { importPaperFile } from '../paper/importPaperFile';
+import { PaperImportDialog } from './PaperImportDialog';
+
+/**
+ * The import menu's row for Paper. There is nothing to pick without an account, so it opens Paper's
+ * sign-in at once, and the files as soon as one is connected, or when that failed.
+ */
+export function ImportPaperButton(destination: ImportDestination) {
+  const [open, setOpen] = useState(false);
+  const connection = useDesignConnection('paper');
+  const show = () => setOpen(true);
+  const importAll = useNewFilesImport(destination);
+  if (connection.state === 'unavailable' && !open) return null;
+  return (
+    <>
+      <MenuRow
+        icon={<PaperMark />}
+        disabled={destination.disabled}
+        onClick={() => {
+          if (connection.state === 'disconnected') connection.connect(show);
+          else show();
+        }}
+      >
+        Paper
+      </MenuRow>
+      {open ? (
+        <PaperImportDialog
+          connection={connection}
+          onClose={() => setOpen(false)}
+          onImport={(files) =>
+            importAll(
+              files.map(
+                (file) => (options) =>
+                  importPaperFile(
+                    file,
+                    apiClient.designConnections.paper,
+                    options,
+                  ),
+              ),
+            )
+          }
+        />
+      ) : null}
+    </>
+  );
+}

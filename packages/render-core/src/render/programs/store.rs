@@ -18,12 +18,16 @@ use crate::scene::paint_data::ProgramUse;
 use super::{
     reads_pointer_builtin, reads_time_builtin, BuiltinInputs, ProgramDef, ProgramDiagnostic, Role,
     Skeleton, BUILTIN_NAMES, MAX_BLEED, MAX_DIAGNOSTICS, MAX_DIAGNOSTICS_JSON_BYTES, MAX_INPUTS,
-    MAX_SOURCE_BYTES, MAX_STATE_BYTES, MAX_STATE_SIDE,
+    MAX_SOURCE_BYTES, MAX_STATE_BYTES, MAX_STATE_SIDE, MAX_STILL_SETS,
 };
 
 /// Where `pointer` / `prevPointer` read when there is no pointer: far outside
 /// any layer, so a distance test never fires.
 const NO_POINTER: [f32; 2] = [-1.0e6, -1.0e6];
+
+/// How large the knobs of a program held still are, when not zero: what holds
+/// it still is worked out for these, beyond which its numbers may overflow.
+const STILL_KNOBS: std::ops::RangeInclusive<f32> = 1.0e-6..=1.0e6;
 
 /// One compiled source and the skeleton it was compiled under.
 struct Compiled {
@@ -42,6 +46,8 @@ struct Registered {
     knob_len: usize,
     /// The main source or the pass reads `time`.
     reads_time: bool,
+    /// Where a usage's knobs hold each set of inputs that stops the clock.
+    still: Vec<Vec<usize>>,
     /// The main source or the pass reads a pointer built-in.
     reads_pointer: bool,
     /// Effect only: how far its output may reach outside the box.
@@ -544,12 +550,29 @@ impl ProgramStore {
     }
 
     /// Whether a node painting with `wire_id` changes on every frame by
-    /// itself: the program reads the clock or steps a state pass. Decided once,
-    /// at registration.
+    /// itself, whatever its knobs: the program reads the clock or steps a state
+    /// pass. Decided once, at registration.
     pub fn animates(&self, wire_id: u32) -> bool {
         self.programs
             .get(&wire_id)
             .is_some_and(|p| p.reads_time || p.pass.is_some())
+    }
+
+    /// Whether a usage of `wire_id` with `knobs` changes on every frame by
+    /// itself: the program [animates](Self::animates), and these knobs do not
+    /// hold it still. `holdsStill` of `@repo/paint` is the same test.
+    pub fn animates_with(&self, wire_id: u32, knobs: &[f32]) -> bool {
+        self.programs.get(&wire_id).is_some_and(|p| {
+            let zero = |&at: &usize| knobs[at] == 0.0;
+            let holds_still = || {
+                knobs.len() == p.knob_len
+                    && knobs
+                        .iter()
+                        .all(|v| *v == 0.0 || STILL_KNOBS.contains(&v.abs()))
+                    && p.still.iter().any(|set| set.iter().all(zero))
+            };
+            p.pass.is_some() || p.reads_time && !holds_still()
+        })
     }
 
     /// Whether the program (main source or pass) reads a pointer built-in, so
@@ -668,6 +691,18 @@ impl ProgramStore {
         };
         let reads_time = reads(reads_time_builtin);
         let reads_pointer = reads(reads_pointer_builtin);
+        let knobs = |set: &u16| {
+            let mut at = 0;
+            let mut knobs = Vec::new();
+            for (i, (_, floats)) in def.inputs.iter().enumerate() {
+                if set >> i & 1 == 1 {
+                    knobs.push(at);
+                }
+                at += usize::from(*floats);
+            }
+            knobs
+        };
+        let still = def.still.iter().map(knobs).collect();
         let mut hasher = DefaultHasher::new();
         main.full.hash(&mut hasher);
         if let Some((pass, _)) = &pass {
@@ -680,6 +715,7 @@ impl ProgramStore {
             knob_len: def.inputs.iter().map(|(_, c)| *c as usize).sum(),
             inputs: def.inputs.clone(),
             reads_time,
+            still,
             reads_pointer,
             bleed: if def.role == Role::Effect {
                 def.bleed
@@ -831,6 +867,11 @@ fn validate_limits(def: &ProgramDef) -> Result<(), String> {
         if !seen.insert(name.as_str()) {
             return Err(format!("knob \"{name}\" is declared twice"));
         }
+    }
+    let is_rate = |i: usize| def.inputs.get(i).is_some_and(|(_, floats)| *floats == 1);
+    let is_known = |set: &u16| (0..16).all(|i| set >> i & 1 == 0 || is_rate(i));
+    if def.still.len() > MAX_STILL_SETS || !def.still.iter().all(is_known) {
+        return Err("held still by inputs it does not have".into());
     }
     Ok(())
 }

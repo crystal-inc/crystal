@@ -74,7 +74,7 @@ async function signIn(page) {
 async function importExample(page, file) {
   await page.getByRole('button', { name: 'Import' }).first().click();
   const chooser = page.waitForEvent('filechooser');
-  await page.getByText('Import .crystal').first().click();
+  await page.getByText('.crystal file').first().click();
   await (await chooser).setFiles(file);
   await page.waitForURL(/\/editor\//);
   // A new file opens read only until the server grants its access; an

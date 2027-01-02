@@ -138,28 +138,12 @@ pub(super) fn effect_hosts_at_or_above(state: &RenderState, id: u32) -> Vec<u32>
 pub(super) fn content_draws_live_program(
     state: &RenderState,
     id: u32,
-    is_live: impl Fn(u32) -> bool,
+    is_live: impl Fn(u32, &[f32]) -> bool,
 ) -> bool {
     let Some(shape) = state.pool.get(id) else {
         return false;
     };
-    let live_fill = |fills: &[crate::scene::paint_data::Fill]| {
-        fills.iter().any(|fill| match &fill.paint {
-            crate::scene::paint_data::Paint::Program { wire_id, .. } => is_live(*wire_id),
-            _ => false,
-        })
-    };
-    let live_effect = |effects: &[Effect]| {
-        effects
-            .iter()
-            .any(|e| e.program.as_ref().is_some_and(|p| is_live(p.wire_id)))
-    };
-    live_fill(&shape.fills)
-        || shape.instance_overrides.as_ref().is_some_and(|o| {
-            o.records
-                .iter()
-                .any(|r| live_fill(&r.fills) || live_effect(&r.effects))
-        })
+    crate::render::programs::users::content_usages(shape).any(|(wire, knobs)| is_live(wire, knobs))
 }
 
 /// Bake every program-effect node whose output reaches the interest range

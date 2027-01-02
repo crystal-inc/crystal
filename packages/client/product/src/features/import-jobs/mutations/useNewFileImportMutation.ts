@@ -6,17 +6,20 @@ import type {
   NewFileImportResult,
 } from '../core/importIntoNewFile';
 
+/** Starts one import into a new file, given where it goes. */
+export type StartFileImport = (
+  options: ImportIntoNewFileDeps,
+) => Promise<NewFileImportResult>;
+
 export function useNewFileImportMutation(
-  importer: (
-    file: File,
-    options: ImportIntoNewFileDeps,
-  ) => Promise<NewFileImportResult>,
   mutationOptions: ProductMutationOptions,
 ) {
   return useMutation({
     ...mutationOptions,
-    mutationFn: (input: { file: File; options: ImportIntoNewFileDeps }) =>
-      importer(input.file, input.options),
+    mutationFn: (input: {
+      start: StartFileImport;
+      options: ImportIntoNewFileDeps;
+    }) => input.start(input.options),
     // Re-running a committed mutation would create another resource.
     retry: (failureCount, error) =>
       !(error instanceof CommittedWorkspaceError) &&

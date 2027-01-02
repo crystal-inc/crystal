@@ -427,7 +427,7 @@ export const es: Copy = {
           title: 'Importar',
           menuLabel: 'Importar desde Figma y la web',
           description:
-            'Empieza un archivo desde Figma, un archivo .crystal o una página web.',
+            'Trae un diseño desde Figma, Paper, un archivo .crystal o una página web.',
         },
         export: {
           title: 'Exportar',

@@ -164,6 +164,7 @@ export function createCanvasSession(options: CanvasSessionOptions) {
         canvas,
         options.document,
         options.main ?? false,
+        binding.state.viewportSize,
       ),
     subscribeRenderer: (listener) => {
       rendererListeners.add(listener);

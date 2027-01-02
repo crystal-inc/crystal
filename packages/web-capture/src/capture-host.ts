@@ -78,6 +78,13 @@ export interface CaptureHost {
    * Omitted means `'normal'`: an engine nobody has measured is warned about rather than trusted.
    */
   readonly fontFaceAutoWeight?: 'font-range' | 'normal';
+  /**
+   * `false` when the host cannot photograph the page (a sandboxed iframe). The capture then never
+   * trades a subtree for pixels: an effect it cannot draw is dropped with a warning and the
+   * element, its supported paint and everything inside it stay editable. `captureVisualRegion`
+   * is still asked for what has no editable form (a complex SVG), and may answer null.
+   */
+  readonly capturesPixels?: false;
 }
 
 export interface VisualRegionSession {

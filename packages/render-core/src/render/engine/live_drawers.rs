@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use super::RenderState;
-use crate::render::programs::ProgramStore;
+use crate::render::programs::users::usages;
 use crate::scene::shapes_pool::ShapeSource;
 
 #[derive(Clone, Copy)]
@@ -46,13 +46,22 @@ pub(super) fn live_drawers(state: &mut RenderState, source: ProgramInput) -> Rc<
     if let Some(plan) = cached {
         return plan.clone();
     }
-    let is_live = match source {
-        ProgramInput::Clock => ProgramStore::animates,
-        ProgramInput::Pointer => ProgramStore::reads_pointer,
+    let programs = &state.programs;
+    let is_live = |wire: u32, knobs: &[f32]| match source {
+        ProgramInput::Clock => programs.animates_with(wire, knobs),
+        ProgramInput::Pointer => programs.reads_pointer(wire),
     };
-    let mut users = state
-        .program_users
-        .nodes_using(|wire| is_live(&state.programs, wire));
+    let mut users = state.program_users.nodes_using(|wire| match source {
+        ProgramInput::Clock => programs.animates(wire),
+        ProgramInput::Pointer => programs.reads_pointer(wire),
+    });
+    // A usage can hold its program still: a speed of zero.
+    users.retain(|&id| {
+        state
+            .pool
+            .get(id)
+            .is_some_and(|shape| usages(shape).any(|(wire, knobs)| is_live(wire, knobs)))
+    });
     // A program effect samples its whole subtree, so a live program anywhere
     // under it changes the effect's entire output: the effect's node is live
     // too; its bake is redone this frame and all of its tiles repaint.
@@ -64,9 +73,7 @@ pub(super) fn live_drawers(state: &mut RenderState, source: ProgramInput) -> Rc<
     for &user in &users {
         for host in super::program_effects::effect_hosts_at_or_above(state, user) {
             if host != user
-                || super::program_effects::content_draws_live_program(state, host, |w| {
-                    is_live(&state.programs, w)
-                })
+                || super::program_effects::content_draws_live_program(state, host, is_live)
             {
                 live_hosts.insert(host);
             }

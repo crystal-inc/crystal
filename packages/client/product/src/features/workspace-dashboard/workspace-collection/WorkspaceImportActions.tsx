@@ -1,8 +1,10 @@
-import type { ResourceOrigin } from '@/features/workspace-catalog';
-import type { WorkspaceLocation } from '@repo/workspace';
 import { ImportCrystalButton } from '@/features/crystal-file';
-import type { NewFileImporter } from '@/features/import-jobs/ui/useNewFileImport';
-import { ImportFigButton } from '@/features/figma-import';
+import type {
+  ImportDestination,
+  NewFileImporter,
+} from '@/features/import-jobs/ui/useNewFileImport';
+import { ImportFigButton, ImportFigmaButton } from '@/features/figma-import';
+import { ImportHtmlButton, ImportPaperButton } from '@/features/html-import';
 import {
   ImportFromWebButton,
   type WebImportTriggerProps,
@@ -10,12 +12,8 @@ import {
 import { Globe } from '@repo/ui-kit/icons';
 import { MenuRow } from '@repo/ui-kit/overlays';
 
-interface WorkspaceImportActionsProps {
-  location: WorkspaceLocation;
-  origin?: ResourceOrigin;
-  disabled?: boolean;
+interface WorkspaceImportActionsProps extends ImportDestination {
   crystalImport: NewFileImporter;
-  onImported(workspaceId: string): void;
   /** False where web import has an entry of its own, leaving only the file formats. */
   web?: boolean;
 }
@@ -23,37 +21,32 @@ interface WorkspaceImportActionsProps {
 function WebImportRow(props: WebImportTriggerProps) {
   return (
     <MenuRow {...props} icon={<Globe strokeWidth={1.5} />}>
-      Import from web
+      Web page
     </MenuRow>
   );
 }
 
-/** Every format a new workspace can be imported from, as rows of the import menu. */
+/**
+ * Every format a new workspace can be imported from, as rows of the import menu: files of this
+ * device first, then the design tools read through an account.
+ */
 export function WorkspaceImportActions({
-  location,
-  origin,
-  disabled = false,
   crystalImport,
-  onImported,
   web = true,
+  ...destination
 }: WorkspaceImportActionsProps) {
   return (
     <>
-      <ImportFigButton
-        onImported={onImported}
-        location={location}
-        origin={origin}
-        disabled={disabled}
+      <ImportFigButton {...destination} />
+      <ImportCrystalButton
+        importer={crystalImport}
+        disabled={destination.disabled}
       />
-      <ImportCrystalButton importer={crystalImport} disabled={disabled} />
+      <ImportHtmlButton {...destination} />
+      <ImportPaperButton {...destination} />
+      <ImportFigmaButton {...destination} />
       {web ? (
-        <ImportFromWebButton
-          onImported={onImported}
-          location={location}
-          origin={origin}
-          disabled={disabled}
-          Trigger={WebImportRow}
-        />
+        <ImportFromWebButton {...destination} Trigger={WebImportRow} />
       ) : null}
     </>
   );

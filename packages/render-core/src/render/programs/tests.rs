@@ -24,6 +24,7 @@ fn fill(source: &str, inputs: Vec<(&str, u8)>) -> ProgramDef {
             .collect(),
         pass: None,
         bleed: 0.0,
+        still: Vec::new(),
     }
 }
 
@@ -303,6 +304,49 @@ fn time_and_pointer_reads_are_told_apart() {
     // Both.
     assert!(store.animates(4) && store.reads_pointer(4));
     assert!(!store.is_live(99) && !store.animates(99) && !store.reads_pointer(99));
+}
+
+#[test]
+fn a_usage_holds_still_while_every_input_of_a_set_is_zero() {
+    const SOURCE: &str = "uniform float2 at; uniform float speed; uniform float drift; half4 main(float2 p) { return half4(fract(time * speed * drift)); }";
+    let inputs = || vec![("at", 2), ("speed", 1), ("drift", 1)];
+    let still = |sets: &[u16]| ProgramDef {
+        still: sets.to_vec(),
+        ..fill(SOURCE, inputs())
+    };
+    let mut store = ProgramStore::default();
+    store.register(1, still(&[0b010, 0b100])).unwrap();
+    store.register(2, still(&[0b110])).unwrap();
+    store.register(3, still(&[])).unwrap();
+    let pass = PassDef {
+        source: RED_FILL.into(),
+        resolution_scale: 1.0,
+    };
+    store
+        .register(
+            4,
+            ProgramDef {
+                pass: Some(pass),
+                ..still(&[0b010])
+            },
+        )
+        .unwrap();
+    let live = |knobs: &[f32]| [1, 2, 3, 4].map(|id| store.animates_with(id, knobs));
+
+    assert_eq!(live(&[0.5, 0.5, 1.0, 1.0]), [true; 4]);
+    assert_eq!(live(&[0.5, 0.5, 0.0, 1.0]), [false, true, true, true]);
+    assert_eq!(live(&[0.5, 0.5, 1.0, -0.0]), [false, true, true, true]);
+    assert_eq!(live(&[0.5, 0.5, 0.0, 0.0]), [false, false, true, true]);
+    // A usage it cannot read, or whose numbers may overflow.
+    assert_eq!(live(&[0.0, 0.0]), [true; 4]);
+    for knob in [2.0e6, 1.0e-7, f32::INFINITY, f32::NAN] {
+        assert_eq!(live(&[knob, 0.0, 0.0, 0.0]), [true; 4], "{knob}");
+    }
+
+    // An input of two floats, one that does not exist, more sets than any program has.
+    for sets in [&[0b001][..], &[0b1000], &[0b010; 9]] {
+        assert!(store.register(5, still(sets)).is_err(), "{sets:?}");
+    }
 }
 
 #[test]

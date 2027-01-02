@@ -189,13 +189,13 @@ function radialGradient(
     circle = shape.includes('circle');
   const dx = closest ? Math.min(cx, width - cx) : Math.max(cx, width - cx);
   const dy = closest ? Math.min(cy, height - cy) : Math.max(cy, height - cy);
-  const corner = shape.includes('corner') || !/(side|px)/.test(shape);
+  const corner = shape.includes('corner') || !/(side|px|%)/.test(shape);
   let rx = dx,
     ry = dy;
-  const explicit = shape.match(/([\d.]+px)(?:\s+([\d.]+px))?/);
+  const explicit = shape.match(/([\d.]+(?:px|%))(?:\s+([\d.]+(?:px|%)))?/);
   if (explicit) {
-    rx = parseFloat(explicit[1]!);
-    ry = parseFloat(explicit[2] ?? explicit[1]!);
+    rx = coord(explicit[1]!, width)!;
+    ry = coord(explicit[2] ?? explicit[1]!, height)!;
   } else if (circle)
     rx = ry = corner
       ? Math.hypot(dx, dy)
@@ -243,12 +243,51 @@ function gradientCoversBox(size: string, width: number, height: number) {
   );
 }
 
-/** Fills in engine order (bottom-to-top). Unsupported paints are explicit, never silently black. */
+/** `in oklab`, `in hsl longer hue`: the colour space a gradient is mixed in. */
+const INTERPOLATION =
+  /\s*\bin [a-z][a-z\d-]*(?: (?:shorter|longer|increasing|decreasing) hue)?\b\s*/;
+
+/** A gradient's arguments without the colour space it is mixed in. */
+function withoutInterpolation(parts: string[]): string[] {
+  const [spec = '', ...stops] = parts;
+  const bare = spec.replace(INTERPOLATION, ' ').trim();
+  return bare === spec.trim() ? parts : bare ? [bare, ...stops] : stops;
+}
+
+/** A conic gradient's colours side by side: what is left of it where nothing can photograph it. */
+function conicAsLinear(
+  parts: string[],
+  width: number,
+  height: number,
+): Fill | null {
+  const stops = /^(from|at)\b/.test(parts[0] ?? '') ? parts.slice(1) : parts;
+  return linearGradient(
+    [
+      '90deg',
+      ...stops.map((stop) =>
+        stop.replace(
+          /(-?[\d.]+)deg\b/g,
+          (_, degrees: string) => `${Number(degrees) / 3.6}%`,
+        ),
+      ),
+    ],
+    width,
+    height,
+  );
+}
+
+/**
+ * Fills in engine order (bottom-to-top). Unsupported paints are explicit, never silently black.
+ * `withoutPixels`: nothing can photograph an unsupported paint, so the nearest editable one is
+ * answered instead: a gradient mixed in another colour space keeps its own stops, and a conic one
+ * its colours (still reported).
+ */
 export function parseBackground(
   image: string,
   size: string,
   width: number,
   height: number,
+  { withoutPixels = false }: { withoutPixels?: boolean } = {},
 ): {
   fills: Fill[];
   unsupported: string[];
@@ -294,22 +333,34 @@ export function parseBackground(
       return;
     }
     const gradient = layer.match(
-      /^(linear-gradient|radial-gradient)\(([\s\S]*)\)$/,
+      /^(linear-gradient|radial-gradient|conic-gradient)\(([\s\S]*)\)$/,
     );
-    const fill = gradient
-      ? (gradient[1] === 'linear-gradient' ? linearGradient : radialGradient)(
-          splitCssList(gradient[2]!),
-          width,
-          height,
-        )
-      : null;
+    const args = gradient ? splitCssList(gradient[2]!) : [];
+    const conic = gradient?.[1] === 'conic-gradient';
+    const parse = conic
+      ? withoutPixels
+        ? conicAsLinear
+        : null
+      : gradient?.[1] === 'linear-gradient'
+        ? linearGradient
+        : radialGradient;
+    const fill =
+      gradient && parse
+        ? parse(
+            withoutPixels ? withoutInterpolation(args) : args,
+            width,
+            height,
+          )
+        : null;
     const tileSize = sizes[index % Math.max(1, sizes.length)] ?? 'auto';
     if (fill && !gradientCoversBox(tileSize, width, height))
       // A fill paints the whole box: a gradient drawn as a smaller tile
       // (a corner, an edge strip, a repeated pattern) would be stretched.
       unsupported.push(`Background gradient size: ${tileSize}`);
-    else if (fill) fills.unshift(fill);
-    else unsupported.push(layer.slice(0, 120));
+    else if (fill) {
+      fills.unshift(fill);
+      if (conic) unsupported.push(layer.slice(0, 120));
+    } else unsupported.push(layer.slice(0, 120));
   });
   return { fills, unsupported, imageLayers };
 }
@@ -341,5 +392,28 @@ export function parseBoxShadows(
         spread: lengths[3] ?? 0,
       },
     ];
+  });
+}
+
+/**
+ * The blurs and drop shadows of a CSS `filter`. A filter's shadow is given its blur's deviation,
+ * which is half of what a `box-shadow` of the same softness is written with.
+ */
+export function parseFilterEffects(
+  value: string,
+  type: 'layer-blur' | 'background-blur',
+): NonNullable<WebImportLayerNode['effects']> {
+  const calls = value.matchAll(/([a-z-]+)\(((?:[^()]|\([^()]*\))*)\)/g);
+  return [...calls].flatMap(([, name, argument = '']) => {
+    if (name === 'blur') {
+      const blur = parseFloat(argument);
+      return blur > 0 ? [{ type, blur }] : [];
+    }
+    return name === 'drop-shadow'
+      ? parseBoxShadows(argument).map((shadow) => ({
+          ...shadow,
+          blur: shadow.blur * 2,
+        }))
+      : [];
   });
 }

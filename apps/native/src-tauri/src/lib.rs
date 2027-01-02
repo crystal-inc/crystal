@@ -993,6 +993,8 @@ pub fn run() {
             platform::macos::color_sampler::sample_screen_color,
             #[cfg(target_os = "macos")]
             platform::macos::file_picker::pick_file_entries,
+            #[cfg(target_os = "macos")]
+            platform::macos::html_clipboard::read_clipboard_html,
             #[cfg(desktop)]
             platform::file_entries::read_clipboard_file_entries,
             #[cfg(desktop)]

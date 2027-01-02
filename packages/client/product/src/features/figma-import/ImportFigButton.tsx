@@ -1,44 +1,24 @@
-import type { ReactNode } from 'react';
-import type { WorkspaceLocation } from '@repo/workspace';
-import type { ResourceOrigin } from '@/features/workspace-catalog';
-import { FileUp } from '@repo/ui-kit/icons';
+import { FileFigma } from '@repo/ui-kit/icons';
 import { MenuRow } from '@repo/ui-kit/overlays';
-import { useNewFileImport } from '@/features/import-jobs/ui/useNewFileImport';
-import { importFigFile } from './importFigFile';
+import type { ImportDestination } from '@/features/import-jobs/ui/useNewFileImport';
+import { useFigmaAccounts } from './useFigmaAccounts';
+import { useFigFileImport } from './useFigFileImport';
 
-interface Props {
-  onImported(id: string): void;
-  location: WorkspaceLocation;
-  origin?: ResourceOrigin;
-  disabled?: boolean;
-  children?: ReactNode;
-}
-
-/** The import menu's row for a `.fig` file. */
-export function ImportFigButton({
-  onImported,
-  location,
-  origin,
-  disabled = false,
-  children = 'Import .fig',
-}: Props) {
-  const importer = useNewFileImport({
-    location,
-    origin,
-    onImported,
-    disabled,
-    accept: { label: 'Figma', extensions: ['fig'] },
-    importer: importFigFile,
-  });
+/**
+ * The import menu's row for a `.fig` file. Where the server can connect Figma accounts, the window
+ * of `ImportFigmaButton` takes such a file instead.
+ */
+export function ImportFigButton(destination: ImportDestination) {
+  const importer = useFigFileImport(destination);
+  const { available } = useFigmaAccounts();
+  if (available) return null;
   return (
     <MenuRow
-      icon={<FileUp strokeWidth={1.5} />}
-      disabled={disabled}
-      onClick={() => {
-        importer.pick();
-      }}
+      icon={<FileFigma strokeWidth={1.5} />}
+      disabled={destination.disabled}
+      onClick={() => void importer.pick()}
     >
-      {children}
+      .fig file
     </MenuRow>
   );
 }

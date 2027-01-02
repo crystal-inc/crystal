@@ -1,30 +1,39 @@
-You can start a Crystal file from a Figma `.fig` file, from a `.crystal` file, or from a live web page. Every import makes a new file and fills it with real, editable layers: frames, text, vectors, images and components you keep working on as if you had drawn them in Crystal.
+There are two ways to bring a design into Crystal: copy and paste a few frames from Figma or Paper, or import a whole file. You can import a Figma `.fig` file, a Paper file, a `.crystal` file, an HTML file or a live web page. Either way you get real, editable layers that you keep working on as if you had drawn them in Crystal.
 
-## How import works
+## Copy and paste from Figma or Paper
 
-An import always creates a **new** file. It never changes a file you already have, so you can import the same design twice and compare.
+<Steps>
 
-The new file opens straight away. While Crystal reads the source and writes it in, the file shows a loading state; then the canvas appears with the imported pages as tabs. The reading happens in the background, so a large `.fig` file does not freeze the editor.
+1. In Figma or Paper, select the frames and press <Kbd keys='⌘ C' />.
+2. In Crystal, open a file and press <Kbd keys='⌘ V' /> on the canvas.
 
-| Source          | Menu item           | Reads                                      | Largest input |
-| --------------- | ------------------- | ------------------------------------------ | ------------- |
-| Figma           | **Import .fig**     | A Figma file saved as `.fig`               | 256 MB        |
-| Crystal         | **Import .crystal** | A file exported from Crystal as `.crystal` | 256 MB        |
-| A live web page | **Import from web** | A page at a web address                    | —             |
+</Steps>
 
-Design tokens are imported separately, into a file you already have, with **Import tokens** in the Tokens panel; see [Design tokens](/docs/editor/design-tokens).
+The frames arrive as editable layers in the file you have open. You don't need to connect an account.
 
-## Open the Import menu
+## Import a whole file
 
-On the dashboard, click **Import** in the bar at the top, or **Import a file** on **Home**. The menu's heading says where the new file will go: **Into Drafts**, or into the project you have open.
+On the dashboard, click **Import** in the bar at the top, or **Import a file** on **Home**, and choose what to import.
 
 <Figure
   id='import-menu'
-  alt='The Import menu, headed Into Drafts, with Import .fig, Import .crystal and Import from web.'
-  caption='The Import menu. Its heading shows where the new file will be created.'
+  alt='The Import button and its open menu, headed Import from, with .fig file, .crystal file, .html file, Paper and Web page.'
+  caption='The Import menu.'
 />
 
-To import into a project, open the project first, then click **Import**.
+The new file goes into your Drafts, or into the project you have open. To import into a project, open the project first.
+
+| Source          | Menu item         | Reads                                      | Largest input |
+| --------------- | ----------------- | ------------------------------------------ | ------------- |
+| Figma           | **.fig file**     | A Figma file saved as `.fig`               | 256 MB        |
+| Crystal         | **.crystal file** | A file exported from Crystal as `.crystal` | 256 MB        |
+| An HTML file    | **.html file**    | An `.html` or `.htm` file                  | 500 MB        |
+| Paper           | **Paper**         | A file of your Paper account               | —             |
+| A live web page | **Web page**      | A page at a web address                    | —             |
+
+An import always creates a **new** file and never changes one you already have. The new file opens straight away and shows a loading state until the canvas appears, with the imported pages as tabs.
+
+Design tokens are imported separately, into a file you already have, with **Import tokens** in the Tokens panel; see [Design tokens](/docs/editor/design-tokens).
 
 ## Import a Figma file
 
@@ -32,12 +41,56 @@ To import into a project, open the project first, then click **Import**.
 
 1. In Figma, save the design as a `.fig` file on your computer.
 2. In Crystal, open the project you want, or stay on **Home** for Drafts.
-3. Click **Import** and choose **Import .fig**.
+3. Click **Import** and choose **.fig file**.
 4. Pick the `.fig` file.
 
 </Steps>
 
 The new file takes the `.fig` file's name and opens at once.
+
+## Import from Paper
+
+<Steps>
+
+1. Click **Import** and choose **Paper**. The first time, Paper opens in your browser so you can sign in.
+2. Choose one or more files and click **Import**.
+
+</Steps>
+
+Each Paper file becomes a new Crystal file with its pages, layers and tokens. Crystal can read only the files you can edit in Paper. If you choose several, they are added without opening.
+
+## Import a .crystal file
+
+<Steps>
+
+1. Click **Import** and choose **.crystal file**.
+2. Pick the `.crystal` file.
+
+</Steps>
+
+A `.crystal` file holds a whole design: every page, its components, tokens and the images it uses. It comes back as a complete new file named after the `.crystal` file.
+
+On a project page you can also drag a `.crystal` file from Finder onto the project's file list to import it into that project.
+
+If the `.crystal` file is missing an image, the import keeps the reference to that image, so the image can be restored later.
+
+To make a `.crystal` file, see [Export](/docs/files/export). The format itself is described in [The .crystal format](/docs/agents/crystal-format).
+
+## Import a web page
+
+<Steps>
+
+1. Click **Import** and choose **Web page**.
+2. In the **Import from website** window, type the page's address, for example `stripe.com`. You don't need to type `https://`.
+3. Click **Import**, or press Return.
+
+</Steps>
+
+Crystal loads a fresh copy of the page in a browser window 1,440 pixels wide, captures its full height, and turns what it sees into editable layers: frames for the page's boxes, text layers for its text, and images for its pictures. Crystal creates the new file and opens it; the page appears on its canvas once the capture is done, usually within a few seconds.
+
+What you get is the page as it looked at that moment. Content that appears only after you scroll, click or sign in may be missing, and the result is a design to edit, not a working copy of the site.
+
+## What comes over from Figma
 
 ### What a Figma import keeps
 
@@ -82,37 +135,6 @@ The new file takes the `.fig` file's name and opens at once.
   unusual effects, and compare them with Figma.
 </Callout>
 
-## Import a .crystal file
-
-<Steps>
-
-1. Click **Import** and choose **Import .crystal**.
-2. Pick the `.crystal` file.
-
-</Steps>
-
-A `.crystal` file holds a whole design: every page, its components, tokens and the images it uses. It comes back as a complete new file named after the `.crystal` file.
-
-On a project page you can also drag a `.crystal` file from Finder onto the project's file list to import it into that project.
-
-If the `.crystal` file is missing an image, the import keeps the reference to that image, so the image can be restored later.
-
-To make a `.crystal` file, see [Export](/docs/files/export). The format itself is described in [The .crystal format](/docs/agents/crystal-format).
-
-## Import a web page
-
-<Steps>
-
-1. Click **Import** and choose **Import from web**.
-2. In the **Import from website** window, type the page's address, for example `stripe.com`. You don't need to type `https://`.
-3. Click **Import**, or press Return.
-
-</Steps>
-
-Crystal loads a fresh copy of the page in a browser window 1,440 pixels wide, captures its full height, and turns what it sees into editable layers: frames for the page's boxes, text layers for its text, and images for its pictures. Crystal creates the new file and opens it; the page appears on its canvas once the capture is done, usually within a few seconds.
-
-What you get is the page as it looked at that moment. Content that appears only after you scroll, click or sign in may be missing, and the result is a design to edit, not a working copy of the site.
-
 ## Troubleshooting
 
 ### "Import failed" appears on a new file's canvas
@@ -129,7 +151,7 @@ The `.fig` file is over 256 MB, or it unpacks to more than Crystal will read. Sp
 
 The file is damaged, isn't a `.crystal` file, or is larger than 256 MB. Export it again from the file it came from.
 
-### Import from web shows an error
+### Importing a web page shows an error
 
 The message in the **Import from website** window says what went wrong:
 
@@ -140,13 +162,13 @@ The message in the **Import from website** window says what went wrong:
 | "That page is too large to import."                                               | Import a shorter page, or a single section of the site.                       |
 | "Import failed. Please try again."                                                | Try again in a moment.                                                        |
 
-### Import from web is missing from the menu
+### Web page is missing from the menu
 
-**Import from web** appears only where Crystal can capture pages for you. If it isn't in the menu, use **Import .fig** or **Import .crystal** instead.
+**Web page** appears only where Crystal can capture pages for you. If it isn't in the menu, use **.fig file** or **.crystal file** instead.
 
 ### I want to import a Penpot file or code
 
-Crystal imports `.fig`, `.crystal` and live web pages. There is no import for Penpot files or for source code.
+Crystal imports `.fig`, Paper, `.crystal` and HTML files, and live web pages. There is no import for Penpot files or for other source code.
 
 ## Where next?
 

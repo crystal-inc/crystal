@@ -7,6 +7,7 @@ import {
 } from '@repo/engine/nodes';
 import { moveNodePreservingWorldPosition } from '@repo/engine/operations';
 import type { SourceImportIR } from '@repo/engine/import';
+import type { ProgramDefinition } from '@repo/paint';
 import { computeImageHash } from '@repo/shared';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import {
@@ -120,8 +121,8 @@ describe('placeholder import', () => {
     const pageRoot = graph.getNode('page')!;
     expect(pageRoot.components.appearance.visible).toBe(true);
     expect(pageRoot.components.transform).toMatchObject({ x: 700, y: 40 });
-    // It keeps the name its frame showed.
-    expect(pageRoot.name).toBe('example.com');
+    // It keeps its own name, not the one its frame first showed.
+    expect(pageRoot.name).toBe('page');
     // The second root kept its own place, beside where the page started.
     expect(graph.getNode('set')!.components.transform).toMatchObject({
       x: 100 + 2040 - 500,
@@ -717,7 +718,7 @@ describe('placeholder import', () => {
     const job = await begin(doc, page.id);
     await place(job, slices());
     const failure = new Error('cannot show');
-    graph.updateNode = () => {
+    graph.updateComponent = () => {
       throw failure;
     };
     expect(() => job.reveal()).toThrow(failure);
@@ -725,6 +726,241 @@ describe('placeholder import', () => {
     expect(graph.getAllNodes().size).toBe(0);
     expect(doc.undo.history.undoDepth).toBe(0);
     expect(doc.outboundHeld).toBe(false);
+    await doc.destroy();
+  });
+
+  const width = { kind: 'transform', field: 'width' } as const;
+  const program: ProgramDefinition = {
+    id: 'shader-1',
+    name: 'Shader',
+    role: 'fill',
+    source: 'half4 main(float2 p) { return half4(1); }',
+    inputs: [],
+  };
+  const shared = (): SourceImportIR => ({
+    ...ir(),
+    programs: [program],
+    tokens: {
+      set: 'Paper',
+      tokens: [{ path: 'card', type: 'sizing', source: '80px' }],
+      bindings: [{ nodeId: 'rect-0-0', target: width, path: 'card' }],
+    },
+  });
+
+  it('brings shaders and tokens with the content, all one undo step', async () => {
+    const { doc, page, graph } = await open();
+    const job = await begin(doc, page.id);
+    await job.place(shared(), slices());
+    await job.write(slices(), { hidden: true });
+    job.reveal();
+    const isThere = () => ({
+      node: graph.getNode('rect-0-0')?.components.valueSources?.sources,
+      sets: [...doc.tokenStore.getSets().values()].map(({ name }) => name),
+      program: doc.programs.has('shader-1'),
+    });
+    const all = {
+      node: { 'transform:width': { source: '{card}' } },
+      sets: ['Paper'],
+      program: true,
+    };
+    expect(isThere()).toEqual(all);
+    doc.undo.undo();
+    expect(isThere()).toEqual({ node: undefined, sets: [], program: false });
+    doc.undo.redo();
+    expect(isThere()).toEqual(all);
+    expect(doc.undo.undoStackLength).toBe(1);
+    await doc.destroy();
+  });
+
+  it('puts the middle of all its roots where the middle of its frame was', async () => {
+    const { doc, page, graph } = await open();
+    const job = await beginPlaceholderImport(doc, {
+      label: 'Paste design',
+      pageId: page.id,
+      frame: { x: 100, y: 100, width: 400, height: 300, name: 'Design' },
+      centered: true,
+    });
+    await place(job, slices());
+    job.reveal();
+    const box = (id: string) => graph.getNode(id)!.components.transform;
+    // 1440 wide and a second root 1540 to its right, 400 wide: 1940 in all.
+    expect(box('page')).toMatchObject({ x: 300 - 970, y: 250 - 1000 });
+    expect(box('set')).toMatchObject({ x: 300 - 970 + 1540, y: 250 - 1000 });
+    await doc.destroy();
+  });
+
+  it('names and sizes its frame around the same middle, but for what the user changed', async () => {
+    const { doc, page, graph } = await open();
+    const job = await begin(doc, page.id);
+    const [id] = job.placeholderIds();
+    const frame = () => graph.getNode(id!)!;
+    job.describe({ name: 'Card', width: 400, height: 300 });
+    expect(frame().name).toBe('Card');
+    expect(frame().components.transform).toMatchObject({
+      x: 620,
+      y: 400,
+      width: 400,
+      height: 300,
+    });
+    await doc.atomic('Rename', () => graph.updateNode(id!, { name: 'Mine' }));
+    job.describe({ name: 'Other', width: 200, height: 100 });
+    expect(frame().name).toBe('Mine');
+    await doc.atomic('Resize', () =>
+      graph.updateComponent(id!, 'transform', { width: 640 }),
+    );
+    job.describe({ name: 'Other', width: 50, height: 50 });
+    expect(frame().components.transform).toMatchObject({
+      width: 640,
+      height: 100,
+    });
+    // The name the user gave it goes on to the content.
+    await place(job, slices());
+    expect(frame().name).toBe('Mine');
+    // Nothing more once the content is known, or it is over.
+    job.describe({ name: 'Late', width: 1, height: 1 });
+    expect(frame().components.transform.height).toBe(2000);
+    job.reveal();
+    expect(graph.getNode('page')!.name).toBe('Mine');
+    job.describe({ name: 'Late', width: 1, height: 1 });
+    doc.undo.undo();
+    expect(graph.getAllNodes().size).toBe(0);
+    await doc.destroy();
+  });
+
+  /** The same design pasted again: nodes of its own, and one token more. */
+  const again = (): SourceImportIR => {
+    const own = shared();
+    const renamed = (id: string) => `second-${id}`;
+    const [irPage] = own.pages;
+    return {
+      ...own,
+      pages: [
+        {
+          ...irPage!,
+          rootIds: irPage!.rootIds.map(renamed),
+          nodes: irPage!.nodes.map((node) => ({
+            ...node,
+            id: renamed(node.id),
+            parentId: node.parentId && renamed(node.parentId),
+          })),
+        },
+      ],
+      tokens: {
+        set: 'Paper',
+        tokens: [
+          ...own.tokens!.tokens,
+          { path: 'gap', type: 'sizing', source: '8px' },
+        ],
+        bindings: own.tokens!.bindings.map((binding) => ({
+          ...binding,
+          nodeId: renamed(binding.nodeId),
+        })),
+      },
+    };
+  };
+
+  it.each([
+    ['landed and undone with it', 'reveal', ['card']],
+    ['taken away', 'cancel', []],
+  ] as const)(
+    'brings a shader and tokens after an import that shares them has %s',
+    async (_name, end, left) => {
+      const { doc, page, graph } = await open();
+      const first = await begin(doc, page.id);
+      await first.place(shared(), slices());
+      await first.write(slices(), { hidden: true });
+      const second = await begin(doc, page.id);
+      let isPlaced = false;
+      const placed = second.place(again(), slices()).then(() => {
+        isPlaced = true;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(isPlaced).toBe(false);
+      first[end]();
+      await placed;
+      await second.write(slices(), { hidden: true });
+      second.reveal();
+      const paths = () =>
+        [...doc.tokenStore.getSets().values()].flatMap(({ tokens }) =>
+          [...tokens.values()].map(({ path }) => path).sort(),
+        );
+      expect(paths()).toEqual(['card', 'gap']);
+      expect(doc.programs.has('shader-1')).toBe(true);
+      expect(
+        graph.getNode('second-rect-0-0')!.components.valueSources?.sources,
+      ).toEqual({ 'transform:width': { source: '{card}' } });
+      doc.undo.undo();
+      expect(paths()).toEqual(left);
+      expect(doc.programs.has('shader-1')).toBe(left.length > 0);
+      await doc.destroy();
+    },
+  );
+
+  it('gives up waiting for another import once it is taken away itself', async () => {
+    const { doc, page } = await open();
+    const first = await begin(doc, page.id);
+    await first.place(shared(), slices());
+    const second = await begin(doc, page.id);
+    const placed = expect(
+      second.place(again(), slices()),
+    ).rejects.toBeInstanceOf(PlaceholderImportAbandoned);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    second.cancel();
+    first.cancel();
+    await placed;
+    expect(doc.tokenStore.getSets().size).toBe(0);
+    await doc.destroy();
+  });
+
+  it('turns its tokens on in every Token Theme, so the next import uses them', async () => {
+    const { doc, page, graph } = await open();
+    for (const id of ['light', 'dark'])
+      doc.tokenStore.addTokenTheme({
+        id,
+        name: id,
+        groupId: 'mode',
+        sets: [],
+      });
+    doc.tokenStore.addTokenThemeGroup({
+      id: 'mode',
+      name: 'Mode',
+      themeIds: ['light', 'dark'],
+    });
+    doc.tokenStore.setActiveTokenTheme('mode', 'light');
+    const listed = () =>
+      [...doc.tokenStore.getTokenThemes().values()].map(({ sets }) =>
+        sets.map(({ status }) => status),
+      );
+    for (const [ir, id] of [
+      [shared(), 'rect-0-0'],
+      [again(), 'second-rect-0-0'],
+    ] as const) {
+      const job = await begin(doc, page.id);
+      await job.place(ir, slices());
+      await job.write(slices(), { hidden: true });
+      job.reveal();
+      expect(graph.getNode(id)!.components.valueSources?.sources).toEqual({
+        'transform:width': { source: '{card}' },
+      });
+    }
+    expect(doc.tokenStore.getSets().size).toBe(1);
+    expect(listed()).toEqual([['enabled'], ['enabled']]);
+    doc.undo.undo();
+    doc.undo.undo();
+    expect(listed()).toEqual([[], []]);
+    await doc.destroy();
+  });
+
+  it('leaves no shader or token of an import taken away', async () => {
+    const { doc, page, graph } = await open();
+    const job = await begin(doc, page.id);
+    await job.place(shared(), slices());
+    await job.write(slices(), { hidden: true });
+    job.cancel();
+    expect(graph.getNode('page')).toBeUndefined();
+    expect(doc.tokenStore.getSets().size).toBe(0);
+    expect(doc.programs.has('shader-1')).toBe(false);
+    expect(doc.undo.undoStackLength).toBe(0);
     await doc.destroy();
   });
 });

@@ -14,6 +14,8 @@
  *   layers went that follow it;
  * - it shows a vector with a contour its component lacks, such as the area of
  *   a line that it fills;
+ * - it gives another shape to a layer that a combined shape is worked out from,
+ *   or combines them in another way;
  * - it shows a text that needs more than one style (see `canShowText`).
  */
 import { parseTransformGeometry } from '@repo/engine/nodes';
@@ -24,6 +26,7 @@ import {
   boundProperty,
   changesAt,
   isInstance,
+  slotContent,
   swapTarget,
   type ComponentScope,
   type FigmaComponents,
@@ -37,10 +40,12 @@ import {
   type ResolvedFields,
 } from './instanceChanges';
 import { canShowText, isPlain, TEXT_FIELDS } from './instanceText';
+import { LayerBudget, MAX_VISITS } from './layerBudget';
+import { CORNER_FIELDS } from './layerFields';
+import { followsSize } from './layOutCopies';
 import { mapNodeType } from './layerType';
 import type {
   FigmaComponentPropAssignment,
-  FigmaGUID,
   FigmaMatrix,
   FigmaNodeChange,
   FigmaPaint,
@@ -71,9 +76,14 @@ export class KeptInstances {
   readonly #turned = new Map<string, FigmaMatrix>();
   /** The contours that vectors have none of there. */
   readonly #lacking = new Map<string, readonly Contour[]>();
+  /** Combined shapes the file has no contour of. */
+  readonly #combining = new Set<FigmaTreeNode>();
+  /** The layers that only show in those. */
+  readonly #combined = new Set<FigmaTreeNode>();
   /** Components shown inside each component; none for those holding themselves. */
   readonly #inside = new Map<FigmaTreeNode, ReadonlySet<FigmaTreeNode>>();
   readonly #kept = new Map<FigmaTreeNode, boolean>();
+  readonly #budget = new LayerBudget(MAX_VISITS);
 
   constructor(
     components: FigmaComponents,
@@ -103,9 +113,27 @@ export class KeptInstances {
       scope !== undefined &&
       this.#canShow(scope.component) &&
       !isMoreVisible(() => instance.node, scope.component.node) &&
-      !losesLayout(instance, scope.component) &&
+      !this.#losesLayout(instance, scope) &&
       !this.#fillsSlot(instance.node.componentPropAssignments) &&
       this.#canChange(scope, [scope.component])
+    );
+  }
+
+  /** Whether shown layers of the component follow the size of the instance to a
+   *  place the source does not state. */
+  #losesLayout(instance: FigmaTreeNode, scope: ComponentScope): boolean {
+    const { size } = instance.node;
+    const { node, children } = scope.component;
+    const before = scaleBox(node, scaleFactorOf(instance.node)).size;
+    if (!size || !before) return false;
+    const isWider = Math.abs(size.x - before.x) > SIZE_TOLERANCE;
+    const isTaller = Math.abs(size.y - before.y) > SIZE_TOLERANCE;
+    const isShown = (layer: FigmaTreeNode) =>
+      this.#components.layerShown(scope, layer).visible !== false;
+    return (
+      (isWider || isTaller) &&
+      followsSize(children, node, { isWider, isTaller, isShown }) &&
+      !statesBoxes(instanceChangesOf(instance))
     );
   }
 
@@ -131,6 +159,7 @@ export class KeptInstances {
     around: readonly FigmaTreeNode[],
     isCopy = false,
   ): boolean {
+    this.#budget.spend();
     const level = scope.levels.at(-1)!;
     const inner = { ...scope, levels: scope.levels.slice(0, -1) };
     if (!this.#canShowTexts(scope, inner, isCopy)) return false;
@@ -140,7 +169,8 @@ export class KeptInstances {
       level.factor === 1
     )
       return true;
-    if (this.#reshapes(scope, inner)) return false;
+    if (this.#reshapes(scope, inner) || this.#recombines(scope, inner))
+      return false;
     for (const layer of this.#components.layersOf(scope.component).instances) {
       const change = changesAt(level.changes, layer);
       if (
@@ -244,6 +274,34 @@ export class KeptInstances {
     return false;
   }
 
+  /** Whether the outermost level changes what a combined shape is made of. */
+  #recombines(scope: ComponentScope, inner: ComponentScope): boolean {
+    if (this.#combined.size === 0) return false;
+    const components = this.#components;
+    const { byKey, bound } = components.layersOf(scope.component);
+    const isCombined = (layer: FigmaTreeNode | undefined) =>
+      layer !== undefined && this.#combined.has(layer);
+    for (const [key, { fields, layers }] of scope.levels.at(-1)!.changes
+      ?.layers ?? []) {
+      const layer = byKey.get(key);
+      if (
+        isCombined(layer) &&
+        (layers || (fields && hasAny(fields, SHAPE_FIELDS)))
+      )
+        return true;
+      if (layer && this.#combining.has(layer) && fields?.booleanOperation)
+        return true;
+    }
+    return bound.some(
+      (layer) =>
+        isCombined(layer) &&
+        (components.propertyShown(scope, layer, 'VISIBLE') !==
+          components.propertyShown(inner, layer, 'VISIBLE') ||
+          components.componentShown(scope, layer) !==
+            components.componentShown(inner, layer)),
+    );
+  }
+
   #gained(
     key: string,
     resolved: ResolvedFields | undefined,
@@ -301,7 +359,14 @@ export class KeptInstances {
         );
     }
     if (isInstance(layer)) instances.push(layer);
-    if (type === 'path') return true;
+    if (type === 'path') {
+      const { fillGeometry, strokeGeometry } = layer.node;
+      if (!fillGeometry?.length && !strokeGeometry?.length) {
+        this.#combining.add(layer);
+        this.#collectCombined(layer);
+      }
+      return true;
+    }
     let hasDefault = false;
     for (const child of layer.children) {
       const converts = this.#survey(child, instances);
@@ -311,6 +376,13 @@ export class KeptInstances {
       hasDefault = true;
     }
     return true;
+  }
+
+  #collectCombined(shape: FigmaTreeNode): void {
+    for (const layer of shape.children) {
+      this.#combined.add(layer);
+      this.#collectCombined(layer);
+    }
   }
 
   /** Components are settled from the innermost out; what is never settled holds
@@ -438,15 +510,6 @@ export class KeptInstances {
   }
 }
 
-/** The frame an assignment puts in a slot, when its property is one. */
-export function slotContent({
-  varValue,
-}: FigmaComponentPropAssignment): FigmaGUID | undefined {
-  return varValue?.dataType === 'SLOT_CONTENT_ID'
-    ? varValue.value?.slotContentIdValue?.guid
-    : undefined;
-}
-
 /** The opacity of the engine is a share of the component's, never more. Most
  *  components are opaque, and then the instance need not be worked out. */
 function isMoreVisible(
@@ -458,25 +521,18 @@ function isMoreVisible(
   return most < 1 && (instance().opacity ?? 1) > most;
 }
 
-/** Whether layers of the component follow the size of the instance to a place
- *  the file does not state. Auto layout is worked out by the engine. */
-function losesLayout(
-  instance: FigmaTreeNode,
-  { node, children }: FigmaTreeNode,
-): boolean {
-  const { size } = instance.node;
-  const before = scaleBox(node, scaleFactorOf(instance.node)).size;
-  if (!size || !before || (node.stackMode ?? 'NONE') !== 'NONE') return false;
-  const isWider = Math.abs(size.x - before.x) > SIZE_TOLERANCE;
-  const isTaller = Math.abs(size.y - before.y) > SIZE_TOLERANCE;
-  return (
-    children.some(
-      ({ node: { horizontalConstraint, verticalConstraint } }) =>
-        (isWider && (horizontalConstraint ?? 'MIN') !== 'MIN') ||
-        (isTaller && (verticalConstraint ?? 'MIN') !== 'MIN'),
-    ) && !statesBoxes(instanceChangesOf(instance))
-  );
-}
+/** What decides the shape a layer adds to a combined one. */
+const SHAPE_FIELDS: ReadonlySet<string> = new Set([
+  'visible',
+  'size',
+  'transform',
+  'booleanOperation',
+  'arcData',
+  'vectorData',
+  'overriddenSymbolID',
+  'symbolData',
+  ...CORNER_FIELDS,
+]);
 
 const SIZE_TOLERANCE = 0.01;
 const OPACITY_TOLERANCE = 1e-3;

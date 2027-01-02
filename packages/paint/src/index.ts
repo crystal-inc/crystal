@@ -7,4 +7,5 @@ export * from './gradientAngle';
 export * from './equality';
 export * from './colorStop';
 export * from './program';
+export { holdsStill, stillInputs } from './shader/stillInputs';
 export * from './css';

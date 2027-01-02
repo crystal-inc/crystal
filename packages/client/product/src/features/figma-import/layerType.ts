@@ -9,6 +9,7 @@ import {
   RADIAL_MAX_POINT_COUNT,
   RADIAL_MIN_POINT_COUNT,
 } from '@repo/engine/geometry';
+import { isArc } from './arcSubPaths';
 import type { FigmaTreeNode } from './buildTree';
 import { convertEndpoints } from './convertEndpoints';
 import { hasImageFill } from './convertPaint';
@@ -130,9 +131,10 @@ export function mapNodeType({
   if (figmaType === 'RECTANGLE' || figmaType === 'ROUNDED_RECTANGLE')
     return 'rect';
   // A plain ellipse renders via the ellipse primitive; an arc/donut ellipse
-  // (progress ring, pie) has its real shape only in `fillGeometry`, so route
-  // it to a path. The primitive can't express the inner radius / partial sweep.
-  if (figmaType === 'ELLIPSE') return isArcEllipse(nc) ? 'path' : 'ellipse';
+  // (progress ring, pie) goes to a path: the primitive can't express the inner
+  // radius / partial sweep.
+  if (figmaType === 'ELLIPSE')
+    return nc.arcData && isArc(nc.arcData) ? 'path' : 'ellipse';
   // Arrowheads render only on `arrow` nodes.
   // convertEndpoints is the single source of truth: non-null = there is
   // something visible to render.
@@ -149,18 +151,4 @@ export function mapNodeType({
   if (radial) return radial.kind === 'parametric' ? radial.nodeType : 'path';
 
   return null;
-}
-
-/**
- * An ellipse is an arc/donut (not a plain disc) when its `arcData` carries a
- * non-zero inner radius or a sweep narrower than a full turn. Such shapes only
- * exist faithfully in `fillGeometry`, so they import as paths. A small epsilon
- * absorbs float noise on the full-circle angles Figma stores by default.
- */
-function isArcEllipse(nc: NodeChange): boolean {
-  const arc = nc.arcData;
-  if (!arc) return false;
-  const FULL_TURN = Math.PI * 2;
-  const sweep = arc.endingAngle - arc.startingAngle;
-  return arc.innerRadius > 1e-4 || Math.abs(sweep - FULL_TURN) > 1e-3;
 }

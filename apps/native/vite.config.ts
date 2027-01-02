@@ -193,9 +193,16 @@ export default defineConfig({
   optimizeDeps: {
     // Product owns these dependencies; apps only depend on the product package.
     include: [
-      ...['kiwi-schema', 'pako', 'jszip', ...documentPreviewPrebundle].map(
-        (dependency) => `@repo/product > ${dependency}`,
-      ),
+      ...[
+        'kiwi-schema',
+        'pako',
+        'jszip',
+        'acorn',
+        '@sveltejs/acorn-typescript',
+        '@paper-design/shaders-react',
+        'react-dom/server',
+        ...documentPreviewPrebundle,
+      ].map((dependency) => `@repo/product > ${dependency}`),
       // Found only once a capture's font worker runs; a late find reloads the page mid-import.
       '@repo/web-capture > wawoff2/decompress.js',
     ],

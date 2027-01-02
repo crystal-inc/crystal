@@ -298,6 +298,11 @@ export interface FileHost {
   ): Promise<SaveResult>;
   pickFiles(request: PickFilesRequest): Promise<PickFilesResult>;
   readClipboardFiles?(): Promise<readonly PickedFile[]>;
+  /**
+   * The clipboard's HTML exactly as it was copied. Present only where the
+   * page's own paste gets it sanitized; read it only while handling a paste.
+   */
+  readClipboardHtml?(): Promise<string | null>;
   readonly exposesLocalFileReferences?: true;
   subscribeLocalFileDrag?(
     listener: (event: LocalFileDragEvent) => void,
