@@ -85,14 +85,11 @@ function htmlCode(plain: string): RecognizedDesign | null {
  * page's own scripts and styles say does not count.
  */
 function isComponentCode(text: string): boolean {
-  const markup = text.replace(
-    /<(script|style)\b[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/gi,
-    '',
-  );
-  for (const [, name, attributes] of markup.matchAll(
-    /<([a-z][\w:.-]*)((?:"[^"]*"|'[^']*'|[^"'<>])*)/gi,
+  for (const [, , name, attributes] of text.matchAll(
+    /<(script|style)\b[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->|<([a-z][\w:.-]*)((?:"[^"]*"|'[^']*'|[^"'<>])*)/gi,
   )) {
-    if (/^[A-Z][a-z]/.test(name!)) return true;
+    if (!name) continue;
+    if (/^[A-Z][a-z]/.test(name)) return true;
     const unquoted = attributes!.replace(/"[^"]*"|'[^']*'/g, '""');
     if (/=\s*\{|\sclassName=/.test(unquoted)) return true;
   }
