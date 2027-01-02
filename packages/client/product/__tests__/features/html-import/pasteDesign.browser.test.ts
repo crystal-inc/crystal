@@ -161,8 +161,7 @@ it('holds the place of a design that is slow to read, then names and sizes it', 
     width: 300,
     height: 200,
   });
-  // A copy too large to read twice says it only once converted.
-  read(null);
+  // What lands has the last word.
   convert();
   const [id] = await done;
   expect(graph.getNode(id!)).toMatchObject({

@@ -82,13 +82,14 @@ export interface PlaceholderImport {
   /** The import was taken away: its page frame deleted, or cancelled. */
   abandoned(): boolean;
   /**
-   * Say more of the content before it is there: the page frame takes this name and, around the
+   * Say more of the content before it is known: the page frame takes this name and, around the
    * same middle, this size. What the user gave it meanwhile stays.
    */
   describe(lead: PlaceholderLead): void;
   /**
-   * Fit the placeholders to the IR's first page: the page frame takes its
-   * size, every further root gets a frame of its own. Rejects with
+   * Fit the placeholders to the IR's first page: the page frame takes the
+   * size and name of its first root (a name the user gave it stays), every
+   * further root gets a frame of its own. Rejects with
    * `PlaceholderImportAbandoned` once the import was taken away.
    */
   place(ir: SourceImportIR, slices: ForestInsertSlices): Promise<void>;
@@ -328,14 +329,18 @@ export async function beginPlaceholderImport(
   };
 
   let told: PlaceholderLead = options.frame;
+  /** Names the page frame after the content, unless the user named it. */
+  const nameFrame = (name: string) => {
+    if (graph.getNode(first)?.name === told.name)
+      graph.updateNode(first, { name });
+  };
   const describe = (lead: PlaceholderLead) => {
     const frame = graph.getNode(first);
-    if (ended || !frame) return;
+    if (ended || !frame || holdings.length > 0) return;
     const own = frame.components.transform;
-    const isNamed = frame.name !== told.name;
     const isSized = own.width !== told.width || own.height !== told.height;
     frames.write(() => {
-      if (!isNamed) graph.updateNode(first, { name: lead.name });
+      nameFrame(lead.name);
       if (!isSized)
         graph.updateComponent(first, 'transform', {
           x: Math.round(own.x + (own.width - lead.width) / 2),
@@ -431,17 +436,20 @@ export async function beginPlaceholderImport(
         visible: root.components.appearance.visible,
       });
     });
-    // Once the content is known, the page frame takes its size.
-    const size = roots[0]?.components.transform;
-    if (size)
-      frames.write(() =>
+    // Once the content is known, the page frame takes its size and name.
+    if (roots[0]) {
+      const { name, components } = roots[0];
+      const { width, height } = components.transform;
+      frames.write(() => {
+        nameFrame(name);
         graph.updateComponent(first, 'transform', {
           x: own.x + shift.x,
           y: own.y + shift.y,
-          width: size.width,
-          height: size.height,
-        }),
-      );
+          width,
+          height,
+        });
+      });
+    }
     if (more.length > 0) {
       frames.add(more);
       watch(more.map((frame) => frame.id));
@@ -618,7 +626,7 @@ export async function beginPlaceholderImport(
           graph.moveNode(rootId, null, from);
       }
       moveToFrame(rootId, placeholderId);
-      // The content keeps the name its frame showed (or the user gave it).
+      // The content keeps its own name, or takes the one the user gave its frame.
       if (root.name !== placeholder.name)
         graph.updateNode(rootId, { name: placeholder.name });
       if (hidden) graph.updateComponent(rootId, 'appearance', { visible });

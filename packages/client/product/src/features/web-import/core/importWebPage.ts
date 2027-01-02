@@ -227,6 +227,7 @@ async function fillFromWebPage(
   const opened = await documents.open(ref, signal);
   reached(() => 'write-failed');
   let converted: Extract<CapturedPageImport, { ok: true }>;
+  const name = pageNameFromUrl(target);
   try {
     const page = opened.doc.getUserPages()[0];
     // The file may already hold work: the frame goes beside it.
@@ -242,7 +243,7 @@ async function fillFromWebPage(
             frame: {
               ...place,
               ...HELD_PAGE_SIZE,
-              name: pageNameFromUrl(target),
+              name,
             },
           })
         : null;
@@ -265,7 +266,7 @@ async function fillFromWebPage(
         // the background, then rebuild its text bodies here a slice at a time,
         // so the canvas keeps its frames throughout.
         const outcome = await convertCapturedPageInBackground(
-          { source },
+          { source, rootName: name },
           { slices: LANDING_WRITE_SLICES, signal },
         );
         if (!outcome.ok) throw new InvalidCapturedPageError();

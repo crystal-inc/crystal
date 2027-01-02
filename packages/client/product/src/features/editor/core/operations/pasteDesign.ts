@@ -1,13 +1,9 @@
 import type { PlaceDesign } from '@repo/renderer';
-import type { SourceImportIR } from '@repo/engine/import';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import { FigImportError } from '@/features/figma-import';
 import { HtmlImportError } from '@/features/html-import/HtmlImportError';
-import type {
-  DesignLead,
-  PastedDesign,
-} from '@/features/import-jobs/core/pastedDesign';
+import type { PastedDesign } from '@/features/import-jobs/core/pastedDesign';
 import { reportImportFailure } from '@/features/import-jobs/core/reportImportFailure';
 import { observeImportWarnings } from '@/features/product-analytics/core/observeImportWarnings';
 import { holdImportPlace } from './landing/holdImportPlace';
@@ -45,9 +41,10 @@ export async function pasteDesign(
       },
     });
     giveUp = () => held.cancel();
-    const describe = ({ name, size }: DesignLead) =>
-      held.describe({ name, ...size });
-    if (!lead) void design.lead?.then((late) => late && describe(late));
+    if (!lead)
+      void design.lead?.then(
+        (late) => late && held.describe({ name: late.name, ...late.size }),
+      );
     signal.addEventListener('abort', giveUp, { once: true });
     if (signal.aborted) giveUp();
     ended = AbortSignal.any([signal, held.takenAway]);
@@ -61,8 +58,6 @@ export async function pasteDesign(
       );
       const ir = await convert(ended);
       reached(() => 'write-failed');
-      const first = lead ? null : leadOf(ir);
-      if (first) describe(first);
       const shown = await held.fill(ir);
       if (!shown) return [];
       // What could not come in is never shown, only counted, as for a file.
@@ -92,13 +87,6 @@ const within = <T>(ms: number, promise: Promise<T>): Promise<T | null> =>
     promise,
     new Promise<null>((resolve) => setTimeout(resolve, ms, null)),
   ]);
-
-function leadOf({ pages: [page] }: SourceImportIR): DesignLead | null {
-  const first = page?.nodes.find(({ id }) => id === page.rootIds[0]);
-  if (!first) return null;
-  const { width, height } = first.components.transform;
-  return { name: first.name, size: { width, height } };
-}
 
 const isImportError = (
   error: unknown,

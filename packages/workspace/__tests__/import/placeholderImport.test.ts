@@ -121,8 +121,8 @@ describe('placeholder import', () => {
     const pageRoot = graph.getNode('page')!;
     expect(pageRoot.components.appearance.visible).toBe(true);
     expect(pageRoot.components.transform).toMatchObject({ x: 700, y: 40 });
-    // It keeps the name its frame showed.
-    expect(pageRoot.name).toBe('example.com');
+    // It keeps its own name, not the one its frame first showed.
+    expect(pageRoot.name).toBe('page');
     // The second root kept its own place, beside where the page started.
     expect(graph.getNode('set')!.components.transform).toMatchObject({
       x: 100 + 2040 - 500,
@@ -718,7 +718,7 @@ describe('placeholder import', () => {
     const job = await begin(doc, page.id);
     await place(job, slices());
     const failure = new Error('cannot show');
-    graph.updateNode = () => {
+    graph.updateComponent = () => {
       throw failure;
     };
     expect(() => job.reveal()).toThrow(failure);
@@ -813,9 +813,16 @@ describe('placeholder import', () => {
       width: 640,
       height: 100,
     });
-    // Not once it is over.
-    job.cancel();
+    // The name the user gave it goes on to the content.
+    await place(job, slices());
+    expect(frame().name).toBe('Mine');
+    // Nothing more once the content is known, or it is over.
     job.describe({ name: 'Late', width: 1, height: 1 });
+    expect(frame().components.transform.height).toBe(2000);
+    job.reveal();
+    expect(graph.getNode('page')!.name).toBe('Mine');
+    job.describe({ name: 'Late', width: 1, height: 1 });
+    doc.undo.undo();
     expect(graph.getAllNodes().size).toBe(0);
     await doc.destroy();
   });

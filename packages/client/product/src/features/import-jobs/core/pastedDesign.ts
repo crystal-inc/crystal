@@ -13,7 +13,7 @@ export interface PastedDesign extends DesignLead {
   readonly source: ImportSource;
   /**
    * For a design whose name and size above are made up, since reading them takes a while: the
-   * ones it has, or null when only converting it tells. Never rejects.
+   * ones it has, or null when it does not read. Never rejects.
    */
   readonly lead?: Promise<DesignLead | null>;
   /** Throws the importer's own error for a design it cannot read. */

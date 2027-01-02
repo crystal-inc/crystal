@@ -1062,7 +1062,7 @@ worker: every later edit of the file waits for that answer. A copy from Figma sa
 size a moment later (`lead`). `editor/core/operations/pasteDesign` holds
 the place with a frame around the middle of the view (`holdImportPlace`), which takes them
 when they come, and
-lands the design there with its shaders and tokens, as one undo step. Deleting
+lands the design there with its own names, shaders and tokens, as one undo step. Deleting
 the frame, or leaving the file, gives it up.
 
 **Layers copied in Figma** (`figma-import/clipboard`). The copy is a small `.fig`

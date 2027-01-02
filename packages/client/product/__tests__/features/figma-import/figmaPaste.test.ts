@@ -95,6 +95,23 @@ it('knows its first layer early and lands the page only, without an account', as
   expect(ir.pages.map(({ nodes }) => nodes.length)).toEqual([4]);
 });
 
+it('lands each of two copies read at once as itself', async () => {
+  const name = 'Another frame';
+  const other = currentLayoutFigArchive();
+  other.set(
+    new TextEncoder().encode(name),
+    String.fromCharCode(...other).indexOf('Wrapped frame'),
+  );
+  const pastes = [paste(copied({})), paste(copied({}, other))];
+  const names = ['Wrapped frame', name];
+  const leads = await Promise.all(pastes.map(({ lead }) => lead));
+  expect(leads.map((lead) => lead?.name)).toEqual(names);
+  for (const at of [1, 0, 1]) {
+    const { pages } = await pastes[at]!.convert(new AbortController().signal);
+    expect(pages[0]!.nodes[0]!.name).toBe(names[at]);
+  }
+});
+
 it('converts with the pictures it could fetch', async () => {
   const fetched = vi.fn(async (address: string) => {
     if (address.endsWith('/gone')) return new Response(null, { status: 403 });
