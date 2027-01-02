@@ -29,6 +29,27 @@ const OTHER = 0b10;
 // Drawn on Metal with the inputs of a set at 0, nothing of the first table moves, and most of the
 // second does.
 describe('stillInputs', () => {
+  it.each([
+    [
+      'a name a switch declares',
+      'switch(0){default:float time=1.;break;} time',
+    ],
+    [
+      'a switch that changes its value',
+      'float x=0.;switch(int(x=time)){default:break;} x',
+    ],
+    [
+      'a case left half way',
+      'float x=0.;switch(1){case 1:if(p.x>0.)break;x=time;break;} x',
+    ],
+    [
+      'a loop that starts from the clock',
+      'float t=0.;for(float i=p.x>0.?time*speed:0.;i<3.;i++){t+=time*speed;} t',
+    ],
+  ])('keeps %s live, and always answers', (_name, code) => {
+    expect(read(code)).toEqual([]);
+  });
+
   it.each<[Code, ...number[]]>([
     ['time * speed', SPEED],
     ['speed / 100.0 * time', SPEED],

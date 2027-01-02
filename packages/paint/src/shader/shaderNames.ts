@@ -136,6 +136,7 @@ export class ShaderNames {
         this.body(s.b, f, s);
       } else if (s.k === 'for') {
         const around = this.scope;
+        this.parent.set(s.v, s);
         this.declare(s.v);
         this.see(s.c, s);
         this.see(s.s, s);

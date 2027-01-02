@@ -55,6 +55,44 @@ export type Stmt =
   | { readonly k: 'return'; readonly e?: Expr }
   | { readonly k: 'break' | 'continue' };
 
+/** Whether reading a value again answers the same and changes nothing. */
+function isSettled(e: Expr): boolean {
+  switch (e.k) {
+    case 'num':
+    case 'id':
+      return true;
+    case 'un':
+      return !/^(?:\+\+|--)$/.test(e.op) && isSettled(e.e);
+    case 'post':
+      return false;
+    case 'bin':
+      return (
+        !/^(?:[-+*/%&|^]|<<|>>)?=$/.test(e.op) &&
+        isSettled(e.a) &&
+        isSettled(e.b)
+      );
+    case 'if':
+      return [e.c, e.a, e.b].every(isSettled);
+    case 'call':
+      // Any other function may be the shader's own.
+      return /^(?:u?int|float|bool)$/.test(e.f) && e.a.every(isSettled);
+    case 'at':
+      return isSettled(e.e) && isSettled(e.i);
+    case 'dot':
+      return isSettled(e.e);
+  }
+}
+
+/** Whether a `break` among these statements leaves what is around them. */
+function breaksOut(body: readonly Stmt[]): boolean {
+  return body.some(
+    (s) =>
+      s.k === 'break' ||
+      (s.k === 'block' && breaksOut(s.b)) ||
+      (s.k === 'when' && (breaksOut(s.a) || breaksOut(s.b))),
+  );
+}
+
 export interface Param {
   readonly mode: 'in' | 'out' | 'inout';
   readonly t: string;
@@ -306,6 +344,9 @@ class Parser {
   /** A `switch` whose every case ends in `break`, as a chain of conditions. */
   private switch(): Stmt[] {
     const value = this.condition();
+    // Every condition of the chain reads it again.
+    if (!isSettled(value))
+      throw new ShaderUnsupportedError('a switch on what it changes');
     this.expect('{');
     const cases: { readonly on: Expr | null; readonly b: Stmt[] }[] = [];
     while (!this.skip('}')) {
@@ -320,8 +361,13 @@ class Parser {
       if (last?.k === 'break') b.pop();
       else if (this.next !== '}' && last?.k !== 'return')
         throw new ShaderUnsupportedError('switch fall-through');
+      if (breaksOut(b))
+        throw new ShaderUnsupportedError('a break inside a case');
       cases.push({ on, b });
     }
+    // What a case declares is its own.
+    if (cases.every(({ on }) => !on))
+      return [{ k: 'block', b: cases[0]?.b ?? [] }];
     return cases
       .filter(({ on }) => on)
       .reduceRight<Stmt[]>(

@@ -363,7 +363,11 @@ class Reader {
   ): number {
     const { calls, inside, parameters, parent, returns } = this.names;
     let s: Expr | Stmt = e;
-    while (!inside.has(s)) s = parent.get(s)!;
+    while (!inside.has(s)) {
+      const around = parent.get(s);
+      if (!around) throw new Error('the clock outside a function');
+      s = around;
+    }
     const f = inside.get(s)!;
     const handsOn =
       returns.get(f)?.some((x) => parts.has(x)) ||
