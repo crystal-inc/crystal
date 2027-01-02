@@ -127,7 +127,10 @@ async function design() {
             : value;
     return mirror
       .sortedIds()
-      .map((id) => JSON.stringify(mirror.get(id), named))
+      .map((id) => {
+        const layers = mirror.childrenOf(id).map((child) => names.get(child));
+        return JSON.stringify([mirror.get(id), layers], named);
+      })
       .sort();
   };
   return {
@@ -236,6 +239,42 @@ describe('a component of another page that cannot be resolved', () => {
     },
   );
 
+  it('draws what an instance swaps in once that component is mended', async () => {
+    const f = await design();
+    const toIcon = (layer: string) => [
+      override(layer, 'instance', ['componentSetId'], 'iconSet'),
+      override(layer, 'instance', ['variantId'], 'icon'),
+    ];
+    await f.doc.atomic('Create', () => {
+      addComponent(f.library, 'iconSet', { icon: [rect('dot')] });
+      addComponent(f.library, 'plainSet', { plainIcon: [rect('mark')] });
+      addComponent(f.library, 'card', {
+        cardOnly: [instance('slot', 'plainSet', 'plainIcon', 60)],
+      });
+      addComponent(f.library, 'panel', {
+        plain: [rect('face')],
+        other: [instance('held', 'card', 'cardOnly', 40, toIcon('slot'))],
+      });
+      f.page.addNode(instance('placed', 'panel', 'plain', 60), null);
+    });
+    f.open();
+    const held = () => f.pool.get(f.wire.internedId('held')!);
+    await f.doc.atomic('Break', () =>
+      f.library.addNode(
+        instance('loop', 'card', 'cardOnly', 40, toIcon('slot')),
+        'icon',
+      ),
+    );
+    f.frame();
+    expect(held()?.instanceOverrides ?? null).toBeNull();
+    await f.doc.atomic('Mend', () => f.library.removeNode('loop'));
+    f.frame();
+    expect(held()?.instanceOverrides?.records).toContainEqual(
+      expect.objectContaining({ instanceVariant: f.wire.internedId('icon')! }),
+    );
+    f.expectAsSentWhole();
+  });
+
   it('still refuses the page that shows one', async () => {
     const f = await open('holds itself', 'other');
     expect(f.open).toThrow('layout projection failed');
@@ -306,9 +345,133 @@ describe('a component of another page during a preview', () => {
     f.expectAsSentWhole();
   });
 
+  it.each([
+    [
+      'is moved below another',
+      (f: Design) => f.library.moveNode('edge', 'barOnly', 0),
+    ],
+    [
+      'is added below another',
+      (f: Design) => f.library.addNode(rect('base'), 'barOnly', 0),
+    ],
+    [
+      'moves out of another',
+      (f: Design) => f.library.moveNode('deep', 'barOnly', 0),
+    ],
+  ])('keeps the order of its layers when one %s', async (_edit, edit) => {
+    const f = await open();
+    await f.doc.atomic('Edit', () => {
+      const group = createTestNode('frame', { transform: box(20) });
+      group.id = 'group';
+      f.library.addNode(group, 'barOnly');
+      f.library.addNode(rect('deep'), 'group');
+    });
+    f.frame();
+    f.expectAsSentWhole();
+
+    await f.doc.atomic('Edit', () => edit(f));
+    expect(f.frame().whole).toBe(false);
+    f.expectAsSentWhole();
+
+    f.scene.forOwner('drag').clear();
+    f.frame();
+    await f.doc.atomic('Edit', () => f.library.moveNode('group', 'barOnly', 0));
+    expect(f.frame().whole).toBe(false);
+    f.expectAsSentWhole();
+  });
+
   it('draws nothing in place of one that left', async () => {
     const f = await open();
     await f.doc.atomic('Delete', () => f.library.removeNode('bar'));
+    f.frame();
+    f.expectAsSentWhole();
+  });
+});
+
+describe('a layer that changes the component it is in', () => {
+  /** `card` and `bar`, on the other page, are shown in the order `shown`. */
+  const open = async (shown: readonly string[], preview: boolean) => {
+    const f = await design();
+    await f.doc.atomic('Create', () => {
+      addComponent(f.library, 'iconSet', { icon: [rect('dot')] });
+      addComponent(f.library, 'card', { cardOnly: [rect('face')] });
+      addComponent(f.library, 'bar', { barOnly: [rect('edge')] });
+      const group = createTestNode('frame', { transform: box(30) });
+      group.id = 'group';
+      f.library.addNode(group, 'cardOnly');
+      f.library.addNode(instance('held', 'iconSet', 'icon', 30), 'group');
+      for (const id of shown)
+        f.page.addNode(instance(`${id}1`, id, `${id}Only`, 60), null);
+      f.page.addNode(rect('layer'), null);
+    });
+    f.open();
+    if (preview)
+      f.scene
+        .forOwner('drag')
+        .replaceOverride('layer', { transform: { ...box(10), x: 30 } });
+    f.frame();
+    return f;
+  };
+  const orders = [
+    ['card', 'bar'],
+    ['bar', 'card'],
+  ];
+  const cases = orders.flatMap((shown) =>
+    [false, true].map((preview) => ({ shown, preview })),
+  );
+
+  it.each(
+    cases.flatMap((each) => [
+      { ...each, moved: 'group', index: 0 },
+      { ...each, moved: 'group', index: undefined },
+      { ...each, moved: 'held', index: 0 },
+      { ...each, moved: 'held', index: undefined },
+    ]),
+  )(
+    'stays drawn there and back: $moved to $index, $shown, preview $preview',
+    async ({ shown, preview, moved, index }) => {
+      const f = await open(shown, preview);
+      // The only use of the icon goes with it, so its definition has to stay.
+      for (const home of ['barOnly', 'cardOnly', 'barOnly', 'cardOnly']) {
+        await f.doc.atomic('Move', () =>
+          f.library.moveNode(moved, home, index),
+        );
+        expect(f.frame().whole).toBe(false);
+        f.expectAsSentWhole();
+      }
+    },
+  );
+
+  it.each(cases)(
+    'stays drawn by way of the open page: $shown, preview $preview',
+    async ({ shown, preview }) => {
+      const f = await open(shown, preview);
+      for (const home of ['barOnly', 'cardOnly']) {
+        await f.doc.atomic('Move', () =>
+          f.page.transferSubtreeFrom(f.library, 'group', null, 0),
+        );
+        f.frame();
+        f.expectAsSentWhole();
+        await f.doc.atomic('Move', () =>
+          f.library.transferSubtreeFrom(f.page, 'group', home, 0),
+        );
+        f.frame();
+        f.expectAsSentWhole();
+      }
+    },
+  );
+
+  it('stays drawn when the component it left is gone and comes back', async () => {
+    const f = await open(['card', 'bar'], false);
+    await f.doc.atomic('Move', () => {
+      f.page.transferSubtreeFrom(f.library, 'group', null, 0);
+      f.page.transferSubtreeFrom(f.library, 'card', null, 0);
+    });
+    f.frame();
+    f.expectAsSentWhole();
+    await f.doc.atomic('Move', () =>
+      f.library.transferSubtreeFrom(f.page, 'card', null, 0),
+    );
     f.frame();
     f.expectAsSentWhole();
   });

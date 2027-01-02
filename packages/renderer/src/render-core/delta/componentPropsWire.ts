@@ -1,6 +1,7 @@
 import {
   materializeInstancePropertyOverrides,
   type InstanceTreeGraph,
+  type ResolvedComponentSet,
 } from '@repo/engine/scene';
 import {
   hasComponent,
@@ -69,6 +70,21 @@ export function resolvedComponentPropsSection(
   };
 }
 
+/** Use the same qualification and default variant for installation and encoding. */
+function resolveInstanceSwapSource(
+  targetSetId: string,
+  resolution: ComponentWireResolution,
+): ResolvedComponentSet | undefined {
+  const source = resolution.components.resolveComponentSet({
+    pageId: resolution.pageId,
+    nodeId: targetSetId,
+  });
+  const variant = source?.node.components.componentSet?.defaultVariantId;
+  return variant !== undefined && source?.scene.getNode(variant)
+    ? source
+    : undefined;
+}
+
 export function flattenInstanceComponentProps(
   instance: BaseNode,
   values: Record<string, string | boolean>,
@@ -129,10 +145,9 @@ function swapTargetVariantRef(
   registry: DeltaWireRegistry,
   resolution?: ComponentWireResolution,
 ): number {
-  const resolved = resolution?.components.resolveComponentSet({
-    pageId: resolution.pageId,
-    nodeId: targetSetId,
-  });
+  const resolved =
+    resolution && resolveInstanceSwapSource(targetSetId, resolution);
+  resolution?.onSwapTarget?.({ setId: targetSetId, source: resolved });
   const set =
     resolution === undefined ? graph.getNode(targetSetId) : resolved?.node;
   return set !== undefined && hasComponent(set, 'componentSet')

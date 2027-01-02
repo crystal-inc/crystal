@@ -160,8 +160,8 @@ export function cardDesign(
   return { graph, instanceIds, columnId, addInstances };
 }
 
-/** Every override measures 120 × 20; the base label measures 20 × 10. */
-export function overrideProvider() {
+/** Every override measures `width` × 20; the base label measures 20 × 10. */
+export function overrideProvider(width = 120) {
   const requests: TextLayoutMetricsRequest[] = [];
   setActiveTextLayoutMetricsProvider({
     internFont: () => 1,
@@ -173,7 +173,7 @@ export function overrideProvider() {
       return {
         revision: request.revision,
         logicalSize: overridden
-          ? { width: 120, height: 20 }
+          ? { width, height: 20 }
           : { width: 20, height: 10 },
         firstLine: { blockSize: 20, baselineFromTop: 15 },
       };
