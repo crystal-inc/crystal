@@ -48,6 +48,7 @@ import {
   createLocalAgentClient,
   localAgentProcedure,
 } from './features/agent/local/localAgentClient';
+import { createLocalAgentDocumentRequests } from './features/agent/local/localAgentDocumentRequests';
 import { createLocalImageSearchBridge } from './features/agent/local/localImageSearchBridge';
 import { createLeasedLocalAgentHost } from './features/agent/local/leasedLocalAgentHost';
 import {
@@ -76,20 +77,6 @@ import {
   installSceneMirrorStore,
 } from './features/editor/core/render-mirror/sceneMirrorStore';
 /** An agent request named a document whose origin (local or hosted) is not known yet. */
-/** Agent procedures that read or write their document, so need its replica in the helper. */
-const LOCAL_AGENT_DOCUMENT_PROCEDURES: ReadonlySet<string> = new Set([
-  'createSession',
-  'listSessions',
-  'sendMessage',
-  'events',
-  'eventsMany',
-]);
-/** What the AI panel reads by itself: it can wait until the file's picture is up. */
-const LOCAL_AGENT_PANEL_READS: ReadonlySet<string> = new Set([
-  'listSessions',
-  'events',
-  'eventsMany',
-]);
 export class AgentDocumentOriginUnknownError extends Error {
   readonly code = 'AGENT_DOCUMENT_ORIGIN_UNKNOWN';
   constructor() {
@@ -267,9 +254,8 @@ export function createProductServices(options: {
     await leasedLocalAgent?.release();
   };
   /**
-   * A request for one document on the device agent. A procedure that reads or writes the
-   * document waits until its replica is mirrored into the helper (and keeps it mirrored),
-   * so it never reaches the helper first and fails as an unknown document.
+   * A request for one document on the device agent. `createLocalAgentDocumentRequests` sends
+   * it when the helper can answer it and keeps the document's replica mirrored there.
    */
   const localAgentRequests = new WeakMap<
     AbortSignal,
@@ -321,23 +307,17 @@ export function createProductServices(options: {
         return localAgent.fetch(next);
       },
     };
-    const api = createLocalAgentClient(scoped, async (request) => {
-      captured?.assertActive();
-      if (localAgentProcedure(request) !== 'listModels' && !captured)
-        throw new ProductCapabilityUnavailableError();
-      if (
-        documentId &&
-        LOCAL_AGENT_DOCUMENT_PROCEDURES.has(localAgentProcedure(request))
-      )
-        await localAgentDocuments.whenReady(
-          documentId,
-          AbortSignal.any([request.signal, signal]),
-          {
-            mayWait: LOCAL_AGENT_PANEL_READS.has(localAgentProcedure(request)),
-          },
-        );
-      captured?.assertActive();
-    });
+    const api = createLocalAgentClient(
+      documentId && captured
+        ? createLocalAgentDocumentRequests({
+            copies: localAgentDocuments,
+            documentId,
+            host: scoped,
+            assertActive: captured.assertActive,
+            signal,
+          })
+        : scoped,
+    );
     const request: AgentRequestCapture = {
       api,
       ...(captured && {

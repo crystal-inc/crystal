@@ -59,6 +59,7 @@ export type PrepareWhen = (start: () => void) => () => void;
 type Reader = {
   doc: WorkspaceDoc;
   onStatus?: (status: LocalAgentSyncStatus) => void;
+  onSent?: () => void;
 };
 
 /**
@@ -86,6 +87,8 @@ export function attachLocalAgentDocument(
     libraryId?: string;
     hosted?: true;
     onStatus?: (status: LocalAgentSyncStatus) => void;
+    /** A whole copy has left this thread; the helper is still taking it over. */
+    onSent?: () => void;
     /** Nobody relies on this copy yet, so closing it waits for nobody either. */
     prepareOnly?: boolean;
     /** When the copy starts unless `start` is called first; at once without it. */
@@ -93,7 +96,7 @@ export function attachLocalAgentDocument(
   } = {},
 ): LocalAgentDocumentBridge {
   return connect(
-    { doc, onStatus: options.onStatus },
+    { doc, onStatus: options.onStatus, onSent: options.onSent },
     doc.id,
     host,
     options.libraryId,
@@ -204,12 +207,15 @@ function connect(
         const records = reader?.doc.takeOpeningRecords();
         if (helperState === null) {
           const [first = snapshot(), ...updates] = records ?? [];
-          await host.openDocument(
+          const opening = host.openDocument(
             documentId,
             first,
             libraryId,
             updates.length > 0 ? { ...usage(), updates } : usage(),
           );
+          // The host puts the records on the wire within this task.
+          setTimeout(() => reader?.onSent?.());
+          await opening;
         } else {
           const missing = Y.encodeStateAsUpdate(reader!.doc.ydoc, helperState);
           if (missing.byteLength > EMPTY_UPDATE_BYTES)

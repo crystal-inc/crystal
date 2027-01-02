@@ -14,7 +14,10 @@ import {
   hostedAgentLibraryId,
   localAgentDocuments,
 } from '@/features/agent/local/localAgentDocuments';
-import type { AgentSessionModelOption } from '@repo/api-contracts';
+import {
+  isHistoryBeforeCopy,
+  type AgentSessionModelOption,
+} from '@repo/api-contracts';
 import { DEVICE_MODEL, fakeLocalAgentHost } from './_fakeLocalAgentHost';
 
 /** Documents offered to the on-device agent, as the document service does on open. */
@@ -474,9 +477,17 @@ it('a captured session and launch cannot follow a same-ID document into another 
   ).toBe('restored');
 });
 
-it('batch history waits for the exact local document replica before entering the helper', async () => {
+it('batch history waits for the exact local document replica when the helper cannot read it earlier', async () => {
   const doc = await openDoc('local');
   const fake = fakeLocalAgentHost(doc.id);
+  const { fetch } = fake.host;
+  // An older helper: it knows nothing of a file without a replica, nor of being asked early.
+  const older = vi.fn(async (request: Request) =>
+    isHistoryBeforeCopy(request.headers)
+      ? new Response(null, { status: 404 })
+      : fetch(request),
+  );
+  fake.host.fetch = older;
   withHost(fake.host);
   offer(doc, fake.host);
   const services = createProductServices({ context: freeContext });
@@ -502,10 +513,15 @@ it('batch history waits for the exact local document replica before entering the
     expect(fake.order).not.toContain('rpc:eventsMany');
     ready();
     await vi.waitFor(() => expect(fake.order).toContain('rpc:eventsMany'));
-    const batch = fake.host.fetch.mock.calls.find(([request]) =>
-      request.url.endsWith('/eventsMany'),
-    )![0];
-    expect(batch.headers.get('x-crystal-local-library')).toBe('library');
+    const batches = older.mock.calls
+      .map(([request]) => request)
+      .filter((request) => request.url.endsWith('/eventsMany'));
+    expect(batches.map(({ headers }) => isHistoryBeforeCopy(headers))).toEqual([
+      true,
+      false,
+    ]);
+    for (const { headers } of batches)
+      expect(headers.get('x-crystal-local-library')).toBe('library');
   } finally {
     release();
   }

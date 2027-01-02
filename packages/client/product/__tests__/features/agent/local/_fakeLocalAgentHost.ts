@@ -1,7 +1,9 @@
 import { vi } from 'vitest';
-import type {
-  AgentSessionModelOption,
-  AgentSessionSummary,
+import {
+  historyBeforeCopyHeaders,
+  isHistoryBeforeCopy,
+  type AgentSessionModelOption,
+  type AgentSessionSummary,
 } from '@repo/api-contracts';
 import type { LocalAgentHost } from '@/platform';
 
@@ -12,6 +14,17 @@ export const DEVICE_MODEL: AgentSessionModelOption = {
   availability: 'available',
   vision: false,
 };
+
+/** The helper's answer, which confirms a chat read before the copy of its file. */
+export const answerFromHelper = (request: Request, json: unknown) =>
+  Response.json(
+    { json },
+    {
+      headers: isHistoryBeforeCopy(request.headers)
+        ? historyBeforeCopyHeaders
+        : {},
+    },
+  );
 
 /**
  * A helper whose agent router answers the oRPC procedures the panel uses, in the
@@ -56,7 +69,7 @@ export function fakeLocalAgentHost(documentId: string) {
           },
           { status: 503 },
         );
-      return Response.json({ json: routes[procedure] ?? {} });
+      return answerFromHelper(request, routes[procedure] ?? {});
     }),
     openDocument: vi.fn(async () => {
       order.push('open');
