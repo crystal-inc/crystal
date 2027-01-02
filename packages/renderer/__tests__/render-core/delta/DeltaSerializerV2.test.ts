@@ -1864,6 +1864,19 @@ describe('DeltaSerializerV2', () => {
     expect(
       view.getUint32(nestedRecord.bodyOff + CORE_OFFSETS._reserved, true),
     ).toBe(serializer.internedId(variantB.id));
+
+    consumer.removeNode(root.id);
+    const departed = readRecords(
+      new DataView(serializer.serializeIncremental()),
+    );
+    expect(departed.map(({ op }) => op)).toEqual([
+      OPS.REMOVE,
+      OPS.REMOVE,
+      OPS.REMOVE,
+    ]);
+    expect(serializer.internedId(setA.id)).toBeUndefined();
+    expect(serializer.internedId(setB.id)).toBeUndefined();
+    serializer.dispose();
   });
 
   it('resolves a nested instance-variant override from its source page', () => {

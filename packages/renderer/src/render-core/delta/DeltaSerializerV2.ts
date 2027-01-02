@@ -48,10 +48,13 @@ import type { ProgramDefinitionLookup } from '../../types';
 import { isSerializable } from './nodeWireIdentity';
 import { resolveInstanceWireDependency } from './nodeWireIdentity';
 import {
+  appendDefinitionRemovals,
   encodeRecords,
   type EncodeContext,
   type RecordV2,
 } from './encodeDeltaBuffer';
+import { ForeignVariantUsers } from './foreignVariantUsers';
+import type { InstanceSwapTarget } from './componentWireResolution';
 import {
   overlayActive,
   serializeOverlayIncremental,
@@ -105,6 +108,21 @@ type DependencySiblingMembership = Map<
   string | null,
   { order: string[] | undefined; members: Set<string> }
 >;
+
+interface InstalledDependency {
+  readonly source: ResolvedComponentSet;
+  readonly rootWireId: number;
+  readonly nodeIds: ReadonlySet<string>;
+  readonly variants: ReadonlySet<number>;
+  readonly consumerIds: Set<string>;
+}
+
+/** What a definition sent again leaves to do once the whole batch is known. */
+interface RefreshedDefinition {
+  /** The layers it held before and holds no longer. */
+  readonly previousIds: readonly string[];
+  readonly childLists: ReadonlyMap<string, readonly string[]>;
+}
 
 function dependencyKey(pageId: string, setId: string): string {
   return `${pageId}:${setId}`;
@@ -233,12 +251,12 @@ export class DeltaSerializerV2 {
   /** Page-qualified source subtrees installed outside the active scene. */
   private readonly installedDependencies = this.cacheScope.map<
     string,
-    {
-      readonly source: ResolvedComponentSet;
-      readonly nodeIds: ReadonlySet<string>;
-      readonly consumerIds: Set<string>;
-    }
+    InstalledDependency
   >();
+  /** Latest direct source of each emitted active-page instance (including ghosts).
+   * A removed source can keep its qualification while the instance still names it. */
+  private readonly consumerSources = this.cacheScope.map<string, string>();
+  private readonly foreignVariantUsers = new ForeignVariantUsers();
   private readonly invalidatedDependencies = this.cacheScope.set<string>();
   /** Same-page instances whose effective occurrence changed through a source. */
   private readonly invalidatedLocalConsumers = this.cacheScope.set<string>();
@@ -259,8 +277,17 @@ export class DeltaSerializerV2 {
    * wakes the loop for them. Empty once every occurrence has been measured.
    */
   private deferredInstanceText: ReadonlySet<string> = new Set();
-  /** Collects the current batch's deferrals; `null` outside a serialize call. */
-  private collectingDeferred: Set<string> | null = null;
+  /**
+   * What the batches sent for nothing but owed text have done so far: the
+   * ledger keys they measured and the instances they no longer owe.
+   */
+  private instanceTextProgress: ReadonlySet<string> = new Set();
+  /** Collects what the current batch defers and what it measures meanwhile;
+   * `null` outside a serialize call. */
+  private collectingDeferred: {
+    readonly ids: Set<string>;
+    readonly measured: Set<string>;
+  } | null = null;
 
   /**
    * The set of overlay-affected ids the LAST active-overlay frame emitted, with
@@ -340,6 +367,8 @@ export class DeltaSerializerV2 {
         // each one through the graph dirty pull. Their next interned wire ids
         // start at layout revision 1, so their serializer identities must too.
         this.textLayoutIdentity.delete(nodeId);
+        this.forgetForeignConsumer(nodeId);
+        this.foreignVariantUsers.forget(nodeId);
       },
       assets,
       fonts,
@@ -347,6 +376,7 @@ export class DeltaSerializerV2 {
       programs?.ids,
     );
     this.cacheScope.own(() => {
+      this.foreignVariantUsers.dispose();
       this.registry.dispose();
       this.overlayPrev.clear();
       this.overlayPrevCarriable = false;
@@ -696,9 +726,14 @@ export class DeltaSerializerV2 {
           this.deferredUnits.unitOf(this.graph, id, (other) =>
             this.registry.isEmitted(other),
           ) === undefined),
-      onDeferredInstanceText: (ids) => {
-        for (const id of ids) this.collectingDeferred?.add(id);
+      onDeferredInstanceText: (ids, chargedKeys) => {
+        for (const id of ids) this.collectingDeferred?.ids.add(id);
+        for (const key of chargedKeys)
+          this.collectingDeferred?.measured.add(key);
       },
+      recordVariantUsers: this.recordVariantUsers,
+      foreignSwaps: (node, targets, records, refused) =>
+        this.foreignSwaps(node, targets, records, refused),
       instanceResolution:
         this.instanceResolution === undefined
           ? undefined
@@ -719,12 +754,13 @@ export class DeltaSerializerV2 {
    * `entry.parentId` (the effective parent), never `node.parentId`.
    */
   serializeBulk(): ArrayBuffer {
-    const collected = new Set<string>();
+    const collected = { ids: new Set<string>(), measured: new Set<string>() };
     this.collectingDeferred = collected;
     try {
       const buffer = this.serializeBulkAttempt();
       this.needsBulkReseed = false;
-      this.deferredInstanceText = collected;
+      this.deferredInstanceText = collected.ids;
+      this.instanceTextProgress = collected.measured;
       return buffer;
     } catch (error) {
       this.needsBulkReseed = true;
@@ -750,6 +786,8 @@ export class DeltaSerializerV2 {
     this.registry.resetIdSpace();
     this.componentDefOwnerIds.clear();
     this.installedDependencies.clear();
+    this.consumerSources.clear();
+    this.foreignVariantUsers.clear();
     this.invalidatedDependencies.clear();
     this.invalidatedLocalConsumers.clear();
     this.invalidatedOverlayIds.clear();
@@ -999,11 +1037,10 @@ export class DeltaSerializerV2 {
     });
   }
 
-  /** Resolve a foreign source without allocating traversal state for ordinary nodes. */
-  private foreignSource(
+  private wireInstance(
     node: BaseNode,
     referencePageId = this.instanceResolution?.pageId,
-  ): ResolvedComponentSet | undefined {
+  ) {
     const resolution = this.instanceResolution;
     if (resolution === undefined || referencePageId === undefined) return;
     if (
@@ -1012,59 +1049,262 @@ export class DeltaSerializerV2 {
     ) {
       return;
     }
-    const dependency = resolveInstanceWireDependency(
+    return resolveInstanceWireDependency(
       referencePageId,
       resolution.components,
       node,
     );
-    if (dependency === undefined) return;
-    const { source } = dependency;
+  }
+
+  private foreignSource(
+    source: ResolvedComponentSet | undefined,
+  ): ResolvedComponentSet | undefined {
+    if (!source) return;
     const isActiveSceneSource =
-      source.address.pageId === resolution.pageId &&
+      source.address.pageId === this.instanceResolution?.pageId &&
       this.graph.getNode(source.address.nodeId) !== undefined;
     return isActiveSceneSource ? undefined : source;
   }
 
   private emitForeignDependency(node: BaseNode, records: RecordV2[]): void {
-    const source = this.foreignSource(node);
-    if (!source) return;
-    this.emitDependency(source, records);
-    this.recordForeignConsumer(source, node, this.instanceResolution!.pageId);
-  }
-
-  private recordForeignConsumer(
-    source: ResolvedComponentSet,
-    node: BaseNode,
-    pageId: string,
-  ): void {
-    if (
-      pageId === this.instanceResolution?.pageId &&
-      this.graph.getNode(node.id) === node
-    ) {
-      this.installedDependencies
-        .get(dependencyKey(source.address.pageId, source.address.nodeId))
-        ?.consumerIds.add(node.id);
+    if (node.components.instance === undefined) {
+      if (this.consumerSources.size > 0) this.forgetForeignConsumer(node.id);
+      this.foreignVariantUsers.recordAuthoredTargets(node.id, undefined);
+      return;
+    }
+    const definition = this.wireInstance(node)?.source;
+    const source = this.foreignSource(definition);
+    if (source) this.emitDependency(source, records);
+    if (source || this.consumerSources.size > 0) {
+      this.recordForeignConsumer(node, source);
     }
   }
 
-  /** Each source pauses at a nested reference until its definition is installed. */
+  private foreignSwaps(
+    node: BaseNode,
+    targets: readonly InstanceSwapTarget[] | undefined,
+    records: RecordV2[],
+    refused: boolean,
+  ): void {
+    if (refused) this.foreignVariantUsers.refused.add(node.id);
+    else this.foreignVariantUsers.refused.delete(node.id);
+    const authored = targets?.map((target) => target.setId);
+    // Installed instances also rely on their own raw set when it returns.
+    const nested = this.foreignVariantUsers.userOwners.has(node.id);
+    this.foreignVariantUsers.recordAuthoredTargets(
+      node.id,
+      nested
+        ? [node.components.instance!.componentSetId, ...(authored ?? [])]
+        : authored,
+    );
+    if (!targets) return;
+    for (const target of targets) {
+      const source = this.foreignSource(target.source);
+      if (source) this.emitDependency(source, records);
+    }
+  }
+
+  private recordForeignConsumer(
+    node: BaseNode,
+    source: ResolvedComponentSet | undefined,
+  ): void {
+    const previous = this.consumerSources.get(node.id);
+    const next =
+      source && dependencyKey(source.address.pageId, source.address.nodeId);
+    if (previous === next) return;
+    // Keep an orphan qualified to its removed source until the instance is
+    // removed or retargeted. The receiver has no definition to retain here.
+    const old =
+      previous === undefined
+        ? undefined
+        : this.installedDependencies.get(previous);
+    if (
+      next === undefined &&
+      old &&
+      node.components.instance?.componentSetId === old.source.address.nodeId &&
+      !this.isLiveForeignRoot(old)
+    ) {
+      return;
+    }
+    this.forgetForeignConsumer(node.id);
+    if (next !== undefined) {
+      this.consumerSources.set(node.id, next);
+      this.installedDependencies.get(next)?.consumerIds.add(node.id);
+    }
+  }
+
+  private forgetForeignConsumer(nodeId: string): void {
+    const key = this.consumerSources.get(nodeId);
+    if (key === undefined) return;
+    this.consumerSources.delete(nodeId);
+    this.installedDependencies.get(key)?.consumerIds.delete(nodeId);
+    this.foreignVariantUsers.candidates.add(key);
+  }
+
+  private readonly recordVariantUsers: NonNullable<
+    EncodeContext['recordVariantUsers']
+  > = (id, variant, sections) => {
+    if (
+      (variant !== 0 ||
+        sections.instanceOverrides ||
+        sections.componentProps?.role === 'instance' ||
+        this.foreignVariantUsers.hasTargets(id)) &&
+      this.registry.isEmitted(id)
+    ) {
+      this.foreignVariantUsers.record(id, variant, sections);
+    }
+  };
+
+  private forgetDependency(
+    key: string,
+    dependency: InstalledDependency | undefined,
+  ): void {
+    this.installedDependencies.delete(key);
+    this.invalidatedDependencies.delete(key);
+    for (const id of dependency?.consumerIds ?? [])
+      this.consumerSources.delete(id);
+    for (const variant of dependency?.variants ?? []) {
+      if (this.foreignVariantUsers.variantOwners.get(variant) === key)
+        this.foreignVariantUsers.variantOwners.delete(variant);
+    }
+  }
+
+  /** Follow receiver references backwards from a source which lost a user.
+   * Without an active-page user, every visited source is unreachable, even
+   * when the foreign definitions refer to one another in a cycle. */
+  private unreachableDependencies(
+    start: string,
+  ): ReadonlySet<string> | undefined {
+    const visited = new Set([start]);
+    const pending = [start];
+    const usage = this.foreignVariantUsers;
+    for (const key of pending) {
+      const dependency = this.installedDependencies.get(key);
+      if (!dependency) continue;
+      // A removed source can keep its qualification for a direct orphan.
+      if (
+        dependency.consumerIds.size > 0 &&
+        !this.isLiveForeignRoot(dependency)
+      )
+        return;
+      for (const user of usage.usersOf(dependency.variants)) {
+        const owner = usage.userOwners.get(user);
+        if (owner === undefined) return;
+        if (visited.has(owner)) continue;
+        visited.add(owner);
+        pending.push(owner);
+      }
+    }
+    return visited;
+  }
+
+  private retireUnusedDependencies(buffer: ArrayBuffer): ArrayBuffer {
+    const candidates = this.foreignVariantUsers.candidates;
+    if (candidates.size === 0) return buffer;
+    const removals: number[] = [];
+    for (const candidate of candidates) {
+      candidates.delete(candidate);
+      if (!this.installedDependencies.has(candidate)) continue;
+      for (const key of this.unreachableDependencies(candidate) ?? []) {
+        const dependency = this.installedDependencies.get(key);
+        if (!dependency) continue;
+        this.forgetDependency(key, dependency);
+        if (!this.isLiveForeignRoot(dependency)) continue;
+        removals.push(dependency.rootWireId);
+        this.registry.retireSubtree(
+          dependency.source.address.nodeId,
+          'unreferenced',
+        );
+      }
+    }
+    if (removals.length === 0) return buffer;
+    // The REMOVE records follow ordering reconciliation, so only the wire
+    // root mirror needs updating. No authored root/scene read is needed.
+    const order = this.registry.childOrder.get(null);
+    if (order)
+      this.registry.childOrder.set(
+        null,
+        order.filter((id) => this.registry.isEmitted(id)),
+      );
+    return appendDefinitionRemovals(buffer, removals);
+  }
+
   private emitDependency(
     source: ResolvedComponentSet,
     records: RecordV2[],
   ): void {
+    const refreshed: RefreshedDefinition[] = [];
+    this.emitDefinitions(source, records, refreshed);
+    this.settleDefinitions(refreshed, records);
+  }
+
+  /** Each source pauses at a nested reference until its definition is installed. */
+  private emitDefinitions(
+    source: ResolvedComponentSet,
+    records: RecordV2[],
+    refreshed: RefreshedDefinition[],
+  ): void {
+    const key = dependencyKey(source.address.pageId, source.address.nodeId);
+    const installed = this.installedDependencies.get(key);
+    if (
+      installed &&
+      this.isLiveForeignRoot(installed) &&
+      !this.invalidatedDependencies.has(key)
+    )
+      return;
     const active = new Set<string>();
     const siblings: DependencySiblingMembership = new Map();
-    const pending = [
-      this.emitDependencySource(source, records, active, siblings),
-    ];
+    const emit = (next: ResolvedComponentSet) =>
+      this.emitDependencySource(next, records, active, siblings, refreshed);
+    const pending = [emit(source)];
     while (pending.length) {
       const next = pending[pending.length - 1]!.next();
       if (next.done) pending.pop();
-      else
-        pending.push(
-          this.emitDependencySource(next.value, records, active, siblings),
-        );
+      else pending.push(emit(next.value));
     }
+  }
+
+  /**
+   * Remove what the refreshed definitions no longer hold, then send their child
+   * orders. Only once all of them are in the batch: a layer that moved from one
+   * to another stays, in whichever order the two were sent.
+   */
+  private settleDefinitions(
+    refreshed: readonly RefreshedDefinition[],
+    records: RecordV2[],
+  ): void {
+    const left = refreshed.flatMap(({ previousIds }) => previousIds);
+    if (left.length > 0) {
+      const isInDefinition = this.heldByDefinitions();
+      for (const id of left) {
+        const removeId = this.registry.internedId(id);
+        if (removeId === undefined || isInDefinition(id)) continue;
+        records.push({ op: OPS.REMOVE, removeId });
+        this.registry.retireSubtree(id);
+      }
+    }
+    for (const { childLists } of refreshed)
+      for (const [parent, children] of childLists)
+        this.sendChildOrder(parent, children, undefined, records);
+  }
+
+  /** Tells whether the mirror holds a layer as part of a component of another page. */
+  private heldByDefinitions(): (id: string) => boolean {
+    const roots = new Map<string, InstalledDependency>();
+    for (const dependency of this.installedDependencies.values())
+      if (this.isLiveForeignRoot(dependency))
+        roots.set(dependency.source.address.nodeId, dependency);
+    return (id) => {
+      if (roots.size === 0) return false;
+      let root = id;
+      for (
+        let parent = this.registry.parentOf.get(root);
+        parent;
+        parent = this.registry.parentOf.get(root)
+      )
+        root = parent;
+      return roots.get(root)?.nodeIds.has(id) ?? false;
+    };
   }
 
   private *emitDependencySource(
@@ -1072,26 +1312,35 @@ export class DeltaSerializerV2 {
     records: RecordV2[],
     active: Set<string>,
     siblings: DependencySiblingMembership,
+    refreshed: RefreshedDefinition[],
   ): Generator<ResolvedComponentSet, void> {
     const key = dependencyKey(source.address.pageId, source.address.nodeId);
     if (active.has(key)) return;
     const installed = this.installedDependencies.get(key);
-    if (installed !== undefined && !this.invalidatedDependencies.has(key)) {
+    if (
+      installed &&
+      this.isLiveForeignRoot(installed) &&
+      !this.invalidatedDependencies.has(key)
+    ) {
       return;
     }
     const set = source.scene.getNode(source.address.nodeId);
     if (set === undefined) {
-      const removeId = this.registry.internedId(source.address.nodeId);
-      if (removeId !== undefined) {
-        records.push({ op: OPS.REMOVE, removeId });
+      if (installed && this.isLiveForeignRoot(installed)) {
+        records.push({ op: OPS.REMOVE, removeId: installed.rootWireId });
         this.registry.retireSubtree(source.address.nodeId);
       }
-      this.installedDependencies.delete(key);
-      this.invalidatedDependencies.delete(key);
+      this.forgetDependency(key, installed);
       return;
     }
     active.add(key);
+    // The layers of one that was removed went with it, and may be elsewhere now.
+    const heldIds =
+      installed && this.isLiveForeignRoot(installed) ? installed.nodeIds : [];
     const nodeIds = new Set<string>();
+    const variants = new Set<number>();
+
+    const childLists = new Map<string, readonly string[]>();
 
     const pending: { node: BaseNode; parentId: string | null }[] = [
       { node: set, parentId: null },
@@ -1099,10 +1348,23 @@ export class DeltaSerializerV2 {
     while (pending.length) {
       const { node: sourceNode, parentId } = pending.pop()!;
       nodeIds.add(sourceNode.id);
-      const nested = this.foreignSource(sourceNode, source.address.pageId);
-      if (nested) {
-        yield nested;
-        this.recordForeignConsumer(nested, sourceNode, source.address.pageId);
+      const instance = sourceNode.components.instance;
+      if (instance) {
+        const definition = this.wireInstance(
+          sourceNode,
+          source.address.pageId,
+        )?.source;
+        const nested = this.foreignSource(definition);
+        if (nested) yield nested;
+        this.foreignVariantUsers.userOwners.set(sourceNode.id, key);
+      } else if (
+        installed &&
+        this.foreignVariantUsers.userOwners.delete(sourceNode.id)
+      ) {
+        this.foreignVariantUsers.recordAuthoredTargets(
+          sourceNode.id,
+          undefined,
+        );
       }
       const wireNode =
         parentId === null
@@ -1124,7 +1386,11 @@ export class DeltaSerializerV2 {
         sourcePageId: source.address.pageId,
         sourceScene: source.scene,
       });
-      this.registry.intern(sourceNode.id);
+      const wireId = this.registry.intern(sourceNode.id);
+      if (sourceNode.components.componentVariant) {
+        variants.add(wireId);
+        this.foreignVariantUsers.variantOwners.set(wireId, key);
+      }
       const previousParent = this.registry.parentOf.get(sourceNode.id) ?? null;
       if (previousParent !== parentId) {
         const previousOrder = this.registry.childOrder.get(previousParent);
@@ -1153,21 +1419,29 @@ export class DeltaSerializerV2 {
         sourceNode,
         source.scene.getChildIds(sourceNode.id),
       );
+      if (children.length) childLists.set(sourceNode.id, children);
       for (let i = children.length - 1; i >= 0; i--) {
         const child = source.scene.getNode(children[i]!);
         if (child) pending.push({ node: child, parentId: sourceNode.id });
       }
     }
-    for (const previousId of installed?.nodeIds ?? []) {
-      if (nodeIds.has(previousId)) continue;
-      const removeId = this.registry.internedId(previousId);
-      if (removeId === undefined) continue;
-      records.push({ op: OPS.REMOVE, removeId });
-      this.registry.retireSubtree(previousId);
+    const previousIds: string[] = [];
+    for (const id of heldIds) if (!nodeIds.has(id)) previousIds.push(id);
+    refreshed.push({ previousIds, childLists });
+    for (const variant of installed?.variants ?? []) {
+      if (
+        variants.has(variant) ||
+        this.foreignVariantUsers.variantOwners.get(variant) !== key
+      )
+        continue;
+      this.foreignVariantUsers.variantOwners.delete(variant);
+      this.foreignVariantUsers.candidates.add(key);
     }
     this.installedDependencies.set(key, {
       source,
+      rootWireId: this.registry.intern(set.id),
       nodeIds,
+      variants,
       consumerIds: installed?.consumerIds ?? new Set(),
     });
     this.invalidatedDependencies.delete(key);
@@ -1231,11 +1505,14 @@ export class DeltaSerializerV2 {
       }
       this.invalidatedDependencies.add(key);
       const exactSource = this.exactCurrentSource(dependency.source);
-      for (const consumer of change.dependentInstances ?? []) {
-        if (consumer.pageId !== this.instanceResolution?.pageId) continue;
-        dependency.consumerIds.add(consumer.nodeId);
-        if (exactSource === undefined) {
-          this.blockedConsumerIds.add(consumer.nodeId);
+      if (exactSource === undefined) {
+        for (const consumer of change.dependentInstances ?? []) {
+          if (
+            consumer.pageId === this.instanceResolution?.pageId &&
+            this.consumerSources.get(consumer.nodeId) === key
+          ) {
+            this.blockedConsumerIds.add(consumer.nodeId);
+          }
         }
       }
       invalidated = true;
@@ -1248,40 +1525,59 @@ export class DeltaSerializerV2 {
       this.invalidatedDependencies.add(key);
       invalidated = true;
     }
+    const active = new Set<string>();
+    for (const setId of change.componentSetIds) {
+      invalidated = this.invalidateAuthoredUsers(setId, active) || invalidated;
+    }
+    // Any change can mend what such an instance could not be read for.
+    for (const id of this.foreignVariantUsers.refused) {
+      const owner = this.foreignVariantUsers.userOwners.get(id);
+      if (owner === undefined) continue;
+      this.invalidatedDependencies.add(owner);
+      invalidated = true;
+    }
     if (!invalidated) return null;
-    let expanded = true;
-    while (expanded) {
-      expanded = false;
-      for (const [key, dependency] of this.installedDependencies) {
-        if (this.invalidatedDependencies.has(key)) continue;
-        const dependsOnInvalidated = [...dependency.nodeIds].some((nodeId) => {
-          const node = dependency.source.scene.getNode(nodeId);
-          if (node?.components.instance === undefined) return false;
-          const nested = resolveInstanceWireDependency(
-            dependency.source.address.pageId,
-            this.instanceResolution!.components,
-            node,
-          );
-          return (
-            nested !== undefined &&
-            this.invalidatedDependencies.has(
-              dependencyKey(
-                nested.source.address.pageId,
-                nested.source.address.nodeId,
-              ),
-            )
-          );
-        });
-        if (!dependsOnInvalidated) continue;
-        this.invalidatedDependencies.add(key);
-        expanded = true;
+    // Walk only the reverse edges reached by this source change. An authored
+    // edge is still present when the receiver currently holds variant zero.
+    for (const key of this.invalidatedDependencies) {
+      const source = this.installedDependencies.get(key)?.source;
+      if (source) this.invalidateAuthoredUsers(source.address.nodeId, active);
+    }
+    for (const id of active) this.invalidatedLocalConsumers.add(id);
+    return [
+      ...new Set([
+        ...active,
+        ...this.dependencyConsumers(this.invalidatedDependencies),
+      ]),
+    ];
+  }
+
+  private invalidateAuthoredUsers(setId: string, active: Set<string>): boolean {
+    const users = this.foreignVariantUsers.authoredUsersOf(setId);
+    if (!users) return false;
+    for (const id of users) {
+      const owner = this.foreignVariantUsers.userOwners.get(id);
+      if (owner === undefined) active.add(id);
+      else this.invalidatedDependencies.add(owner);
+    }
+    return true;
+  }
+
+  private dependencyConsumers(keys: ReadonlySet<string>): Set<string> {
+    const pending = new Set(keys);
+    const result = new Set<string>();
+    const usage = this.foreignVariantUsers;
+    for (const key of pending) {
+      const dependency = this.installedDependencies.get(key);
+      if (!dependency) continue;
+      for (const id of dependency.consumerIds) result.add(id);
+      for (const id of usage.usersOf(dependency.variants)) {
+        const owner = usage.userOwners.get(id);
+        if (owner === undefined) result.add(id);
+        else pending.add(owner);
       }
     }
-    const consumers = new Set<string>();
-    for (const key of this.invalidatedDependencies)
-      for (const id of this.installedDependencies.get(key)?.consumerIds ?? [])
-        consumers.add(id);
-    return [...consumers];
+    return result;
   }
 
   /** Capture active-page consumers while the component index still owns the
@@ -1320,19 +1616,19 @@ export class DeltaSerializerV2 {
   }
 
   private refreshInvalidatedDependencies(records: RecordV2[]): Set<string> {
-    const consumerIds = new Set<string>();
+    const consumerIds =
+      this.invalidatedDependencies.size === 0
+        ? new Set<string>()
+        : this.dependencyConsumers(this.invalidatedDependencies);
     const pending = [...this.invalidatedDependencies];
+    const refreshed: RefreshedDefinition[] = [];
     for (const key of pending) {
       const dependency = this.installedDependencies.get(key);
       if (dependency === undefined) continue;
-      for (const nodeId of dependency.consumerIds) consumerIds.add(nodeId);
       const currentSource = this.exactCurrentSource(dependency.source);
       if (currentSource === undefined) {
-        const removeId = this.registry.internedId(
-          dependency.source.address.nodeId,
-        );
-        if (removeId !== undefined) {
-          records.push({ op: OPS.REMOVE, removeId });
+        if (this.isLiveForeignRoot(dependency)) {
+          records.push({ op: OPS.REMOVE, removeId: dependency.rootWireId });
           this.registry.retireSubtree(dependency.source.address.nodeId);
         }
         this.invalidatedDependencies.delete(key);
@@ -1340,7 +1636,7 @@ export class DeltaSerializerV2 {
         for (const nodeId of dependency.consumerIds) {
           this.blockedConsumerIds.delete(nodeId);
         }
-        this.emitDependency(currentSource, records);
+        this.emitDefinitions(currentSource, records, refreshed);
       }
       for (const address of this.instanceResolution?.components.getInstances(
         dependency.source.address,
@@ -1350,6 +1646,7 @@ export class DeltaSerializerV2 {
         }
       }
     }
+    this.settleDefinitions(refreshed, records);
     // An instance that only a preview shows is in no index.
     if (pending.length > 0)
       for (const id of this.localScene.ghostIds())
@@ -1466,7 +1763,7 @@ export class DeltaSerializerV2 {
       tailOnly = [...incoming].every((id) => owedSet.has(id));
       changed = new Set([...incoming, ...owed]);
     }
-    const collected = new Set<string>();
+    const collected = { ids: new Set<string>(), measured: new Set<string>() };
     this.collectingDeferred = collected;
     try {
       this.positionWitness = positionWitness;
@@ -1476,16 +1773,23 @@ export class DeltaSerializerV2 {
         stagedSlice,
         overlayOnlyIds,
       );
-      // Progress is the ledger's: a fresh batch admits any request within the
-      // per-request limit, an oversized one is never deferred, and an
-      // occurrence already measured is recognised without being charged
-      // (materialized text is identity-stable per source and override). The
-      // stall rule is the backstop for whatever could still charge ahead of
-      // the owed instances every batch: a batch that re-encoded only what was
-      // owed and still owes as many drops the debt rather than spinning.
-      // Those occurrences keep their source boxes.
-      const stalled = tailOnly && collected.size >= owed.length;
-      this.deferredInstanceText = stalled ? new Set() : collected;
+      // A batch sent for nothing but owed text has to get somewhere: measure a
+      // text, or settle an instance owed before. Text measured earlier settles
+      // one without being charged, and so does text too large for any batch.
+      // Each counts once until something else changes, so this ends; a batch
+      // that adds nothing drops the debt rather than spinning, and those
+      // occurrences keep their source boxes. What only this batch came to owe
+      // is not part of that debt.
+      const before = this.deferredInstanceText;
+      const progress = new Set(tailOnly ? this.instanceTextProgress : []);
+      const known = progress.size;
+      for (const key of collected.measured) progress.add(key);
+      for (const id of before) if (!collected.ids.has(id)) progress.add(id);
+      const stalled = tailOnly && progress.size === known;
+      this.deferredInstanceText = stalled
+        ? new Set([...collected.ids].filter((id) => !before.has(id)))
+        : collected.ids;
+      this.instanceTextProgress = progress;
       return buffer;
     } catch (error) {
       this.needsBulkReseed = true;
@@ -1573,6 +1877,8 @@ export class DeltaSerializerV2 {
         structure.reparents === 0 &&
         structure.hidden === 0 &&
         structure.reorders === 0;
+      // Asked for every dragged root: one scan answers until an install.
+      let foreignRoots: boolean | undefined;
       const result = serializeOverlayIncremental({
         dependencyRecords,
         encodeContext: this.encodeCtx(),
@@ -1589,8 +1895,13 @@ export class DeltaSerializerV2 {
         ...(this.overlayPrevCarriable && this.overlayPrev.size > 0
           ? { overlayChanged: effectiveChanged }
           : {}),
-        hasForeignRoots:
-          this.installedDependencies.size > 0 && this.hasLiveForeignRoots(),
+        installForeignSource: (node, records) => {
+          const before = records.length;
+          this.emitForeignDependency(node, records);
+          if (records.length !== before) foreignRoots = undefined;
+        },
+        heldByDefinitions: () => this.heldByDefinitions(),
+        hasForeignRoots: () => (foreignRoots ??= this.hasLiveForeignRoots()),
         ...(this.stagedArrivals
           ? {
               stagedSlice,
@@ -1614,15 +1925,16 @@ export class DeltaSerializerV2 {
         }
       }
       this.recordTextLayoutUpserts(result.records);
+      const buffer = this.retireUnusedDependencies(result.buffer);
       devTrace('delta-serializer.overlay-incremental', () => ({
         serializerId: this.debugId,
         committedChanged: [...effectiveChanged],
         overlayIds: [...this.overlayPrev.keys()],
         overlayWasActive: this.overlayWasActive,
         overlaySize: this.localScene.size(),
-        byteLength: result.buffer.byteLength,
+        byteLength: buffer.byteLength,
       }));
-      return result.buffer;
+      return buffer;
     }
 
     const streamed = this.scopeToStreamedScene(
@@ -1635,11 +1947,13 @@ export class DeltaSerializerV2 {
       this.withoutWithheld(streamed.changed),
     );
     this.pushedGraphVersion = this.graph.getVersion();
-    const buffer = this.serializeCommittedIncremental(
-      committedChanged,
-      dependencyRecords,
-      streamed.roots,
-      stagedSlice,
+    const buffer = this.retireUnusedDependencies(
+      this.serializeCommittedIncremental(
+        committedChanged,
+        dependencyRecords,
+        streamed.roots,
+        stagedSlice,
+      ),
     );
     if (
       committedChanged.size > 0 ||
@@ -1689,7 +2003,7 @@ export class DeltaSerializerV2 {
       if (!this.blockedConsumerIds.has(nodeId)) continue;
       const node = this.graph.getNode(nodeId);
       if (
-        node !== undefined &&
+        node === undefined ||
         resolveInstanceWireDependency(
           resolution.pageId,
           resolution.components,
@@ -1697,17 +2011,6 @@ export class DeltaSerializerV2 {
         ) !== undefined
       ) {
         this.blockedConsumerIds.delete(nodeId);
-        for (const [key, dependency] of this.installedDependencies) {
-          if (!dependency.consumerIds.delete(nodeId)) continue;
-          if (
-            dependency.consumerIds.size === 0 &&
-            this.registry.internedId(dependency.source.address.nodeId) ===
-              undefined
-          ) {
-            this.installedDependencies.delete(key);
-            this.invalidatedDependencies.delete(key);
-          }
-        }
       }
     }
   }
@@ -1998,9 +2301,13 @@ export class DeltaSerializerV2 {
     // under a text ancestor) surfaces only its root: the recursive retirement
     // through our own childOrder mirror covers both paths, so interned ids
     // never leak and an already-retired id is skipped here.
+    const isInDefinition =
+      departed.length > 0 ? this.heldByDefinitions() : undefined;
     for (const nodeId of departed) {
       const removeId = this.registry.internedId(nodeId);
       if (removeId === undefined || !this.registry.isEmitted(nodeId)) continue;
+      // It went into a component of another page, which sent it already.
+      if (isInDefinition?.(nodeId)) continue;
       affectedParents.add(this.registry.parentOf.get(nodeId) ?? null);
       records.push({ op: OPS.REMOVE, removeId });
       if (this.graph.getNode(nodeId) === undefined)
@@ -2048,15 +2355,17 @@ export class DeltaSerializerV2 {
    * Only their still-emitted roots contribute receiver membership. */
   private hasLiveForeignRoots(): boolean {
     for (const dependency of this.installedDependencies.values()) {
-      const rootId = dependency.source.address.nodeId;
-      if (
-        this.registry.isEmitted(rootId) &&
-        this.registry.parentOf.get(rootId) === null
-      ) {
-        return true;
-      }
+      if (this.isLiveForeignRoot(dependency)) return true;
     }
     return false;
+  }
+
+  private isLiveForeignRoot(dependency: InstalledDependency): boolean {
+    const rootId = dependency.source.address.nodeId;
+    return (
+      this.registry.internedId(rootId) === dependency.rootWireId &&
+      this.registry.parentOf.get(rootId) === null
+    );
   }
 
   /**
@@ -2088,6 +2397,16 @@ export class DeltaSerializerV2 {
       parent === null
         ? structuralChildIds
         : autoLayoutPaintOrder(this.graph.getNode(parent), structuralChildIds);
+    this.sendChildOrder(parent, childIds, arrived, records);
+  }
+
+  /** The REORDER RULE for children whose own records are in the batch. */
+  private sendChildOrder(
+    parent: string | null,
+    childIds: readonly string[],
+    arrived: readonly string[] | undefined,
+    records: RecordV2[],
+  ): void {
     // Keep authored order separate from the receiver's hidden definitions.
     // Their existing slots are composed once, below, from the live mirror.
     const actual = childIds.filter(

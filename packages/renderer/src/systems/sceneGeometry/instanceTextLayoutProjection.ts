@@ -32,6 +32,8 @@ export interface InstanceTextLayoutProjection {
   readonly deferredInstanceIds: Set<string>;
   readonly admittedInstanceIds: Set<string>;
   readonly refusedInstanceIds: Set<string>;
+  /** Ledger keys of the texts this batch's budget was spent on. */
+  readonly chargedKeys: ReadonlySet<string>;
   /** Ledger keys of the occurrences deferred (not refused) in this batch. */
   readonly deferredKeys: ReadonlySet<string>;
   /** Occurrences too large for the per-node canonical text contract. */
@@ -70,6 +72,7 @@ export function createInstanceTextLayoutProjection(
 
   let admittedBytes = 0;
   let exhausted = false;
+  const chargedKeys = new Set<string>();
   const deferredKeys = new Set<string>();
   const refusedKeys = new Set<string>();
   return {
@@ -83,6 +86,7 @@ export function createInstanceTextLayoutProjection(
     deferredInstanceIds: new Set(),
     admittedInstanceIds: new Set(),
     refusedInstanceIds: new Set(),
+    chargedKeys,
     deferredKeys,
     refusedKeys,
     admission: {
@@ -105,6 +109,7 @@ export function createInstanceTextLayoutProjection(
           );
         }
         admittedBytes += encodedBytes;
+        chargedKeys.add(nodeId);
       },
       defer(nodeId) {
         deferredKeys.add(nodeId);
