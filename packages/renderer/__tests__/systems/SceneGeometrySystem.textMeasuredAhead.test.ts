@@ -135,9 +135,14 @@ function fontArrival() {
     return system.takeFrameStats().passes > 0;
   };
   return {
+    graph,
     scene,
     textIds,
     frame,
+    /** The whole page is projected again, as after a page switch. */
+    resync: () => pending.set('__all__', null),
+    /** What the last frame measured. */
+    measuredBytes: () => measuredBytes,
     arrive(height: number) {
       lineHeight = height;
       clearTextIntrinsicMetricsCache(provider);
@@ -183,6 +188,30 @@ it('settles text whose face arrived in one projection, measuring it ahead one bu
     expect(
       fixture.scene.getEffectiveNode('root')!.components.transform.height,
     ).toBe(TEXTS * 30);
+  } finally {
+    fixture.destroy();
+  }
+});
+
+it('measures one budget a frame when a whole page of remembered text gets a new width', () => {
+  const fixture = fontArrival();
+  try {
+    let frames = 0;
+    while (fixture.frame() !== null)
+      if (++frames > 200) throw new Error('never settled');
+
+    fixture.graph.updateComponent('root', 'transform', { width: 600 });
+    fixture.resync();
+    const measured: number[] = [];
+    while (fixture.frame() !== null) {
+      measured.push(fixture.measuredBytes());
+      if (measured.length > 200) throw new Error('never settled');
+    }
+    expect(Math.max(...measured)).toBeLessThanOrEqual(4096);
+    for (const id of fixture.textIds)
+      expect(
+        fixture.scene.getEffectiveNode(id)!.components.transform,
+      ).toMatchObject({ width: 600, height: 20 });
   } finally {
     fixture.destroy();
   }

@@ -841,6 +841,42 @@ describe('text intrinsic sizing: when a measurement is taken', () => {
     ]);
   });
 
+  it('remembers a text in the two boxes it is asked for by turns', () => {
+    const { graph, node } = text();
+    const provider = constantProvider({
+      logicalSize: CANONICAL.logicalSize,
+      firstLine: CANONICAL.firstLine,
+    });
+    graph.updateComponent(node.id, 'text', {
+      autoResize: 'auto-height',
+      textTruncation: 'ending',
+    });
+    clearTextIntrinsicMetricsCache(provider);
+    const component = geometryTestScene(graph).getEffectiveNode(node.id)!
+      .components.text!;
+    const askedFor = (...boxes: readonly (readonly [number, number])[]) => {
+      provider.requests.length = 0;
+      for (const [width, height] of boxes)
+        measureTextIntrinsic(provider, node.id, component, { width, height });
+      return provider.requests.map(({ boxWidth, boxHeight }) => [
+        boxWidth,
+        boxHeight,
+      ]);
+    };
+    const stored = [163, 40] as const;
+    const fitted = [162.73, 40] as const;
+    const taller = [163, 60] as const;
+    expect(askedFor(stored, fitted, stored, fitted, stored)).toEqual([
+      stored,
+      fitted,
+    ]);
+    // A third box takes the place of the one not asked for since.
+    expect(askedFor(taller, stored, taller, stored)).toEqual([taller]);
+    expect(askedFor(fitted)).toEqual([fitted]);
+    clearTextIntrinsicMetricsCache(provider);
+    expect(askedFor(stored)).toEqual([stored]);
+  });
+
   it('re-measures a wrapping mode when the box width moves, and an unwrapped mode never does', () => {
     const { graph, node } = text();
     const provider = constantProvider({

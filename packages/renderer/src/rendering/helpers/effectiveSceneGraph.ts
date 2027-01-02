@@ -17,10 +17,7 @@ import {
 } from '@repo/engine/scene';
 import { projectedSceneGraph } from './projectedSceneGraph';
 import { projectedComponentIndex } from './projectedComponentIndex';
-import {
-  projectInstanceLayoutNode,
-  type InstanceTextLayoutProjection,
-} from '../../systems/sceneGeometry/instanceTextLayoutProjection';
+import { type InstanceTextLayoutProjection } from '../../systems/sceneGeometry/instanceTextLayoutProjection';
 
 export type EffectiveTransformPatches = ReadonlyMap<
   string,
@@ -179,6 +176,7 @@ export function resolvedInstanceGeometryGraph(input: {
     input.graph,
     input.components,
   );
+  const projectLayoutNode = input.textProjection?.project;
   const projected = new Map<string, BaseNode | undefined>();
   let workBudget = input.workBudget;
   let rejectedInstanceId: string | undefined;
@@ -201,14 +199,7 @@ export function resolvedInstanceGeometryGraph(input: {
       instanceId: id,
       workBudget,
       memo: input.memo,
-      projectLayoutNode: (node, occurrenceKey, sourceNode) =>
-        projectInstanceLayoutNode(
-          input.textProjection,
-          id,
-          node,
-          occurrenceKey,
-          sourceNode,
-        ),
+      projectLayoutNode,
     });
     if (result.status === 'rejected') rejectedInstanceId ??= id;
     const node = result.status === 'resolved' ? result.tree.root.node : source;

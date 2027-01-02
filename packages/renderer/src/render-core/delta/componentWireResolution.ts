@@ -2,7 +2,6 @@ import type {
   ComponentIndexReader,
   ResolvedComponentSet,
   InstanceTreeMemoPass,
-  ResolveInstanceTreeResult,
 } from '@repo/engine/scene';
 
 /** Keep the authored set even while its selected variant is missing. */
@@ -20,5 +19,5 @@ export interface ComponentWireResolution {
   /** Instances whose exact page-qualified source disappeared this frame. */
   readonly blockedInstanceIds?: ReadonlySet<string>;
   /** Resolutions shared with the canvas's other readers: this batch's pass. */
-  readonly memo?: InstanceTreeMemoPass<ResolveInstanceTreeResult>;
+  readonly memo?: InstanceTreeMemoPass;
 }

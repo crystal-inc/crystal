@@ -163,8 +163,9 @@ describe('bulk serialization work', () => {
     expect(work.yMapReads).toBe(0);
     expect(new Uint8Array(second)).toEqual(new Uint8Array(first));
 
-    // Twelve identical instances in identical cards share one canonical value.
-    expect(work.digests).toBe(1);
+    // Twelve identical instances in identical cards share one canonical value
+    // for their layers and one for their box.
+    expect(work.digests).toBe(2);
     expect(work.overrideHashes).toBe(12);
   });
 });

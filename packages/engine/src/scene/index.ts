@@ -96,6 +96,8 @@ export {
   resolveInstanceTree,
   resolveInstanceTreeResult,
   type ResolveInstanceTreeInput,
+  type InstanceOccurrence,
+  type InstanceOccurrenceLayer,
   type InstanceTreeWorkBudget,
   type ResolveInstanceTreeResult,
   type KeptLayerOverrides,
@@ -108,7 +110,9 @@ export {
 export {
   InstanceTreeMemo,
   type InstanceTreeGraph,
+  readStillInstances,
   type InstanceTreeMemoPass,
+  type OccurrenceLayoutProjector,
 } from './instanceTreeMemo';
 export {
   transact,

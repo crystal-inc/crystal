@@ -20,7 +20,6 @@ import {
   resolveSceneTarget,
   textRangeReferenceForTarget,
   type InstancePropertyOverride,
-  type ResolveInstanceTreeResult,
 } from '../../src/scene';
 import {
   createStandaloneSceneGraph,
@@ -493,7 +492,7 @@ describe('overrides an instance keeps inside a component', () => {
 
   it('makes a remembered tree stale', () => {
     const { input, keep } = scene();
-    const memo = new InstanceTreeMemo<ResolveInstanceTreeResult>();
+    const memo = new InstanceTreeMemo();
     const opacity = () => {
       const result = resolveInstanceTreeResult({ ...input, memo: memo.pass() });
       if (result.status !== 'resolved') throw new Error('unresolved');

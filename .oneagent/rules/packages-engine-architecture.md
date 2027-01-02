@@ -1457,29 +1457,58 @@ same result into the document.
 
 ### Shared instance resolutions
 
-`resolveInstanceTreeResult` takes an optional `memo: InstanceTreeMemoPass`, so
-the readers of one canvas resolve an instance once instead of once each. An entry
-keeps the resolved tree with every read its walk made (graph and
-component-index calls, the parent placement it derived, each layout projection),
-and is reused only where replaying those reads against the asking view gets
-the same answers back (identity, or the same values a node, component and field
-deep). Views that differ never share a tree, there is no revision to keep in
-step, and the work a walk would charge is charged to the caller's budget all
-the same. A walk reads only a set node's name, property definitions and default
-variant, and of the instance's parent only its Flex layout and world affine, so
-moving a set or renaming an ancestor keeps the tree. A projected switch
-(`projection`) is never remembered. A text body edited in place keeps its
-identity, so an entry also keeps the revision of every body its reads returned.
-Two trees per instance, 512 instances, cleared by the owner when it rebinds its
-graph.
+A component is laid out once for all its instances that cannot differ inside,
+and once for all readers of a canvas. `resolveInstanceTreeResult` takes an
+optional `memo: InstanceTreeMemoPass` for that.
+
+**One layout per kind.** An `InstanceKind` holds what the layers of an instance
+can depend on: component and variant, its own changes and property values,
+visibility, strokes, its place in the parent's flow, the size and layout the
+parent gives it on a Fill axis. The walk is handed the kind and never the
+instance, so it cannot read anything the kind leaves out. **An input the walk
+needs is added to the kind, and `instanceKindKey` names it**; there is no other
+way to reach it. An instance only adds where it stands and its own paint.
+
+**Reuse is proven, never assumed.** An entry keeps every read its walk made
+(component index, source scene, each layout projection) and is reused only where
+replaying them against the asking view gets the same answers back (identity, or
+the same values a node, component and field deep). Views that differ never share
+layers, there is no revision to keep in step, and the work a walk would charge
+is charged to the caller's budget all the same. A walk reads only a set node's
+name, property definitions and default variant, so moving a set keeps the entry.
+A projected switch (`projection`) is never remembered. A text body edited in
+place keeps its identity, so an entry also keeps the revision of every body its
+reads returned.
+
+**Reading many instances.** Inside `readStillInstances(memo, read)` an entry
+that answered once answers for every instance of its kind without another replay.
+Wrap a synchronous loop over instances in it, only where nothing they read
+changes meanwhile; report an exception with `memo.changed(nodeId)` (a node no
+component holds changes no layers, so reporting it costs nothing). Pass one
+`projectLayoutNode` for the whole loop: a new function is a new view. A projector
+that keeps a record per instance implements `adopt`.
+
+**Capacity.** Two answers per kind and per instance, the ones used last, because
+during a gesture one reader stays with the document while another sees every
+preview. An answer leaves the memo as soon as no instance shows it among its last
+two, so changing one instance step by step holds no more than two layouts. At
+most 768 kinds and 512 placed instances are kept; the owner clears them when it
+rebinds its graph.
 
 The canvas holds one `InstanceTreeMemo`; each operation (an index update, a
-geometry projection, a wire batch) reads through its own `memo.pass()`.
-Recording a walk costs several times the walk, and pays only when the instance
-is read again before it leaves the memo. So a pass may remember only what its
-first 256 reads resolve; later reads reuse remembered trees and otherwise walk
-unrecorded. A scan of a whole page therefore cannot push out the instances
-being worked on. Open one pass per operation, never one per instance.
+geometry projection, a wire batch) reads through its own `memo.pass()`, never one
+per instance. Recording a walk costs more than the walk and pays only when it is
+read again, so a pass records at most 256 walks, all among the first 512 kinds
+it reads. Repeated scans of a page with more kinds than that record nothing, and
+the rest of the memo is left to local work.
+
+**Copies with changes of their own** are kinds of their own.
+`solveFlexContainer` still spares them most of the layout: it keeps the last
+eight answers for a container's layout and gives one back when the container and
+its children measure the same. It hands the solver a reduced copy of each node
+(`solverInput`), so a new input of the solver has to be added there, to
+`inputsOf` and to `sameInputs`. Of the answers for all layouts, it keeps those
+asked for among the last 4,096 to 8,192.
 
 ## Operations (`@repo/engine/operations`)
 

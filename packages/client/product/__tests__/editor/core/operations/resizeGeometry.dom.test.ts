@@ -425,7 +425,10 @@ it('commits a resize with a deferred text tail, resumes within 4KiB per frame an
     });
 
     f.settle();
-    const projection = new SceneGeometryProjection();
+    // A provider of its own has measured nothing yet: more than one budget.
+    const projection = new SceneGeometryProjection({
+      textLayoutMetrics: { internFont: () => 0, measureText: f.measureText },
+    });
     const result = projection.project(graphGeometryRead(f.graph), {
       invalidatedIds: [root.id],
     });

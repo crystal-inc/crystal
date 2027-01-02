@@ -4,7 +4,7 @@ import {
   type TextComponent,
   type TransformComponent,
 } from '@repo/engine/nodes';
-import type { ResolveInstanceTreeInput } from '@repo/engine/scene';
+import type { OccurrenceLayoutProjector } from '@repo/engine/scene';
 import { getActiveTextLayoutMetricsProvider } from '../../text-metrics';
 import {
   MAX_SYNC_TEXT_MEASUREMENT_BYTES,
@@ -13,7 +13,11 @@ import {
   type TextMeasurementAdmission,
   type TextLayoutMetricsProvider,
 } from '../../text-metrics/types';
-import { measureTextIntrinsic, textBoxFromMetrics } from './textIntrinsicSize';
+import {
+  measureTextIntrinsic,
+  rememberMeasuredAs,
+  textBoxFromMetrics,
+} from './textIntrinsicSize';
 
 /** One bounded canonical-text projection shared by a synchronous occurrence batch. */
 export interface InstanceTextLayoutProjection {
@@ -24,6 +28,9 @@ export interface InstanceTextLayoutProjection {
   readonly projectedNodes: Map<string, BaseNode>;
   /** The ledger keys of texts no source layer holds, by text and then box. */
   readonly overriddenTextKeys: Map<TextComponent, Map<string, string>>;
+  /** The ledger keys those texts were answered under, by the instance that
+   * shows them and then by occurrence. */
+  readonly answeredTextKeys: Map<string, Map<number, string>>;
   /**
    * Instances with occurrence text that fit the per-request limit but not
    * what was left of this batch's budget. Their occurrences went out with
@@ -38,6 +45,11 @@ export interface InstanceTextLayoutProjection {
   readonly deferredKeys: ReadonlySet<string>;
   /** Occurrences too large for the per-node canonical text contract. */
   readonly refusedKeys: ReadonlySet<string>;
+  /**
+   * The projector of this batch. One serves every instance of it: readers
+   * that share laid-out instances recognise the batch by it.
+   */
+  readonly project: OccurrenceLayoutProjector;
 }
 
 /** The ledger key one occurrence's measurement is charged under. */
@@ -75,7 +87,7 @@ export function createInstanceTextLayoutProjection(
   const chargedKeys = new Set<string>();
   const deferredKeys = new Set<string>();
   const refusedKeys = new Set<string>();
-  return {
+  const projection: InstanceTextLayoutProjection = {
     provider,
     maxBytes,
     get admittedBytes() {
@@ -83,6 +95,7 @@ export function createInstanceTextLayoutProjection(
     },
     projectedNodes: new Map(),
     overriddenTextKeys: new Map(),
+    answeredTextKeys: new Map(),
     deferredInstanceIds: new Set(),
     admittedInstanceIds: new Set(),
     refusedInstanceIds: new Set(),
@@ -121,7 +134,43 @@ export function createInstanceTextLayoutProjection(
         refusedKeys.add(nodeId);
       },
     },
+    project: Object.assign(
+      (
+        node: BaseNode,
+        occurrenceKey: number,
+        sourceNode: BaseNode,
+        instanceId: string,
+      ) =>
+        projectInstanceLayoutNode(
+          projection,
+          instanceId,
+          node,
+          occurrenceKey,
+          sourceNode,
+        ),
+      {
+        // An instance shown with another's layers has its text measured, or
+        // still to be measured, exactly as far as that one.
+        adopt: (instanceId: string, likeInstanceId: string) => {
+          for (const ids of [
+            projection.admittedInstanceIds,
+            projection.deferredInstanceIds,
+            projection.refusedInstanceIds,
+          ])
+            if (ids.has(likeInstanceId)) ids.add(instanceId);
+          const answered = projection.answeredTextKeys.get(likeInstanceId);
+          if (answered === undefined) return;
+          for (const [occurrenceKey, key] of answered)
+            rememberMeasuredAs(
+              projection.provider,
+              key,
+              occurrenceMeasurementKey(instanceId, occurrenceKey),
+            );
+        },
+      },
+    ),
   };
+  return projection;
 }
 
 /**
@@ -149,6 +198,28 @@ function overriddenTextKey(
     byBox.set(box, key);
   }
   return key;
+}
+
+/**
+ * Note which measurement answers for one occurrence, and keep it under the
+ * occurrence's own name too: a reader that comes to this instance by itself
+ * asks by that name, whichever instance the text was measured for.
+ */
+function noteAnsweredText(
+  projection: InstanceTextLayoutProjection,
+  measurementKey: string,
+  instanceId: string,
+  occurrenceKey: number,
+): void {
+  let answered = projection.answeredTextKeys.get(instanceId);
+  if (answered === undefined) {
+    answered = new Map();
+    projection.answeredTextKeys.set(instanceId, answered);
+  }
+  answered.set(occurrenceKey, measurementKey);
+  const ownKey = occurrenceMeasurementKey(instanceId, occurrenceKey);
+  if (ownKey !== measurementKey)
+    rememberMeasuredAs(projection.provider, measurementKey, ownKey);
 }
 
 /** Project one effective virtual occurrence before engine-owned Flex runs. */
@@ -207,11 +278,15 @@ export function projectInstanceLayoutNode(
     }
     if (projection.refusedKeys.has(measurementKey)) {
       projection.refusedInstanceIds.add(instanceId);
+      if (!unchangedSource)
+        noteAnsweredText(projection, measurementKey, instanceId, occurrenceKey);
     }
     projection.projectedNodes.set(projectionKey, node);
     return node;
   }
   projection.admittedInstanceIds.add(instanceId);
+  if (!unchangedSource)
+    noteAnsweredText(projection, measurementKey, instanceId, occurrenceKey);
   const box = textBoxFromMetrics(
     node.components.text.autoResize,
     metrics,
@@ -235,18 +310,6 @@ export function projectInstanceLayoutNode(
 export function createInstanceLayoutNodeProjector(
   provider: TextLayoutMetricsProvider | null | undefined,
   maxBytes = MAX_SYNC_TEXT_MEASUREMENT_BYTES,
-): ResolveInstanceTreeInput['projectLayoutNode'] {
-  return instanceLayoutNodeProjector(
-    createInstanceTextLayoutProjection(provider, maxBytes),
-  );
-}
-
-/** Bind an owned admission batch when its caller also schedules deferred roots. */
-export function instanceLayoutNodeProjector(
-  projection: InstanceTextLayoutProjection | undefined,
-): ResolveInstanceTreeInput['projectLayoutNode'] {
-  return projection
-    ? (node, key, source, instanceId) =>
-        projectInstanceLayoutNode(projection, instanceId, node, key, source)
-    : undefined;
+): OccurrenceLayoutProjector | undefined {
+  return createInstanceTextLayoutProjection(provider, maxBytes)?.project;
 }

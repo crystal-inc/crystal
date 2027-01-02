@@ -20,10 +20,7 @@ import {
   singleSelectedTarget,
   type RendererSceneRead,
 } from '../selection/projectSceneSelection';
-import {
-  createInstanceTextLayoutProjection,
-  instanceLayoutNodeProjector,
-} from './sceneGeometry/instanceTextLayoutProjection';
+import { createInstanceTextLayoutProjection } from './sceneGeometry/instanceTextLayoutProjection';
 import { effectiveSceneGraph } from '../rendering/helpers/effectiveSceneGraph';
 import { projectedSceneGraph } from '../rendering/helpers/projectedSceneGraph';
 import { projectWireAutoLayout } from '../render-core/delta/projectWireAutoLayout';
@@ -100,7 +97,7 @@ export class AutoLayoutCanvasPreviewStore implements AutoLayoutSizingPreviewPort
       context.getTextLayoutMetricsProvider?.(),
     );
     const read: RendererSceneRead = {
-      projectLayoutNode: instanceLayoutNodeProjector(textProjection),
+      projectLayoutNode: textProjection?.project,
       graph,
       pageId: context.state.getActivePageId(),
       components: context.state.getComponentIndex(),

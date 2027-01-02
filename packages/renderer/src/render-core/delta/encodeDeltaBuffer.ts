@@ -1,4 +1,5 @@
 import {
+  readStillInstances,
   resolveInstanceTreeResult,
   type ComponentSourceScene,
   type LocalScene,
@@ -405,7 +406,9 @@ export function encodeRecords(
   ctx: EncodeContext,
 ): ArrayBuffer {
   return ctx.registry.withProgramResolutions(() =>
-    encodeMeasuredRecords(records, headerFlags, ctx),
+    readStillInstances(ctx.instanceResolution?.memo?.memo, () =>
+      encodeMeasuredRecords(records, headerFlags, ctx),
+    ),
   );
 }
 

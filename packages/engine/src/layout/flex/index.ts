@@ -6,3 +6,4 @@ export * from './resolveCurrentLayoutBox';
 export * from './resolveTransformedFlowReservation';
 export * from './scaleFlexLengths';
 export * from './settleNestedFlexLayout';
+export * from './solveFlexContainer';

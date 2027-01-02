@@ -120,6 +120,7 @@ function tree(
   };
   return {
     root: resolvedRoot,
+    occurrence: { layers },
     layers,
     hierarchy: new InstanceTreeHierarchy(resolvedRoot, layers),
   };

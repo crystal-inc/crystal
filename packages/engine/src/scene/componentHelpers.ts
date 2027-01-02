@@ -66,7 +66,7 @@ export function isInsideComponentByLookup(
 export function isInComponentDefinitionByLookup(
   nodeId: string,
   getNode: NodeLookup,
-  getParentId: ParentIdLookup,
+  getParentId: ParentIdLookup = (id) => getNode(id)?.parentId,
   memo?: Map<string, boolean>,
 ): boolean {
   const cached = memo?.get(nodeId);

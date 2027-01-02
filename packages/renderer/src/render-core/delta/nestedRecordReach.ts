@@ -2,10 +2,12 @@ import { followsParentFlexMode } from '@repo/engine/layout';
 import type { BaseNode } from '@repo/engine/nodes';
 import type {
   ComponentNodeAddress,
+  InstanceOccurrence,
+  InstanceOccurrenceLayer,
   KeyedResolvedInstanceTree,
-  ResolvedInstanceLayerTarget,
   ResolveInstanceTreeResult,
 } from '@repo/engine/scene';
+import type { OccurrenceLayerRecords } from './instanceOverrideWire';
 
 /** One instance's occurrence, looked up the way the mirror finds its records. */
 export interface SentOccurrence {
@@ -14,7 +16,7 @@ export interface SentOccurrence {
   layerBelow(
     parentKey: number,
     sourceId: string,
-  ): ResolvedInstanceLayerTarget | undefined;
+  ): InstanceOccurrenceLayer | undefined;
 }
 
 /**
@@ -35,6 +37,9 @@ export interface InstanceRecordBatch {
     nested: BaseNode,
     component: ComponentNodeAddress,
   ): SentOccurrence | undefined;
+  /** The records of an occurrence's layers, which all its instances share: one
+   * entry per view they were collected in. */
+  readonly layerRecords: Map<InstanceOccurrence, OccurrenceLayerRecords[]>;
   /**
    * Canonical record value → its SHA-256 hex. The digest of a string never
    * goes stale, and instances in like positions share it.
@@ -64,13 +69,14 @@ export function createInstanceRecordBatch(reads: {
       occurrences.set(nested.id, sent);
       return sent;
     },
+    layerRecords: new Map(),
     digests: new Map(),
   };
 }
 
 function sentOccurrenceOf(tree: KeyedResolvedInstanceTree): SentOccurrence {
-  const below = new Map<number, Map<string, ResolvedInstanceLayerTarget>>();
-  for (const layer of tree.layers) {
+  const below = new Map<number, Map<string, InstanceOccurrenceLayer>>();
+  for (const layer of tree.occurrence.layers) {
     let siblings = below.get(layer.occurrenceParentKey);
     if (siblings === undefined) {
       siblings = new Map();
@@ -106,7 +112,7 @@ export type NestedRecordReach = 'none' | 'same' | 'lost' | RecordReach;
 /** One layer of the occurrence being encoded, linked to the layer around it. */
 export interface ReachedLayer {
   readonly source: BaseNode;
-  readonly layer: ResolvedInstanceLayerTarget | null;
+  readonly layer: InstanceOccurrenceLayer | null;
   readonly parent: ReachedLayer | null;
   /** How records reach the layers right below it. */
   readonly below: NestedRecordReach;
@@ -114,7 +120,7 @@ export interface ReachedLayer {
 
 function reachAt(
   around: RecordReach,
-  layer: ResolvedInstanceLayerTarget | undefined,
+  layer: InstanceOccurrenceLayer | undefined,
 ): RecordReach | undefined {
   return (
     layer && {
@@ -130,7 +136,7 @@ function reachAt(
 /** How nested records reach `layer` itself. */
 export function recordReachOf(
   parent: ReachedLayer,
-  layer: ResolvedInstanceLayerTarget,
+  layer: InstanceOccurrenceLayer,
 ): NestedRecordReach {
   const around = parent.below;
   if (typeof around === 'string') return around;
@@ -146,7 +152,7 @@ export function recordReachOf(
 export function recordReachBelow(
   at: NestedRecordReach,
   parent: ReachedLayer,
-  layer: ResolvedInstanceLayerTarget,
+  layer: InstanceOccurrenceLayer,
   batch: InstanceRecordBatch,
   measuredPageId: string | undefined,
 ): NestedRecordReach {
@@ -166,7 +172,7 @@ export function recordReachBelow(
   if (typeof at !== 'string' && at.variantId === variantId) return at;
   // Another variant than the records of that instance know: the instances
   // inside it, and this one itself, may still know it.
-  const path: ResolvedInstanceLayerTarget[] = [layer];
+  const path: InstanceOccurrenceLayer[] = [layer];
   let found: RecordReach | undefined;
   for (let around: ReachedLayer | null = parent; ; around = around.parent) {
     const owner = path[path.length - 1]!;
@@ -182,8 +188,8 @@ export function recordReachBelow(
 
 /** `path` runs from the layer out to `owner`, both included. */
 function reachFrom(
-  owner: ResolvedInstanceLayerTarget,
-  path: readonly ResolvedInstanceLayerTarget[],
+  owner: InstanceOccurrenceLayer,
+  path: readonly InstanceOccurrenceLayer[],
   variantId: string,
   batch: InstanceRecordBatch,
 ): RecordReach | undefined {
@@ -216,7 +222,7 @@ function reachFrom(
  */
 function showsItsOwnOccurrence(
   parent: ReachedLayer,
-  layer: ResolvedInstanceLayerTarget,
+  layer: InstanceOccurrenceLayer,
   batch: InstanceRecordBatch,
 ): boolean {
   const { sourceNode: source, node } = layer;

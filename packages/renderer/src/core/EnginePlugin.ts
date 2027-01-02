@@ -11,7 +11,6 @@ import type { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 import type {
   InstanceTreeMemo,
   LocalScene,
-  ResolveInstanceTreeResult,
   SceneGraphLike,
 } from '@repo/engine/scene';
 import type { LodFlags } from './lod';
@@ -107,7 +106,7 @@ export interface SharedEngineContext {
    * canvas; each reuse is proven against the asking view's own reads.
    * Absent in narrow contexts, which then resolve every time.
    */
-  instanceTrees?: InstanceTreeMemo<ResolveInstanceTreeResult>;
+  instanceTrees?: InstanceTreeMemo;
   /**
    * R-tree of node visual AABBs in world space, kept in step with the scene by
    * `SpatialIndexSystem`. Plugins query it for hit-test candidate filtering

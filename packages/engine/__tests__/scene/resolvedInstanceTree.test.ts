@@ -5,6 +5,11 @@ import {
   nodeLocalAffine,
   nodeWorldAffine,
 } from '../../src/geometry';
+import {
+  DEFAULT_FLEX_ITEM_LAYOUT,
+  DEFAULT_FLEX_LAYOUT,
+  type FlexLayout,
+} from '../../src/layout';
 import { createTestNode, createStandaloneSceneGraph } from '../../src/testing';
 import {
   cloneNode,
@@ -673,6 +678,86 @@ describe('resolved instance tree', () => {
       ).toBe(200);
     },
   );
+
+  it('does not hug with a root that fills by a change of its own', () => {
+    const graph = createStandaloneSceneGraph();
+    const { set, variant } = setAndVariant(graph, 'own-fill', {
+      width: 100,
+      height: 20,
+    });
+    const hug: FlexLayout = {
+      ...DEFAULT_FLEX_LAYOUT,
+      direction: 'horizontal',
+      sizing: { horizontal: 'hug', vertical: 'hug' },
+      padding: { top: 0, right: 0, bottom: 0, left: 0 },
+    };
+    graph.updateComponent(variant.id, 'children', {
+      clipContent: false,
+      flexLayout: hug,
+    });
+    const layerId = componentLayerId('own-fill-child');
+    const layer = addNode(
+      graph,
+      createTestNode('rect', {
+        transform: { width: 40, height: 20 },
+        componentLayer: { id: layerId },
+        layoutChild: DEFAULT_FLEX_ITEM_LAYOUT,
+      }),
+      'own-fill-source-child',
+      variant.id,
+    );
+    const parent = addNode(
+      graph,
+      createTestNode('frame', {
+        transform: { width: 200, height: 20 },
+        children: {
+          clipContent: false,
+          flexLayout: { ...hug, direction: 'vertical' },
+        },
+      }),
+      'own-fill-parent',
+    );
+    const root = instance(graph, 'own-fill-instance', set, variant, 0, 0);
+    graph.updateComponent(root.id, 'transform', { width: 200, height: 20 });
+    graph.updateComponent(root.id, 'layoutChild', DEFAULT_FLEX_ITEM_LAYOUT);
+    graph.moveNode(root.id, parent.id);
+    const rootWidth = () => {
+      const result = resolveInstanceTreeResult({
+        pageId: PAGE_ID,
+        graph,
+        components: testComponentIndex(graph, {
+          sets: [set],
+          variants: [{ setId: set.id, node: variant }],
+          layers: [
+            {
+              setId: set.id,
+              variantId: variant.id,
+              path: [layerId],
+              node: layer,
+            },
+          ],
+        }),
+        instanceId: root.id,
+      });
+      if (result.status !== 'resolved') throw new Error('unresolved');
+      return result.tree.root.node.components.transform.width;
+    };
+    expect(rootWidth()).toBe(40);
+    graph.updateComponent(root.id, 'instanceOverrides', {
+      properties: [
+        {
+          layerPath: [],
+          property: {
+            kind: 'component-field',
+            component: 'layoutChild',
+            path: ['sizing', 'horizontal'],
+          },
+          value: { kind: 'value', value: 'fill' },
+        },
+      ],
+    });
+    expect(rootWidth()).toBe(100);
+  });
 
   it('places an absolute layer of an unresized nested frame at its stored offset when a Fill root shrinks', () => {
     // Regression: the selection box of an absolute caret inside a fixed
