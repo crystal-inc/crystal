@@ -291,14 +291,39 @@ describe('component-property import: child refs', () => {
     });
   });
 
-  it('binds no layer to a property its component does not define', () => {
-    const { nodes } = convert([host([THREE_PROPERTIES[0]!]), star]);
-    const refsOf = (name: string) =>
-      byName(nodes, name).components.componentPropertyRefs;
-    expect(refsOf('icon')).toEqual({ visible: 'cpd:0:100' });
-    expect(refsOf('label')).toBeUndefined();
-    expect(refsOf('nested')).toBeUndefined();
-    // The layers of an instance that is not kept stand in no component.
+  it('defines a property the file leaves undefined by the layer that follows it', () => {
+    const elsewhere = treeNode('COMPONENT', 'Elsewhere', {
+      guid: g(70),
+      componentPropDefs: [THREE_PROPERTIES[0]!],
+    });
+    const use = treeNode('INSTANCE', 'Use', {
+      guid: g(200),
+      symbolData: { symbolID: g(1) },
+      componentPropAssignments: [
+        { defID: g(101), value: { textValue: { characters: 'Hello' } } },
+      ],
+    });
+    const { nodes, warnings } = convert([host([]), star, elsewhere, use]);
+    expect(defsOf(byName(nodes, 'Button'))).toEqual([
+      // Its name is known from a component that does define it.
+      {
+        id: 'cpd:0:100',
+        name: 'Shows icon',
+        type: 'boolean',
+        defaultValue: true,
+      },
+      { id: 'cpd:0:101', name: 'label', type: 'text', defaultValue: 'x' },
+    ]);
+    expect(byName(nodes, 'label').components.componentPropertyRefs).toEqual({
+      characters: 'cpd:0:101',
+    });
+    expect(byName(nodes, 'Use').components.componentProperties).toEqual({
+      values: { 'cpd:0:101': 'Hello' },
+    });
+    expect(warnings).toEqual([]);
+  });
+
+  it('binds no layer outside of a component', () => {
     const library = buildComponentLibrary([
       treeNode('CANVAS', 'lib', {}, [host(THREE_PROPERTIES), star]),
     ]);
@@ -310,11 +335,12 @@ describe('component-property import: child refs', () => {
         { defID: g(101), value: { textValue: { characters: 'Hello' } } },
       ],
     });
-    const writtenOut = convert([use], library).nodes;
-    expect(byName(writtenOut, 'icon').components.appearance.visible).toBe(
-      false,
-    );
-    for (const { name, components } of writtenOut)
+    const bound = treeNode('RECTANGLE', 'Alone', {
+      componentPropRefs: [{ defID: g(100), componentPropNodeField: 'VISIBLE' }],
+    });
+    const { nodes } = convert([use, bound], library);
+    expect(byName(nodes, 'icon').components.appearance.visible).toBe(false);
+    for (const { name, components } of nodes)
       expect(
         [components.componentPropertyRefs, components.componentProperties],
         name,
@@ -351,7 +377,7 @@ describe('component-property import: instance values', () => {
       componentPropAssignments: [
         { defID: g(100), value: { boolValue: false } },
         { defID: g(101), value: { textValue: { characters: 'Hello' } } },
-        // A property its component no longer has.
+        // A property no layer of its component follows.
         { defID: g(109), value: { boolValue: false } },
       ],
     });

@@ -1046,7 +1046,7 @@ describe('an instance the engine could not draw', () => {
     show('Has its outline');
   });
 
-  it('leaves nothing of its properties that an agent could not look at', async () => {
+  it('shows its properties in a way that an agent can look at', async () => {
     const properties: Partial<FigmaNodeChange> = {
       componentPropDefs: [
         {
@@ -1062,25 +1062,26 @@ describe('an instance the engine could not draw', () => {
         { defID: g(90), value: { textValue: { characters: 'Order' } } },
       ],
     };
-    const { show, writtenOut, look } = await importPages([
-      component(
-        1,
-        'Dim',
-        [
-          label(2, 'Buy', {
-            componentPropRefs: [
-              { defID: g(90), componentPropNodeField: 'TEXT_DATA' },
-            ],
-          }),
+    const bound = (id: number) =>
+      label(id, 'Buy', {
+        componentPropRefs: [
+          { defID: g(90), componentPropNodeField: 'TEXT_DATA' },
         ],
-        { opacity: 0.5, ...properties },
-      ),
+      });
+    const { show, writtenOut, look } = await importPages([
+      component(1, 'Dim', [bound(2)], { opacity: 0.5, ...properties }),
+      component(3, 'Bare', [bound(4)]),
+      use(52, 'Undefined', 3, assigned),
+      use(53, 'Undefined and plain', 3),
       use(50, 'Kept', 1, { opacity: 0.5, ...assigned }),
       use(51, 'Layers', 1, { opacity: 1, ...assigned }),
     ]);
     expect(textOf(show('Kept').layer('Label'))).toBe('Order');
     expect(textOf(writtenOut('Layers').layer('Label'))).toBe('Order');
-    expect(look()).toBe(3);
+    // The file need not say that the component has the property.
+    expect(textOf(show('Undefined').layer('Label'))).toBe('Order');
+    expect(textOf(show('Undefined and plain').layer('Label'))).toBe('Buy');
+    expect(look()).toBe(6);
   });
 
   it('keeps the line of a closed shape centred when only its color changes', async () => {
