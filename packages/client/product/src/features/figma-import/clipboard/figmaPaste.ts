@@ -15,22 +15,20 @@ import { FigImportError } from '../FigImportError';
 import type { FigmaClipboard } from './readFigmaClipboard';
 
 const PICTURES_AT_ONCE = 6;
-/** Base64 characters read before the paste shows anything; a larger copy waits in a plain frame. */
+/** Base64 characters worth reading twice to know the size early; a larger copy is only converted. */
 const LEAD_WITHIN = 2_000_000;
 
 /** Layers copied in Figma as a design to land: no account, Figma's own pictures included. */
-export async function figmaPaste(
+export function figmaPaste(
   { archive, pictures }: FigmaClipboard,
   runner: Pick<BackgroundTaskRunner, 'run'> = { run: runBackgroundTask },
-): Promise<PastedDesign> {
-  const lead =
-    archive.length > LEAD_WITHIN
-      ? null
-      : await runner.run(figmaClipboardLeadTask, archive, {});
+): Required<Pick<PastedDesign, 'lead' | 'convert'>> {
   return {
-    source: 'figma',
-    name: lead?.name || 'Figma design',
-    size: lead?.size ?? { width: 1440, height: 900 },
+    lead:
+      archive.length > LEAD_WITHIN
+        ? Promise.resolve(null)
+        : // Converting says what is wrong.
+          runner.run(figmaClipboardLeadTask, archive, {}).catch(() => null),
     async convert(signal): Promise<SourceImportIR> {
       const parts = receiveSourceIR();
       const converted = await runner.run(

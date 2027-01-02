@@ -1065,9 +1065,12 @@ counted by kind (`import.warning`), never shown. The same holds for a pasted des
 **Pasting a design onto the canvas.** `editor/core/operations/recognizePastedDesign`
 knows layers copied in Figma or in Paper and HTML written as code, a whole page or a piece
 of one; everything else (words of a web page, SVG, React code) stays an ordinary paste. Each answers a
-`PastedDesign` (`import-jobs/core/pastedDesign`): its name and size at once, and the
-conversion after. `editor/core/operations/pasteDesign` holds
-the place with a frame around the middle of the view (`holdImportPlace`) and
+`PastedDesign` (`import-jobs/core/pastedDesign`): its name and size, and the
+conversion after. What a paste is must be known without reading the design or starting a
+worker: every later edit of the file waits for that answer. A copy from Figma says its name and
+size a moment later (`lead`). `editor/core/operations/pasteDesign` holds
+the place with a frame around the middle of the view (`holdImportPlace`), which takes them
+when they come, and
 lands the design there with its shaders and tokens, as one undo step. Deleting
 the frame, or leaving the file, gives it up.
 

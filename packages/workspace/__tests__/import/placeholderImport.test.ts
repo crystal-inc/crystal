@@ -789,6 +789,37 @@ describe('placeholder import', () => {
     await doc.destroy();
   });
 
+  it('names and sizes its frame around the same middle, but for what the user changed', async () => {
+    const { doc, page, graph } = await open();
+    const job = await begin(doc, page.id);
+    const [id] = job.placeholderIds();
+    const frame = () => graph.getNode(id!)!;
+    job.describe({ name: 'Card', width: 400, height: 300 });
+    expect(frame().name).toBe('Card');
+    expect(frame().components.transform).toMatchObject({
+      x: 620,
+      y: 400,
+      width: 400,
+      height: 300,
+    });
+    await doc.atomic('Rename', () => graph.updateNode(id!, { name: 'Mine' }));
+    job.describe({ name: 'Other', width: 200, height: 100 });
+    expect(frame().name).toBe('Mine');
+    await doc.atomic('Resize', () =>
+      graph.updateComponent(id!, 'transform', { width: 640 }),
+    );
+    job.describe({ name: 'Other', width: 50, height: 50 });
+    expect(frame().components.transform).toMatchObject({
+      width: 640,
+      height: 100,
+    });
+    // Not once it is over.
+    job.cancel();
+    job.describe({ name: 'Late', width: 1, height: 1 });
+    expect(graph.getAllNodes().size).toBe(0);
+    await doc.destroy();
+  });
+
   /** The same design pasted again: nodes of its own, and one token more. */
   const again = (): SourceImportIR => {
     const own = shared();

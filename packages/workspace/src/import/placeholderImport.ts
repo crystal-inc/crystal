@@ -67,6 +67,13 @@ export interface PlaceholderFrame {
   readonly name: string;
 }
 
+/** What a frame shows of the content it waits for. */
+export interface PlaceholderLead {
+  readonly name: string;
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface PlaceholderImport {
   /** The frames holding the import's place, the page's first. */
   placeholderIds(): readonly string[];
@@ -74,6 +81,11 @@ export interface PlaceholderImport {
   contentRootIds(): readonly string[];
   /** The import was taken away: its page frame deleted, or cancelled. */
   abandoned(): boolean;
+  /**
+   * Say more of the content before it is there: the page frame takes this name and, around the
+   * same middle, this size. What the user gave it meanwhile stays.
+   */
+  describe(lead: PlaceholderLead): void;
   /**
    * Fit the placeholders to the IR's first page: the page frame takes its
    * size, every further root gets a frame of its own. Rejects with
@@ -313,6 +325,26 @@ export async function beginPlaceholderImport(
     if (ended) return;
     ended = true;
     takeBack();
+  };
+
+  let told: PlaceholderLead = options.frame;
+  const describe = (lead: PlaceholderLead) => {
+    const frame = graph.getNode(first);
+    if (ended || !frame) return;
+    const own = frame.components.transform;
+    const isNamed = frame.name !== told.name;
+    const isSized = own.width !== told.width || own.height !== told.height;
+    frames.write(() => {
+      if (!isNamed) graph.updateNode(first, { name: lead.name });
+      if (!isSized)
+        graph.updateComponent(first, 'transform', {
+          x: Math.round(own.x + (own.width - lead.width) / 2),
+          y: Math.round(own.y + (own.height - lead.height) / 2),
+          width: lead.width,
+          height: lead.height,
+        });
+    });
+    told = lead;
   };
 
   const turnOf = (slices: ForestInsertSlices) => async () => {
@@ -631,6 +663,7 @@ export async function beginPlaceholderImport(
     placeholderIds: () => frames.ids(),
     contentRootIds: () => holdings.map((holding) => holding.rootId),
     abandoned,
+    describe,
     place,
     write,
     align,

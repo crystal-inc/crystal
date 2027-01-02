@@ -3,6 +3,7 @@ import type { BackgroundTask } from '@/shared/background/backgroundTask';
 import { convertFigmaClipboardTask } from '@/features/figma-import/background/convertFigmaClipboard';
 import { figmaPaste } from '@/features/figma-import/clipboard/figmaPaste';
 import { readFigmaClipboard } from '@/features/figma-import/clipboard/readFigmaClipboard';
+import { recognizeFigmaPaste } from '@/features/figma-import/clipboard/recognizeFigmaPaste';
 import { currentLayoutFigArchive } from './_currentLayoutFigFile';
 
 const PICTURE = 'https://blobs.figma.com/picture';
@@ -60,6 +61,14 @@ it('knows layers copied in Figma from any other paste', () => {
     expect(readFigmaClipboard(other), other.slice(0, 20)).toBeNull();
 });
 
+it('says what a paste is before anything of it is read', () => {
+  expect(recognizeFigmaPaste(copied({}))).toMatchObject({
+    source: 'figma',
+    name: 'Figma design',
+  });
+  expect(recognizeFigmaPaste('<p>figma</p>')).toBeNull();
+});
+
 it('asks nobody but Figma for pictures', () => {
   const { pictures } = readFigmaClipboard(
     copied({
@@ -76,10 +85,9 @@ it('asks nobody but Figma for pictures', () => {
   expect([...pictures]).toEqual([['a', PICTURE]]);
 });
 
-it('knows its size at once and lands the page only, without an account', async () => {
-  const design = await paste(copied({}));
-  expect(design).toMatchObject({
-    source: 'figma',
+it('knows its first layer early and lands the page only, without an account', async () => {
+  const design = paste(copied({}));
+  expect(await design.lead).toEqual({
     name: 'Wrapped frame',
     size: { width: 100, height: 80 },
   });
@@ -95,7 +103,7 @@ it('converts with the pictures it could fetch', async () => {
   });
   vi.stubGlobal('fetch', fetched);
   const here = runner();
-  const design = await paste(
+  const design = paste(
     copied({
       imageHashes: {
         a: PICTURE,
@@ -122,11 +130,11 @@ it('stops with the paste, and says when the layers do not read', async () => {
       throw new DOMException('', 'AbortError');
     }),
   );
-  const design = await paste(copied({ imageHashes: { a: PICTURE } }));
+  const design = paste(copied({ imageHashes: { a: PICTURE } }));
   await expect(design.convert(gone.signal)).rejects.toThrow('abort');
 
-  const broken = await paste(copied({}, new Uint8Array([1, 2, 3])));
-  expect(broken.size).toEqual({ width: 1440, height: 900 });
+  const broken = paste(copied({}, new Uint8Array([1, 2, 3])));
+  expect(await broken.lead).toBeNull();
   await expect(
     broken.convert(new AbortController().signal),
   ).rejects.toMatchObject({ code: 'figma-copy-unreadable' });

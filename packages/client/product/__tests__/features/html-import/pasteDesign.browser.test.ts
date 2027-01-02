@@ -4,6 +4,7 @@ import { notify } from '@repo/ui-kit/feedback/notify';
 import { pasteDesign } from '@/features/editor/core/operations/pasteDesign';
 import { pendingImports } from '@/features/editor/core/operations/landing/pendingImports';
 import { recognizePastedDesign } from '@/features/editor/core/operations/recognizePastedDesign';
+import type { DesignLead } from '@/features/import-jobs/core/pastedDesign';
 import { currentLayoutFigArchive } from '../figma-import/_currentLayoutFigFile';
 
 vi.mock('@repo/ui-kit/feedback/notify', () => ({ notify: vi.fn() }));
@@ -32,6 +33,10 @@ const paper = (nodes: Record<string, object>, more: object = {}) =>
     tokens: { 't:ink': { name: 'ink', type: 'color', value: '#112233' } },
     ...more,
   })}"></paper-paste-start>-->`;
+
+/** Layers copied in Figma. */
+const copied = (archive: Uint8Array) =>
+  `<span data-buffer="<!--(figma)${btoa(String.fromCharCode(...archive))}(/figma)-->"></span>`;
 
 beforeEach(() => vi.mocked(notify).mockClear());
 
@@ -101,8 +106,6 @@ it('counts what it left out, and why nothing came', async () => {
 
 it('lands layers from Figma as themselves, as one undo step', async () => {
   const { doc, graph, paste } = await open();
-  const copied = (archive: Uint8Array) =>
-    `<span data-buffer="<!--(figma)${btoa(String.fromCharCode(...archive))}(/figma)-->"></span>`;
   const [id, ...others] = await paste(copied(currentLayoutFigArchive()));
   expect(others).toEqual([]);
   const frame = graph.getNode(id!)!;
@@ -121,6 +124,51 @@ it('lands layers from Figma as themselves, as one undo step', async () => {
   expect(await paste(copied(new Uint8Array([1, 2, 3])))).toEqual([]);
   expect(notify).toHaveBeenCalledTimes(1);
   expect(graph.getAllNodes().size).toBe(0);
+  await doc.destroy();
+});
+
+it('holds the place of a design that is slow to read, then names and sizes it', async () => {
+  const { doc, graph } = await open();
+  const figma = (await recognizePastedDesign({
+    html: copied(currentLayoutFigArchive()),
+    plain: '',
+  }))!;
+  let read!: (lead: DesignLead | null) => void;
+  let convert!: () => void;
+  const done = pasteDesign(
+    doc,
+    {
+      ...figma,
+      lead: new Promise((resolve) => (read = resolve)),
+      convert: async (signal) => {
+        await new Promise<void>((resolve) => (convert = resolve));
+        return figma.convert(signal);
+      },
+    },
+    {
+      pageId: doc.getPages()[0]!.id,
+      center: { x: 500, y: 400 },
+      signal: new AbortController().signal,
+    },
+  );
+  const held = () => graph.getNode(graph.getRootIds()[0]!);
+  await vi.waitFor(() => expect(held()?.name).toBe('Figma design'));
+  read({ name: 'Card', size: { width: 300, height: 200 } });
+  await vi.waitFor(() => expect(held()?.name).toBe('Card'));
+  expect(held()!.components.transform).toMatchObject({
+    x: 350,
+    y: 300,
+    width: 300,
+    height: 200,
+  });
+  // A copy too large to read twice says it only once converted.
+  read(null);
+  convert();
+  const [id] = await done;
+  expect(graph.getNode(id!)).toMatchObject({
+    name: 'Wrapped frame',
+    components: { transform: { x: 450, y: 360, width: 100, height: 80 } },
+  });
   await doc.destroy();
 });
 

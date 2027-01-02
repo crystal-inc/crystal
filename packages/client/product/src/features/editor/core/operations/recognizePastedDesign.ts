@@ -14,7 +14,7 @@ export function recognizePastedDesign(pasted: {
   readonly plain: string;
 }): Promise<PastedDesign | null> | null {
   const figma = recognizeFigmaPaste(pasted.html);
-  if (figma) return figma;
+  if (figma) return Promise.resolve(figma);
   const html = recognizeDesign(pasted);
   return html && html.then((found) => found && htmlPaste(found));
 }

@@ -4,6 +4,7 @@ import {
   beginPlaceholderImport,
   PlaceholderImportAbandoned,
   type PlaceholderFrame,
+  type PlaceholderLead,
 } from '@repo/workspace/operations';
 import {
   getCurrentCanvasEngine,
@@ -17,6 +18,8 @@ import { trackPendingImport } from './pendingImports';
 export interface HeldImportPlace {
   /** The frames holding the place now, the page's first. */
   placeholderIds(): readonly string[];
+  /** Name and size the frame after the content, before that is there. */
+  describe(lead: PlaceholderLead): void;
   /**
    * Land `ir` into the held place: hidden while it is written and prepared,
    * then shown at once where the frames are. Answers placeholder id → root
@@ -82,6 +85,7 @@ export async function holdImportPlace(target: {
   });
   return {
     placeholderIds: () => job.placeholderIds(),
+    describe: (lead) => job.describe(lead),
     cancel,
     takenAway: takenAway.signal,
     async fill(ir) {

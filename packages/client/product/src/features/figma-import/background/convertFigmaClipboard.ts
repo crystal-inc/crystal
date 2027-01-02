@@ -1,12 +1,13 @@
 /**
- * The background work of a paste from Figma: first what the copy is led by, so its place is held
- * at the right size at once, then its conversion with the pictures fetched meanwhile.
+ * The background work of a paste from Figma: first what the copy is led by, so the frame holding
+ * its place soon has the right size, then its conversion with the pictures fetched meanwhile.
  *
  * The worker imports this module: it must not import the runner.
  */
 import { base64ToBytes } from '@repo/shared';
 import { defineBackgroundTask } from '@/shared/background/backgroundTask';
 import type { SourceIRNodesPart } from '@/shared/background/sourceIRParts';
+import type { DesignLead } from '@/features/import-jobs/core/pastedDesign';
 import { buildTree } from '../buildTree';
 import { parseFigFile } from '../parseFigFile';
 import {
@@ -15,15 +16,10 @@ import {
   type ConvertFigFileResult,
 } from './convertFigFile';
 
-export interface FigmaClipboardLead {
-  readonly name: string;
-  readonly size: { readonly width: number; readonly height: number } | null;
-}
-
 /** The first copied layer, or null when the copy does not read: converting it says why. */
 export const figmaClipboardLeadTask = defineBackgroundTask<
   string,
-  FigmaClipboardLead | null
+  DesignLead | null
 >({
   name: 'figma-import/figma-clipboard-lead',
   async run(archive) {
@@ -33,12 +29,10 @@ export const figmaClipboardLeadTask = defineBackgroundTask<
         buildTree(nodeChanges).children.find(isShownCanvas)?.children[0]?.node;
       const { x: width = 0, y: height = 0 } = lead?.size ?? {};
       return {
-        output: lead
-          ? {
-              name: lead.name ?? '',
-              size: width > 0 && height > 0 ? { width, height } : null,
-            }
-          : null,
+        output:
+          lead?.name && width > 0 && height > 0
+            ? { name: lead.name, size: { width, height } }
+            : null,
       };
     } catch {
       return { output: null };
