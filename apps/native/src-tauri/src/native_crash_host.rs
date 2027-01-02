@@ -7,9 +7,16 @@ static SERVICE: OnceLock<CrashService> = OnceLock::new();
 
 #[cfg(target_os = "macos")]
 fn profile_root() -> Option<PathBuf> {
+    // Crash reporting opens the macOS profile before Tauri starts.
     let identifier = objc2_foundation::NSBundle::mainBundle()
-        .bundleIdentifier()?
-        .to_string();
+        .bundleIdentifier()
+        .map(|value| value.to_string());
+    assert_eq!(
+        identifier.as_deref() == Some(crate::build_identity::PREVIEW_BUNDLE_ID),
+        cfg!(feature = "release-preview"),
+        "Preview feature and installed bundle identifier must match"
+    );
+    let identifier = identifier?;
     if identifier.len() > 255
         || identifier.is_empty()
         || !identifier

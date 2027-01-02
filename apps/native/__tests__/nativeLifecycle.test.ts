@@ -1127,3 +1127,90 @@ it.each([undefined, 6])(
     }
   },
 );
+
+it('builds and signs a hosted Preview with its own bundle, profile and callback', async () => {
+  const steps: NativeProcessStep[] = [];
+  const files = new Map<string, string>();
+  const copy = vi.fn();
+  const signing = {
+    kind: 'developer-id',
+    identity: 'Developer ID Application: Crystal',
+  } as const;
+  const authorize = vi.fn(() => ({ ...credentialSigning(), ...signing }));
+  await runNativeLifecycle('release', {
+    repoRoot: '/workspace/crystal',
+    release: {
+      variant: 'preview',
+      version: '1.2.3',
+      outputDirectory: '/tmp/preview',
+      signing,
+    },
+    env: {
+      VITE_API_URL: 'https://api.crystal.design',
+      VITE_NATIVE_AUTH_SCHEME: 'crystal-auth',
+    },
+    credentialSigning: authorize,
+    remove: () => {},
+    makeDirectory: () => {},
+    copy,
+    readFile: () =>
+      '<key>CFBundleShortVersionString</key><string>1.2.3</string>',
+    readExecutableHeader: () =>
+      new Uint8Array([0xcf, 0xfa, 0xed, 0xfe, 0x07, 0, 0, 1]),
+    writeFile: (path, content) => files.set(path, content),
+    reportProgress: () => {},
+    run: async (step) => {
+      steps.push(step);
+    },
+  });
+  expect(
+    steps.find((step) => step.args[0] === 'prepare:local-ai')?.args,
+  ).toEqual(['prepare:local-ai', 'darwin', process.arch, 'preview']);
+  const app = '/tmp/preview/Crystal Preview.app';
+  expect(authorize).toHaveBeenCalledWith('com.crystal.design.preview', signing);
+  expect(copy).toHaveBeenCalledWith(
+    '/workspace/crystal/apps/native/src-tauri/target/release/bundle/macos/Crystal Preview.app',
+    app,
+  );
+  expect(
+    steps.find((step) => step.args.includes('build:frontend'))?.env,
+  ).toMatchObject({
+    VITE_NATIVE_AUTH_SCHEME: 'crystal-auth-dev-preview',
+    VITE_CRYSTAL_PREVIEW: 'true',
+  });
+  const cargo = steps.find((step) => step.command === 'cargo')!;
+  expect(cargo.env).toMatchObject({
+    CRYSTAL_SIGNED_UPDATES: '0',
+    CRYSTAL_LOCAL_LIBRARY_API_URL: 'https://api.crystal.design',
+  });
+  expect(cargo.args[cargo.args.indexOf('--features') + 1]).toBe(
+    'release-preview',
+  );
+  const config = JSON.parse(cargo.args[cargo.args.indexOf('--config') + 1]!);
+  expect(config).toEqual({
+    version: '1.2.3',
+    productName: 'Crystal Preview',
+    identifier: 'com.crystal.design.preview',
+    plugins: {
+      'deep-link': { desktop: { schemes: ['crystal-auth-dev-preview'] } },
+      updater: null,
+    },
+    bundle: {
+      createUpdaterArtifacts: false,
+      macOS: { infoPlist: '/tmp/preview/Info.plist' },
+    },
+  });
+  const plist = files.get(config.bundle.macOS.infoPlist);
+  expect(plist).toContain('<string>Crystal Preview</string>');
+  expect(plist).toContain('<string>crystal-auth-dev-preview</string>');
+  expect(plist).not.toContain('<string>crystal-auth</string>');
+  expect(files.has(`${app}/Contents/Resources/provider-catalog.json`)).toBe(
+    true,
+  );
+  expect(steps).toContainEqual(
+    expect.objectContaining({
+      command: 'codesign',
+      args: expect.arrayContaining(['--sign', signing.identity, app]),
+    }),
+  );
+});

@@ -103,6 +103,30 @@ it('packages executor, internal MCP shim and external MCP with hashes, and no No
   }
 });
 
+it('points the Preview MCP launcher at the isolated Node runtime', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'crystal-preview-local-ai-'));
+  try {
+    const destination = join(root, 'bundle');
+    const mcpArtifact = join(root, 'mcp.mjs');
+    await writeFile(mcpArtifact, '');
+    await prepareLocalAi({
+      artifactDirectory: await helperArtifact(root),
+      mcpArtifact,
+      variant: 'preview',
+      targetArch: 'x64',
+      destination,
+    });
+    const launcher = await readFile(join(destination, 'bin', 'node'), 'utf8');
+    expect(launcher).toContain(
+      '$HOME/Library/Application Support/com.crystal.design.preview/runtimes/node/',
+    );
+    expect(launcher).toContain('/x86_64/bin/node"');
+    expect(launcher).not.toContain('com.crystal.design/runtimes/');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 it('rejects an artifact without its internal MCP shim before replacing packaged resources', async () => {
   const root = await mkdtemp(join(tmpdir(), 'crystal-local-ai-shim-'));
   try {

@@ -22,6 +22,8 @@ commands.allow = [
   "capture_session_fetch",
   "capture_session_close",
   "reveal_start_window",
+  "app_update_preferences",
+  "app_update_set_channel",
   "app_update_ready",
   "app_update_restart",
   "frame_commit",

@@ -98,19 +98,28 @@ describe('provider sign-in through the system browser', () => {
     expect(callbackCode('crystal-auth://callback?token=abc')).toBeNull();
   });
 
-  it('accepts the installed development app scheme instead of the release scheme', async () => {
-    vi.stubEnv('VITE_NATIVE_AUTH_SCHEME', 'crystal-auth-dev-898c3b4ab794');
-    vi.resetModules();
-    try {
-      const { callbackCode: devCallbackCode } =
-        await import('../../src/host/providerSignIn');
-      expect(
-        devCallbackCode('crystal-auth-dev-898c3b4ab794://callback?code=abc'),
-      ).toBe('abc');
-      expect(devCallbackCode('crystal-auth://callback?code=abc')).toBeNull();
-    } finally {
-      vi.unstubAllEnvs();
+  it.each(['crystal-auth-dev-898c3b4ab794', 'crystal-auth-dev-preview'])(
+    'routes provider sign-in exclusively to the installed %s app',
+    async (scheme) => {
+      vi.stubEnv('VITE_NATIVE_AUTH_SCHEME', scheme);
       vi.resetModules();
-    }
-  });
+      try {
+        const { createProviderSignIn: createInstalledSignIn } =
+          await import('../../src/host/providerSignIn');
+        const os = system();
+        const pending = createInstalledSignIn(os.ports)(
+          START_URL,
+          new AbortController().signal,
+        );
+        await settle();
+        expect(os.opened).toEqual([`${START_URL}&scheme=${scheme}`]);
+        os.deliver('crystal-auth://callback?code=stable');
+        os.deliver(`${scheme}://callback?code=installed`);
+        await expect(pending).resolves.toEqual({ code: 'installed' });
+      } finally {
+        vi.unstubAllEnvs();
+        vi.resetModules();
+      }
+    },
+  );
 });

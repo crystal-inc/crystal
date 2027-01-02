@@ -3,8 +3,10 @@
  * carry. `apps/native` tests it against the commands the shell registers.
  */
 export const NATIVE_COMMANDS = [
+  'app_update_preferences',
   'app_update_ready',
   'app_update_restart',
+  'app_update_set_channel',
   'await_export',
   'await_main_canvas',
   'begin_export_node',

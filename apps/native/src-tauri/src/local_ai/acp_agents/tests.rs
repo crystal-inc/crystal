@@ -32,10 +32,10 @@ impl Fixture {
         Self { root, agents, node }
     }
     fn store(&self) -> PathBuf {
-        self.root.path().join("data/com.crystal.design/acp-agents")
+        self.agents.data.clone()
     }
     fn cache(&self) -> PathBuf {
-        self.root.path().join("cache/com.crystal.design/acp-agents")
+        self.agents.cache.clone()
     }
     async fn prepare(&self, plan: Option<Plan>, agent: &AgentId) -> Result<Binding, String> {
         self.agents
@@ -516,7 +516,9 @@ fn sweep_keeps_newest_recent_running_and_locked_versions_and_removes_the_rest() 
     let agents = AcpAgents::new((root.path().into(), root.path().into()), Arc::default());
     assert_eq!(
         agents.data,
-        root.path().join("com.crystal.design/acp-agents")
+        root.path()
+            .join(crate::build_identity::DOWNLOAD_NAMESPACE)
+            .join("acp-agents")
     );
     store::sweep(&store, &cache, &running, &[], now).unwrap();
 

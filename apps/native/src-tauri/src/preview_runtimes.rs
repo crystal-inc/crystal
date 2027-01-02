@@ -2,8 +2,8 @@
 //!
 //! The app does not ship them: the first preview of a kind asks for its parser, which is
 //! downloaded once from the pinned CDN copy of the viewer version the app was built with, into a
-//! per-user store shared by every Crystal desktop app on the device, and read from there afterwards, offline
-//! too. Nothing is fetched at startup. The product names the file, its SHA-256 and its size, all
+//! per-user store for later offline use. Nothing is fetched at startup.
+//! The product names the file, its SHA-256 and its size, all
 //! read from the installed package at build time; only that CDN's copies of the Office viewers
 //! are accepted, and a file is handed out only when its digest matches.
 //!
@@ -29,10 +29,10 @@ const ORIGIN: &str = "https://cdn.jsdelivr.net/npm/@extend-ai/";
 const PACKAGES: [&str; 2] = ["react-docx", "react-xlsx"];
 const MAX_BYTES: u64 = 64 * 1024 * 1024;
 
-/// The data root, shared by every Crystal app of this user.
+/// The managed parser store for this build.
 pub fn root(data: PathBuf) -> PathBuf {
-    // Keep the production namespace even for dev/E2E bundle identifiers.
-    data.join("com.crystal.design/runtimes/document-preview")
+    data.join(crate::build_identity::DOWNLOAD_NAMESPACE)
+        .join("runtimes/document-preview")
 }
 
 #[derive(Clone, Debug, Deserialize)]

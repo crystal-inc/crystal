@@ -12,6 +12,7 @@ import { ProfileScreen } from '@/features/profile';
 import type { SettingsSection } from '@/navigation/routes';
 import { WindowBar } from '@/shared/app-shell/controls/WindowBar';
 import { PlaceTab } from '@/shared/app-shell/tabs/PlaceTab';
+import { AppUpdateSettings } from './AppUpdateSettings';
 import { AppearanceSettings } from './AppearanceSettings';
 import { useCloseSettings } from './useCloseSettings';
 import { AccountDangerZone, AccountSettings } from './AccountSettings';
@@ -66,6 +67,7 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
       <div>
         <AnalyticsPrivacySettings />
       </div>
+      <AppUpdateSettings />
       <div>{cloud ? <AccountDangerZone /> : <LocalAccountDangerZone />}</div>
     </SettingsColumn>
   );

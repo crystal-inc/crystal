@@ -32,51 +32,65 @@ it('logs only the failed disk-image phase before propagating the internal error'
   }
 });
 
-it('rejects an incomplete library copy without disclosing tool output', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'crystal-dmg-copy-test-'));
-  try {
-    const app = join(root, 'Crystal.app');
-    const background = join(root, 'background.tiff');
-    await mkdir(app);
-    await writeFile(background, 'fixture');
-    const builder = fileURLToPath(
-      new URL('../scripts/release/buildMacosDmg.py', import.meta.url),
-    );
-    const fixture = `
+it.each(['Crystal', 'Crystal Preview'])(
+  'lays out %s and rejects an incomplete library copy without disclosing tool output',
+  async (name) => {
+    const root = await mkdtemp(join(tmpdir(), 'crystal-dmg-copy-test-'));
+    try {
+      const app = join(root, `${name}.app`);
+      const background = join(root, 'background.tiff');
+      await mkdir(app);
+      await writeFile(background, 'fixture');
+      const builder = fileURLToPath(
+        new URL('../scripts/release/buildMacosDmg.py', import.meta.url),
+      );
+      const fixture = `
 import runpy, sys, types
-def incomplete_copy(*args, **kwargs):
+from pathlib import Path
+def incomplete_copy(output, volume, **kwargs):
+    app = Path(sys.argv[1])
+    settings = kwargs['settings']
+    assert volume == app.stem
+    assert settings['files'] == [str(app)]
+    assert settings['icon_locations'] == {app.name: (220, 228), 'Applications': (500, 228)}
     kwargs['callback']({'type': 'operation::finished', 'operation': 'file::add', 'file': sys.argv[1]})
 sys.modules['dmgbuild'] = types.SimpleNamespace(build_dmg=incomplete_copy)
 sys.argv = sys.argv[1:]
 runpy.run_path(sys.argv[0], run_name='__main__')
 `;
-    const result = await new Promise<{
-      code: number;
-      stdout: string;
-      stderr: string;
-    }>((done) => {
-      execFile(
-        'python3',
-        ['-c', fixture, builder, app, background, join(root, 'output.dmg')],
-        { encoding: 'utf8', timeout: 10000 },
-        (error, stdout, stderr) => {
-          done({
-            code: error ? (typeof error.code === 'number' ? error.code : 1) : 0,
-            stdout,
-            stderr,
-          });
-        },
-      );
-    });
-    expect(result).toEqual({
-      code: 1,
-      stdout: '',
-      stderr: 'DMG operation failed: phase=verify-app\n',
-    });
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-}, 15000);
+      const result = await new Promise<{
+        code: number;
+        stdout: string;
+        stderr: string;
+      }>((done) => {
+        execFile(
+          'python3',
+          ['-c', fixture, builder, app, background, join(root, 'output.dmg')],
+          { encoding: 'utf8', timeout: 10000 },
+          (error, stdout, stderr) => {
+            done({
+              code: error
+                ? typeof error.code === 'number'
+                  ? error.code
+                  : 1
+                : 0,
+              stdout,
+              stderr,
+            });
+          },
+        );
+      });
+      expect(result).toEqual({
+        code: 1,
+        stdout: '',
+        stderr: 'DMG operation failed: phase=verify-app\n',
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  15000,
+);
 
 it('announces disk-image boundaries before execution and stops at failure without exposing it', async () => {
   const messages: string[] = [];

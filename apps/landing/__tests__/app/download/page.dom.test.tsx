@@ -1,7 +1,6 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DownloadPage from '../../../src/app/[locale]/download/page';
-import { FALLBACK_RELEASE } from '../../../src/server/downloads/current-stable-release';
 
 const visitor = vi.hoisted(() => ({ headers: new Headers() }));
 vi.mock('next/headers', () => ({ headers: async () => visitor.headers }));
@@ -48,19 +47,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function expectFallbackLinks() {
-  expect(
-    screen.getByRole('link', { name: /Apple Silicon/ }).getAttribute('href'),
-  ).toBe(FALLBACK_RELEASE.appleSilicon);
-  expect(screen.getByRole('link', { name: /Intel/ }).getAttribute('href')).toBe(
-    FALLBACK_RELEASE.intel,
-  );
-  expect(screen.queryByRole('link', { name: 'Try again' })).toBeNull();
-  expect(
-    screen.queryByText('The Mac installers are temporarily unavailable.'),
-  ).toBeNull();
-}
-
 describe('DownloadPage', () => {
   it('links both Mac chips to the current stable release installers', async () => {
     const fetchMock = vi.fn().mockResolvedValue(Response.json(stable));
@@ -73,22 +59,84 @@ describe('DownloadPage', () => {
       screen.getByRole('link', { name: /Intel/ }).getAttribute('href'),
     ).toBe(file('x86_64', 'dmg'));
     expect(fetchMock).toHaveBeenCalledWith(
-      'https://github.com/crystal-inc/crystal-releases/releases/latest/download/latest.json',
-      expect.objectContaining({
-        cf: expect.objectContaining({ cacheEverything: true }),
-      }),
+      'https://api.crystal.design/app-updates/manifest',
+      expect.objectContaining({ cache: 'no-store' }),
     );
     expect(console.error).not.toHaveBeenCalled();
   });
 
-  it('keeps both fallback installers available when GitHub rate limits the Worker', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue(Response.json({}, { status: 403 })),
+  it('removes both installers during an outage and restores only the rollback on retry', async () => {
+    const rollback = (arch: string, ending: string) =>
+      `https://github.com/crystal-inc/crystal-releases/releases/download/stable-1/Crystal_1.0.0_darwin-${arch}.${ending}`;
+    const manifest = vi
+      .fn<() => Promise<Response>>()
+      .mockResolvedValueOnce(Response.json(stable))
+      .mockRejectedValueOnce(new TypeError('Network unavailable'))
+      .mockResolvedValueOnce(
+        Response.json({
+          version: '1.0.0',
+          platforms: {
+            'darwin-aarch64': { url: rollback('aarch64', 'app.tar.gz') },
+            'darwin-x86_64': { url: rollback('x86_64', 'app.tar.gz') },
+          },
+        }),
+      );
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === '/api/download-events')
+        return new Response(null, { status: 204 });
+      return manifest();
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const view = await open(MAC);
+    const installers = () =>
+      Array.from(view.container.querySelectorAll('a[href$=".dmg"]'), (link) =>
+        link.getAttribute('href'),
+      ).sort();
+    expect(installers()).toEqual([
+      file('aarch64', 'dmg'),
+      file('x86_64', 'dmg'),
+    ]);
+    const reload = async () =>
+      view.rerender(
+        await DownloadPage({
+          params: Promise.resolve({ locale: 'en' }),
+          searchParams: Promise.resolve({}),
+        }),
+      );
+    await reload();
+    expect(installers()).toEqual([]);
+    expect(screen.getByRole('link', { name: 'Try again' })).toBeTruthy();
+    await reload();
+    expect(installers()).toEqual([
+      rollback('aarch64', 'dmg'),
+      rollback('x86_64', 'dmg'),
+    ]);
+    expect(manifest).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls.map(([url]) => url)).not.toContainEqual(
+      expect.stringContaining('github.com'),
     );
-    await open(MAC);
-    expectFallbackLinks();
   });
+
+  it.each([204, 403, 503, 200])(
+    'shows retry without stale Mac installers for an empty HTTP %s response',
+    async (status) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(new Response(null, { status })),
+      );
+      const { container } = await open(MAC);
+      expect(container.querySelector('a[href$=".dmg"]')).toBeNull();
+      expect(
+        screen.getByText('The Mac installers are temporarily unavailable.'),
+      ).toBeTruthy();
+      expect(
+        screen.getByRole('link', { name: 'Try again' }).getAttribute('href'),
+      ).toBe('/download');
+      expect(
+        screen.getByRole('link', { name: 'Join the waitlist' }),
+      ).toBeTruthy();
+    },
+  );
 
   it.each([
     [WINDOWS, undefined, 'Crystal for Windows.'],
@@ -101,6 +149,10 @@ describe('DownloadPage', () => {
     vi.stubGlobal('fetch', fetchMock);
     const { container } = await open(agent, view);
     expect(title()).toBe(heading);
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      'https://api.crystal.design/app-updates/manifest',
+      expect.anything(),
+    );
     expect(
       screen.getByRole('button', { name: 'Join the waitlist' }),
     ).toBeTruthy();

@@ -11,6 +11,7 @@ import {
 import { basename, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { previewApp } from '../release/releaseArtifacts.ts';
 import { desktopHelperTarget } from './desktop.ts';
 import { stageDesktopNpm } from './desktopNpm.ts';
 import { writeHelperManifest, type HelperManifest } from './helperManifest.ts';
@@ -27,16 +28,20 @@ export function privateServerDirectory(repoRoot: string) {
 }
 
 /**
- * Where the app installs Crystal's Node runtime (`node_runtime`, in the per-user store every
- * Crystal app shares), as a shell path. The version and the architecture come from the pinned
- * catalog, so the launcher below always names the runtime this build installs.
+ * Keep the launcher in sync with Rust's DOWNLOAD_NAMESPACE. Preview installs a
+ * separate Node runtime. Other builds share the existing per-user store.
  */
-async function installedNodePath(targetArch: NodeArch): Promise<string> {
+async function installedNodePath(
+  targetArch: NodeArch,
+  variant: LocalAiInput['variant'],
+): Promise<string> {
   const catalog = await readNodeRuntimeCatalog();
   const architecture = catalogArchitecture(targetArch);
   if (!catalog.artifacts.some((a) => a.architecture === architecture))
     throw new Error('NODE_RUNTIME_ARCHITECTURE_MISSING');
-  return `$HOME/Library/Application Support/com.crystal.design/runtimes/node/${catalog.version}/${architecture}/bin/node`;
+  const namespace =
+    variant === 'preview' ? previewApp.identifier : 'com.crystal.design';
+  return `$HOME/Library/Application Support/${namespace}/runtimes/node/${catalog.version}/${architecture}/bin/node`;
 }
 
 /**
@@ -86,6 +91,7 @@ async function hashFiles(root: string): Promise<Record<string, string>> {
 
 type LocalAiInput = Readonly<{
   artifactDirectory: string;
+  variant?: 'preview';
   mcpArtifact?: string;
   mcpWorkerArtifact?: string;
   targetArch: HelperManifest['targetArch'];
@@ -142,7 +148,9 @@ async function stageLocalAi(
     await mkdir(join(destination, 'bin'));
     await writeFile(
       launcher,
-      legacyNodeLauncher(await installedNodePath(input.targetArch)),
+      legacyNodeLauncher(
+        await installedNodePath(input.targetArch, input.variant),
+      ),
     );
     await chmod(launcher, 0o755);
   }
@@ -194,12 +202,15 @@ export async function prepareDesktopLocalAi(
 const scriptPath = fileURLToPath(import.meta.url);
 if (process.argv[1] && resolve(process.argv[1]) === scriptPath) {
   const repoRoot = resolve(scriptPath, '../../../../..');
-  const [platform = process.platform, arch = process.arch] =
+  const [platform = process.platform, arch = process.arch, variant] =
     process.argv.slice(2);
+  if (variant !== undefined && (variant !== 'preview' || platform !== 'darwin'))
+    throw new Error('LOCAL_AI_VARIANT_UNSUPPORTED');
   if (platform === 'darwin') {
     if (arch !== 'arm64' && arch !== 'x64')
       throw new Error('LOCAL_AI_TARGET_UNSUPPORTED');
     await prepareLocalAi({
+      variant,
       artifactDirectory: join(
         privateServerDirectory(repoRoot),
         'dist/local-ai',

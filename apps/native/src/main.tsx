@@ -5,6 +5,7 @@ import {
 } from '@repo/product/observability';
 import { createDeviceServicesRuntime } from './host/deviceServicesRuntime';
 import { StrictMode } from 'react';
+import { getIdentifier } from '@tauri-apps/api/app';
 import { createRoot } from 'react-dom/client';
 import { ProductApp } from '@repo/product/ProductApp';
 import { Toaster } from '@repo/ui-kit/feedback/Toaster';
@@ -69,6 +70,17 @@ async function startNativeApp(): Promise<void> {
       return;
     }
   }
+  const preview = import.meta.env.VITE_CRYSTAL_PREVIEW === 'true';
+  if (
+    preview &&
+    (!isMacOS ||
+      import.meta.env.VITE_NATIVE_AUTH_SCHEME !== 'crystal-auth-dev-preview' ||
+      (await getIdentifier()) !== 'com.crystal.design.preview')
+  ) {
+    throw new Error(
+      'Crystal Preview requires its own macOS app and sign-in scheme.',
+    );
+  }
   const devAccount =
     import.meta.env.DEV && import.meta.env.VITE_DEV_ACCOUNT === 'true'
       ? await import('./dev/devAccount')
@@ -90,7 +102,10 @@ async function startNativeApp(): Promise<void> {
     // Signed desktop builds manage updates in the shell. The product tells
     // the reader once sign-in and onboarding are behind them.
     enableAppUpdates:
-      desktop && import.meta.env.PROD && import.meta.env.MODE !== 'e2e',
+      desktop &&
+      import.meta.env.PROD &&
+      import.meta.env.MODE !== 'e2e' &&
+      !preview,
     enableLocalAi,
   });
   const runtimePlatform = desktop || platform === 'ios' ? platform : undefined;

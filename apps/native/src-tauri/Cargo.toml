@@ -38,6 +38,8 @@ path = "src/main.rs"
 default = []
 # `pnpm native:dev`: the fixed dev account opens its library without a server (debug builds only).
 dev-account = []
+# An isolated macOS build with no application updater.
+release-preview = []
 e2e-runtime = [
     "render-core/input-presentation-probe",
     "objc2-quartz-core/CABase",
@@ -147,6 +149,7 @@ liblzma = { version = "0.4.9", features = ["static"] }
 objc2-av-foundation = { version = "0.3.2", default-features = false, features = ["std", "block2", "AVAsset", "AVAssetImageGenerator", "objc2-core-foundation", "objc2-core-graphics", "objc2-core-media"] }
 objc2-core-media = { version = "0.3.2", default-features = false, features = ["CMTime"] }
 base64 = "0.23"
+ring = "0.17.14"
 block2 = "0.6.2"
 dispatch2 = "0.3.1"
 objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "objc2-core-foundation", "WKWebView", "WKWebViewConfiguration", "WKPreferences", "WKWebsiteDataStore", "WKNavigationDelegate", "WKNavigationAction", "WKNavigationResponse", "WKNavigation", "WKUIDelegate", "WKFrameInfo", "WKSecurityOrigin", "WKOpenPanelParameters", "WKWindowFeatures", "WKDownload", "WKUserScript", "WKUserContentController", "WKContentWorld", "WKScriptMessage", "WKScriptMessageHandlerWithReply", "WKSnapshotConfiguration", "WKHTTPCookieStore"] }
@@ -172,6 +175,10 @@ objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["objc2
 # The plugin network broker (`native-host`): `plugin_network` is available on iOS too;
 # the sandbox `macos-host` embedding is macOS-only, so iOS enables only the broker.
 crystal-plugin-runtime-native = { path = "../../../packages/plugins/plugin-runtime-native", features = ["native-host"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# Run the real updater against temporary bundles with a mock application runtime.
+tauri = { version = "~2.13.0", features = ["test"] }
 
 [dev-dependencies]
 tempfile = "3"

@@ -43,7 +43,8 @@ import {
   type ReleasePhase,
   type ReleaseProgressReporter,
 } from '../release/releaseProgress.ts';
-import { plistStringValue } from './macos/plist.ts';
+import { previewApp } from '../release/releaseArtifacts.ts';
+import { appIdentityPlist, plistStringValue } from './macos/plist.ts';
 import {
   KEYCHAIN_FREE_DEV_SIGNING,
   signMacosApp,
@@ -139,6 +140,8 @@ interface NativeLifecycleDeps
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly release?: Readonly<{
     version: string;
+    bundleVersion?: string;
+    variant?: 'preview';
     outputDirectory: string;
     signing?: MacosAppSigning;
   }>;
@@ -400,14 +403,6 @@ export async function runNativeLifecycle(
   const repoRoot = resolve(deps.repoRoot);
   const nativeRoot = join(repoRoot, 'apps', 'native');
   const tauriRoot = join(nativeRoot, 'src-tauri');
-  const releaseBundlePath = join(
-    tauriRoot,
-    'target',
-    'release',
-    'bundle',
-    'macos',
-    'Crystal.app',
-  );
   const readFile = deps.readFile ?? ((path) => readFileSync(path, 'utf8'));
   const remove =
     deps.remove ?? ((path) => rmSync(path, { force: true, recursive: true }));
@@ -500,7 +495,12 @@ export async function runNativeLifecycle(
     await buildExecutor();
     await runBuildStep('local-ai-resources', {
       command: 'pnpm',
-      args: ['prepare:local-ai'],
+      args: [
+        'prepare:local-ai',
+        ...(deps.release?.variant === 'preview'
+          ? ['darwin', process.arch, 'preview']
+          : []),
+      ],
       cwd: nativeRoot,
     });
   };
@@ -593,23 +593,32 @@ export async function runNativeLifecycle(
   }
 
   if (mode === 'release') {
-    const profile = createNativeWorktreeProfile(
-      repoRoot,
-      canonicalNativeIdentifier(repoRoot, readFile),
-      deps,
+    const preview = deps.release?.variant === 'preview';
+    const identifier = preview
+      ? previewApp.identifier
+      : canonicalNativeIdentifier(repoRoot, readFile);
+    const appName = preview ? previewApp.productName : 'Crystal';
+    const releaseBundlePath = join(
+      tauriRoot,
+      'target',
+      'release',
+      'bundle',
+      'macos',
+      `${appName}.app`,
     );
-    const appBundlePath = deps.release
-      ? join(resolve(deps.release.outputDirectory), 'Crystal.app')
+    const outputDirectory = deps.release
+      ? resolve(deps.release.outputDirectory)
       : join(
           resolve(deps.tmpDirectory ?? tmpdir(), 'crystal-release-app-bundles'),
-          profile.workspaceDigest,
-          'Crystal.app',
+          createNativeWorktreeProfile(repoRoot, identifier, deps)
+            .workspaceDigest,
         );
-
-    const signing = credentialSigning(
-      canonicalNativeIdentifier(repoRoot, readFile),
-      deps.release?.signing,
-    );
+    const appBundlePath = join(outputDirectory, `${appName}.app`);
+    const signing = credentialSigning(identifier, deps.release?.signing);
+    const infoPlist = join(outputDirectory, 'Info.plist');
+    if (preview) {
+      writeFile(infoPlist, appIdentityPlist(appName, previewApp.authScheme));
+    }
     // An explicit VITE_API_URL (a real release) passes through untouched;
     // a local release build talks to the local dev stack.
     const env = deps.env ?? process.env;
@@ -623,6 +632,12 @@ export async function runNativeLifecycle(
       cwd: nativeRoot,
       env: {
         NODE_OPTIONS: frontendNodeOptions(env),
+        ...(preview
+          ? {
+              VITE_NATIVE_AUTH_SCHEME: previewApp.authScheme,
+              VITE_CRYSTAL_PREVIEW: 'true',
+            }
+          : {}),
         ...(env.VITE_API_URL === undefined
           ? {
               VITE_API_URL: currentDevStack(env).apiOrigin,
@@ -636,6 +651,7 @@ export async function runNativeLifecycle(
     await runBuildStep('native-app', {
       command: 'cargo',
       env: {
+        ...(preview ? { CRYSTAL_SIGNED_UPDATES: '0' } : {}),
         CRYSTAL_LOCAL_LIBRARY_API_URL:
           (deps.env ?? process.env).VITE_API_URL ??
           currentDevStack(deps.env ?? process.env).apiOrigin,
@@ -647,8 +663,33 @@ export async function runNativeLifecycle(
         ...(deps.release
           ? [
               '--ci',
+              ...(preview ? ['--features', 'release-preview'] : []),
               '--config',
-              JSON.stringify({ version: deps.release.version }),
+              JSON.stringify({
+                version: deps.release.version,
+                ...(preview
+                  ? {
+                      identifier,
+                      productName: appName,
+                      plugins: {
+                        'deep-link': {
+                          desktop: { schemes: [previewApp.authScheme] },
+                        },
+                        updater: null,
+                      },
+                      bundle: {
+                        createUpdaterArtifacts: false,
+                        macOS: { infoPlist },
+                      },
+                    }
+                  : deps.release.bundleVersion
+                    ? {
+                        bundle: {
+                          macOS: { bundleVersion: deps.release.bundleVersion },
+                        },
+                      }
+                    : {}),
+              }),
               '--',
               '--locked',
             ]
@@ -863,10 +904,7 @@ export async function runNativeLifecycle(
     ? KEYCHAIN_FREE_DEV_SIGNING
     : credentialSigning(profile.identifier);
   makeDirectory(stagingDirectory);
-  writeFile(
-    infoPlistPath,
-    `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleName</key><string>${profile.appName}</string><key>CFBundleDisplayName</key><string>${profile.appName}</string><key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>${authScheme}</string><key>CFBundleURLSchemes</key><array><string>${authScheme}</string></array></dict></array></dict></plist>\n`,
-  );
+  writeFile(infoPlistPath, appIdentityPlist(profile.appName, authScheme));
   await prepareFrontend();
   await (
     deps.waitForDevServer ??

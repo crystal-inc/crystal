@@ -1017,6 +1017,7 @@ dependencies = [
  "raw-window-handle",
  "render-core",
  "reqwest 0.13.5",
+ "ring",
  "rusqlite",
  "rusqlite_migration",
  "rustls",

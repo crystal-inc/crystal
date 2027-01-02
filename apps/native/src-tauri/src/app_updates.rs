@@ -13,6 +13,13 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::UpdaterExt;
 
+#[cfg(target_os = "macos")]
+mod channels;
+#[cfg(target_os = "macos")]
+mod decision;
+#[cfg(target_os = "macos")]
+pub(crate) use channels::{install_on_exit, preferences, set_channel, skip_install_on_exit};
+
 const CHECK_INTERVAL_SECONDS: u64 = 6 * 60 * 60;
 const READY_EVENT: &str = "crystal://app-update-ready";
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -67,6 +74,10 @@ enum InstallationPolicy {
 }
 
 pub fn ready(app: &AppHandle) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    if channels::enabled() {
+        return channels::ready(app);
+    }
     app.state::<UpdateState>()
         .0
         .lock()
@@ -174,16 +185,8 @@ fn writable(parent: &std::path::Path) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn enclosing_bundle(executable: &std::path::Path) -> Option<&std::path::Path> {
-    executable
-        .ancestors()
-        .nth(3)
-        .filter(|path| path.extension().is_some_and(|extension| extension == "app"))
-}
-
-#[cfg(target_os = "macos")]
 fn writable_installed_bundle(executable: &std::path::Path) -> bool {
-    enclosing_bundle(executable)
+    crate::platform::macos::relaunch::enclosing_bundle(executable)
         .and_then(std::path::Path::parent)
         .is_some_and(writable)
 }
@@ -216,6 +219,10 @@ async fn run(app: &AppHandle) -> Result<()> {
     }
     // Share the updater's ring TLS provider, including when startup checking is throttled.
     crate::tls_provider::install();
+    #[cfg(target_os = "macos")]
+    if channels::enabled() {
+        return channels::run(app).await;
+    }
     if let Err(error) = check_and_install(app, CheckTrigger::Startup).await {
         eprintln!("[crystal-native] startup update failed: {error}");
     }

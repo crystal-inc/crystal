@@ -34,11 +34,15 @@ def main():
             )
 
     try:
-        if app.name != "Crystal.app" or not app.is_dir() or not background.is_file():
+        if (
+            app.name not in {"Crystal.app", "Crystal Preview.app"}
+            or not app.is_dir()
+            or not background.is_file()
+        ):
             raise ValueError("Invalid installer inputs")
         dmgbuild.build_dmg(
             str(output),
-            "Crystal",
+            app.stem,
             settings={
                 "format": "UDZO",
                 "filesystem": "HFS+",
@@ -56,7 +60,7 @@ def main():
                 "text_size": 14,
                 "label_pos": "bottom",
                 "grid_spacing": 96,
-                "icon_locations": {"Crystal.app": (220, 228), "Applications": (500, 228)},
+                "icon_locations": {app.name: (220, 228), "Applications": (500, 228)},
             },
             detach_retries=3,
             callback=progress,

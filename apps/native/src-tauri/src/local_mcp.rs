@@ -292,9 +292,12 @@ fn validate_connection(connection: &McpConnection) -> Result<(), &'static str> {
 }
 
 /// The relay port an installation starts from, so agent apps can keep one address for it:
-/// production `23589`, dev slot `n` `23590 + n`. Anything else keeps the relay's default.
+/// production `23589`, dev slot `n` `23590 + n`, Preview `23690`.
 fn relay_default_port(application_id: &str) -> Option<u16> {
     let canonical = crate::build_identity::CANONICAL_APP_BUNDLE_ID;
+    if application_id == crate::build_identity::PREVIEW_BUNDLE_ID {
+        return Some(23690);
+    }
     if application_id == canonical {
         return Some(23589);
     }
@@ -309,6 +312,9 @@ fn relay_default_port(application_id: &str) -> Option<u16> {
 // Registration follows the app identity, including dev builds on a hosted backend.
 fn client_name(application_id: &str, binary_name: Option<&str>) -> Result<String, &'static str> {
     let canonical = crate::build_identity::CANONICAL_APP_BUNDLE_ID;
+    if application_id == crate::build_identity::PREVIEW_BUNDLE_ID {
+        return Ok("crystal-preview".into());
+    }
     if application_id == canonical {
         return Ok("crystal".into());
     }
@@ -873,6 +879,9 @@ mod tests {
     fn registration_follows_each_app_identity() {
         let canonical = crate::build_identity::CANONICAL_APP_BUNDLE_ID;
         assert_eq!(client_name(canonical, None), Ok("crystal".into()));
+        let preview = crate::build_identity::PREVIEW_BUNDLE_ID;
+        assert_eq!(client_name(preview, None), Ok("crystal-preview".into()));
+        assert_eq!(super::relay_default_port(preview), Some(23690));
         for (suffix, label, expected) in [
             ("s0", Some("Crystal 3011"), "crystal-dev-3011"),
             ("s1", Some("Crystal 3111"), "crystal-dev-3111"),
