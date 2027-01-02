@@ -2,24 +2,25 @@ import { expect, it } from 'vitest';
 import { combineShapes } from '../../src/paths';
 import type { PathComponent, SubPath } from '../../src/nodes/types';
 
+const outline = (...corners: [number, number][]): SubPath => ({
+  vertices: corners.map(([x, y]) => ({
+    x,
+    y,
+    handleIn: null,
+    handleOut: null,
+    vertexType: 'straight',
+  })),
+  closed: true,
+});
 /** A square's outline, drawn one way round or the other. */
 const square = (x: number, side: number, reversed = false): SubPath => {
-  const corners = [
+  const corners: [number, number][] = [
     [x, x],
     [x + side, x],
     [x + side, x + side],
     [x, x + side],
   ];
-  return {
-    vertices: (reversed ? corners.reverse() : corners).map(([x, y]) => ({
-      x: x!,
-      y: y!,
-      handleIn: null,
-      handleOut: null,
-      vertexType: 'straight',
-    })),
-    closed: true,
-  };
+  return outline(...(reversed ? corners.reverse() : corners));
 };
 const shape = (
   subPaths: SubPath[],
@@ -77,4 +78,12 @@ it('leaves a single shape as it is, and nothing as nothing', () => {
   expect(combineShapes([ring], 'subtract')).toBe(ring);
   expect(combineShapes([], 'union').subPaths).toEqual([]);
   expect(combineShapes([shape([]), ring], 'subtract').subPaths).toEqual([]);
+});
+
+it('combines shapes whose edges all but touch', () => {
+  const shapes = [
+    shape([outline([12, 0], [9, 1], [5, 13])]),
+    shape([outline([8, 11], [0, 9], [7, 7])]),
+  ];
+  expect(spans(combineShapes(shapes, 'union'))).toEqual([[0, 12]]);
 });

@@ -1,44 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { convertFigmaTree } from '@/features/figma-import/convertNode';
 import { decodeVectorNetwork } from '@/features/figma-import/decodeVectorNetwork';
-import { treeNode } from './_fixtures';
+import { network, treeNode } from './_fixtures';
 
 // Figma's clipboard leaves the flattened outlines out, so these layers have none.
-
-type Line = readonly [from: number, to: number, ...handles: number[]];
-function network(
-  points: readonly (readonly [x: number, y: number, style?: number])[],
-  lines: readonly Line[],
-  regions: readonly { nonzero: boolean; loops: number[][] }[] = [],
-): Uint8Array {
-  const words: ['u' | 'f', number][] = [];
-  const u = (...values: number[]) =>
-    values.forEach((value) => words.push(['u', value]));
-  const f = (...values: number[]) =>
-    values.forEach((value) => words.push(['f', value]));
-  u(points.length, lines.length, regions.length);
-  for (const [x, y, style = 0] of points) {
-    u(style);
-    f(x, y);
-  }
-  for (const [from, to, ax = 0, ay = 0, bx = 0, by = 0] of lines) {
-    u(0, from);
-    f(ax, ay);
-    u(to);
-    f(bx, by);
-  }
-  for (const { nonzero, loops } of regions) {
-    u(nonzero ? 1 : 0, loops.length);
-    for (const loop of loops) u(loop.length, ...loop);
-  }
-  const view = new DataView(new ArrayBuffer(words.length * 4));
-  words.forEach(([kind, value], i) =>
-    kind === 'u'
-      ? view.setUint32(i * 4, value, true)
-      : view.setFloat32(i * 4, value, true),
-  );
-  return new Uint8Array(view.buffer);
-}
 
 const paint = {
   type: 'SOLID',
@@ -319,6 +284,23 @@ it('works a boolean out from its layers, each where it stands', () => {
     [0, 6],
     [10, 16],
   ]);
+});
+
+it('counts a text that cannot be part of a combined shape', () => {
+  const warnings: string[] = [];
+  convertFigmaTree(
+    [
+      treeNode('BOOLEAN_OPERATION', 'Badge', { booleanOperation: 'UNION' }, [
+        treeNode('RECTANGLE', 'Plate'),
+        treeNode('TEXT', 'Label', { textData: { characters: 'New' } }),
+      ]),
+    ],
+    [],
+    new Map(),
+    new Map(),
+    (feature) => warnings.push(feature),
+  );
+  expect(warnings).toEqual(['Vector geometry']);
 });
 
 it('keeps the hole of a ring that is combined with another shape', () => {

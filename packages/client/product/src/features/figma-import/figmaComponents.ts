@@ -412,6 +412,15 @@ export function assignedComponent(
   );
 }
 
+/** The frame an assignment puts in a slot, when its property is one. */
+export function slotContent({
+  varValue,
+}: FigmaComponentPropAssignment): FigmaGUID | undefined {
+  return varValue?.dataType === 'SLOT_CONTENT_ID'
+    ? varValue.value?.slotContentIdValue?.guid
+    : undefined;
+}
+
 export function assignedText(
   assigned: AssignedValue | undefined,
 ): FigmaTextData | undefined {

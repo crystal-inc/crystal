@@ -91,12 +91,12 @@ export function instanceChangesOf(instance: FigmaTreeNode): InstanceChanges {
   return mergeInstanceChanges(authoredChangesOf(instance), resolved)!;
 }
 
-/** Whether Figma resolved the box of any layer an instance shows. */
+/** Whether Figma resolved the box of any layer an instance shows. A box the
+ *  designer gave one, the instance's own among them, says nothing of the rest. */
 export function statesBoxes(changes: InstanceChanges | undefined): boolean {
-  for (const layer of changes?.layers?.values() ?? []) {
-    const { size, transform } = { ...layer.fields, ...layer.resolved };
-    if (size || transform || statesBoxes(layer)) return true;
-  }
+  for (const layer of changes?.layers?.values() ?? [])
+    if (layer.resolved?.size || layer.resolved?.transform || statesBoxes(layer))
+      return true;
   return false;
 }
 

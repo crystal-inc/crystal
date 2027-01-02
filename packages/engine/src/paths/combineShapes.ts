@@ -1,4 +1,11 @@
-import { difference, intersection, union, xor, type Geom } from 'polyclip-ts';
+import {
+  difference,
+  intersection,
+  setPrecision,
+  union,
+  xor,
+  type Geom,
+} from 'polyclip-ts';
 import type { PathComponent } from '../nodes/types';
 import { linearizeSubPath, resultToSubPaths } from './boolean';
 
@@ -21,7 +28,7 @@ export function combineShapes(
   const [base, ...others] = shapes;
   if (!base || others.length === 0)
     return base ?? { subPaths: [], fillRule: 'nonzero' };
-  const result = OPERATIONS[operation](enclosed(base), ...others.map(enclosed));
+  const result = clip(operation, enclosed(base), others.map(enclosed));
   return { subPaths: resultToSubPaths(result), fillRule: 'evenodd' };
 }
 
@@ -36,7 +43,31 @@ function enclosed({ subPaths, fillRule }: PathComponent): Geom {
   const addUp =
     fillRule === 'nonzero' &&
     new Set(outlines.map((ring) => turn(ring) > 0)).size === 1;
-  return (addUp ? union : xor)(first, ...rest);
+  return clip(addUp ? 'union' : 'exclude', first, rest);
+}
+
+/** The distance within which edges count as touching when they have to. */
+const TOUCHING = 1e-12;
+
+/**
+ * Edges that all but touch can leave the exact result with an outline that does not
+ * close, which the library throws for. With a distance to spare they close.
+ */
+function clip(
+  operation: keyof typeof OPERATIONS,
+  base: Geom,
+  others: readonly Geom[],
+): ReturnType<typeof union> {
+  try {
+    return OPERATIONS[operation](base, ...others);
+  } catch {
+    setPrecision(TOUCHING);
+    try {
+      return OPERATIONS[operation](base, ...others);
+    } finally {
+      setPrecision();
+    }
+  }
 }
 
 /** Positive or negative by the way round an outline is drawn. */

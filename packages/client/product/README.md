@@ -981,7 +981,8 @@ parsed in the background and converted on the editor's thread inside the job
 (its text is measured with a DOM canvas); the file is named after the archive.
 
 **HTML and tools whose designs are HTML** (`features/html-import`). One path
-imports them all: `importHtmlDesign(format, file)` reads the text, measures it
+imports them all: `importHtmlDesign(format, file)` reads the text (`readHtmlText`, in the
+encoding the page says), measures it
 in a sandboxed frame (`@repo/web-capture/hosts/iframe`), and converts it with
 the task a captured web page uses. A tool brings only an `HtmlDesignFormat`: its
 analytics source and `read(text)`, which answers HTML, the one element that is
@@ -1004,7 +1005,8 @@ shader by the rules of the two languages, never by its name. A shader over a
 picture is an effect program on a layer with that picture; for one that prepares
 its picture first (Heatmap, Liquid Metal, Gem Smoke), `drawPaperShaders` has Paper's
 package prepare it and the layer holds the result, stretched, which only the shader
-places. A picture that cannot be read leaves the shader out. A shader's random grain is of the same kind as Paper's, not the same pixels.
+places. Any other picture stands where the shader has it (`paperPicturePlacement`). A
+picture that cannot be read leaves the shader out. A shader's random grain is of the same kind as Paper's, not the same pixels.
 `HtmlDesign.programs` carries the shaders past the capture
 (`withDesignPrograms`). `HtmlDesign.tokens` does the same for tokens
 (`withDesignTokens`): the CSS uses them as custom properties, they land as one
@@ -1026,7 +1028,7 @@ account reads, so a file is read frame by frame and what was read is kept for
 a retry. On Paper's free plan, whose limit is small, Import first asks whether to spend the
 calls it takes (`useSpendPaperCalls`): it opens up to ten files to count their frames, and
 the import goes on from what that read. With no calls left the window says so, or the import
-is refused before its file is made. The account's limit ends the reading, and the part read by then is
+is refused and leaves no empty file: its file is made once Paper gave the first frame. The account's limit ends the reading, and the part read by then is
 imported with a notice; a file the account may not edit, or an ended
 connection, fails the import. Each frame is converted on its own
 (`paperFrameToHtml`) and stands where it stood (`joinDesigns`).
@@ -1052,8 +1054,8 @@ without it, or as plain layers where they stood, and the loss is an `ImportWarni
 counted by kind (`import.warning`), never shown. The same holds for a pasted design.
 
 **Pasting a design onto the canvas.** `editor/core/operations/recognizePastedDesign`
-knows layers copied in Figma or in Paper and HTML written as code; everything else
-(words of a web page, SVG, React code) stays an ordinary paste. Each answers a
+knows layers copied in Figma or in Paper and HTML written as code, a whole page or a piece
+of one; everything else (words of a web page, SVG, React code) stays an ordinary paste. Each answers a
 `PastedDesign` (`import-jobs/core/pastedDesign`): its name and size at once, and the
 conversion after. `editor/core/operations/pasteDesign` holds
 the place with a frame around the middle of the view (`holdImportPlace`) and
@@ -1069,7 +1071,9 @@ copy carries no flattened outlines, so a shape is drawn from what it was made of
 boolean (`combineShapes` in `@repo/engine/paths`). An instance stays one when its
 component is copied with it and the engine can show the same (`keptInstances`, the
 file's rule too). Any other lands as plain layers showing its own property values,
-slots, overrides, swaps, scale and layout (`writeOutInstance`).
+slots, overrides, swaps and scale (`writeOutInstance`). Where the layers of a resized one
+went is not in the copy either: `layOutCopies` places them by their constraints, as Figma
+does.
 
 Known gaps. FONTS: `restoreAssets` registers a bundle's fonts, but the editor
 loads fonts by family from its cache / CDN and the product never calls

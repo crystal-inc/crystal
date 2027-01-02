@@ -19,6 +19,7 @@ import {
   layerPaints,
 } from './convertLayerStyle';
 import { hasImageFill } from './convertPaint';
+import type { VectorGeometrySource } from './convertPath';
 import {
   convertTextBox,
   convertTextContent,
@@ -32,8 +33,8 @@ import { uniformValue } from '@repo/shared';
 export interface ChangedLayer {
   readonly node: BaseNode;
   readonly figmaType: string;
-  /** Set for a path without an area to fill, see `VectorGeometrySource`. */
-  readonly strokeOnly?: 'line' | 'outline';
+  /** What a path was made of, which decides how it is painted. */
+  readonly geometrySource?: VectorGeometrySource;
 }
 
 export interface GroupContext {
@@ -89,12 +90,12 @@ export const STYLE_GROUPS: readonly ChangeGroup[] = [
     ],
   ]),
   group([...PAINT_FIELDS, 'strokePaints'], (fields, layer, context) => {
-    const { node, strokeOnly } = layer;
-    if (isBoxless(layer) || node.type === 'line' || strokeOnly === 'line')
+    const { node, geometrySource } = layer;
+    if (isBoxless(layer) || node.type === 'line' || geometrySource === 'line')
       return NO_READINGS;
     if (node.type === 'image') return readImage(fields, context);
     const paints =
-      strokeOnly === 'outline'
+      geometrySource === 'outline'
         ? fields.strokePaints
         : layerPaints(fields, node.type);
     const fills = convertLayerFills(paints, context.images, context.push);
@@ -106,15 +107,15 @@ export const STYLE_GROUPS: readonly ChangeGroup[] = [
     ];
   }),
   group(STROKE_FIELDS, (fields, layer, { push }) => {
-    if (isBoxless(layer) || layer.strokeOnly === 'outline') return NO_READINGS;
+    const { geometrySource } = layer;
+    if (isBoxless(layer) || geometrySource === 'outline') return NO_READINGS;
     const strokes = convertLayerStrokes(fields, push);
-    const isLine =
-      layer.strokeOnly === 'line' ||
-      layer.node.components.path?.subPaths.some(({ closed }) => !closed);
+    const hasLine =
+      geometrySource === 'line' || geometrySource === 'fill-and-line';
     return [
       [
         componentField('strokes', 'strokes'),
-        isLine ? alongLine(strokes) : strokes,
+        hasLine ? alongLine(strokes) : strokes,
       ],
     ];
   }),

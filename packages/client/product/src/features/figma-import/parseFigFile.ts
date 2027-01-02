@@ -472,6 +472,8 @@ export interface FigmaNodeChange {
   maxWidth?: number | null;
   minHeight?: number | null;
   maxHeight?: number | null;
+  /** A frame that fits its layers: how a file keeps a group. */
+  resizeToFit?: boolean;
   // Constraints (pin/scale relative to the containing frame). Enum:
   // 'MIN' | 'CENTER' | 'MAX' | 'STRETCH' | 'SCALE'.
   horizontalConstraint?: string;

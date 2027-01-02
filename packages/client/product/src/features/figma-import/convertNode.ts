@@ -3,8 +3,6 @@
  * every node of the import (instances, component identity and properties).
  */
 import { jsonEqual } from '@repo/engine/compact';
-import { resizeNodeGeometry } from '@repo/engine/geometry';
-import { resizeContainerContents } from '@repo/engine/operations';
 import { encodeImageDataUrl, generateId, uniformValue } from '@repo/shared';
 import type {
   FigmaBlob,
@@ -33,16 +31,18 @@ import { importFigmaAutoLayout } from './normalizeAutoLayout';
 import { convertConstraints } from './convertConstraints';
 import { convertLayoutGrids } from './convertLayoutGrids';
 import { combinedShape } from './combinedShape';
-import { convertVectorPath, type VectorPath } from './convertPath';
+import {
+  convertVectorPath,
+  type VectorGeometrySource,
+  type VectorPath,
+} from './convertPath';
 import { convertEndpoints } from './convertEndpoints';
 import { convertExportSettings } from './convertExportSettings';
-import { FigImportError } from './FigImportError';
 import { convertInstanceOverrides } from './convertInstanceOverrides';
-import { FigmaComponents, isInstance } from './figmaComponents';
-import { instanceChangesOf, statesBoxes } from './instanceChanges';
-import { KeptInstances, slotContent } from './keptInstances';
+import { FigmaComponents, isInstance, slotContent } from './figmaComponents';
+import { KeptInstances } from './keptInstances';
+import { LayerBudget, MAX_LAYERS } from './layerBudget';
 import { mapNodeType, resolveRadial } from './layerType';
-import { scaleBox, scaleFactorOf } from './scaleLayer';
 import { writeOutInstance } from './writeOutInstance';
 import { wrapVariantInComponentSet } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 import {
@@ -50,10 +50,7 @@ import {
   guidKey,
   instanceComponentGuid,
 } from './resolveInstances';
-import {
-  childrenByParent,
-  establishImportedComponentIdentity,
-} from './establishImportedComponentIdentity';
+import { establishImportedComponentIdentity } from './establishImportedComponentIdentity';
 import {
   applyComponentPropertyRefs,
   applyComponentPropertyDefs,
@@ -94,42 +91,6 @@ export function buildComponentLibrary(
   };
   for (const canvas of canvases) for (const c of canvas.children) walk(c);
   return lib;
-}
-
-/**
- * Lay out the content of a resized instance by its constraints, as Figma does,
- * where the source does not say what came of it. `layers` is everything inside
- * `instance`, as its component has it at `size`.
- */
-function reflowInstance(
-  instance: BaseNode,
-  layers: readonly BaseNode[],
-  size: { readonly x: number; readonly y: number },
-): void {
-  const resized = instance.components.transform;
-  const before = {
-    ...instance,
-    components: {
-      ...instance.components,
-      transform: { ...resized, width: size.x, height: size.y },
-    },
-  };
-  const byId = new Map([before, ...layers].map((node) => [node.id, node]));
-  const children = childrenByParent(layers);
-  const boxes = resizeContainerContents(
-    {
-      getNode: (id) => byId.get(id),
-      getChildIds: (id) => children.get(id)?.map((child) => child.id) ?? [],
-    },
-    instance.id,
-    resized,
-  );
-  for (const [id, box] of boxes) {
-    const node = byId.get(id)!;
-    const geometry = resizeNodeGeometry(node, box);
-    node.components.transform = { ...node.components.transform, ...box };
-    Object.assign(node.components, geometry);
-  }
 }
 
 function scalePath(path: PathComponent, sx: number, sy: number): PathComponent {
@@ -196,14 +157,10 @@ interface Conversion {
   readonly ncMap: Map<string, NodeChange>;
   readonly nodeOf: Map<FigmaTreeNode, BaseNode>;
   readonly copiesIn: Map<string, Map<FigmaTreeNode, BaseNode>>;
-  readonly strokeOnly: Map<string, 'line' | 'outline'>;
+  readonly geometrySources: Map<string, VectorGeometrySource>;
   readonly kept: [FigmaTreeNode, BaseNode][];
-  /** How many more layers may come. Components showing one another multiply, so a
-   *  few hundred bytes can ask for billions; the largest page seen in a real
-   *  file has half a million. */
-  readonly budget: { layersLeft: number };
+  readonly budget: LayerBudget;
 }
-const MAX_LAYERS = 5_000_000;
 
 /** Where a layer is imported. */
 interface Placement {
@@ -271,11 +228,7 @@ function processNode(
   treeNode: FigmaTreeNode,
   placement: Placement,
 ): BaseNode | null {
-  if (conversion.budget.layersLeft-- <= 0)
-    throw new FigImportError(
-      'limit-exceeded',
-      'The design has too many layers',
-    );
+  conversion.budget.spend();
   const { blobs, images, push, components, nodes } = conversion;
   const { parentId, parentFigmaType, worldOffset } = placement;
   const nc = treeNode.node;
@@ -477,8 +430,14 @@ function processNode(
         treeNode.children
           .filter((child) => child.node.visible !== false)
           .map((child) => convertApart(conversion, child, placement)),
+        () =>
+          pushForNode(
+            'Vector geometry',
+            'A layer with no area was left out of a combined shape',
+          ),
       );
     const { geometrySource } = drawn;
+    conversion.geometrySources.set(node.id, geometrySource);
     const path = copiedPath(treeNode, drawn);
     node.components.path = path;
     if (geometrySource === 'none' && path.subPaths.length === 0) {
@@ -487,11 +446,8 @@ function processNode(
         `The ${treeNode.type.toLowerCase()} shape had no decodable path geometry and imported empty`,
       );
     }
-    if (geometrySource === 'line') {
-      // Figma fills nothing of it, whatever its fills say.
-      node.components.fills = { fills: [] };
-      conversion.strokeOnly.set(node.id, 'line');
-    }
+    // Figma fills nothing of a line, whatever its fills say.
+    if (geometrySource === 'line') node.components.fills = { fills: [] };
     if (geometrySource === 'line' || geometrySource === 'fill-and-line')
       node.components.strokes = {
         strokes: alongLine(node.components.strokes?.strokes ?? []),
@@ -503,7 +459,6 @@ function processNode(
         fills: convertLayerFills(nc.strokePaints, images, pushForNode),
       };
       if (node.components.strokes) node.components.strokes = { strokes: [] };
-      conversion.strokeOnly.set(node.id, 'outline');
     }
   }
 
@@ -539,17 +494,16 @@ function processNode(
   let inside: Pick<Placement, 'writtenOut' | 'slotFills' | 'copies'> =
     placement;
   const ownSlotFills = slotFillsOf(nc, components, placement.writtenOut);
-  let componentSize: NodeChange['size'];
   const isWrittenOut =
     isInstance(treeNode) && !conversion.instances.isKept(treeNode);
   if (isInstance(treeNode)) {
-    const component = components.get(instanceComponentGuid(nc));
     const key = guidKey(instanceComponentGuid(nc)) ?? '';
-    if (isWrittenOut && component && !placement.writtenOut.has(key)) {
+    if (
+      isWrittenOut &&
+      components.get(instanceComponentGuid(nc)) &&
+      !placement.writtenOut.has(key)
+    ) {
       childrenTree = writeOutInstance(components, treeNode);
-      // Auto layout places its content by itself.
-      if ((component.node.stackMode ?? 'NONE') === 'NONE')
-        componentSize = scaleBox(component.node, scaleFactorOf(nc)).size;
       const copies = new Map<FigmaTreeNode, BaseNode>();
       conversion.copiesIn.set(node.id, copies);
       inside = {
@@ -572,7 +526,6 @@ function processNode(
       x: worldOffset.x + transform.x,
       y: worldOffset.y + transform.y,
     };
-    const firstInside = nodes.length;
     const directChildren: BaseNode[] = [];
     for (const child of childrenTree) {
       const fill = inside.slotFills.get(slotDefKey(child.node));
@@ -587,13 +540,6 @@ function processNode(
       if (imported?.parentId === node.id) directChildren.push(imported);
       if (fill?.content) fill.filled = true;
     }
-    // A filled slot gives the instance its own size.
-    if (
-      componentSize &&
-      ![...ownSlotFills.values()].some(({ filled }) => filled) &&
-      !statesBoxes(instanceChangesOf(treeNode))
-    )
-      reflowInstance(node, nodes.slice(firstInside), componentSize);
 
     if (isBoxlessContainer) {
       // A group keeps its default box-less children bag (clipContent: false, no
@@ -683,7 +629,7 @@ function convertApart(
       ncMap: new Map(),
       nodeOf: new Map(),
       copiesIn: new Map(),
-      strokeOnly: new Map(),
+      geometrySources: new Map(),
       kept: [],
     },
     layer,
@@ -713,9 +659,9 @@ export function convertCanvases(
     ncMap: new Map(),
     nodeOf: new Map(),
     copiesIn: new Map(),
-    strokeOnly: new Map(),
+    geometrySources: new Map(),
     kept: [],
-    budget: { layersLeft: MAX_LAYERS },
+    budget: new LayerBudget(MAX_LAYERS),
   };
   const { nodes, guidMap, ncMap } = conversion;
 

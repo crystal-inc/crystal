@@ -14,7 +14,8 @@
  *   layers went that follow it;
  * - it shows a vector with a contour its component lacks, such as the area of
  *   a line that it fills;
- * - it gives another shape to a layer that a combined shape is worked out from;
+ * - it gives another shape to a layer that a combined shape is worked out from,
+ *   or combines them in another way;
  * - it shows a text that needs more than one style (see `canShowText`).
  */
 import { parseTransformGeometry } from '@repo/engine/nodes';
@@ -25,6 +26,7 @@ import {
   boundProperty,
   changesAt,
   isInstance,
+  slotContent,
   swapTarget,
   type ComponentScope,
   type FigmaComponents,
@@ -38,11 +40,12 @@ import {
   type ResolvedFields,
 } from './instanceChanges';
 import { canShowText, isPlain, TEXT_FIELDS } from './instanceText';
+import { LayerBudget, MAX_VISITS } from './layerBudget';
 import { CORNER_FIELDS } from './layerFields';
+import { followsSize } from './layOutCopies';
 import { mapNodeType } from './layerType';
 import type {
   FigmaComponentPropAssignment,
-  FigmaGUID,
   FigmaMatrix,
   FigmaNodeChange,
   FigmaPaint,
@@ -73,11 +76,14 @@ export class KeptInstances {
   readonly #turned = new Map<string, FigmaMatrix>();
   /** The contours that vectors have none of there. */
   readonly #lacking = new Map<string, readonly Contour[]>();
-  /** Layers that only show in a combined shape the file has no contour of. */
+  /** Combined shapes the file has no contour of. */
+  readonly #combining = new Set<FigmaTreeNode>();
+  /** The layers that only show in those. */
   readonly #combined = new Set<FigmaTreeNode>();
   /** Components shown inside each component; none for those holding themselves. */
   readonly #inside = new Map<FigmaTreeNode, ReadonlySet<FigmaTreeNode>>();
   readonly #kept = new Map<FigmaTreeNode, boolean>();
+  readonly #budget = new LayerBudget(MAX_VISITS);
 
   constructor(
     components: FigmaComponents,
@@ -135,6 +141,7 @@ export class KeptInstances {
     around: readonly FigmaTreeNode[],
     isCopy = false,
   ): boolean {
+    this.#budget.spend();
     const level = scope.levels.at(-1)!;
     const inner = { ...scope, levels: scope.levels.slice(0, -1) };
     if (!this.#canShowTexts(scope, inner, isCopy)) return false;
@@ -257,12 +264,16 @@ export class KeptInstances {
     const isCombined = (layer: FigmaTreeNode | undefined) =>
       layer !== undefined && this.#combined.has(layer);
     for (const [key, { fields, layers }] of scope.levels.at(-1)!.changes
-      ?.layers ?? [])
+      ?.layers ?? []) {
+      const layer = byKey.get(key);
       if (
-        isCombined(byKey.get(key)) &&
+        isCombined(layer) &&
         (layers || (fields && hasAny(fields, SHAPE_FIELDS)))
       )
         return true;
+      if (layer && this.#combining.has(layer) && fields?.booleanOperation)
+        return true;
+    }
     return bound.some(
       (layer) =>
         isCombined(layer) &&
@@ -332,8 +343,10 @@ export class KeptInstances {
     if (isInstance(layer)) instances.push(layer);
     if (type === 'path') {
       const { fillGeometry, strokeGeometry } = layer.node;
-      if (!fillGeometry?.length && !strokeGeometry?.length)
+      if (!fillGeometry?.length && !strokeGeometry?.length) {
+        this.#combining.add(layer);
         this.#collectCombined(layer);
+      }
       return true;
     }
     let hasDefault = false;
@@ -479,15 +492,6 @@ export class KeptInstances {
   }
 }
 
-/** The frame an assignment puts in a slot, when its property is one. */
-export function slotContent({
-  varValue,
-}: FigmaComponentPropAssignment): FigmaGUID | undefined {
-  return varValue?.dataType === 'SLOT_CONTENT_ID'
-    ? varValue.value?.slotContentIdValue?.guid
-    : undefined;
-}
-
 /** The opacity of the engine is a share of the component's, never more. Most
  *  components are opaque, and then the instance need not be worked out. */
 function isMoreVisible(
@@ -500,22 +504,20 @@ function isMoreVisible(
 }
 
 /** Whether layers of the component follow the size of the instance to a place
- *  the file does not state. Auto layout is worked out by the engine. */
+ *  the source does not state. */
 function losesLayout(
   instance: FigmaTreeNode,
   { node, children }: FigmaTreeNode,
 ): boolean {
   const { size } = instance.node;
   const before = scaleBox(node, scaleFactorOf(instance.node)).size;
-  if (!size || !before || (node.stackMode ?? 'NONE') !== 'NONE') return false;
+  if (!size || !before) return false;
   const isWider = Math.abs(size.x - before.x) > SIZE_TOLERANCE;
   const isTaller = Math.abs(size.y - before.y) > SIZE_TOLERANCE;
   return (
-    children.some(
-      ({ node: { horizontalConstraint, verticalConstraint } }) =>
-        (isWider && (horizontalConstraint ?? 'MIN') !== 'MIN') ||
-        (isTaller && (verticalConstraint ?? 'MIN') !== 'MIN'),
-    ) && !statesBoxes(instanceChangesOf(instance))
+    (isWider || isTaller) &&
+    followsSize(children, node, { isWider, isTaller }) &&
+    !statesBoxes(instanceChangesOf(instance))
   );
 }
 

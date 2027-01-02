@@ -323,6 +323,36 @@ describe('component-property import: child refs', () => {
     expect(warnings).toEqual([]);
   });
 
+  it('lets no layer follow an undefined property that shows something else', () => {
+    const variant = (id: number, characters: string, visible: boolean) =>
+      treeNode('COMPONENT', `Kind=${characters}`, { guid: g(id) }, [
+        treeNode('TEXT', `${characters} label`, {
+          textData: { characters },
+          componentPropRefs: [
+            { defID: g(101), componentPropNodeField: 'TEXT_DATA' },
+          ],
+        }),
+        treeNode('RECTANGLE', `${characters} dot`, {
+          visible,
+          componentPropRefs: [
+            { defID: g(100), componentPropNodeField: 'VISIBLE' },
+          ],
+        }),
+      ]);
+    const { nodes } = convert([
+      treeNode('COMPONENT_SET', 'Button', { guid: g(10) }, [
+        variant(1, 'Buy', true),
+        variant(2, 'Sell', false),
+      ]),
+    ]);
+    const refsOf = (name: string) =>
+      byName(nodes, name).components.componentPropertyRefs;
+    expect(refsOf('Buy label')).toEqual({ characters: 'cpd:0:101' });
+    expect(refsOf('Buy dot')).toEqual({ visible: 'cpd:0:100' });
+    expect(refsOf('Sell label')).toBeUndefined();
+    expect(refsOf('Sell dot')).toBeUndefined();
+  });
+
   it('binds no layer outside of a component', () => {
     const library = buildComponentLibrary([
       treeNode('CANVAS', 'lib', {}, [host(THREE_PROPERTIES), star]),

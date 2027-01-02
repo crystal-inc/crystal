@@ -14,6 +14,7 @@ import {
 import {
   hasComponent,
   type BaseNode,
+  type ComponentPropertyRefsComponent,
   type PropertyTarget,
 } from '@repo/engine/nodes';
 import {
@@ -26,8 +27,10 @@ import type { FigmaTreeNode } from './buildTree';
 import {
   componentPropDefId,
   extractPropValue,
+  takesValue,
 } from './convertComponentProperties';
 import type { ImageSources } from './convertImage';
+import type { VectorGeometrySource } from './convertPath';
 import { convertTransform } from './convertTransform';
 import {
   boundProperty,
@@ -35,6 +38,7 @@ import {
   factorOf,
   isInstance,
   rootChange,
+  slotContent,
   type ComponentScope,
   type FigmaComponents,
 } from './figmaComponents';
@@ -46,7 +50,8 @@ import {
   RESOLVED_FIELDS,
   type InstanceChanges,
 } from './instanceChanges';
-import { slotContent, type KeptInstances } from './keptInstances';
+import type { KeptInstances } from './keptInstances';
+import { LayerBudget, MAX_VISITS } from './layerBudget';
 import {
   STYLE_GROUPS,
   TEXT_CONTENT_GROUP,
@@ -73,8 +78,8 @@ export interface ConvertedLayers {
   readonly nodeOf: ReadonlyMap<FigmaTreeNode, BaseNode>;
   /** The layers of each written-out instance, by the layer they copy. */
   readonly copiesIn: ReadonlyMap<string, ReadonlyMap<FigmaTreeNode, BaseNode>>;
-  /** Paths without an area to fill, see `VectorGeometrySource`. */
-  readonly strokeOnly: ReadonlyMap<string, 'line' | 'outline'>;
+  /** What the paths among the nodes were made of. */
+  readonly geometrySources: ReadonlyMap<string, VectorGeometrySource>;
   readonly kept: readonly (readonly [FigmaTreeNode, BaseNode])[];
 }
 
@@ -175,6 +180,7 @@ class InstanceOverrideWriter {
   readonly #images: ImageSources;
   readonly #push: PushWarning;
   readonly #paths = new Map<string, ComponentLayerPath | null>();
+  readonly #budget = new LayerBudget(MAX_VISITS);
   #overrides: InstancePropertyOverride[] = [];
   #pushHere: PushWarning;
 
@@ -262,6 +268,7 @@ class InstanceOverrideWriter {
       relaid.add(component);
 
     for (const [layer, change] of this.#touchedLayers(occurrence)) {
+      this.#budget.spend();
       const node = nodeIn(occurrence, this.#layers, layer);
       const path = node && this.#pathOf(occurrence.prefix, node);
       if (!path) continue;
@@ -304,10 +311,10 @@ class InstanceOverrideWriter {
   }
 
   /** The layers the written instance has a say in, with its changes there. */
-  #touchedLayers({
-    scope,
-    copies,
-  }: Occurrence): Map<FigmaTreeNode, InstanceChanges | undefined> {
+  #touchedLayers(
+    occurrence: Occurrence,
+  ): Map<FigmaTreeNode, InstanceChanges | undefined> {
+    const { scope } = occurrence;
     const { changes, assignments, factor } = scope.levels.at(-1)!;
     const { byKey, bound, parentOf } = this.#components.layersOf(
       scope.component,
@@ -341,13 +348,16 @@ class InstanceOverrideWriter {
           const property = guidKey(defID);
           if (isDeleted || !assigned.has(property)) return false;
           // The engine resolves what a property shows; written here are the
-          // swaps it cannot hold, the texts of copies, and what a layer that
-          // appears or disappears does to the layout around it.
+          // swaps it cannot hold, the texts of layers that follow nothing, and
+          // what a layer that appears or disappears does to the layout around it.
           switch (componentPropNodeField) {
             case 'VISIBLE':
               return true;
             case 'TEXT_DATA':
-              return copies !== undefined;
+              return !follows(
+                nodeIn(occurrence, this.#layers, layer),
+                'characters',
+              );
             case 'OVERRIDDEN_SYMBOL_ID':
               return !this.#instances.holdsSwap(property ?? '');
             default:
@@ -368,19 +378,20 @@ class InstanceOverrideWriter {
     change: InstanceChanges | undefined,
   ): LayerChange {
     const components = this.#components;
-    const { scope, inner, copies } = occurrence;
+    const { scope, inner } = occurrence;
     const among = changedFields(scope, change);
-    // The engine resolves a text property on the component's own layers only.
-    const before = copies
-      ? components.layerShown(inner, layer)
-      : components.fieldsShown(inner, layer);
-    const after = copies
-      ? components.layerShown(scope, layer)
-      : components.fieldsShown(scope, layer, before);
+    // The engine resolves a text property on the layers that follow it.
+    const isResolved = follows(node, 'characters');
+    const before = isResolved
+      ? components.fieldsShown(inner, layer)
+      : components.layerShown(inner, layer);
+    const after = isResolved
+      ? components.fieldsShown(scope, layer, before)
+      : components.layerShown(scope, layer);
     const fields = changeOf(
       before,
       after,
-      copies ? [...among, 'textData'] : among,
+      isResolved ? among : [...among, 'textData'],
     );
     this.#writeGroups(LAYER_GROUPS, this.#changed(layer, node), path, fields);
     return { ...fields, layer, node, path };
@@ -443,7 +454,13 @@ class InstanceOverrideWriter {
       changed: root.changed,
     });
     if (!copies && own?.fields)
-      this.#writePropertyValues(occurrence, layer, path, own.fields);
+      this.#writePropertyValues(
+        occurrence,
+        layer,
+        this.#nodesById.get(variant?.parentId ?? ''),
+        path,
+        own.fields,
+      );
 
     const inside: Occurrence = {
       scope,
@@ -462,6 +479,8 @@ class InstanceOverrideWriter {
   #writePropertyValues(
     occurrence: Occurrence,
     layer: FigmaTreeNode,
+    /** The component that is shown there. */
+    set: BaseNode | undefined,
     path: ComponentLayerPath,
     own: Partial<NodeChange>,
   ): void {
@@ -470,6 +489,7 @@ class InstanceOverrideWriter {
       const property = guidKey(assigned.defID);
       const id = componentPropDefId(assigned.defID);
       if (!property || !id || slotContent(assigned)) continue;
+      if (!takesValue(set, id, assigned)) continue;
       const value = this.#propertyValue(assigned, property);
       if (value === null) continue;
       const already = inner?.levels
@@ -515,25 +535,22 @@ class InstanceOverrideWriter {
     }
   }
 
-  /** A bound layer shows what its property says. The engine follows the property
-   *  itself where the component's own layer is shown. Returns whether the layer
-   *  is now shown or hidden instead. */
+  /** A bound layer shows what its property says, which the engine works out where
+   *  the layer follows it there. Returns whether the layer is now shown or hidden
+   *  instead. */
   #writeVisibility(
-    { scope, inner, copies }: Occurrence,
-    { layer, path, before, after, changed }: LayerChange,
+    { scope, inner }: Occurrence,
+    { layer, node, path, before, after, changed }: LayerChange,
   ): boolean {
     const components = this.#components;
-    if (boundProperty(layer.node, 'VISIBLE')) {
-      const shown = components.propertyShown(scope, layer, 'VISIBLE');
-      if (shown === components.propertyShown(inner, layer, 'VISIBLE'))
-        return false;
-      if (copies) this.#set(path, VISIBLE, shown);
-      return true;
-    }
-    if (!changed.has('visible')) return false;
-    const shown = after.visible !== false;
-    if (shown === (before.visible !== false)) return false;
-    this.#set(path, VISIBLE, shown);
+    const shownIn = (occurrence: ComponentScope, { visible }: NodeChange) =>
+      components.propertyShown(occurrence, layer, 'VISIBLE') ??
+      visible !== false;
+    if (!boundProperty(layer.node, 'VISIBLE') && !changed.has('visible'))
+      return false;
+    const shown = shownIn(scope, after);
+    if (shown === shownIn(inner, before)) return false;
+    if (!follows(node, 'visible')) this.#set(path, VISIBLE, shown);
     return true;
   }
 
@@ -744,7 +761,7 @@ class InstanceOverrideWriter {
     return {
       node,
       figmaType: layer.type,
-      strokeOnly: this.#layers.strokeOnly.get(node.id),
+      geometrySource: this.#layers.geometrySources.get(node.id),
     };
   }
 
@@ -794,6 +811,16 @@ function nodeIn(
   layer: FigmaTreeNode,
 ): BaseNode | undefined {
   return copies ? copies.get(layer) : nodeOf.get(layer);
+}
+
+/** Whether the engine itself shows on `node` what a property says. Copies of a
+ *  component's layers follow none, nor does a layer that shows something else
+ *  than its undefined property (`applyComponentPropertyRefs`). */
+function follows(
+  node: BaseNode | undefined,
+  field: keyof ComponentPropertyRefsComponent,
+): boolean {
+  return node?.components.componentPropertyRefs?.[field] !== undefined;
 }
 
 function changeOf(

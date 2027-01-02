@@ -568,6 +568,36 @@ describe('components', () => {
   });
 });
 
+it('gives a component none of the properties of the instances in it', () => {
+  const label = 'Label#9:1';
+  const button = (id: string, characters: string) =>
+    layer('INSTANCE', {
+      id,
+      name: `${characters} button`,
+      componentId: '5:2',
+      children: [
+        layer('TEXT', {
+          id: `I${id};5:9`,
+          name: characters,
+          characters,
+          componentPropertyReferences: { characters: label },
+        }),
+      ],
+    });
+  const { named } = convert(
+    fileOf([
+      layer('COMPONENT', {
+        id: '7:1',
+        name: 'Card',
+        children: [button('7:2', 'Buy'), button('7:3', 'Cancel')],
+      }),
+    ]),
+  );
+  expect(named('Card').components.componentPropertyDefs).toBeUndefined();
+  for (const name of ['Buy', 'Cancel'])
+    expect(named(name).components.componentPropertyRefs).toBeUndefined();
+});
+
 describe('a link to a part', () => {
   const inner = layer('RECTANGLE', {
     id: '8:3',

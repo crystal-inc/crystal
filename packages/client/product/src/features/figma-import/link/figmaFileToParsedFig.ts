@@ -184,6 +184,9 @@ const guidOf = (id: string): FigmaGUID | undefined => {
     : { sessionID: Number(sessionID), localID: Number(localID) };
 };
 
+/** Layers inside an instance are named by their way there, which is no number. */
+const isInsideInstance = ({ id }: ApiNode) => guidOf(id) === undefined;
+
 /** A component property's identity is at the end of its name: `Label#12:3`. */
 const propertyGuid = (name: string) =>
   guidOf(/#(\d+:\d+)$/.exec(name)?.[1] ?? '');
@@ -365,7 +368,11 @@ export function figmaFileToParsedFig({
             },
           }) as FigmaComponentPropDef,
       );
-    const references = Object.entries(node.componentPropertyReferences ?? {});
+    // A layer inside an instance follows the instance's properties, not those of
+    // the component around it, and already shows what they say.
+    const references = isInsideInstance(node)
+      ? []
+      : Object.entries(node.componentPropertyReferences ?? {});
     const values = Object.entries(node.componentProperties ?? {}).filter(
       ([, { type }]) => type !== 'VARIANT',
     );
@@ -427,7 +434,6 @@ export function figmaFileToParsedFig({
   ): void {
     warnings.push(...unreadFields(given));
     const node = splitPaintedRegions(given);
-    // Layers inside an instance are named by their way there, which is no number.
     const guid = guidOf(node.id) ?? { sessionID: -1, localID: ++unnamed };
     nodeChanges.push({
       ...fields(node),

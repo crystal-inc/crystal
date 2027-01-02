@@ -22,9 +22,11 @@ export function combinedShape(
   operation: string | undefined,
   /** Each combined layer with everything in it, converted. */
   layers: readonly (readonly BaseNode[])[],
+  /** Called for each layer that has no area to combine: a text, an open line. */
+  onLeftOut: () => void,
 ): VectorPath {
   const path = combineShapes(
-    layers.map(enclosedBy),
+    layers.map((nodes) => enclosedBy(nodes, onLeftOut)),
     OPERATIONS[operation ?? ''] ?? 'union',
   );
   return {
@@ -35,7 +37,10 @@ export function combinedShape(
 }
 
 /** The one shape a converted subtree encloses, where its root's parent has it. */
-function enclosedBy(nodes: readonly BaseNode[]): PathComponent {
+function enclosedBy(
+  nodes: readonly BaseNode[],
+  onLeftOut: () => void,
+): PathComponent {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const shapes = nodes.flatMap((node): PathComponent[] => {
     if (node.components.children || !node.components.appearance.visible)
@@ -50,7 +55,9 @@ function enclosedBy(nodes: readonly BaseNode[]): PathComponent {
       .filter(({ closed }) => closed)
       .map((subPath) => transformSubPath(subPath, place));
     const fillRule = node.components.path?.fillRule ?? 'nonzero';
-    return subPaths.length > 0 ? [{ subPaths, fillRule }] : [];
+    if (subPaths.length > 0) return [{ subPaths, fillRule }];
+    onLeftOut();
+    return [];
   });
   return combineShapes(shapes, 'union');
 }
