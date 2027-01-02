@@ -1,0 +1,65 @@
+namespace crystal
+
+// Match the editor's viewport range so native pinch can replay the same scales.
+priv const EDITOR_MIN_ZOOM: f64 = 0.0149
+priv const EDITOR_MAX_ZOOM: f64 = 256.0
+priv const EDITOR_FIT_PADDING: f64 = 40.0
+
+fn editor_world_point(view: EditorView, x: f32, y: f32) -> (f64, f64) {
+    let scale = view.scale.to_f64()
+    (x.to_f64() / scale - view.tx, y.to_f64() / scale - view.ty)
+}
+
+fn editor_set_camera(mut view: EditorView, tx: f64, ty: f64, scale: f32) {
+    let x = tx.to_f32()
+    let y = ty.to_f32()
+    if std.f32.is_finite(x * scale) && std.f32.is_finite(y * scale) {
+        view.tx = tx
+        view.ty = ty
+        view.scale = scale
+    }
+}
+
+fn editor_pan(mut view: EditorView, dx: f32, dy: f32) {
+    let scale = view.scale
+    let tx = view.tx + dx.to_f64() / scale.to_f64()
+    let ty = view.ty + dy.to_f64() / scale.to_f64()
+    editor_set_camera(mut view, tx, ty, scale)
+}
+
+fn editor_zoom(mut view: EditorView, x: f32, y: f32, scale: f64) {
+    if !std.f64.is_finite(scale) || scale <= 0.0 { return }
+    let next = std.f64.clamp(scale, EDITOR_MIN_ZOOM, EDITOR_MAX_ZOOM).to_f32()
+    if next == view.scale { return }
+    let (wx, wy) = editor_world_point(view, x, y)
+    let tx = x.to_f64() / next.to_f64() - wx
+    let ty = y.to_f64() / next.to_f64() - wy
+    editor_set_camera(mut view, tx, ty, next)
+}
+
+fn editor_fit(mut view: EditorView, nodes: [EditorNode]) {
+    if view.width <= 0.0 || view.height <= 0.0 { return }
+    let left = std.f64.MAX
+    let top = std.f64.MAX
+    let right = -std.f64.MAX
+    let bottom = -std.f64.MAX
+    for node in nodes {
+        if !editor_has_bounds(node) { continue }
+        let x = node.x.to_f64()
+        let y = node.y.to_f64()
+        left = std.f64.min(left, x)
+        top = std.f64.min(top, y)
+        right = std.f64.max(right, x + node.w.to_f64())
+        bottom = std.f64.max(bottom, y + node.h.to_f64())
+    }
+    if right < left || bottom < top { return }
+    let width = view.width.to_f64()
+    let height = view.height.to_f64()
+    let padding = std.f64.min(EDITOR_FIT_PADDING, std.f64.min(width, height) * 0.25)
+    let sx = (width - 2.0 * padding) / std.f64.max(right - left, 1.0)
+    let sy = (height - 2.0 * padding) / std.f64.max(bottom - top, 1.0)
+    let scale = std.f64.clamp(std.f64.min(sx, sy), EDITOR_MIN_ZOOM, EDITOR_MAX_ZOOM).to_f32()
+    let tx = width / (2.0 * scale.to_f64()) - (left + right) * 0.5
+    let ty = height / (2.0 * scale.to_f64()) - (top + bottom) * 0.5
+    editor_set_camera(mut view, tx, ty, scale)
+}

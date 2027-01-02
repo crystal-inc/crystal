@@ -272,6 +272,63 @@ fn emit_rerun_inputs(manifest_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+// Build the optional desktop experiment in the same Blood package so that
+// renderer and editor share a single runtime. No editor code enters A or B.
+fn editor_sources(manifest: &Path, out: &Path) -> Result<PathBuf, String> {
+    let editor = manifest.join("examples/native_editor");
+    println!("cargo:rerun-if-changed=examples/native_editor/native_contract.h");
+    for name in ["window", "chrome"] {
+        println!("cargo:rerun-if-changed=examples/native_editor/{name}.m");
+        let object = out.join(format!("{name}.o"));
+        let status = Command::new("xcrun")
+            .current_dir(&editor)
+            .args([
+                "clang",
+                "-fobjc-arc",
+                "-fblocks",
+                "-O2",
+                "-Wall",
+                "-Werror",
+                "-c",
+            ])
+            .arg(format!("{name}.m"))
+            .arg("-o")
+            .arg(&object)
+            .status()
+            .map_err(|e| format!("compile {name}.m: {e}"))?;
+        if !status.success() {
+            return Err(format!("compile {name}.m failed with {status}"));
+        }
+    }
+    let archive = Command::new("xcrun")
+        .current_dir(out)
+        .args(["ar", "rcs", "libcrystal_editor.a", "window.o", "chrome.o"])
+        .status()
+        .map_err(|e| format!("archive native editor: {e}"))?;
+    if !archive.success() {
+        return Err(format!("archive native editor failed with {archive}"));
+    }
+    let staged = out.join("native-editor-blood");
+    let prepare = || -> std::io::Result<()> {
+        if staged.exists() {
+            fs::remove_dir_all(&staged)?;
+        }
+        fs::create_dir(&staged)?;
+        println!("cargo:rerun-if-changed=examples/native_editor/blood");
+        for dir in [manifest.join("src/blood"), editor.join("blood")] {
+            for entry in fs::read_dir(dir)? {
+                let path = entry?.path();
+                if path.extension().is_some_and(|ext| ext == "blood") {
+                    fs::copy(&path, staged.join(path.file_name().unwrap()))?;
+                }
+            }
+        }
+        Ok(())
+    };
+    prepare().map_err(|e| format!("stage native editor sources: {e}"))?;
+    Ok(staged)
+}
+
 fn build_blood(manifest: &Path) -> Result<(), String> {
     if required_env("TARGET")? != "aarch64-apple-darwin" {
         return Err("the Blood renderer requires an Apple Silicon Mac".into());
@@ -287,8 +344,13 @@ fn build_blood(manifest: &Path) -> Result<(), String> {
     if !version.status.success() || !version.stdout.starts_with(b"blood 0.0.30 ") {
         return Err("the renderer requires Blood 0.0.30".into());
     }
+    let source = if env::var_os("CARGO_FEATURE_NATIVE_EDITOR").is_some() {
+        editor_sources(manifest, &out)?
+    } else {
+        manifest.join("src/blood")
+    };
     let status = Command::new(compiler)
-        .current_dir(manifest.join("src/blood"))
+        .current_dir(source)
         .args([
             "build",
             "crystal",

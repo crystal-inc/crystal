@@ -56,6 +56,7 @@ sha2 = "=0.11.3"
 [features]
 default = []
 blood = ["metal"]
+native-editor = ["blood", "input-presentation-probe"]
 # The native render thread uses Ganesh's DirectContext. The caller supplies the backend.
 native-driver = ["skia-safe/ganesh"]
 vulkan = ["native-driver", "skia-safe/vulkan", "dep:ash", "dep:ash-window", "dep:libloading", "dep:raw-window-handle"]
@@ -68,6 +69,10 @@ compile-only = ["skia-safe/no-compile"]
 # feature set (e.g. `aarch64-apple-darwin-ganesh-…-metal-…-textlayout-…`); one
 # that is not published falls back to a from-source build needing ninja/gn.
 metal = ["native-driver", "skia-safe/metal", "dep:objc2", "dep:objc2-foundation", "dep:objc2-core-foundation", "dep:objc2-metal", "dep:objc2-quartz-core", "dep:block2"]
+
+[[example]]
+name = "native_editor"
+required-features = ["native-editor"]
 
 [[example]]
 name = "metal_window"

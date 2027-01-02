@@ -1,0 +1,103 @@
+namespace crystal
+
+priv const EDITOR_MIN_SPAN: f64 = 1.0
+// Matches the renderer's box modifier limit.
+priv const EDITOR_MAX_SPAN: f64 = 65536.0
+priv const EDITOR_RESIZE_REACH: f64 = 7.0
+
+fn editor_node_index(nodes: [EditorNode], id: u32) -> u64 {
+    if id != 0 {
+        for index in 0..nodes.len() {
+            if nodes[index].id == id { return index }
+        }
+    }
+    nodes.len()
+}
+
+fn editor_has_bounds(node: EditorNode) -> bool {
+    node.id != 0 && node.w >= 0.0 && node.h >= 0.0
+        && std.f32.is_finite(node.x) && std.f32.is_finite(node.y)
+        && std.f32.is_finite(node.x + node.w) && std.f32.is_finite(node.y + node.h)
+}
+
+fn editor_same_box(a: EditorNode, b: EditorNode) -> bool {
+    a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h
+}
+
+fn editor_span(span: f64) -> f32 {
+    std.f64.clamp(span, EDITOR_MIN_SPAN, EDITOR_MAX_SPAN).to_f32()
+}
+
+fn editor_hits_resize_handle(view: EditorView, node: EditorNode, x: f32, y: f32) -> bool {
+    if !editor_has_bounds(node) { return false }
+    let scale = view.scale.to_f64()
+    let right = (node.x.to_f64() + node.w.to_f64() + view.tx) * scale
+    let bottom = (node.y.to_f64() + node.h.to_f64() + view.ty) * scale
+    let dx = x.to_f64() - right
+    let dy = y.to_f64() - bottom
+    // Keep the body draggable when a selected layer is smaller than the handle.
+    let inset_x = std.f64.min(EDITOR_RESIZE_REACH, node.w.to_f64() * scale * 0.25)
+    let inset_y = std.f64.min(EDITOR_RESIZE_REACH, node.h.to_f64() * scale * 0.25)
+    dx >= -inset_x && dx <= EDITOR_RESIZE_REACH && dy >= -inset_y && dy <= EDITOR_RESIZE_REACH
+}
+
+fn editor_hit_test(view: EditorView, nodes: [EditorNode], x: f32, y: f32) -> u64 {
+    let (wx, wy) = editor_world_point(view, x, y)
+    let viewport_left = -view.tx
+    let viewport_top = -view.ty
+    let viewport_w = view.width.to_f64() / view.scale.to_f64()
+    let viewport_h = view.height.to_f64() / view.scale.to_f64()
+    let index = nodes.len()
+    while index != 0 {
+        index -= 1
+        let node = nodes[index]
+        if !editor_has_bounds(node) { continue }
+        let left = node.x.to_f64()
+        let top = node.y.to_f64()
+        let w = node.w.to_f64()
+        let h = node.h.to_f64()
+        // Zero-span lines still have a visible stroke at small scales.
+        let line_padding = 3.0 / view.scale.to_f64()
+        let x_padding = if w == 0.0 { line_padding } else { 0.0 }
+        let y_padding = if h == 0.0 { line_padding } else { 0.0 }
+        if wx < left - x_padding || wy < top - y_padding
+            || wx > left + w + x_padding || wy > top + h + y_padding { continue }
+        // A layer much larger than the entire view reads as the canvas background.
+        // Explicit selection in Layers makes its body available to drag.
+        if node.id != view.selected && viewport_w > 0.0 && viewport_h > 0.0
+            && w >= viewport_w * 2.0 && h >= viewport_h * 2.0
+            && left <= viewport_left && top <= viewport_top
+            && left + w >= viewport_left + viewport_w
+            && top + h >= viewport_top + viewport_h { continue }
+        return index
+    }
+    nodes.len()
+}
+
+fn editor_set_box(mut nodes: [EditorNode], index: u64, next: EditorNode) -> bool {
+    let current = nodes[index]
+    if !editor_has_bounds(next) || editor_same_box(current, next) { return false }
+
+    let dx = next.x.to_f64() - current.x.to_f64()
+    let dy = next.y.to_f64() - current.y.to_f64()
+    if dx != 0.0 || dy != 0.0 {
+        // Paint order is preorder. The renderer moves a descendant through its
+        // parent's local modifier, so only the editor's world boxes need updating.
+        let end = index + 1
+        while end < nodes.len() && nodes[end].depth > current.depth {
+            let child = nodes[end]
+            let x = (child.x.to_f64() + dx).to_f32()
+            let y = (child.y.to_f64() + dy).to_f32()
+            if !std.f32.is_finite(x + child.w) || !std.f32.is_finite(y + child.h) { return false }
+            end += 1
+        }
+        for child_index in index + 1..end {
+            let child = nodes[child_index]
+            nodes[child_index].x = (child.x.to_f64() + dx).to_f32()
+            nodes[child_index].y = (child.y.to_f64() + dy).to_f32()
+        }
+    }
+
+    nodes[index] = EditorNode { x: next.x, y: next.y, w: next.w, h: next.h, ..current }
+    true
+}

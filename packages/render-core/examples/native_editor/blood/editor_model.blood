@@ -1,0 +1,234 @@
+namespace crystal
+
+priv const EDITOR_HISTORY_LIMIT: u64 = 128
+
+@derive(Copy)
+priv enum EditorGesture {
+    Idle,
+    Pan { x: f32, y: f32, start: EditorView },
+    Box { x: f64, y: f64, index: u64, start: EditorNode, resize: bool },
+}
+
+@derive(Copy)
+priv struct EditorChange { before: EditorNode, after: EditorNode }
+
+priv struct EditorSession {
+    view: EditorView,
+    gesture: EditorGesture,
+    undo: Vec<EditorChange>,
+    redo: Vec<EditorChange>,
+}
+
+@export("crystal_editor_new")
+pub fn editor_new(mut view: EditorView) -> u64 {
+    let initial = view
+    if !std.f32.is_finite(initial.scale) || initial.scale <= 0.0 { initial.scale = 1.0 }
+    if !std.f64.is_finite(initial.tx * initial.scale.to_f64()) { initial.tx = 0.0 }
+    if !std.f64.is_finite(initial.ty * initial.scale.to_f64()) { initial.ty = 0.0 }
+    if !std.f32.is_finite(initial.width) || initial.width < 0.0 { initial.width = 0.0 }
+    if !std.f32.is_finite(initial.height) || initial.height < 0.0 { initial.height = 0.0 }
+    initial.selected = 0
+    initial.tool = 0
+    initial.undo = false
+    initial.redo = false
+    initial.dragging = false
+    let model = EditorSession { view: initial, gesture: .Idle, undo: [], redo: [] }
+    match std.hot.try_box_new(model) {
+        .Ok(handle) => { view = initial; handle },
+        .Err(_) => 0,
+    }
+}
+
+@export("crystal_editor_drop")
+pub fn editor_drop(model: u64) {
+    let _ = std.hot.try_box_drop<EditorSession>(model)
+}
+
+priv fn editor_record(mut model: EditorSession, change: EditorChange) {
+    if editor_same_box(change.before, change.after) { return }
+    if model.undo.len() == EDITOR_HISTORY_LIMIT { let _ = model.undo.remove_copy(0) ?? change }
+    model.undo.push(change)
+    model.redo.clear()
+}
+
+priv fn editor_change_index(nodes: [EditorNode], index: u64, id: u32) -> u64 {
+    if index < nodes.len() && nodes[index].id == id { return index }
+    editor_node_index(nodes, id)
+}
+
+priv fn editor_restore_change(mut nodes: [EditorNode], mut source: Vec<EditorChange>,
+    mut destination: Vec<EditorChange>, undo: bool) -> u32 {
+    if source.is_empty() { return 0 }
+    let change = source[source.len() - 1]
+    let target = if undo { change.before } else { change.after }
+    let index = editor_node_index(nodes, target.id)
+    if index == nodes.len() || !editor_set_box(mut nodes, index, target) { return 0 }
+    let _ = source.pop() ?? change
+    destination.push(change)
+    target.id
+}
+
+priv fn editor_start_pointer(mut model: EditorSession, nodes: [EditorNode], event: EditorEvent) {
+    if !(model.gesture is .Idle) || !std.f32.is_finite(event.x) || !std.f32.is_finite(event.y) { return }
+    let current = model.view
+    if current.tool == 1 {
+        model.gesture = .Pan { x: event.x, y: event.y, start: current }
+        return
+    }
+    let selected = editor_node_index(nodes, current.selected)
+    let resize = selected < nodes.len() && editor_hits_resize_handle(current, nodes[selected], event.x, event.y)
+    let index = if resize { selected } else { editor_hit_test(current, nodes, event.x, event.y) }
+    if index == nodes.len() {
+        model.view.selected = 0
+        return
+    }
+    let start = nodes[index]
+    let (x, y) = editor_world_point(current, event.x, event.y)
+    model.view.selected = start.id
+    model.gesture = .Box { x: x, y: y, index: index, start: start, resize: resize }
+}
+
+priv fn editor_move_pointer(mut model: EditorSession, mut nodes: [EditorNode], event: EditorEvent) -> u32 {
+    if !std.f32.is_finite(event.x) || !std.f32.is_finite(event.y) { return 0 }
+    match model.gesture {
+        .Pan { x, y, start } => {
+            let scale = model.view.scale
+            let (wx, wy) = editor_world_point(start, x, y)
+            let tx = event.x.to_f64() / scale.to_f64() - wx
+            let ty = event.y.to_f64() / scale.to_f64() - wy
+            editor_set_camera(mut model.view, tx, ty, scale)
+        },
+        .Box { x, y, index, start, resize } => {
+            let current = editor_change_index(nodes, index, start.id)
+            if current == nodes.len() { return 0 }
+            let (wx, wy) = editor_world_point(model.view, event.x, event.y)
+            let dx = wx - x
+            let dy = wy - y
+            let next = start
+            if resize {
+                if dx != 0.0 { next.w = editor_span(start.w.to_f64() + dx) }
+                if dy != 0.0 { next.h = editor_span(start.h.to_f64() + dy) }
+            } else {
+                next.x = (start.x.to_f64() + dx).to_f32()
+                next.y = (start.y.to_f64() + dy).to_f32()
+            }
+            if editor_set_box(mut nodes, current, next) { return start.id }
+        },
+        .Idle => {},
+    }
+    0
+}
+
+priv fn editor_finish_pointer(mut model: EditorSession, nodes: [EditorNode]) {
+    if model.gesture is .Box { index, start, .. } {
+        let current = editor_change_index(nodes, index, start.id)
+        if current < nodes.len() {
+            editor_record(mut model, EditorChange { before: start, after: nodes[current] })
+        }
+    }
+    model.gesture = .Idle
+}
+
+priv fn editor_cancel_pointer(mut model: EditorSession, mut nodes: [EditorNode]) -> u32 {
+    let gesture = model.gesture
+    model.gesture = .Idle
+    match gesture {
+        .Pan { start, .. } => {
+            editor_set_camera(mut model.view, start.tx, start.ty, start.scale)
+        },
+        .Box { index, start, .. } => {
+            let current = editor_change_index(nodes, index, start.id)
+            if current < nodes.len() && editor_set_box(mut nodes, current, start) { return start.id }
+        },
+        .Idle => { model.view.selected = 0 },
+    }
+    0
+}
+
+priv fn editor_edit_field(mut model: EditorSession, mut nodes: [EditorNode], field: u32, value: f32) -> u32 {
+    if !std.f32.is_finite(value) { return 0 }
+    let index = editor_node_index(nodes, model.view.selected)
+    if index == nodes.len() { return 0 }
+    let before = nodes[index]
+    let after = before
+    match field {
+        1 => { after.x = value },
+        2 => { after.y = value },
+        3 => { after.w = editor_span(value.to_f64()) },
+        4 => { after.h = editor_span(value.to_f64()) },
+        _ => { return 0 },
+    }
+    if !editor_set_box(mut nodes, index, after) { return 0 }
+    editor_record(mut model, EditorChange { before: before, after: after })
+    after.id
+}
+
+priv fn editor_apply_event(mut model: EditorSession, mut nodes: [EditorNode], event: EditorEvent) -> u32 {
+    match event.kind {
+        1 => { editor_start_pointer(mut model, nodes, event) },
+        2 => { return editor_move_pointer(mut model, mut nodes, event) },
+        3 => {
+            let changed = editor_move_pointer(mut model, mut nodes, event)
+            editor_finish_pointer(mut model, nodes)
+            return changed
+        },
+        4 => { editor_pan(mut model.view, event.dx, event.dy) },
+        5 => {
+            let scale = model.view.scale.to_f64() * event.dx.to_f64()
+            editor_zoom(mut model.view, event.x, event.y, scale)
+        },
+        6 => {
+            editor_finish_pointer(mut model, nodes)
+            model.view.selected = if editor_node_index(nodes, event.id) < nodes.len() { event.id } else { 0 }
+        },
+        7 => {
+            editor_finish_pointer(mut model, nodes)
+            return editor_edit_field(mut model, mut nodes, event.id, event.dx)
+        },
+        8 => {
+            editor_finish_pointer(mut model, nodes)
+            let changed = editor_restore_change(mut nodes, mut model.undo, mut model.redo, true)
+            if changed != 0 { model.view.selected = changed }
+            return changed
+        },
+        9 => {
+            editor_finish_pointer(mut model, nodes)
+            let changed = editor_restore_change(mut nodes, mut model.redo, mut model.undo, false)
+            if changed != 0 { model.view.selected = changed }
+            return changed
+        },
+        10 => {
+            if event.id <= 1 {
+                editor_finish_pointer(mut model, nodes)
+                model.view.tool = event.id
+            }
+        },
+        11 => {
+            if std.f32.is_finite(event.dx) && std.f32.is_finite(event.dy) && event.dx >= 0.0 && event.dy >= 0.0 {
+                model.view.width = event.dx
+                model.view.height = event.dy
+            }
+        },
+        12 => { editor_fit(mut model.view, nodes) },
+        13 => { return editor_cancel_pointer(mut model, mut nodes) },
+        14 => { editor_zoom(mut model.view, event.x, event.y, event.dx.to_f64()) },
+        15 => { editor_set_camera(mut model.view, 0.0, 0.0, 1.0) },
+        _ => {},
+    }
+    0
+}
+
+@export("crystal_editor_event")
+pub fn editor_event(model: u64, mut view: EditorView, mut nodes: [EditorNode], event: EditorEvent) -> u32 {
+    // The AppKit thread leases the state while it edits the caller's node slice.
+    if std.hot.try_box_take<EditorSession>(model) is .Some(state) {
+        let changed = editor_apply_event(mut state, mut nodes, event)
+        state.view.undo = !state.undo.is_empty()
+        state.view.redo = !state.redo.is_empty()
+        state.view.dragging = !(state.gesture is .Idle)
+        view = state.view
+        let _ = std.hot.try_box_put(model, move state)
+        return changed
+    }
+    0
+}

@@ -1,0 +1,240 @@
+namespace crystal
+
+priv const CHROME_LEFT: f32 = 212.0
+priv const CHROME_TOP: f32 = 46.0
+priv const CHROME_RIGHT: f32 = 228.0
+priv const CHROME_ROW_START: f32 = 100.0
+priv const CHROME_ROW_HEIGHT: f32 = 28.0
+priv const CHROME_MAX_ROWS: u64 = 60
+
+priv const CHROME_SELECT_LAYER: u32 = 6
+priv const CHROME_UNDO: u32 = 8
+priv const CHROME_REDO: u32 = 9
+priv const CHROME_TOOL: u32 = 10
+priv const CHROME_FIT: u32 = 12
+priv const CHROME_FIELD: u32 = 20
+priv const CHROME_ZOOM_OUT: u32 = 21
+priv const CHROME_ZOOM_IN: u32 = 22
+priv const CHROME_ZOOM_100: u32 = 23
+
+@derive(Copy)
+priv struct EditorChrome {
+    ctx: u64
+    mx: f32
+    my: f32
+    hit: EditorEvent
+}
+
+@export("crystal_editor_insets")
+pub fn editor_chrome_insets(_width: f32, _height: f32, mut out: EditorInsets) {
+    out = EditorInsets { left: CHROME_LEFT, top: CHROME_TOP, right: CHROME_RIGHT, bottom: 0.0 }
+}
+
+@export("crystal_editor_chrome")
+pub fn editor_chrome(ctx: u64, view: EditorView, selected: EditorNode,
+                     rows: [EditorNode], mx: f32, my: f32, mut hit: EditorEvent) {
+    let chrome = EditorChrome {
+        ctx, mx, my,
+        hit: EditorEvent { kind: 0, id: 0, x: 0.0, y: 0.0, dx: 0.0, dy: 0.0 },
+    }
+    provide { EditorChromePaint } {
+        chrome_toolbar(mut chrome, view)
+        chrome_layers(mut chrome, view, rows)
+        chrome_inspector(mut chrome, view, selected)
+    }
+    hit = chrome.hit
+}
+
+@export("crystal_editor_field")
+pub fn editor_chrome_field(view: EditorView, field: u32, mut frame: EditorNode) {
+    let rect = if field >= 1 && field <= 4 {
+        chrome_field_value_rect(chrome_field_rect(CHROME_LEFT + view.width, field))
+    } else {
+        chrome_rect(0.0, 0.0, 0.0, 0.0)
+    }
+    frame = EditorNode {
+        id: 0, parent: 0, kind: 0, depth: 0,
+        x: rect.x, y: rect.y, w: rect.w, h: rect.h,
+    }
+}
+
+priv fn chrome_toolbar(mut chrome: EditorChrome, view: EditorView) needs { EditorChromePaint } {
+    let ctx = chrome.ctx
+    let right = CHROME_LEFT + view.width
+    let width = right + CHROME_RIGHT
+    chrome_fill(ctx, chrome_rect(0.0, 0.0, width, CHROME_TOP), 0.0, CHROME_WHITE)
+    chrome_fill(ctx, chrome_rect(0.0, CHROME_TOP - 1.0, width, 1.0), 0.0, CHROME_EDGE)
+    if ctx != 0 {
+        EditorChromePaint.mark(chrome_rect(16.0, 15.0, 16.0, 16.0), CHROME_INK)
+    }
+    chrome_text(ctx, chrome_rect(40.0, 0.0, 132.0, CHROME_TOP), c"Crystal", 14.0, CHROME_SEMIBOLD, CHROME_INK)
+
+    chrome_button(mut chrome, chrome_rect(CHROME_LEFT + 12.0, 8.0, 30.0, 30.0),
+        c"arrow.uturn.backward", CHROME_UNDO, 0, view.undo, false)
+    chrome_button(mut chrome, chrome_rect(CHROME_LEFT + 44.0, 8.0, 30.0, 30.0),
+        c"arrow.uturn.forward", CHROME_REDO, 0, view.redo, false)
+
+    // Tool choices sit above the canvas center, independent of the sidebars.
+    let tool_x = CHROME_LEFT + (view.width - 76.0) * 0.5
+    chrome_fill(ctx, chrome_rect(tool_x, 7.0, 76.0, 32.0), 8.0, CHROME_TRACK)
+    chrome_button(mut chrome, chrome_rect(tool_x + 2.0, 9.0, 35.0, 28.0),
+        c"cursorarrow", CHROME_TOOL, 0, true, view.tool == 0)
+    chrome_button(mut chrome, chrome_rect(tool_x + 39.0, 9.0, 35.0, 28.0),
+        c"hand.raised", CHROME_TOOL, 1, true, view.tool == 1)
+
+    let zoom_x = width - 176.0
+    let zoom_value = chrome_rect(zoom_x + 30.0, 8.0, 68.0, 30.0)
+    chrome_fill(ctx, chrome_rect(zoom_x, 7.0, 128.0, 32.0), 8.0, CHROME_TRACK)
+    chrome_button(mut chrome, chrome_rect(zoom_x + 1.0, 8.0, 28.0, 30.0),
+        c"minus", CHROME_ZOOM_OUT, 0, true, false)
+    if chrome_point_in(chrome, zoom_value) {
+        chrome.hit.kind = CHROME_ZOOM_100
+        chrome_fill(ctx, zoom_value, 6.0, CHROME_HOVER)
+    }
+    chrome_number(ctx, zoom_value, view.scale * 100.0, 1, c"%", CHROME_MID, CHROME_INK)
+    chrome_button(mut chrome, chrome_rect(zoom_x + 99.0, 8.0, 28.0, 30.0),
+        c"plus", CHROME_ZOOM_IN, 0, true, false)
+    chrome_button(mut chrome, chrome_rect(zoom_x + 130.0, 8.0, 30.0, 30.0),
+        c"viewfinder", CHROME_FIT, 0, true, false)
+
+    if chrome.hit.kind >= CHROME_ZOOM_OUT && chrome.hit.kind <= CHROME_ZOOM_100 {
+        chrome.hit.x = view.width * 0.5
+        chrome.hit.y = view.height * 0.5
+    }
+}
+
+priv fn chrome_layers(mut chrome: EditorChrome, view: EditorView, rows: [EditorNode]) needs { EditorChromePaint } {
+    let ctx = chrome.ctx
+    let bottom = CHROME_TOP + view.height
+    chrome_fill(ctx, chrome_rect(0.0, CHROME_TOP, CHROME_LEFT, view.height), 0.0, CHROME_SIDEBAR)
+    chrome_fill(ctx, chrome_rect(CHROME_LEFT - 1.0, CHROME_TOP, 1.0, view.height), 0.0, CHROME_EDGE)
+    chrome_text(ctx, chrome_rect(16.0, 58.0, 180.0, 28.0), c"Layers", 13.0, CHROME_SEMIBOLD, CHROME_INK)
+    chrome_fill(ctx, chrome_rect(16.0, 91.0, 180.0, 1.0), 0.0, CHROME_EDGE)
+
+    if rows.len() == 0 {
+        chrome_text(ctx, chrome_rect(16.0, CHROME_ROW_START, 180.0, CHROME_ROW_HEIGHT),
+            c"No layers", 12.0, CHROME_REGULAR, CHROME_MUTED)
+    }
+    if bottom <= CHROME_ROW_START {
+        return
+    }
+    if ctx != 0 {
+        EditorChromePaint.clip(chrome_rect(0.0, CHROME_ROW_START, CHROME_LEFT - 1.0, bottom - CHROME_ROW_START))
+    }
+    for i in 0..std.num.min(rows.len(), CHROME_MAX_ROWS) {
+        let y = CHROME_ROW_START + i.to_f32() * CHROME_ROW_HEIGHT
+        if y >= bottom {
+            break
+        }
+        let row = rows[i]
+        let area = chrome_rect(8.0, y, CHROME_LEFT - 16.0, std.f32.min(CHROME_ROW_HEIGHT, bottom - y))
+        let hovered = chrome_point_in(chrome, area) && row.id != 0
+        if hovered {
+            chrome.hit.kind = CHROME_SELECT_LAYER
+            chrome.hit.id = row.id
+        }
+        if ctx == 0 {
+            continue
+        }
+        let selected = row.id != 0 && row.id == view.selected
+        if selected || hovered {
+            let fill = if selected { CHROME_TINT } else { CHROME_TRACK }
+            chrome_fill(ctx, chrome_rect(8.0, y + 1.0, CHROME_LEFT - 16.0, CHROME_ROW_HEIGHT - 2.0), 6.0, fill)
+        }
+        let indent = std.num.min(row.depth, 6).to_f32() * 12.0
+        let color = if selected { CHROME_ACCENT } else { CHROME_INK }
+        let icon_color = if selected { CHROME_ACCENT } else { CHROME_MUTED }
+        let label_x = 38.0 + indent
+        let kind = chrome_node_kind(row.kind)
+        chrome_icon(ctx, chrome_rect(16.0 + indent, y, 14.0, CHROME_ROW_HEIGHT), kind.icon, 12.0, icon_color)
+        chrome_name(ctx, chrome_rect(label_x, y, CHROME_LEFT - 18.0 - label_x, CHROME_ROW_HEIGHT),
+            row.id, kind.label, if selected { CHROME_MEDIUM } else { CHROME_REGULAR }, color)
+    }
+    if ctx != 0 {
+        EditorChromePaint.unclip()
+    }
+}
+
+priv fn chrome_inspector(mut chrome: EditorChrome, view: EditorView, selected: EditorNode) needs { EditorChromePaint } {
+    let ctx = chrome.ctx
+    let x = CHROME_LEFT + view.width
+    let content_x = x + 16.0
+    let content_w = CHROME_RIGHT - 32.0
+    chrome_fill(ctx, chrome_rect(x, CHROME_TOP, CHROME_RIGHT, view.height), 0.0, CHROME_WHITE)
+    chrome_fill(ctx, chrome_rect(x, CHROME_TOP, 1.0, view.height), 0.0, CHROME_EDGE)
+    chrome_text(ctx, chrome_rect(content_x, 58.0, content_w, 28.0), c"Inspector", 13.0, CHROME_SEMIBOLD, CHROME_INK)
+    chrome_fill(ctx, chrome_rect(content_x, 91.0, content_w, 1.0), 0.0, CHROME_EDGE)
+
+    if selected.id == 0 {
+        if ctx != 0 {
+            chrome_fill(ctx, chrome_rect(content_x, 108.0, content_w, 68.0), 8.0, CHROME_FIELD_BG)
+            chrome_icon(ctx, chrome_rect(content_x + 12.0, 118.0, 20.0, 22.0), c"cursorarrow", 13.0, CHROME_MUTED)
+            chrome_text(ctx, chrome_rect(content_x + 40.0, 118.0, content_w - 48.0, 22.0),
+                c"No selection", 12.0, CHROME_MEDIUM, CHROME_INK)
+            chrome_text(ctx, chrome_rect(content_x + 40.0, 140.0, content_w - 48.0, 19.0),
+                c"Select a layer to edit it.", 11.0, CHROME_REGULAR, CHROME_MUTED)
+        }
+        return
+    }
+
+    if ctx != 0 {
+        let kind = chrome_node_kind(selected.kind)
+        chrome_fill(ctx, chrome_rect(content_x, 109.0, 34.0, 34.0), 8.0, CHROME_TINT)
+        chrome_icon(ctx, chrome_rect(content_x, 109.0, 34.0, 34.0), kind.icon, 15.0, CHROME_ACCENT)
+        chrome_name(ctx, chrome_rect(content_x + 45.0, 106.0, content_w - 45.0, 22.0),
+            selected.id, kind.label, CHROME_SEMIBOLD, CHROME_INK)
+        chrome_text(ctx, chrome_rect(content_x + 45.0, 127.0, content_w - 45.0, 18.0),
+            kind.label, 11.0, CHROME_REGULAR, CHROME_MUTED)
+        chrome_fill(ctx, chrome_rect(content_x, 159.0, content_w, 1.0), 0.0, CHROME_EDGE)
+        chrome_text(ctx, chrome_rect(content_x, 171.0, content_w, 23.0),
+            c"Geometry", 12.0, CHROME_SEMIBOLD, CHROME_INK)
+    }
+
+    chrome_geometry_field(mut chrome, x, 1, c"X", selected.x)
+    chrome_geometry_field(mut chrome, x, 2, c"Y", selected.y)
+    chrome_geometry_field(mut chrome, x, 3, c"W", selected.w)
+    chrome_geometry_field(mut chrome, x, 4, c"H", selected.h)
+}
+
+priv fn chrome_geometry_field(mut chrome: EditorChrome, inspector_x: f32,
+                              field: u32, label: std.ffi.CStr, value: f32) needs { EditorChromePaint } {
+    let area = chrome_field_rect(inspector_x, field)
+    let hovered = chrome_point_in(chrome, area)
+    if hovered {
+        chrome.hit.kind = CHROME_FIELD
+        chrome.hit.id = field
+    }
+    chrome_fill(chrome.ctx, area, 6.0, if hovered { CHROME_HOVER } else { CHROME_FIELD_BG })
+    chrome_text(chrome.ctx, chrome_rect(area.x + 9.0, area.y, 13.0, area.h),
+        label, 11.0, CHROME_MEDIUM, CHROME_MUTED)
+    chrome_number(chrome.ctx, chrome_field_value_rect(area), value, 2, c"", CHROME_TRAILING, CHROME_INK)
+}
+
+priv fn chrome_field_rect(inspector_x: f32, field: u32) -> ChromeRect {
+    let index = field - 1
+    chrome_rect(inspector_x + 16.0 + (index % 2).to_f32() * 102.0,
+        202.0 + (index / 2).to_f32() * 40.0, 94.0, 32.0)
+}
+
+priv fn chrome_field_value_rect(area: ChromeRect) -> ChromeRect {
+    chrome_rect(area.x + 24.0, area.y + 4.0, area.w - 33.0, area.h - 8.0)
+}
+
+priv fn chrome_point_in(chrome: EditorChrome, area: ChromeRect) -> bool {
+    chrome.mx >= area.x && chrome.mx < area.x + area.w
+        && chrome.my >= area.y && chrome.my < area.y + area.h
+}
+
+priv fn chrome_button(mut chrome: EditorChrome, area: ChromeRect, icon: std.ffi.CStr,
+                      command: u32, id: u32, enabled: bool, active: bool) needs { EditorChromePaint } {
+    let hovered = enabled && chrome_point_in(chrome, area)
+    if hovered {
+        chrome.hit.kind = command
+        chrome.hit.id = id
+    }
+    if active || hovered {
+        chrome_fill(chrome.ctx, area, 6.0, if active { CHROME_TINT } else { CHROME_HOVER })
+    }
+    let color = if !enabled { CHROME_DISABLED } else if active { CHROME_ACCENT } else { CHROME_INK }
+    chrome_icon(chrome.ctx, area, icon, 13.0, color)
+}

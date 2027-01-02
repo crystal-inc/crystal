@@ -1,0 +1,115 @@
+namespace crystal
+
+// RGB colors in the editor's light appearance. Cobalt matches --selection.
+priv const CHROME_WHITE: u32 = 0xffffff
+priv const CHROME_SIDEBAR: u32 = 0xf8f9fb
+priv const CHROME_EDGE: u32 = 0xe7e8eb
+priv const CHROME_TRACK: u32 = 0xf0f1f5
+priv const CHROME_FIELD_BG: u32 = 0xf4f5f7
+priv const CHROME_HOVER: u32 = 0xe8eaf0
+priv const CHROME_INK: u32 = 0x111318
+priv const CHROME_MUTED: u32 = 0x5c606b
+priv const CHROME_DISABLED: u32 = 0xa2a6b0
+priv const CHROME_ACCENT: u32 = 0x1336c4
+priv const CHROME_TINT: u32 = 0xe8edff
+
+priv const CHROME_REGULAR: u32 = 0
+priv const CHROME_MEDIUM: u32 = 1
+priv const CHROME_SEMIBOLD: u32 = 2
+priv const CHROME_MID: u32 = 1
+priv const CHROME_TRAILING: u32 = 2
+
+@repr(C) @derive(Copy)
+priv struct ChromeRect { x: f32, y: f32, w: f32, h: f32 }
+
+extern service EditorChromePaint {
+    fn fill(rect: ChromeRect, radius: f32, rgb: u32) = "crystal_chrome_fill"
+    fn clip(rect: ChromeRect) = "crystal_chrome_clip"
+    fn unclip() = "crystal_chrome_unclip"
+    fn mark(rect: ChromeRect, rgb: u32) = "crystal_chrome_mark"
+    fn icon(rect: ChromeRect, symbol: std.ffi.CStr, size: f32, rgb: u32) = "crystal_chrome_icon"
+    fn text(rect: ChromeRect, label: std.ffi.CStr, suffix_id: u32,
+            size: f32, weight: u32, rgb: u32) = "crystal_chrome_text"
+    fn number(rect: ChromeRect, value: f32, decimals: u32, suffix: std.ffi.CStr,
+              align: u32, rgb: u32) = "crystal_chrome_number"
+    fn name(id: u32) -> Option<std.ffi.CStr> = "crystal_editor_name"
+}
+
+priv fn chrome_rect(x: f32, y: f32, w: f32, h: f32) -> ChromeRect {
+    ChromeRect { x, y, w, h }
+}
+
+priv fn chrome_fill(ctx: u64, rect: ChromeRect, radius: f32, color: u32) needs { EditorChromePaint } {
+    if ctx != 0 {
+        EditorChromePaint.fill(rect, radius, color)
+    }
+}
+
+priv fn chrome_text(ctx: u64, rect: ChromeRect, label: std.ffi.CStr,
+                    size: f32, weight: u32, color: u32) needs { EditorChromePaint } {
+    if ctx != 0 {
+        EditorChromePaint.text(rect, label, 0, size, weight, color)
+    }
+}
+
+priv fn chrome_number(ctx: u64, rect: ChromeRect, value: f32, decimals: u32,
+                      suffix: std.ffi.CStr, align: u32, color: u32) needs { EditorChromePaint } {
+    if ctx != 0 {
+        EditorChromePaint.number(rect, value, decimals, suffix, align, color)
+    }
+}
+
+priv fn chrome_icon(ctx: u64, rect: ChromeRect, icon: std.ffi.CStr, size: f32, color: u32) needs { EditorChromePaint } {
+    if ctx != 0 {
+        EditorChromePaint.icon(rect, icon, size, color)
+    }
+}
+
+priv fn chrome_name(ctx: u64, rect: ChromeRect, id: u32, fallback: std.ffi.CStr,
+                    weight: u32, color: u32) needs { EditorChromePaint } {
+    if ctx != 0 {
+        match EditorChromePaint.name(id) {
+            .Some(name) => EditorChromePaint.text(rect, name, 0, 12.0, weight, color)
+            .None => EditorChromePaint.text(rect, fallback, id, 12.0, weight, color)
+        }
+    }
+}
+
+// Delta-v2 wire kinds from src/delta/generated_layout_v2.rs.
+priv const CHROME_KIND_RECT: u32 = 1
+priv const CHROME_KIND_FRAME: u32 = 2
+priv const CHROME_KIND_ELLIPSE: u32 = 3
+priv const CHROME_KIND_LINE: u32 = 4
+priv const CHROME_KIND_ARROW: u32 = 5
+priv const CHROME_KIND_PATH: u32 = 6
+priv const CHROME_KIND_SLICE: u32 = 7
+priv const CHROME_KIND_SECTION: u32 = 8
+priv const CHROME_KIND_IMAGE: u32 = 9
+priv const CHROME_KIND_TEXT: u32 = 10
+priv const CHROME_KIND_INSTANCE: u32 = 11
+priv const CHROME_KIND_GROUP: u32 = 12
+priv const CHROME_KIND_POLYGON: u32 = 13
+priv const CHROME_KIND_STAR: u32 = 14
+
+@derive(Copy)
+priv struct ChromeNodeKind { label: std.ffi.CStr, icon: std.ffi.CStr }
+
+priv fn chrome_node_kind(kind: u32) -> ChromeNodeKind {
+    match kind {
+        CHROME_KIND_RECT => ChromeNodeKind { label: c"Rectangle", icon: c"rectangle" }
+        CHROME_KIND_FRAME => ChromeNodeKind { label: c"Frame", icon: c"number" }
+        CHROME_KIND_ELLIPSE => ChromeNodeKind { label: c"Ellipse", icon: c"circle" }
+        CHROME_KIND_LINE => ChromeNodeKind { label: c"Line", icon: c"line.diagonal" }
+        CHROME_KIND_ARROW => ChromeNodeKind { label: c"Arrow", icon: c"arrow.up.right" }
+        CHROME_KIND_PATH => ChromeNodeKind { label: c"Path", icon: c"pencil.tip" }
+        CHROME_KIND_SLICE => ChromeNodeKind { label: c"Slice", icon: c"scissors" }
+        CHROME_KIND_SECTION => ChromeNodeKind { label: c"Section", icon: c"square.dashed" }
+        CHROME_KIND_IMAGE => ChromeNodeKind { label: c"Image", icon: c"photo" }
+        CHROME_KIND_TEXT => ChromeNodeKind { label: c"Text", icon: c"textformat" }
+        CHROME_KIND_INSTANCE => ChromeNodeKind { label: c"Instance", icon: c"diamond" }
+        CHROME_KIND_GROUP => ChromeNodeKind { label: c"Group", icon: c"square.on.square" }
+        CHROME_KIND_POLYGON => ChromeNodeKind { label: c"Polygon", icon: c"hexagon" }
+        CHROME_KIND_STAR => ChromeNodeKind { label: c"Star", icon: c"star" }
+        _ => ChromeNodeKind { label: c"Layer", icon: c"square" }
+    }
+}
