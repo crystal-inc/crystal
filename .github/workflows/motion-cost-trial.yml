@@ -1,0 +1,62 @@
+name: motion cost trial
+
+# A trial on its own branch: is a measurement on these machines steady enough?
+on:
+  push:
+    branches: [moskalakamil/motion-cost-trial]
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: snapshots, base: 7a38a12d6f, head: 6912ce9831}
+          - {name: refresh, base: df4e142c7f, head: 7dda08484d}
+    env:
+      BASE: ${{ matrix.base }}
+      HEAD: ${{ matrix.head }}
+    runs-on: macos-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+          fetch-depth: 400
+      - name: Build each version
+        run: |
+          sysctl -n hw.memsize hw.ncpu machdep.cpu.brand_string
+          cp trial/motion_cost.rs "$RUNNER_TEMP/"
+          mkdir "$RUNNER_TEMP/bin"
+          for v in "base:$BASE" "head:$HEAD"; do
+            git checkout -q "${v#*:}"
+            cp "$RUNNER_TEMP/motion_cost.rs" packages/render-core/examples/
+            start=$SECONDS
+            (cd packages/render-core && cargo build --release --locked --features metal --example motion_cost 2>&1 | tail -3)
+            cp packages/render-core/target/release/examples/motion_cost "$RUNNER_TEMP/bin/${v%%:*}"
+            rm packages/render-core/examples/motion_cost.rs
+            git checkout -q -- .
+            echo "built $v in $((SECONDS - start)) s"
+          done
+          cp "$RUNNER_TEMP/bin/base" "$RUNNER_TEMP/bin/same"
+      - name: Measure by turns
+        run: |
+          for round in 1 2 3 4 5 6 7 8 9; do
+            order="base head same"
+            [ $((round % 2)) = 0 ] && order="same head base"
+            for v in $order; do
+              for mode in stall memory; do
+                "$RUNNER_TEMP/bin/$v" "$mode" | sed "s/^{/{\"v\":\"$v\",\"round\":$round,/" | tee -a out.ndjson
+              done
+            done
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: trial-${{ matrix.name }}
+          path: out.ndjson
+          retention-days: 7
