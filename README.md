@@ -2,7 +2,7 @@
   <a href="https://crystal.design">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset=".github/assets/crystal-banner-dark.webp" />
-      <img src=".github/assets/crystal-banner.webp" alt="Crystal: an open source agentic design editor" />
+      <img src=".github/assets/crystal-banner.webp" alt="Crystal — A bloody open-source agentic design editor." />
     </picture>
   </a>
 </p>
