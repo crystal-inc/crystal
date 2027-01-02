@@ -142,6 +142,7 @@ export async function provisionTestAccount(
       headers,
     });
     if (signOut.status !== 204) {
+      // eslint-disable-next-line no-unsafe-finally -- An account left signed in spoils the run.
       throw new Error(
         `E2E provisioning sign-out answered HTTP ${signOut.status}`,
       );

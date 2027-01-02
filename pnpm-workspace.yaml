@@ -1,11 +1,11 @@
 packages:
-  - "testing/*"
-  - "apps/*"
-  - "packages/*"
-  - "packages/client/*"
-  - "packages/server/*"
-  - "packages/plugins/*"
-  - "packages/tooling/*"
+  - 'testing/*'
+  - 'apps/*'
+  - 'packages/*'
+  - 'packages/client/*'
+  - 'packages/server/*'
+  - 'packages/plugins/*'
+  - 'packages/tooling/*'
 
 # Manual mode: a dependency joins a catalog only when someone moves it there,
 # once it is or will be shared. `pnpm add` of a cataloged dependency writes
@@ -22,9 +22,9 @@ catalog:
   tsx: ^4.23.16
   zod: ^4.6.7
   yjs: ^13.6.33
-  "@t3-oss/env-core": ^0.13.11
-  "@types/node": ^26.6.12
-  "@agentclientprotocol/sdk": 2.16.1
+  '@t3-oss/env-core': ^0.13.11
+  '@types/node': ^26.6.12
+  '@agentclientprotocol/sdk': 2.16.1
   esbuild: 0.28.2
 
 # Named catalogs: strategic version islands. Each group bumps as a unit
@@ -35,14 +35,14 @@ catalogs:
     # React Email renders on the server: React and React DOM must match exactly.
     react: 19.3.1
     react-dom: 19.3.1
-    "@types/react": ^19.3.4
-    "@types/react-dom": ^19.3.0
-    "babel-plugin-react-compiler": ^1.0.0
+    '@types/react': ^19.3.4
+    '@types/react-dom': ^19.3.0
+    'babel-plugin-react-compiler': ^1.0.0
     # @tanstack/react-query peer-deps on React; lives in this catalog so a
     # future React-version bump moves the query client in lockstep with the
     # framework (avoids the "RQ vN works only with React vM" gotcha).
-    "@tanstack/react-query": ^5.108.9
-    "@tanstack/react-virtual": ^3.15.4
+    '@tanstack/react-query': ^5.108.9
+    '@tanstack/react-virtual': ^3.15.4
 
   landing-react-19:
     react: 19.3.1
@@ -54,40 +54,40 @@ catalogs:
 
   eslint-9:
     eslint: ^9.39.5
-    "@eslint/js": ^9.39.5
-    "typescript-eslint": ^8.77.0
-    "eslint-plugin-react": ^7.37.5
-    "eslint-plugin-react-hooks": ^7.1.1
-    "eslint-plugin-react-refresh": ^0.5.8
+    '@eslint/js': ^9.39.5
+    'typescript-eslint': ^8.77.0
+    'eslint-plugin-react': ^7.37.5
+    'eslint-plugin-react-hooks': ^7.1.1
+    'eslint-plugin-react-refresh': ^0.5.8
 
   vite-8:
     vite: ^8.4.6
-    "@vitejs/plugin-react": ^6.4.0
+    '@vitejs/plugin-react': ^6.4.0
 
   testing:
     vitest: 5.1.2
     jsdom: ^31.3.0
-    "@types/jsdom": ^30.0.0
+    '@types/jsdom': ^30.0.0
     fast-check: ^4.11.1
-    "@fast-check/vitest": ^0.6.2
-    "@testing-library/react": ^16.3.3
-    "@testing-library/dom": ^10.4.2
-    "@testing-library/user-event": ^14.6.15
+    '@fast-check/vitest': ^0.6.2
+    '@testing-library/react': ^16.3.3
+    '@testing-library/dom': ^10.4.2
+    '@testing-library/user-event': ^14.6.15
     # vitest, its coverage and its browser provider are pinned to one exact version.
-    "@vitest/coverage-v8": 5.1.2
-    "@vitest/browser-playwright": 5.1.2
-    "@stryker-mutator/core": ^10.2.0
-    "@stryker-mutator/vitest-runner": ^10.2.0
+    '@vitest/coverage-v8': 5.1.2
+    '@vitest/browser-playwright': 5.1.2
+    '@stryker-mutator/core': ^10.2.0
+    '@stryker-mutator/vitest-runner': ^10.2.0
     # e2e and the server start the same containers: one version for all four.
     testcontainers: 12.2.3
-    "@testcontainers/minio": 12.2.3
-    "@testcontainers/postgresql": 12.2.3
-    "@testcontainers/redis": 12.2.3
+    '@testcontainers/minio': 12.2.3
+    '@testcontainers/postgresql': 12.2.3
+    '@testcontainers/redis': 12.2.3
 
   tailwind-4:
     tailwindcss: ^4.3.5
-    "@tailwindcss/vite": ^4.3.5
-    "@tailwindcss/postcss": ^4.3.5
+    '@tailwindcss/vite': ^4.3.5
+    '@tailwindcss/postcss': ^4.3.5
 
   prosemirror:
     prosemirror-model: ^1.26.0
@@ -101,29 +101,29 @@ catalogs:
   # oRPC: server contract/runtime + (Plan 2) the web's typed client. Version island:
   # all @orpc/* bump together so contract, server, openapi, zod-converter, and client stay in sync.
   orpc:
-    "@orpc/contract": ^1.17.4
-    "@orpc/server": ^1.17.4
-    "@orpc/openapi": ^1.17.4
-    "@orpc/zod": ^1.17.4
-    "@orpc/client": ^1.17.4
-    "@orpc/tanstack-query": ^1.17.4
+    '@orpc/contract': ^1.17.4
+    '@orpc/server': ^1.17.4
+    '@orpc/openapi': ^1.17.4
+    '@orpc/zod': ^1.17.4
+    '@orpc/client': ^1.17.4
+    '@orpc/tanstack-query': ^1.17.4
 
 # Install settings. pnpm reads them only from this file (not package.json or .npmrc).
 
 # Dependencies whose install scripts run (true) or are skipped (false). A dependency
 # with scripts that is not listed fails the install.
 allowBuilds:
-  "electron": true
-  "esbuild": true
-  "@sentry/cli": false
-  "core-js": false
-  "cpu-features": false
-  "edgedriver": false
-  "geckodriver": false
-  "protobufjs": false
-  "ssh2": false
-  "unrs-resolver": false
-  "workerd": false
+  'electron': true
+  'esbuild': true
+  '@sentry/cli': false
+  'core-js': false
+  'cpu-features': false
+  'edgedriver': false
+  'geckodriver': false
+  'protobufjs': false
+  'ssh2': false
+  'unrs-resolver': false
+  'workerd': false
 
 # A version is resolved only once it has been published for 3 days: short-lived or
 # compromised releases are usually pulled by then. Dependabot waits longer (7 days).
@@ -134,23 +134,23 @@ publicHoistPattern:
   - tslib
 
 overrides:
-  "fflate@>=0.7.0 <0.7.5": 0.7.5
-  "typed-rest-client>qs": ^6.16.1
+  'fflate@>=0.7.0 <0.7.5': 0.7.5
+  'typed-rest-client>qs': ^6.16.1
   # cheerio 1.2.0 (webdriverio, e2e only) still asks for parse5 7, which a
   # malformed surrogate pair crashes (GHSA-wp8c-jm64-5g84). It works on parse5 8.
-  "cheerio>parse5": ^8.1.1
-  "cheerio>parse5-htmlparser2-tree-adapter": ^8.0.2
-  "cheerio>parse5-parser-stream": ^8.1.1
+  'cheerio>parse5': ^8.1.1
+  'cheerio>parse5-htmlparser2-tree-adapter': ^8.0.2
+  'cheerio>parse5-parser-stream': ^8.1.1
   # The landing's Cloudflare tools pin ws 8.23.1, which a client can crash or stall
   # (fixed in 8.23.4). Drop these once both ask for 8.23.4 or newer.
-  "@cloudflare/vite-plugin>ws": ^8.23.4
-  "miniflare>ws": ^8.23.4
+  '@cloudflare/vite-plugin>ws': ^8.23.4
+  'miniflare>ws': ^8.23.4
   # The e2e runner (WebdriverIO 10.2, Mocha 12) asks for glob 13 and 14, which get no
   # fix for their ignore-pattern alerts. Drop these once both ask for glob 15.
-  "@wdio/config>glob": ^15.0.14
-  "mocha>glob": ^15.0.14
-  "@types/react": "catalog:react-19"
-  "@types/react-dom": "catalog:react-19"
+  '@wdio/config>glob': ^15.0.14
+  'mocha>glob': ^15.0.14
+  '@types/react': 'catalog:react-19'
+  '@types/react-dom': 'catalog:react-19'
 
 # Each patch is keyed to one exact version. allowUnusedPatches keeps an install
 # (and a Dependabot bump) working when the patched package moves to another
@@ -160,7 +160,7 @@ overrides:
 allowUnusedPatches: true
 
 patchedDependencies:
-  "@extend-ai/react-docx@0.16.1": "patches/@extend-ai__react-docx@0.16.1.patch"
-  "@extend-ai/react-xlsx@0.27.0": "patches/@extend-ai__react-xlsx@0.27.0.patch"
-  "wawoff2@2.0.1": "patches/wawoff2@2.0.1.patch"
-  "yjs@13.6.33": "patches/yjs@13.6.33.patch"
+  '@extend-ai/react-docx@0.16.1': 'patches/@extend-ai__react-docx@0.16.1.patch'
+  '@extend-ai/react-xlsx@0.27.0': 'patches/@extend-ai__react-xlsx@0.27.0.patch'
+  'wawoff2@2.0.1': 'patches/wawoff2@2.0.1.patch'
+  'yjs@13.6.33': 'patches/yjs@13.6.33.patch'

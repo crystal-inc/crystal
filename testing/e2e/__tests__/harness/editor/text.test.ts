@@ -563,7 +563,7 @@ test('web decoration visibility observes the current frame instead of a replaced
           },
         };
       },
-      async execute(callback: Function, selector: string) {
+      async execute(callback: () => unknown, selector: string) {
         executions += 1;
         return runInNewContext(`(${callback.toString()})(selector)`, {
           selector,
@@ -616,7 +616,7 @@ for (const selector of ['.crystal-caret', '.crystal-text-selection'] as const) {
             },
           };
         },
-        async execute(callback: Function, query: string) {
+        async execute(callback: () => unknown, query: string) {
           return runInNewContext(`(${callback.toString()})(selector)`, {
             selector: query,
             document: {

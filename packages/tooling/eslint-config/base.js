@@ -1,9 +1,9 @@
-import js from "@eslint/js";
-import eslintConfigPrettier from "eslint-config-prettier";
-import turboPlugin from "eslint-plugin-turbo";
-import tseslint from "typescript-eslint";
-import onlyWarn from "eslint-plugin-only-warn";
-import { compatibilityBoundaryGuard } from "./compatibility-guard.js";
+import js from '@eslint/js';
+import eslintConfigPrettier from 'eslint-config-prettier';
+import turboPlugin from 'eslint-plugin-turbo';
+import tseslint from 'typescript-eslint';
+import onlyWarn from 'eslint-plugin-only-warn';
+import { compatibilityBoundaryGuard } from './compatibility-guard.js';
 
 /**
  * A shared ESLint configuration for the repository.
@@ -26,19 +26,19 @@ export const config = [
       // be a lie with teeth: turbo would fold `process.env.DEV` into every cache
       // key, so a stray `DEV=1` in someone's shell would invalidate the whole
       // repository's cache. Real env vars still go to `globalEnv`.
-      "turbo/no-undeclared-env-vars": [
-        "warn",
-        { allowList: ["^(DEV|PROD|MODE|SSR|BASE_URL)$"] },
+      'turbo/no-undeclared-env-vars': [
+        'warn',
+        { allowList: ['^(DEV|PROD|MODE|SSR|BASE_URL)$'] },
       ],
       // Allow intentionally-unused parameters/vars/caught errors via the
       // `_` prefix convention. Used heavily for abstract-method overrides
       // and discarded destructured values.
-      "@typescript-eslint/no-unused-vars": [
-        "warn",
+      '@typescript-eslint/no-unused-vars': [
+        'warn',
         {
-          argsIgnorePattern: "^_",
-          varsIgnorePattern: "^_",
-          caughtErrorsIgnorePattern: "^_",
+          argsIgnorePattern: '^_',
+          varsIgnorePattern: '^_',
+          caughtErrorsIgnorePattern: '^_',
         },
       ],
     },
@@ -46,9 +46,9 @@ export const config = [
   {
     // Tests favour fixture flexibility over strict typing: `any` is fine
     // for shaping mock data and asserting structural matches.
-    files: ["**/__tests__/**", "**/*.test.{ts,tsx}"],
+    files: ['**/__tests__/**', '**/*.test.{ts,tsx}'],
     rules: {
-      "@typescript-eslint/no-explicit-any": "off",
+      '@typescript-eslint/no-explicit-any': 'off',
     },
   },
   {
@@ -57,6 +57,6 @@ export const config = [
     },
   },
   {
-    ignores: ["dist/**"],
+    ignores: ['dist/**'],
   },
 ];

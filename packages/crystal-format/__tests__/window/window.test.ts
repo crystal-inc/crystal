@@ -654,9 +654,27 @@ describe('readWindow', () => {
             {
               closed: true,
               vertices: [
-                { x: 0, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' },
-                { x: 10, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' },
-                { x: 10, y: 10, handleIn: null, handleOut: null, vertexType: 'straight' },
+                {
+                  x: 0,
+                  y: 0,
+                  handleIn: null,
+                  handleOut: null,
+                  vertexType: 'straight',
+                },
+                {
+                  x: 10,
+                  y: 0,
+                  handleIn: null,
+                  handleOut: null,
+                  vertexType: 'straight',
+                },
+                {
+                  x: 10,
+                  y: 10,
+                  handleIn: null,
+                  handleOut: null,
+                  vertexType: 'straight',
+                },
               ],
             },
           ],

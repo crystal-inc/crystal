@@ -89,7 +89,9 @@ function sameIds(
   next: readonly string[],
   selectedIds: ReadonlySet<string>,
 ): boolean {
-  return next.length === selectedIds.size && next.every((id) => selectedIds.has(id));
+  return (
+    next.length === selectedIds.size && next.every((id) => selectedIds.has(id))
+  );
 }
 
 /**

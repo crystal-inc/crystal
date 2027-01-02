@@ -363,6 +363,7 @@ const PUBLIC_SURFACE_PROOF: readonly [
   CommonLongPress,
   CommonDrag,
   CommonDragBy,
+  CommonBeginDragBy,
   CommonDragThrough,
   CommonDragAndCancel,
   CommonWheel,
@@ -389,6 +390,8 @@ const PUBLIC_SURFACE_PROOF: readonly [
   SelectPage,
   SelectedReturn,
   WaitForSelectedReturn,
+  SelectionSnapshotReturn,
+  WaitForSelectionChange,
   PositionReturn,
   WaitReturn,
   SelectTool,
@@ -405,11 +408,12 @@ const PUBLIC_SURFACE_PROOF: readonly [
   HandleActions,
   CanvasActions,
   CanvasPoint,
+  CanvasWaitForNodeCount,
   CanvasVisual,
   CanvasEvidence,
-] = Array.from({ length: 52 }, () => true) as never;
+] = Array.from({ length: 56 }, () => true) as never;
 
 test('public editor API exposes one exact physical surface and typed actions', () => {
-  assert.equal(PUBLIC_SURFACE_PROOF.length, 52);
+  assert.equal(PUBLIC_SURFACE_PROOF.length, 56);
   assert.equal(PUBLIC_SURFACE_PROOF.every(Boolean), true);
 });

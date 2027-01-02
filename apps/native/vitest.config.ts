@@ -35,6 +35,7 @@ export default defineConfig({
           name: 'dom',
           environment: 'jsdom',
           setupFiles: [
+            '../../packages/client/product/__tests__/_setup/testingLibrary.ts',
             '../../packages/client/product/__tests__/_setup/webLocks.ts',
           ],
           include: ['__tests__/**/*.dom.test.tsx'],

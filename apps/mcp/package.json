@@ -11,6 +11,7 @@
     "build": "node --import tsx scripts/build.ts",
     "dev": "node --env-file-if-exists=.env.local --import tsx src/server.ts",
     "check-types": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0",
     "pretest": "pnpm build",
     "test": "vitest run"
   },
@@ -24,11 +25,13 @@
     "yaml": "2.9.1"
   },
   "devDependencies": {
+    "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "@repo/vitest-config": "workspace:*",
     "@types/node": "catalog:",
     "@types/proper-lockfile": "4.1.4",
     "esbuild": "catalog:",
+    "eslint": "catalog:eslint-9",
     "tsx": "catalog:",
     "typescript": "catalog:typescript-5",
     "vitest": "catalog:testing"

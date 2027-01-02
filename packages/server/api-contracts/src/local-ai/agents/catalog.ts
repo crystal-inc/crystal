@@ -29,14 +29,20 @@ export const AgentCatalogRegistryStateSchema = z.enum([
   'stale',
   'unavailable',
 ]);
-export type AgentCatalogRegistryState = z.infer<typeof AgentCatalogRegistryStateSchema>;
+export type AgentCatalogRegistryState = z.infer<
+  typeof AgentCatalogRegistryStateSchema
+>;
 
 export const AgentCatalogEntrySchema = z
   .object({
     id: AgentIdSchema,
     displayName: z.string().min(1).max(AGENT_CATALOG_LIMITS.displayName),
     tier: AgentCatalogTierSchema,
-    description: z.string().min(1).max(AGENT_CATALOG_LIMITS.description).optional(),
+    description: z
+      .string()
+      .min(1)
+      .max(AGENT_CATALOG_LIMITS.description)
+      .optional(),
     version: z.string().min(1).max(AGENT_CATALOG_LIMITS.version).optional(),
     iconUrl: z
       .string()
@@ -47,18 +53,32 @@ export const AgentCatalogEntrySchema = z
     /** Installation source for agents on this device. Older helpers can omit it for native agents. */
     installed: z.enum(['crystal', 'user']).optional(),
     /** ACP agents with a binding only. */
-    signIn: z.enum(['signed-in', 'not-signed-in', 'checking', 'failed']).optional(),
+    signIn: z
+      .enum(['signed-in', 'not-signed-in', 'checking', 'failed'])
+      .optional(),
     /** Any agent, natives included: it was signed in on this device before. */
     everSignedIn: z.literal(true).optional(),
     /** Any agent: the sign-in method last used. */
-    lastSignInMethod: z.string().min(1).max(AGENT_CATALOG_LIMITS.signInMethodId).optional(),
-    loginCommand: z.string().min(1).max(AGENT_CATALOG_LIMITS.loginCommand).optional(),
+    lastSignInMethod: z
+      .string()
+      .min(1)
+      .max(AGENT_CATALOG_LIMITS.signInMethodId)
+      .optional(),
+    loginCommand: z
+      .string()
+      .min(1)
+      .max(AGENT_CATALOG_LIMITS.loginCommand)
+      .optional(),
     /**
      * The agent's own words for why it cannot run (a failed check), never Crystal-written. Present
      * only with `signIn: 'failed'` for ACP agents, or for a native agent whose last check failed
      * (Task 3).
      */
-    unavailableMessage: z.string().min(1).max(AGENT_CATALOG_LIMITS.unavailableMessage).optional(),
+    unavailableMessage: z
+      .string()
+      .min(1)
+      .max(AGENT_CATALOG_LIMITS.unavailableMessage)
+      .optional(),
     signInMethods: z
       .array(
         z
@@ -82,7 +102,10 @@ export type AgentCatalogEntry = z.infer<typeof AgentCatalogEntrySchema>;
 /** Local helper/native/product data only; never part of `AgentModelDiscovery`. */
 export const AgentCatalogSchema = z
   .object({
-    agents: z.array(AgentCatalogEntrySchema).max(AGENT_CATALOG_LIMITS.agents).readonly(),
+    agents: z
+      .array(AgentCatalogEntrySchema)
+      .max(AGENT_CATALOG_LIMITS.agents)
+      .readonly(),
     registry: AgentCatalogRegistryStateSchema,
   })
   .strict();

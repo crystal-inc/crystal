@@ -12,7 +12,11 @@
 // their primary sources: ./canvasPerfStatistics.mjs.
 import { readFileSync } from 'node:fs';
 
-import { evaluateProtocol, presentationSummary, quantile7 } from './canvasPerfStatistics.mjs';
+import {
+  evaluateProtocol,
+  presentationSummary,
+  quantile7,
+} from './canvasPerfStatistics.mjs';
 
 const args = process.argv.slice(2);
 const valueFlags = ['--step', '--reps'];
@@ -22,10 +26,13 @@ const flag = (name) => {
 };
 const detailStep = flag('--step');
 const files = args.filter(
-  (arg, index) => !arg.startsWith('--') && !valueFlags.includes(args[index - 1]),
+  (arg, index) =>
+    !arg.startsWith('--') && !valueFlags.includes(args[index - 1]),
 );
 if (files.length === 0) {
-  console.error('usage: summarizeCanvasPerf.mjs <report.json> [after.json] [--step label] [--reps 2000]');
+  console.error(
+    'usage: summarizeCanvasPerf.mjs <report.json> [after.json] [--step label] [--reps 2000]',
+  );
   process.exit(1);
 }
 const reports = files.map((file) => JSON.parse(readFileSync(file, 'utf8')));
@@ -33,7 +40,8 @@ const reports = files.map((file) => JSON.parse(readFileSync(file, 'utf8')));
 const fmt = (value) =>
   value == null ? '-' : value >= 100 ? value.toFixed(0) : value.toFixed(1);
 const pad = (text, width) => String(text).padStart(width);
-const range = (bounds) => (bounds ? `${fmt(bounds.lower)}–${fmt(bounds.upper)}` : '-');
+const range = (bounds) =>
+  bounds ? `${fmt(bounds.lower)}–${fmt(bounds.upper)}` : '-';
 
 function row(step) {
   if (!step.summary) return {};
@@ -91,7 +99,8 @@ for (const report of reports) {
     `\n== ${report.sceneId} · nodes ${report.load?.nodes} · roots ${report.load?.roots} · build ${report.load?.buildMs} ms`,
   );
   console.log(
-    pad('step', 22) + COLUMNS.map(([name, width]) => pad(name, width + 1)).join(''),
+    pad('step', 22) +
+      COLUMNS.map(([name, width]) => pad(name, width + 1)).join(''),
   );
   for (const step of report.steps) {
     const values = row(step);
@@ -146,15 +155,28 @@ for (const report of reports) {
 // This clock-calibrated interval ends at the tagged drawable's Metal presentation.
 // Keep it distinct from rAF gaps and from the time its receipt reached JavaScript.
 for (const report of reports) {
-  if (!report.steps.some(step => step.summary?.inputPresentation?.duringAgent)) continue;
-  console.log(`\n-- ${report.sceneId} · input to tagged Metal presentation during agent writes (ms)`);
-  console.log(pad('step', 22) + pad('displayed', 12) + pad('p95 range', 18) + pad('max range', 18));
+  if (
+    !report.steps.some((step) => step.summary?.inputPresentation?.duringAgent)
+  )
+    continue;
+  console.log(
+    `\n-- ${report.sceneId} · input to tagged Metal presentation during agent writes (ms)`,
+  );
+  console.log(
+    pad('step', 22) +
+      pad('displayed', 12) +
+      pad('p95 range', 18) +
+      pad('max range', 18),
+  );
   for (const step of report.steps) {
     const active = step.summary?.inputPresentation?.duringAgent;
-    if (active) console.log(
-      pad(step.label, 22) + pad(active.displayed, 12) +
-      pad(range(active.displayedInputP95Ms), 18) + pad(range(active.displayedInputMaxMs), 18),
-    );
+    if (active)
+      console.log(
+        pad(step.label, 22) +
+          pad(active.displayed, 12) +
+          pad(range(active.displayedInputP95Ms), 18) +
+          pad(range(active.displayedInputMaxMs), 18),
+      );
   }
 }
 
@@ -162,22 +184,45 @@ for (const report of reports) {
 // agent window and use only drawables with a presentation record.
 for (const report of reports) {
   if (!report.steps.some((step) => step.summary?.inputPresentation)) continue;
-  console.log(`\n-- ${report.sceneId} · observed stale frames per input during agent writes`);
-  console.log(pad('step', 22) + pad('coverage', 12) + pad('inputs', 8) + pad('p50', 8) + pad('p95', 8) + '  demand (turn)');
+  console.log(
+    `\n-- ${report.sceneId} · observed stale frames per input during agent writes`,
+  );
+  console.log(
+    pad('step', 22) +
+      pad('coverage', 12) +
+      pad('inputs', 8) +
+      pad('p50', 8) +
+      pad('p95', 8) +
+      '  demand (turn)',
+  );
   for (const step of report.steps) {
-    const { coverage, demand, counts } = presentationSummary(step.summary?.inputPresentation);
-    console.log(pad(step.label, 22) + pad(coverage ?? 'unknown', 12) + pad(counts?.length ?? '-', 8) +
-      pad(counts ? fmt(quantile7(counts, 0.5)) : 'n/a', 8) + pad(counts ? fmt(quantile7(counts, 0.95)) : 'n/a', 8) +
-      '  ' + (Object.entries(demand).map(([key, count]) => `${key}=${count}`).join(' ') || 'n/a'));
+    const { coverage, demand, counts } = presentationSummary(
+      step.summary?.inputPresentation,
+    );
+    console.log(
+      pad(step.label, 22) +
+        pad(coverage ?? 'unknown', 12) +
+        pad(counts?.length ?? '-', 8) +
+        pad(counts ? fmt(quantile7(counts, 0.5)) : 'n/a', 8) +
+        pad(counts ? fmt(quantile7(counts, 0.95)) : 'n/a', 8) +
+        '  ' +
+        (Object.entries(demand)
+          .map(([key, count]) => `${key}=${count}`)
+          .join(' ') || 'n/a'),
+    );
   }
-  console.log('  Ticketed counts are lower bounds. Untagged drawables have no presentation record.');
+  console.log(
+    '  Ticketed counts are lower bounds. Untagged drawables have no presentation record.',
+  );
 }
 
 if (detailStep) {
   for (const report of reports) {
     const step = report.steps.find((entry) => entry.label === detailStep);
     if (!step?.summary) continue;
-    console.log(`\n-- ${report.sceneId} · ${detailStep} · engine fields (rendered frames: ${step.summary.engine.rendered})`);
+    console.log(
+      `\n-- ${report.sceneId} · ${detailStep} · engine fields (rendered frames: ${step.summary.engine.rendered})`,
+    );
     const fields = Object.entries(step.summary.engine.fields)
       .filter(([name]) => name.startsWith('ts.') || /Us$|Ms$/.test(name))
       .sort((a, b) => b[1].sum - a[1].sum)
@@ -220,38 +265,64 @@ if (detailStep) {
 let exitCode = 0;
 for (const report of reports) {
   if (!report.protocol) continue;
-  const verdict = evaluateProtocol(report, { reps: Number(flag('--reps') ?? 2000) });
+  const verdict = evaluateProtocol(report, {
+    reps: Number(flag('--reps') ?? 2000),
+  });
   const { protocol } = report;
   console.log(
     `\n== protocol · seed ${verdict.seed} · bootstrap ${verdict.reps} by turn · processes ${verdict.processes}` +
       ` · app ${protocol.app?.executableSha256?.slice(0, 12) ?? '-'} · ${protocol.app?.protocol ?? '-'}`,
   );
   console.log(
-    pad('comparison', 18) + pad('arm', 7) + pad('turns', 7) + pad('inputs', 8) + pad('p50', 13) + pad('p95', 13) +
-      pad('p99', 13) + pad('leg1 p95', 10) + pad('lateP95', 9) + pad('backlog', 9) + pad('obsStale95', 11) + pad('incons', 8) + pad('outst', 7),
+    pad('comparison', 18) +
+      pad('arm', 7) +
+      pad('turns', 7) +
+      pad('inputs', 8) +
+      pad('p50', 13) +
+      pad('p95', 13) +
+      pad('p99', 13) +
+      pad('leg1 p95', 10) +
+      pad('lateP95', 9) +
+      pad('backlog', 9) +
+      pad('obsStale95', 11) +
+      pad('incons', 8) +
+      pad('outst', 7),
   );
   for (const comparison of verdict.comparisons) {
     for (const [arm, summary] of Object.entries(comparison.arms)) {
       console.log(
-        pad(comparison.name, 18) + pad(arm, 7) + pad(summary.turns, 7) + pad(summary.inputs, 8) +
-          pad(range(summary.p50), 13) + pad(range(summary.p95), 13) + pad(range(summary.p99), 13) +
-          pad(fmt(summary.firstOfLegP95Upper), 10) + pad(fmt(summary.writeLatenessP95), 9) +
-          pad(summary.backlogMax ?? '-', 9) + pad(summary.stale ? fmt(summary.stale.p95) : 'n/a', 11) +
-          pad(summary.inconsistent, 8) + pad(summary.outstanding, 7),
+        pad(comparison.name, 18) +
+          pad(arm, 7) +
+          pad(summary.turns, 7) +
+          pad(summary.inputs, 8) +
+          pad(range(summary.p50), 13) +
+          pad(range(summary.p95), 13) +
+          pad(range(summary.p99), 13) +
+          pad(fmt(summary.firstOfLegP95Upper), 10) +
+          pad(fmt(summary.writeLatenessP95), 9) +
+          pad(summary.backlogMax ?? '-', 9) +
+          pad(summary.stale ? fmt(summary.stale.p95) : 'n/a', 11) +
+          pad(summary.inconsistent, 8) +
+          pad(summary.outstanding, 7),
       );
     }
     const { lower, upper } = comparison.delta;
     console.log(
-      pad('', 18) + `  Δp95 lower-bound ${fmt(lower.estimate)} [${fmt(lower.lower)}, ${fmt(lower.upper)}]` +
+      pad('', 18) +
+        `  Δp95 lower-bound ${fmt(lower.estimate)} [${fmt(lower.lower)}, ${fmt(lower.upper)}]` +
         ` · upper-bound ${fmt(upper.estimate)} [${fmt(upper.lower)}, ${fmt(upper.upper)}] · A/A |Δp95| ${fmt(comparison.aa)}` +
-        (comparison.m2Available ? '' : ' · M2 gate unavailable (requires complete drawable coverage and calibrated inputs)'),
+        (comparison.m2Available
+          ? ''
+          : ' · M2 gate unavailable (requires complete drawable coverage and calibrated inputs)'),
     );
   }
   for (const reason of verdict.invalid) console.log(`  INVALID ${reason}`);
   for (const reason of verdict.failed) console.log(`  FAIL ${reason}`);
   console.log(
     `  verdict: ${verdict.exitCode === 0 ? 'pass' : verdict.exitCode === 1 ? 'threshold failed' : 'withheld (invalid sample)'}` +
-      (verdict.comparisons.some((comparison) => !comparison.m2Available) ? ' (M2 gate withheld)' : '') +
+      (verdict.comparisons.some((comparison) => !comparison.m2Available)
+        ? ' (M2 gate withheld)'
+        : '') +
       '; thresholds await owner approval',
   );
   exitCode = Math.max(exitCode, verdict.exitCode);

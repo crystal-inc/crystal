@@ -220,10 +220,7 @@ export function subscribeOpeningProgress(
  * has painted the file, or the attempt ended without it. At once when no
  * opening is under way. The returned function takes the call back.
  */
-export function afterOpening(
-  workspaceId: string,
-  run: () => void,
-): () => void {
+export function afterOpening(workspaceId: string, run: () => void): () => void {
   if (!openings.has(workspaceId)) {
     run();
     return () => {};

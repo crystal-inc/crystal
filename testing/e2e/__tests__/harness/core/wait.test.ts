@@ -49,7 +49,9 @@ test('waitUntilValue returns the matching observable value through browser.waitU
     {
       async waitUntil(condition: () => Promise<boolean>, options: unknown) {
         optionsSeen.push(options);
-        while (!(await condition())) {}
+        while (!(await condition())) {
+          // Ask again.
+        }
         return true;
       },
     },
