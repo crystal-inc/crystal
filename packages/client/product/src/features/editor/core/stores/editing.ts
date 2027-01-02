@@ -5,7 +5,7 @@ import {
   type TextEditingOwner,
 } from '@/features/text-editor/TextEditingSession';
 import type { SceneGraph, WorkspaceDoc } from '@repo/workspace';
-import { maybeCleanupNode } from '@repo/engine/operations';
+import { maybeCleanupNode, shouldCleanupNode } from '@repo/engine/operations';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { captureSelectionSnapshot } from '@/features/editor/core/workspace/captureSelection';
@@ -110,11 +110,12 @@ interface EditingStoreState {
   /**
    * User-driven exit of text editing. Sync flips Zustand (so React unmounts
    * the PM EditorView and its observer detaches BEFORE we touch the Y.Doc
-   * fragment), then microtask-queues a combined atomic that clears the
-   * editingSession slot AND runs the universal empty-node cleanup.
-   * Combined into a single stack item so cmd+z restores the node and the
-   * editing-session in one step (matching the "undo delete → back in
-   * editing" convention).
+   * fragment), then microtask-queues the document's side. An emptied text is
+   * removed together with the editing session in one atomic, so cmd+z restores
+   * both in one step (matching the "undo delete → back in editing"
+   * convention); words an undo took from it stay in redo. Any other text is
+   * only left: that is no undo step, it ends the last one made in the session
+   * (`WorkspaceDoc.leaveLocalEditing`).
    */
   /** Current noncanonical editing intent outlives a physical PM overlay. */
   getTextEditingSession: (
@@ -378,18 +379,33 @@ export function createEditingStore(
         ...CLEAR_CURSOR,
       });
 
-      queueMicrotask(() => {
+      // A later session may already own the canonical editing slot.
+      // Retiring this view must never clear or delete its replacement.
+      const replaced = () =>
+        entryGeneration !== ctx.generation && get().nodeId === ctx.nodeId;
+      const failed = (error: unknown) =>
+        console.error('[editing] exitEditing failed', error);
+      const removeEmptied = () =>
         atomicWithPreSelectionSnapshot(doc, 'Exit editing', preState, () => {
-          // A later session may already own the canonical editing slot.
-          // Retiring this view must never clear or delete its replacement.
-          if (entryGeneration !== ctx.generation && get().nodeId === ctx.nodeId)
-            return;
+          // The text can be empty because its words were undone: redo keeps
+          // them, and brings the text back with them.
+          doc.undo.keepRedo();
+          if (replaced()) return;
           if (doc.getLocalEditingNodeId() === ctx.nodeId)
             doc.setLocalEditingNodeId(null);
           maybeCleanupNode(ctx.graph, ctx.nodeId);
-        }).catch((error: unknown) => {
-          console.error('[editing] exitEditing atomic failed', error);
         });
+      // Asked in its turn: an undo that waits for a running action may still
+      // take the words, and only then is it known what leaving does.
+      const leaves = () => {
+        if (replaced()) return false;
+        const node = ctx.graph.getNode(ctx.nodeId);
+        if (!node || !shouldCleanupNode(node)) return true;
+        removeEmptied().catch(failed);
+        return false;
+      };
+      queueMicrotask(() => {
+        doc.leaveLocalEditing(ctx.nodeId, leaves).catch(failed);
       });
     },
 
