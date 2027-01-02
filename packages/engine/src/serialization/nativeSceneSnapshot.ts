@@ -677,10 +677,17 @@ function variantIdentityOf(
       getVariantsOf(node.id, (id) => graph.getChildren(id)),
       componentSet.defaultVariantId,
     );
-    const variantAxes = stored.map((axis, index) => ({
-      ...axis,
-      values: [...new Set([...axis.values, ...axes[index]!.values])],
-    }));
+    const variantAxes = stored.map((axis, index) => {
+      const held = axes[index]!;
+      const values = [...new Set([...axis.values, ...held.values])];
+      return {
+        ...axis,
+        values,
+        defaultValue: values.includes(axis.defaultValue)
+          ? axis.defaultValue
+          : held.defaultValue,
+      };
+    });
     return { componentSet: { ...componentSet, variantAxes } };
   }
   const axes =

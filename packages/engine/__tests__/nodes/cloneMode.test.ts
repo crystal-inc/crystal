@@ -4,6 +4,7 @@ import { cloneNode } from '../../src/nodes/clone';
 import { prepareDuplicateForest } from '../../src/operations/duplicateNodes';
 import {
   componentLayerId,
+  variantAxisId,
   type VariantAxis,
 } from '../../src/scene/componentIdentity';
 import { deepCloneSubtree } from '../../src/scene/componentHelpers';
@@ -120,6 +121,24 @@ describe('component-aware clone modes', () => {
     expect(
       cloneNode(set, 'independent').components.componentSet?.variantAxes,
     ).toEqual([{ ...property, values: [], defaultValue: 'Default' }]);
+  });
+
+  it('copies the properties of a component, not the list they share', () => {
+    const { set } = componentFamily();
+    const property = {
+      id: variantAxisId('state'),
+      name: 'State',
+      values: ['Default', 'Hover'],
+      defaultValue: 'Default',
+    };
+    set.components.componentSet!.variantAxes = [property];
+
+    const [copy] = cloneNode(set, 'independent').components.componentSet!
+      .variantAxes;
+
+    expect(copy).toEqual(property);
+    expect(copy).not.toBe(property);
+    expect(copy!.values).not.toBe(property.values);
   });
 
   it('variant cloning preserves every logical layer identity', () => {
