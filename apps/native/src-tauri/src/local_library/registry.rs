@@ -329,7 +329,10 @@ impl Registry {
         library: &str,
     ) -> Result<Vec<super::RecoveryCopy>, LocalLibraryError> {
         let path = self.recovery_path(account, library)?;
-        super::recovery::list_at(&path, &LibraryIdentity::new(library, account)?)
+        Ok(
+            super::recovery::verified_at(&path, &LibraryIdentity::new(library, account)?)?
+                .collect(),
+        )
     }
     pub fn lookup_restore(
         &self,

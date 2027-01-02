@@ -1,5 +1,6 @@
 use super::{
     schema, schema_migrations,
+    stored_bytes::{expect_blob, StoredBytes},
     types::{validate_id, validate_operation_id},
     LibraryDiagnostics, LibraryIdentity, LoadedStream, LocalLibraryError, WorkspaceWriteReceipt,
 };
@@ -393,60 +394,97 @@ impl LibraryStore {
     }
 }
 
-pub(super) fn read_stream(
+/// A stream as it is stored: its checkpoint, and every update after it.
+/// `take` turns a stored value into what the caller keeps of it, and its digest.
+fn walk_stream<Kept>(
     connection: &Connection,
     stream: &str,
     version: u32,
-) -> Result<LoadedStream, LocalLibraryError> {
+    take: impl Fn(&mut StoredBytes, i64) -> Result<(Kept, [u8; 32]), LocalLibraryError>,
+) -> Result<(Option<Kept>, Vec<Kept>, i64), LocalLibraryError> {
     let sql = if version >= 2 {
-        "SELECT checkpoint,checkpoint_digest,checkpoint_sequence,head_sequence FROM streams WHERE stream_id=?1"
+        "SELECT rowid,typeof(checkpoint),checkpoint_digest,checkpoint_sequence,head_sequence FROM streams WHERE stream_id=?1"
     } else {
-        "SELECT checkpoint,NULL,checkpoint_sequence,head_sequence FROM streams WHERE stream_id=?1"
+        "SELECT rowid,typeof(checkpoint),NULL,checkpoint_sequence,head_sequence FROM streams WHERE stream_id=?1"
     };
-    // (checkpoint, checkpoint_digest, checkpoint_sequence, head_sequence)
-    type StreamRow = (Option<Vec<u8>>, Option<Vec<u8>>, i64, i64);
+    // (rowid, checkpoint_type, checkpoint_digest, checkpoint_sequence, head_sequence)
+    type StreamRow = (i64, String, Option<Vec<u8>>, i64, i64);
     let meta: Option<StreamRow> = connection
         .query_row(sql, [stream], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+            ))
         })
         .optional()?;
-    let (checkpoint, checkpoint_digest, through, head) =
+    let (row, checkpoint_type, checkpoint_digest, through, head) =
         meta.ok_or(LocalLibraryError::MissingStream)?;
-    if through > 0 && checkpoint.is_none() {
-        return Err(LocalLibraryError::Corrupt);
-    }
-    if let Some(bytes) = &checkpoint {
-        if version >= 2 && checkpoint_digest.as_deref() != Some(Sha256::digest(bytes).as_slice()) {
+    let mut checkpoint = None;
+    if checkpoint_type == "null" {
+        if through > 0 {
             return Err(LocalLibraryError::Corrupt);
         }
+    } else {
+        expect_blob(&checkpoint_type)?;
+        let mut stored = StoredBytes::new(connection, c"streams", c"checkpoint");
+        let (kept, digest) = take(&mut stored, row)?;
+        if version >= 2 && checkpoint_digest.as_deref() != Some(digest.as_slice()) {
+            return Err(LocalLibraryError::Corrupt);
+        }
+        checkpoint = Some(kept);
     }
-    let mut query = connection.prepare("SELECT u.sequence,r.previous_sequence,u.update_bytes,r.digest FROM journal_updates u LEFT JOIN append_receipts r ON r.sequence=u.sequence AND r.stream_id=u.stream_id WHERE u.stream_id=?1 AND u.sequence>?2 AND u.sequence<=?3 ORDER BY u.sequence")?;
+    let mut query = connection.prepare("SELECT u.rowid,typeof(u.update_bytes),u.sequence,r.previous_sequence,r.digest FROM journal_updates u LEFT JOIN append_receipts r ON r.sequence=u.sequence AND r.stream_id=u.stream_id WHERE u.stream_id=?1 AND u.sequence>?2 AND u.sequence<=?3 ORDER BY u.sequence")?;
     let rows = query.query_map(params![stream, through, head], |row| {
         Ok((
             row.get::<_, i64>(0)?,
-            row.get::<_, Option<i64>>(1)?,
-            row.get::<_, Vec<u8>>(2)?,
-            row.get::<_, Option<Vec<u8>>>(3)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, i64>(2)?,
+            row.get::<_, Option<i64>>(3)?,
+            row.get::<_, Option<Vec<u8>>>(4)?,
         ))
     })?;
+    let mut stored = StoredBytes::new(connection, c"journal_updates", c"update_bytes");
     let mut previous = through;
     let mut updates = Vec::new();
     for row in rows {
-        let (sequence, predecessor, bytes, digest) = row?;
-        if predecessor != Some(previous)
-            || digest.as_deref() != Some(Sha256::digest(&bytes).as_slice())
-        {
+        let (row, stored_type, sequence, predecessor, expected) = row?;
+        expect_blob(&stored_type)?;
+        let (kept, digest) = take(&mut stored, row)?;
+        if predecessor != Some(previous) || expected.as_deref() != Some(digest.as_slice()) {
             return Err(LocalLibraryError::Corrupt);
         }
         previous = sequence;
-        updates.push(bytes);
+        updates.push(kept);
     }
     if previous != head {
         return Err(LocalLibraryError::Corrupt);
     }
+    Ok((checkpoint, updates, head))
+}
+fn read_stream(
+    connection: &Connection,
+    stream: &str,
+    version: u32,
+) -> Result<LoadedStream, LocalLibraryError> {
+    let (checkpoint, updates, head) =
+        walk_stream(connection, stream, version, |stored, row| stored.read(row))?;
     Ok(LoadedStream {
         checkpoint,
         updates,
         sequence: head.to_string(),
     })
+}
+/// The checks of `read_stream`, without the document in memory.
+pub(super) fn verify_stream(
+    connection: &Connection,
+    stream: &str,
+    version: u32,
+) -> Result<(), LocalLibraryError> {
+    walk_stream(connection, stream, version, |stored, row| {
+        Ok(((), stored.digest(row)?))
+    })?;
+    Ok(())
 }
