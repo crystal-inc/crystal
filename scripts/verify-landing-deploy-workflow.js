@@ -3,8 +3,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const workflowPath = path.join(repositoryRoot, '.github/workflows/deploy-landing.yml');
+const repositoryRoot = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '..',
+);
+const workflowPath = path.join(
+  repositoryRoot,
+  '.github/workflows/deploy-landing.yml',
+);
 const source = fs.readFileSync(workflowPath, 'utf8');
 const packageJson = JSON.parse(
   fs.readFileSync(path.join(repositoryRoot, 'package.json'), 'utf8'),
@@ -13,8 +19,10 @@ const packageJson = JSON.parse(
 function jobBlock(name) {
   const start = source.indexOf(`\n  ${name}:\n`);
   assert.notEqual(start, -1, `workflow must define a ${name} job`);
-  const next = source.slice(start + 1).search(/\n  [\w-]+:\n/);
-  return next === -1 ? source.slice(start) : source.slice(start, start + 1 + next);
+  const next = source.slice(start + 1).search(/\n {2}[\w-]+:\n/);
+  return next === -1
+    ? source.slice(start)
+    : source.slice(start, start + 1 + next);
 }
 
 const validateBlock = jobBlock('validate');
@@ -38,7 +46,12 @@ for (const requiredPath of [
   );
 }
 
-for (const unrelatedPath of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'turbo.json']) {
+for (const unrelatedPath of [
+  'package.json',
+  'pnpm-lock.yaml',
+  'pnpm-workspace.yaml',
+  'turbo.json',
+]) {
   assert.ok(
     !source.includes(`- "${unrelatedPath}"`),
     `${unrelatedPath} must not trigger the landing workflow`,
@@ -87,8 +100,14 @@ assert.match(
 assert.match(developmentBlock, /environment:\s*\n\s+name:\s+development/);
 assert.match(developmentBlock, /group:\s+landing-development/);
 assert.match(developmentBlock, /cancel-in-progress:\s+true/);
-assert.match(developmentBlock, /pnpm --filter=landing build:vinext --mode dev\n/);
-assert.match(developmentBlock, /pnpm --filter=landing verify:cloudflare:built --mode dev\n/);
+assert.match(
+  developmentBlock,
+  /pnpm --filter=landing build:vinext --mode dev\n/,
+);
+assert.match(
+  developmentBlock,
+  /pnpm --filter=landing verify:cloudflare:built --mode dev\n/,
+);
 assert.match(developmentBlock, cfDeploy);
 assert.match(developmentBlock, /secrets\.CLOUDFLARE_ACCOUNT_ID/);
 assert.match(developmentBlock, /secrets\.CLOUDFLARE_API_TOKEN/);
@@ -125,4 +144,6 @@ assert.equal(
   'pnpm --filter=landing exec vinext dev --port 3002',
 );
 
-console.log('Landing deployment workflow deploys development from main and gates production.');
+console.log(
+  'Landing deployment workflow deploys development from main and gates production.',
+);

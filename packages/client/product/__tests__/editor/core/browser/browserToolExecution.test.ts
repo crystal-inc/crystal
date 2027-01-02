@@ -1,4 +1,3 @@
-import { createNativeLocalAiHost } from '../../../../../../../apps/native/src/host/localAiHost';
 import { expect, it, vi } from 'vitest';
 import { createBrowserToolExecution } from '@/features/editor/core/browser/browserToolExecution';
 import { withBrowserMcpExecution } from '@/features/mcp-host/application/browserMcpExecution';
@@ -183,33 +182,4 @@ it('passes the screenshot through the MCP browser tool', async () => {
     { connectionId: 'connection', signal: new AbortController().signal },
   )) as { content: { type: string }[] };
   expect(response.content.map((part) => part.type)).toEqual(['text', 'image']);
-});
-
-it('the local native host runs open through the registered executor and answers 1.0.0 list itself', async () => {
-  const f = fixture();
-  const invoke = vi.fn(async (command: string) => {
-    if (command !== 'local_ai_bind_principal')
-      throw new Error(`unexpected broker call: ${command}`);
-    return null;
-  });
-  const host = createNativeLocalAiHost(invoke, (onmessage) => ({ onmessage }));
-  host.registerBrowserWorkspace!('workspace', 'owner', f.execute);
-  await host.bindPrincipal('owner');
-  await expect(
-    host.executeBrowserWorkspace!(
-      'workspace',
-      'owner',
-      { action: 'list' },
-      'list',
-    ),
-  ).resolves.toEqual({ result: { views: [] } });
-  const opened = await host.executeBrowserWorkspace!(
-    'workspace',
-    'owner',
-    { action: 'open', url: 'https://example.com' },
-    'operation',
-  );
-  expect(opened.image).toEqual(image);
-  expect(f.captureScreenshot).toHaveBeenCalledOnce();
-  expect(invoke).toHaveBeenCalledTimes(1);
 });

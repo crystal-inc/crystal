@@ -16,7 +16,9 @@ export async function packWorkspaceDocument(
   model: CrystalDocument,
   readVisibleImage?: (key: string) => Uint8Array | undefined,
 ): Promise<Uint8Array> {
-  return pack(await bundleWorkspaceDocument(workspace, model, readVisibleImage));
+  return pack(
+    await bundleWorkspaceDocument(workspace, model, readVisibleImage),
+  );
 }
 
 /**

@@ -5,7 +5,7 @@ import {
   executionArtifactRoot,
   type ExecutionContext,
 } from './executionProfile.ts';
-import { artifactPath, e2eRoot, repoRoot } from './paths.ts';
+import { artifactPath, e2eRoot } from './paths.ts';
 import {
   visualAdapterKey,
   type VisualAdapterKey,

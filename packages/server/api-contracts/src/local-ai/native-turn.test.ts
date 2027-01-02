@@ -98,7 +98,7 @@ it.each([
   ).toBe(false);
 });
 
-it('accepts a refused end to a native turn, with or without the agent\'s words', () => {
+it("accepts a refused end to a native turn, with or without the agent's words", () => {
   const done = { kind: 'done', status: 'failed', reason: 'refused' };
   expect(NativeTurnEventSchema.parse(done)).toEqual(done);
   const withMessage = { ...done, message: 'I can\u2019t help with that.' };

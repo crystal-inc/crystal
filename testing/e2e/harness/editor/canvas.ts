@@ -232,6 +232,7 @@ function cssStringLiteral(value: string): string {
   if (value.includes('\0'))
     throw new Error('Canvas accessible names cannot contain NUL (U+0000)');
   return `"${value.replace(
+    // eslint-disable-next-line no-control-regex -- They are what it escapes.
     /[\x01-\x1f\x7f"\\]/g,
     (character) => `\\${character.charCodeAt(0).toString(16)} `,
   )}"`;

@@ -1486,6 +1486,7 @@ describe('canvas performance rig', function () {
               `Multi-resize or undo failed: ${JSON.stringify(result)}`,
             );
         } finally {
+          // eslint-disable-next-line no-unsafe-finally -- The input's failure is the cause of the others.
           if (inputFailure) throw inputFailure;
         }
       }

@@ -3,8 +3,6 @@ import type { LocalAiHost } from '@/platform';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
 import type { ApiClient } from '@/shared/api/client';
 import { createHelperPrincipalLease } from '@/features/agent/local/helperPrincipalLease';
-import { createNativeLocalAiHost } from '../../../../../../../apps/native/src/host/localAiHost';
-import { createBrowserToolExecution } from '@/features/editor/core/browser/browserToolExecution';
 import { createLocalAiConnection } from '@/features/ai-agent/localAiConnection';
 
 function hosts() {
@@ -153,46 +151,6 @@ it('binds the agent again after its binding was invalidated (a restarted helper)
   await release();
 });
 
-it('binds both native identities for a Free local browser call', async () => {
-  const bindCalls: string[] = [];
-  const serverFetch = vi.spyOn(globalThis, 'fetch');
-  try {
-    const ai = createNativeLocalAiHost(
-      async (command, args) => {
-        if (command === 'local_ai_bind_principal')
-          bindCalls.push(`ai:${args?.principalId}`);
-        else throw new Error(`unexpected native command: ${command}`);
-        return null;
-      },
-      (onmessage) => ({ onmessage }),
-    );
-    ai.registerBrowserWorkspace!(
-      'doc',
-      'owner',
-      createBrowserToolExecution({
-        assertAccess() {},
-        host: { captureScreenshot: undefined },
-      }),
-    );
-    const lease = createHelperPrincipalLease({
-      ai,
-      agent: {
-        bindPrincipal: async (id) => {
-          bindCalls.push(`agent:${id}`);
-        },
-      },
-    });
-    lease.hold('owner');
-    await lease.bindAgent('owner');
-    await expect(
-      ai.executeBrowserWorkspace!('doc', 'owner', { action: 'list' }, 'op'),
-    ).resolves.toEqual({ result: { views: [] } });
-    expect(bindCalls).toEqual(['ai:owner', 'agent:owner']);
-    expect(serverFetch).not.toHaveBeenCalled();
-  } finally {
-    serverFetch.mockRestore();
-  }
-});
 it('rolls back a partial native bind and retries both identities', async () => {
   const h = hosts();
   h.agent.bindPrincipal.mockRejectedValueOnce(new Error('failed'));

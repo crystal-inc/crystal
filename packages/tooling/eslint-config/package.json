@@ -4,11 +4,13 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "test": "node --test __tests__/*.test.js"
+    "test": "node --test __tests__/*.test.js",
+    "lint": "eslint . --max-warnings 0"
   },
   "exports": {
     "./base": "./base.js",
     "./next-js": "./next.js",
+    "./node": "./node.js",
     "./react-internal": "./react-internal.js",
     "./server": "./server.js",
     "./transform-guard": "./transform-guard.js"

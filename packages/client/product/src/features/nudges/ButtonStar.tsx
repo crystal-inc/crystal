@@ -9,13 +9,7 @@ export function ButtonStar({ size = 24, ...props }: IconProps) {
   const gradientId = `${useId()}-light`;
   const fill = `url(#${gradientId})`;
   return (
-    <svg
-      {...props}
-      width={size}
-      height={size}
-      viewBox='0 0 24 24'
-      fill='none'
-    >
+    <svg {...props} width={size} height={size} viewBox='0 0 24 24' fill='none'>
       <defs>
         <linearGradient
           id={gradientId}

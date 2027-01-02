@@ -221,7 +221,6 @@ export function createMcpRequestHandler(
       response.removeListener('close', aborted);
     }
     let retracted = false;
-    let session: Session;
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: randomUUID,
       // A stdio bridge forwards edit calls carrying the files it read; take
@@ -235,7 +234,7 @@ export function createMcpRequestHandler(
         await closeSession(id, session);
       },
     });
-    session = {
+    const session: Session = {
       server,
       transport,
       credentialHash: received,

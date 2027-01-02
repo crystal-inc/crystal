@@ -233,44 +233,47 @@ it.each([
   'limit',
   'edits-past-the-limit',
   'disabled',
-] as const)('keeps no opening records it cannot vouch for (%s)', async (mode) => {
-  const { journal } = journalOf([]);
-  const source = new Y.Doc();
-  source.getMap('items').set('n', 'x');
-  const bytes = Y.encodeStateAsUpdate(source);
-  journal.load = async () => ({
-    ...load([], bytes),
-    verified: mode === 'unverified' ? undefined : (true as const),
-  });
-  const target = new Y.Doc();
-  const store = new JournalPersistence(
-    journal,
-    'doc',
-    target,
-    mode === 'disabled'
-      ? undefined
-      : mode === 'limit'
-        ? bytes.length - 1
-        : bytes.length + 64,
-  );
-  await store.whenSynced();
-  if (mode === 'edits-past-the-limit')
-    target.getMap('items').set('m', 'z'.repeat(64));
-  if (mode === 'pending') {
-    const other = new Y.Doc();
-    other.getMap('items').set('x', 1);
-    const sv = Y.encodeStateVector(other);
-    other.getMap('items').set('y', 2);
-    Y.applyUpdate(target, Y.encodeStateAsUpdate(other, sv));
-    expect(target.store.pendingStructs).not.toBeNull();
-    other.destroy();
-  }
-  if (mode === 'expired') await store.destroy();
-  expect(store.takeOpeningRecords()).toBeNull();
-  await store.destroy();
-  source.destroy();
-  target.destroy();
-});
+] as const)(
+  'keeps no opening records it cannot vouch for (%s)',
+  async (mode) => {
+    const { journal } = journalOf([]);
+    const source = new Y.Doc();
+    source.getMap('items').set('n', 'x');
+    const bytes = Y.encodeStateAsUpdate(source);
+    journal.load = async () => ({
+      ...load([], bytes),
+      verified: mode === 'unverified' ? undefined : (true as const),
+    });
+    const target = new Y.Doc();
+    const store = new JournalPersistence(
+      journal,
+      'doc',
+      target,
+      mode === 'disabled'
+        ? undefined
+        : mode === 'limit'
+          ? bytes.length - 1
+          : bytes.length + 64,
+    );
+    await store.whenSynced();
+    if (mode === 'edits-past-the-limit')
+      target.getMap('items').set('m', 'z'.repeat(64));
+    if (mode === 'pending') {
+      const other = new Y.Doc();
+      other.getMap('items').set('x', 1);
+      const sv = Y.encodeStateVector(other);
+      other.getMap('items').set('y', 2);
+      Y.applyUpdate(target, Y.encodeStateAsUpdate(other, sv));
+      expect(target.store.pendingStructs).not.toBeNull();
+      other.destroy();
+    }
+    if (mode === 'expired') await store.destroy();
+    expect(store.takeOpeningRecords()).toBeNull();
+    await store.destroy();
+    source.destroy();
+    target.destroy();
+  },
+);
 
 it('reuses a verified combined checkpoint only if compaction already took it', async () => {
   const { updates } = history();

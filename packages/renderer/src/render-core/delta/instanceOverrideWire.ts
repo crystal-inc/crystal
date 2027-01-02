@@ -487,6 +487,15 @@ function instanceOverrideRecord(
     resolution.components,
     shown,
   );
+  if (
+    components.instance &&
+    coreMask & INSTANCE_OVERRIDE_CORE_FLAGS.INSTANCE_VARIANT
+  ) {
+    resolution.onSwapTarget?.({
+      setId: components.instance.componentSetId,
+      source: dependency?.source,
+    });
+  }
   return {
     sourceId: registry.intern(source.id),
     scope,

@@ -9,12 +9,13 @@ paths:
 
 # @repo/eslint-config
 
-Shared ESLint configuration used across the monorepo. Four flavors covering
+Shared ESLint configuration used across the monorepo. Five flavors covering
 the use cases that exist today:
 
 | Variant          | Use for                                              | Layered on top of                                                                                           |
 | ---------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `base`           | Pure-TS packages (`engine`, `renderer`, `workspace`) | `@eslint/js` recommended + `typescript-eslint` recommended + `eslint-config-prettier` + Turbo env-vars rule |
+| `node`           | Node programs (`apps/mcp`, `testing/e2e`, `scripts`) | `base` + Node's globals in plain JavaScript, without the Turbo env-vars rule                                |
 | `react-internal` | React component libraries (`ui-kit`)                 | `base` + `eslint-plugin-react` + `eslint-plugin-react-hooks`                                                |
 | `next-js`        | Next.js apps (`apps/landing`)                        | `base` + Next.js plugin + the `jsx-a11y` checks of `eslint-config-next`                                     |
 | `server`         | Hexagonal backend applications (`apps/server`)       | `base` + `eslint-plugin-boundaries` dependency-direction enforcement                                        |
