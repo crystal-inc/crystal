@@ -847,6 +847,35 @@ describe('workspace collection actions', () => {
     );
   });
 
+  it('starts a search of files and projects at its first match', async () => {
+    const user = userEvent.setup();
+    const state = createStatefulCatalog({
+      workspaces: ['Report', 'Poster'].map((name) =>
+        workspace(name.toLowerCase(), name, {
+          kind: 'draft',
+          userId: fakeUserId,
+        }),
+      ),
+    });
+    renderRoute('/', state.catalog);
+    await user.click(
+      await screen.findByRole('button', { name: 'Search files and projects' }),
+    );
+    await screen.findByRole('option', { name: /Report/ });
+    const list = () =>
+      screen.getByRole('listbox', { name: 'Files and projects' });
+    list().scrollTop = 300;
+
+    await user.keyboard('{ArrowDown}');
+    expect(list().scrollTop).toBe(300);
+    await user.type(
+      screen.getByRole('combobox', { name: 'Search files and projects' }),
+      'po',
+    );
+    expect(list().scrollTop).toBe(0);
+    expect(screen.getAllByRole('option')[0]!.ariaSelected).toBe('true');
+  });
+
   it('moves a draft to one of the projects the sidebar lists, with a turning icon until they load', async () => {
     const user = userEvent.setup();
     const state = createStatefulCatalog({

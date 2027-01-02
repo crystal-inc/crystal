@@ -1,4 +1,4 @@
-import type { BaseNode, NodeId } from '../nodes/types';
+import type { BaseNode, NodeComponents, NodeId } from '../nodes/types';
 import type { ComponentLayerPath } from './componentIdentity';
 
 /** A concrete node address in a multi-page workspace. */
@@ -91,6 +91,11 @@ export interface ComponentIndexChange {
   readonly pageId: string;
   /** Omitted when the complete page index was rebuilt or removed. */
   readonly nodeIds?: ReadonlySet<NodeId>;
+  /**
+   * Per id of `nodeIds`, the components that changed, where nothing else of
+   * the layer did. An id not listed changed as a whole.
+   */
+  readonly touched?: ReadonlyMap<NodeId, ReadonlySet<keyof NodeComponents>>;
   /** Source sets whose dependent instances may have changed effectively. */
   readonly componentSetIds: ReadonlySet<NodeId>;
   /**

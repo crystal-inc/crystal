@@ -22,10 +22,21 @@ export interface ConsumerAddress {
   readonly bindingTarget: BindingTarget;
 }
 
-interface IndexedConsumer {
+/** One authored-source slot with the source it holds. */
+export interface ValueSourceConsumer {
   readonly address: ConsumerAddress;
   readonly source: ValueSource;
+}
+
+interface IndexedConsumer extends ValueSourceConsumer {
   readonly paths: ReadonlySet<string>;
+}
+
+/** The consumers of one path, by key. */
+interface PathConsumers {
+  readonly byKey: Map<string, IndexedConsumer>;
+  /** `byKey` in key order, once asked for and until it changes. */
+  ordered: readonly ValueSourceConsumer[] | null;
 }
 
 /** A layer whose change can move how bindings resolve. */
@@ -72,7 +83,7 @@ export function consumerAddressKey(address: ConsumerAddress): string {
  * removal; ordinary propagation never scans the scene graph.
  */
 export class ValueSourceIndex {
-  private consumersByPath = new Map<string, Map<string, ConsumerAddress>>();
+  private consumersByPath = new Map<string, PathConsumers>();
   private consumersByKey = new Map<string, IndexedConsumer>();
   private consumerKeysByNode = new Map<string, Set<string>>();
   private readonly diagnostics: PropertySourceDiagnostics | undefined;
@@ -111,9 +122,24 @@ export class ValueSourceIndex {
   }
 
   getConsumersForToken(tokenPath: string): readonly ConsumerAddress[] {
-    return [...(this.consumersByPath.get(tokenPath)?.entries() ?? [])]
+    return this.getSourcedConsumersForToken(tokenPath).map(
+      ({ address }) => address,
+    );
+  }
+
+  /**
+   * The consumers of a path with their sources. A slot whose source references
+   * several paths is the same object under each of them.
+   */
+  getSourcedConsumersForToken(
+    tokenPath: string,
+  ): readonly ValueSourceConsumer[] {
+    const consumers = this.consumersByPath.get(tokenPath);
+    if (!consumers) return [];
+    consumers.ordered ??= [...consumers.byKey]
       .sort(([left], [right]) => left.localeCompare(right))
-      .map(([, address]) => address);
+      .map(([, consumer]) => consumer);
+    return consumers.ordered;
   }
 
   getAllConsumers(): readonly ConsumerAddress[] {
@@ -301,10 +327,11 @@ export class ValueSourceIndex {
       for (const path of consumer.paths) {
         let consumers = this.consumersByPath.get(path);
         if (!consumers) {
-          consumers = new Map();
+          consumers = { byKey: new Map(), ordered: null };
           this.consumersByPath.set(path, consumers);
         }
-        consumers.set(key, consumer.address);
+        consumers.byKey.set(key, consumer);
+        consumers.ordered = null;
       }
     }
   }
@@ -315,8 +342,10 @@ export class ValueSourceIndex {
     this.diagnostics?.consumerUntracked(consumer.address);
     for (const path of consumer.paths) {
       const consumers = this.consumersByPath.get(path);
-      consumers?.delete(key);
-      if (consumers?.size === 0) this.consumersByPath.delete(path);
+      if (!consumers) continue;
+      consumers.byKey.delete(key);
+      consumers.ordered = null;
+      if (consumers.byKey.size === 0) this.consumersByPath.delete(path);
     }
     this.consumersByKey.delete(key);
     const nodeId =

@@ -24,6 +24,7 @@ import {
   OPS,
   DELTA_MAGIC_BYTES,
   DELTA_V2_VERSION,
+  SECTION_BITS,
 } from '../generated/deltaLayoutV2';
 import { sectionsOf, type NodeSections } from './collectNodeSections';
 import { variantRef } from './nodeWireIdentity';
@@ -51,6 +52,10 @@ import type { TextLayoutMetricsProvider } from '../../text-metrics/types';
 const REORDER_BODY_HEADER_SIZE = 8;
 /** Each REORDER child list entry is one interned u32. */
 const REORDER_CHILD_ID_SIZE = 4;
+/** FILLS body header: node u32, before its fills section. */
+const FILLS_BODY_HEADER_SIZE = 4;
+/** The sections of an instance's record that hold the fills of a layer. */
+const REPEATED_PAINT = SECTION_BITS.fills | SECTION_BITS.text;
 
 export type RecordV2 =
   | {
@@ -68,6 +73,12 @@ export type RecordV2 =
       /** Hierarchy of that page, for a node the active scene does not hold. */
       sourceScene?: ComponentSourceScene;
     }
+  /**
+   * The fills of a node the mirror holds otherwise as it reads now, on every
+   * span of a text. Only fills without an image or a program: those are
+   * recorded as the node's resources with its whole record.
+   */
+  | { op: typeof OPS.FILLS; node: BaseNode }
   | { op: typeof OPS.REMOVE; removeId: number }
   | { op: typeof OPS.REORDER; parent: number; childIds: readonly number[] };
 
@@ -75,6 +86,13 @@ interface RecordPlan {
   record: RecordV2;
   bodyLen: number;
   sections?: NodeSections;
+}
+
+function fillsSection(node: BaseNode): NodeSections {
+  return {
+    mask: SECTION_BITS.fills,
+    fills: node.components.fills?.fills ?? [],
+  };
 }
 
 /**
@@ -517,6 +535,15 @@ function encodeMeasuredRecords(
     }
     if (record.op === OPS.POSITION)
       return { record, bodyLen: POSITION_RECORD_SIZE };
+    if (record.op === OPS.FILLS) {
+      const sections = fillsSection(record.node);
+      return {
+        record,
+        sections,
+        bodyLen:
+          FILLS_BODY_HEADER_SIZE + measureNodeSections(sections, ctx.registry),
+      };
+    }
     if (record.op === OPS.REMOVE) return { record, bodyLen: REMOVE_SIZE };
     return {
       record,
@@ -566,6 +593,12 @@ function encodeMeasuredRecords(
       );
       const sections = plan.sections;
       ctx.recordVariantUsers?.(plan.record.node.id, variant, sections);
+      ctx.registry.recordRepeatedPaint(
+        plan.record.node.id,
+        sections.instanceOverrides?.records.some(
+          (record) => (record.sections.mask & REPEATED_PAINT) !== 0,
+        ) ?? false,
+      );
       const end = ctx.registry.recordNodeResources(plan.record.node.id, () =>
         encodeNodeSections(
           view,
@@ -603,6 +636,17 @@ function encodeMeasuredRecords(
         true,
       );
       // Retain prior nodeAssetSources: no section changed, no references cleared.
+    } else if (plan.record.op === OPS.FILLS && plan.sections !== undefined) {
+      const id = ctx.registry.internedId(plan.record.node.id);
+      if (id === undefined)
+        throw new Error('FILLS requires previously interned identity');
+      view.setUint32(bodyOff, id, true);
+      encodeNodeSections(
+        view,
+        bodyOff + FILLS_BODY_HEADER_SIZE,
+        plan.sections,
+        ctx.registry,
+      );
     } else if (plan.record.op === OPS.REMOVE) {
       view.setUint32(bodyOff, plan.record.removeId, true);
     } else if (plan.record.op === OPS.REORDER) {

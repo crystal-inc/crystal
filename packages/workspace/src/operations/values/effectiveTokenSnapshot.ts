@@ -40,7 +40,21 @@ export function createNodeAwareResolutionReader(
   previewSelection: TokenPreviewSelection,
 ) {
   const snapshots = new Map<string, TokenResolutionSnapshot>();
+  // A layer that picks no theme itself reads in its parent's context, so its
+  // siblings of that kind share one walk up the page.
+  const inherited = new Map<string, TokenResolutionSnapshot>();
   return (pageId: string, graph: SceneGraphLike, sceneTarget: SceneTarget) => {
+    const node =
+      sceneTarget.kind === 'node'
+        ? graph.getNode(sceneTarget.nodeId)
+        : undefined;
+    const inheritedKey =
+      node && !node.components.themeOverrides && !node.components.instance
+        ? `${pageId}\u0000${node.parentId ?? ''}`
+        : null;
+    const known =
+      inheritedKey === null ? undefined : inherited.get(inheritedKey);
+    if (known) return known;
     const overrides = collectSceneTargetTokenThemeOverrides(
       doc,
       pageId,
@@ -60,6 +74,7 @@ export function createNodeAwareResolutionReader(
       });
       snapshots.set(modeKey, snapshot);
     }
+    if (inheritedKey !== null) inherited.set(inheritedKey, snapshot);
     return snapshot;
   };
 }

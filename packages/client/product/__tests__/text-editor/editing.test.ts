@@ -489,7 +489,7 @@ describe('editing-mode undo integration', () => {
     expect(useEditingStore.getState().nodeId).toBe(textNodeId);
   });
 
-  it('enter / exit editing ride undo and redo without writing into the Y.Doc', async () => {
+  it('entering a text rides undo and redo without writing into the Y.Doc', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: `test-${crypto.randomUUID()}`,
     });
@@ -530,19 +530,20 @@ describe('editing-mode undo integration', () => {
 
     useEditingStore.getState().enterEditing(textNodeId);
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    useEditingStore.getState().exitEditing();
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    expect(doc.undo.undoStackLength).toBe(depth + 2);
-    expect(doc.undo.peekUndoLabel()).toBe('Exit editing');
+    expect(doc.undo.undoStackLength).toBe(depth + 1);
+    expect(doc.undo.peekUndoLabel()).toBe('Enter editing');
 
     doc.undo.undo();
-    expect(useEditingStore.getState().nodeId).toBe(textNodeId);
-    doc.undo.undo();
     expect(useEditingStore.getState().nodeId).toBeNull();
     doc.undo.redo();
     expect(useEditingStore.getState().nodeId).toBe(textNodeId);
-    doc.undo.redo();
-    expect(useEditingStore.getState().nodeId).toBeNull();
+
+    // Leaving is no step, and nothing is left of entering to take back.
+    useEditingStore.getState().exitEditing();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(doc.getLocalEditingNodeId()).toBeNull();
+    expect(doc.undo.undoStackLength).toBe(depth + 1);
+    expect(doc.undo.peekUndoLabel()).not.toBe('Enter editing');
 
     expect(updates).toEqual([]);
     expect(doc.ydoc.share.has('editingSessions')).toBe(false);

@@ -34,11 +34,12 @@ pub use error::DeltaError;
 pub(crate) use reader::Cursor;
 
 use reader::{f32_at, u16_at, u32_at};
+use sections::parse_fills;
 use upsert::parse_upsert;
 
 use crate::delta::generated_layout_v2::{
-    DELTA_MAGIC_LE, DELTA_V2_VERSION, HEADER_FLAG_BULK, HEADER_SIZE, OP_POSITION, OP_REMOVE,
-    OP_REORDER, OP_UPSERT, POSITION_OFFSET_ID, POSITION_OFFSET_X, POSITION_OFFSET_Y,
+    DELTA_MAGIC_LE, DELTA_V2_VERSION, HEADER_FLAG_BULK, HEADER_SIZE, OP_FILLS, OP_POSITION,
+    OP_REMOVE, OP_REORDER, OP_UPSERT, POSITION_OFFSET_ID, POSITION_OFFSET_X, POSITION_OFFSET_Y,
     POSITION_RECORD_SIZE, RECORD_TAG_V2_SIZE, REMOVE_SIZE,
 };
 use crate::scene::component_set::VariantMembershipChanges;
@@ -247,6 +248,31 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
                 {
                     applied.upserted.push(id);
                     applied.note(id, NodeChange::PLACEMENT);
+                }
+            }
+            OP_FILLS => {
+                // Body: id u32 + the fills section. As with POSITION, a reset
+                // cannot attest the rest of the node it repaints.
+                if bulk {
+                    return Err(DeltaError::UnknownOp(OP_FILLS));
+                }
+                let mut c = Cursor::new(buf, body_off, body_end);
+                let id = c.u32()?;
+                let fills = parse_fills(&mut c)?;
+                if c.pos != body_end {
+                    return Err(DeltaError::BodyLenMismatch);
+                }
+                let old = pool.get(id).ok_or(DeltaError::MissingPositionNode)?;
+                let shape = old.with_fills(fills);
+                let changed = *old != shape;
+                pool.acknowledge_text_upsert(
+                    id,
+                    matches!(shape.kind, crate::scene::shape::Kind::Text),
+                );
+                if changed {
+                    applied.upserted.push(id);
+                    let change = pool.replace_shape(shape);
+                    applied.note(id, change);
                 }
             }
             OP_REMOVE => {

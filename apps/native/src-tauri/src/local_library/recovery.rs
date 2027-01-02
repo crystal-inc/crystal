@@ -1,6 +1,6 @@
 use super::{
-    schema, store::read_stream, types::TestHooks, LibraryIdentity, LibraryStore, LocalLibraryError,
-    RecoveryCopy,
+    schema, store::verify_stream, types::TestHooks, LibraryIdentity, LibraryStore,
+    LocalLibraryError, RecoveryCopy,
 };
 use rusqlite::{
     backup::{Backup, StepResult},
@@ -65,7 +65,8 @@ fn open_readonly(path: &Path) -> Result<Connection, LocalLibraryError> {
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?)
 }
-pub(super) fn verify_library(
+/// Schema version and sequence a library states, once it is known to be this one.
+fn read_statement(
     connection: &Connection,
     identity: &LibraryIdentity,
 ) -> Result<(u32, i64), LocalLibraryError> {
@@ -81,6 +82,13 @@ pub(super) fn verify_library(
     if (library, account) != (identity.library_id.clone(), identity.account_id.clone()) {
         return Err(LocalLibraryError::ForeignLibrary);
     }
+    Ok((version, sequence))
+}
+pub(super) fn verify_library(
+    connection: &Connection,
+    identity: &LibraryIdentity,
+) -> Result<(u32, i64), LocalLibraryError> {
+    let (version, sequence) = read_statement(connection, identity)?;
     let integrity: String = connection.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
     if integrity != "ok" {
         return Err(LocalLibraryError::Corrupt);
@@ -91,7 +99,7 @@ pub(super) fn verify_library(
         rows.collect::<Result<Vec<_>, _>>()?
     };
     for stream in streams {
-        read_stream(connection, &stream, version)?;
+        verify_stream(connection, &stream, version)?;
     }
     if version >= 3 {
         super::auxiliary::verify_auxiliary(connection)?;
@@ -115,7 +123,9 @@ pub(super) fn publication_ready(connection: &Connection) -> Result<bool, LocalLi
         |row| row.get(0),
     )?)
 }
-pub(super) fn list_at(
+/// What the copies in the recovery folder state, the newest data first. Their
+/// contents are not checked yet.
+fn stated_at(
     database: &Path,
     identity: &LibraryIdentity,
 ) -> Result<Vec<RecoveryCopy>, LocalLibraryError> {
@@ -143,7 +153,7 @@ pub(super) fn list_at(
             continue;
         };
         if let Ok(connection) = open_readonly(&entry.path()) {
-            if let Ok((schema_version, sequence)) = verify_library(&connection, identity) {
+            if let Ok((schema_version, sequence)) = read_statement(&connection, identity) {
                 if !publication_ready(&connection).unwrap_or(false) {
                     continue;
                 }
@@ -165,6 +175,29 @@ pub(super) fn list_at(
             .then_with(|| b.copy_id.cmp(&a.copy_id))
     });
     Ok(copies)
+}
+/// The verified copies, the newest data first. Each is read from disk as the
+/// caller asks for it, so one that needs the latest alone reads no more.
+pub(super) fn verified_at(
+    database: &Path,
+    identity: &LibraryIdentity,
+) -> Result<impl Iterator<Item = RecoveryCopy>, LocalLibraryError> {
+    let directory = recovery_directory(database)?;
+    let owner = identity.clone();
+    Ok(stated_at(database, identity)?
+        .into_iter()
+        .filter(move |copy| {
+            copy_path(&directory, &copy.copy_id)
+                .and_then(|path| {
+                    let connection = open_readonly(&path)?;
+                    let (version, sequence) = verify_library(&connection, &owner)?;
+                    // Still what it stated when the copies were put in order.
+                    Ok(version == copy.schema_version
+                        && sequence.to_string() == copy.sequence
+                        && publication_ready(&connection)?)
+                })
+                .unwrap_or(false)
+        }))
 }
 fn copy_pages(
     source: &Connection,
@@ -283,7 +316,7 @@ pub(super) fn backup_at(
     let promoted = copy_path(&directory, &id)?;
     super::filesystem::publish(&candidate.0, &promoted)?;
     hooks.hit("backup-after-promote", &directory);
-    for older in list_at(database, identity)?.into_iter().skip(3) {
+    for older in verified_at(database, identity)?.skip(3) {
         fs::remove_file(copy_path(&directory, &older.copy_id)?)?;
     }
     #[cfg(unix)]
@@ -309,7 +342,7 @@ impl LibraryStore {
         identity: &LibraryIdentity,
     ) -> Result<Vec<RecoveryCopy>, LocalLibraryError> {
         self.require_binding(identity)?;
-        list_at(&self.path, identity)
+        Ok(verified_at(&self.path, identity)?.collect())
     }
     pub fn backup_if_due(
         &self,
@@ -325,7 +358,7 @@ impl LibraryStore {
         if head == 0 {
             return Ok(None);
         }
-        if let Some(latest) = self.list_recovery(identity)?.first() {
+        if let Some(latest) = verified_at(&self.path, identity)?.next() {
             if latest.created_at_ms / DAY_MS == timestamp / DAY_MS
                 || latest.sequence == head.to_string()
             {
@@ -451,7 +484,7 @@ impl BackupWorker {
                         BackupCommand::Poll => {
                             let result = (|| -> Result<(), LocalLibraryError> {
                                 if !initialized {
-                                    latest = list_at(&path, &identity)?.first().cloned();
+                                    latest = verified_at(&path, &identity)?.next();
                                     initialized = true;
                                 }
                                 let now = now_ms();
@@ -536,6 +569,65 @@ impl Drop for BackupWorker {
         self.sender.take();
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn library_with_two_copies() -> (tempfile::TempDir, LibraryIdentity, LibraryStore) {
+        let root = tempfile::TempDir::new().unwrap();
+        let identity = LibraryIdentity::new("library-one", "account-one").unwrap();
+        let mut store = LibraryStore::create(root.path(), identity.clone()).unwrap();
+        store.reserve_document(&identity, "document-one").unwrap();
+        for day in 1..=2 {
+            store
+                .append(
+                    &identity,
+                    "document-one",
+                    &format!("operation-{day}"),
+                    &[day as u8],
+                )
+                .unwrap();
+            store.backup(&identity, day * DAY_MS).unwrap();
+        }
+        (root, identity, store)
+    }
+    fn file_of(store: &LibraryStore, copy: &RecoveryCopy) -> PathBuf {
+        copy_path(&recovery_directory(&store.path).unwrap(), &copy.copy_id).unwrap()
+    }
+
+    #[test]
+    fn a_copy_is_checked_only_once_it_is_asked_for() {
+        let (_root, identity, store) = library_with_two_copies();
+        let stated = stated_at(&store.path, &identity).unwrap();
+        let mut verified = verified_at(&store.path, &identity).unwrap();
+        assert_eq!(verified.next().as_ref(), stated.first());
+        Connection::open(file_of(&store, &stated[1]))
+            .unwrap()
+            .execute("UPDATE journal_updates SET update_bytes=x'00'", [])
+            .unwrap();
+        assert_eq!(verified.next(), None);
+    }
+    #[test]
+    fn a_copy_that_changed_since_it_was_put_in_order_is_left_out() {
+        for incomplete in [false, true] {
+            let (_root, identity, store) = library_with_two_copies();
+            let stated = stated_at(&store.path, &identity).unwrap();
+            let mut verified = verified_at(&store.path, &identity).unwrap();
+            let newest = file_of(&store, &stated[0]);
+            if incomplete {
+                Connection::open(newest)
+                    .unwrap()
+                    .execute_batch("CREATE TABLE restore_meta(singleton INTEGER PRIMARY KEY,complete INTEGER NOT NULL); INSERT INTO restore_meta VALUES(1,0);")
+                    .unwrap();
+            } else {
+                fs::copy(file_of(&store, &stated[1]), newest).unwrap();
+            }
+            assert_eq!(verified.next().as_ref(), Some(&stated[1]));
+            assert_eq!(verified.next(), None);
         }
     }
 }

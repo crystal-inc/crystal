@@ -8,7 +8,12 @@ import {
   type ResolvedComponentSet,
   type SceneGraph,
 } from '@repo/engine/scene';
-import { getExportConfig, type BaseNode } from '@repo/engine/nodes';
+import {
+  getExportConfig,
+  hasTextFillOverrides,
+  type BaseNode,
+} from '@repo/engine/nodes';
+import type { Fill } from '@repo/paint';
 import { getNodeRotatedVisualBounds, type Bounds } from '@repo/engine/geometry';
 import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
 import { regionExportRoots } from './exportResourceScope';
@@ -16,7 +21,9 @@ import {
   committedHierarchy,
   componentSourceConsumers,
   owningComponentSetIds,
+  type ComponentSourceHierarchy,
 } from '../../systems/sceneGeometry/componentSourceConsumers';
+import { repaintsOnlyFills, touchesOnlyFills } from '../../core/nodeTouches';
 import { autoLayoutPaintOrder } from '@repo/engine/layout';
 import {
   OPS,
@@ -158,6 +165,21 @@ export interface CommittedPositionChanges {
 
 const EMPTY_REVEAL: ReadonlySet<string> = new Set();
 
+function paintsWithoutResources({ paint }: Fill): boolean {
+  return paint.type !== 'image' && paint.type !== 'program';
+}
+
+/** `ids` less those of `taken`; the same set when it holds none. */
+function without(
+  ids: ReadonlySet<string>,
+  taken: ReadonlyMap<string, unknown>,
+): ReadonlySet<string> {
+  if (taken.size === 0) return ids;
+  const rest = new Set<string>();
+  for (const id of ids) if (!taken.has(id)) rest.add(id);
+  return rest;
+}
+
 /**
  * The TypeScript writer for the render-core v2 delta boundary.
  *
@@ -262,6 +284,8 @@ export class DeltaSerializerV2 {
   private readonly invalidatedLocalConsumers = this.cacheScope.set<string>();
   /** Exact overlay ids dirtied since the last successful wire frame. */
   private readonly invalidatedOverlayIds = this.cacheScope.set<string>();
+  /** Those of `invalidatedOverlayIds` whose every change was a repaint. */
+  private readonly repaintedOverlayIds = this.cacheScope.set<string>();
   /** Active-scene consumers whose exact foreign source has disappeared. */
   private readonly blockedConsumerIds = this.cacheScope.set<string>();
   /** A failed encode may have mutated the prospective registry without
@@ -391,7 +415,13 @@ export class DeltaSerializerV2 {
     // reparented out of a set. `dispose()` releases the subscription; see
     // its page-switch leak contract.
     this.unsubscribeOverlay = localScene.subscribe((change) => {
-      for (const id of change.affectedIds) this.invalidatedOverlayIds.add(id);
+      for (const id of change.affectedIds) {
+        if (!touchesOnlyFills(change.touched?.get(id)))
+          this.repaintedOverlayIds.delete(id);
+        else if (!this.invalidatedOverlayIds.has(id))
+          this.repaintedOverlayIds.add(id);
+        this.invalidatedOverlayIds.add(id);
+      }
       if (change.kind === 'rebind') this.overlayPrevCarriable = false;
       devTrace('delta-serializer.overlay-change', () => ({
         serializerId: this.debugId,
@@ -791,6 +821,7 @@ export class DeltaSerializerV2 {
     this.invalidatedDependencies.clear();
     this.invalidatedLocalConsumers.clear();
     this.invalidatedOverlayIds.clear();
+    this.repaintedOverlayIds.clear();
     // A bulk re-establishes the merged scene wholesale. Snapshot the overlay's
     // current contribution so the next incremental diffs against THIS bulk's
     // state (not a stale prior frame), and record whether the bulk emitted an
@@ -1581,7 +1612,8 @@ export class DeltaSerializerV2 {
   }
 
   /** Capture active-page consumers while the component index still owns the
-   * exact reverse relation (including source deletion notifications). */
+   * exact reverse relation (including source deletion notifications). A
+   * repainted source repaints them itself, but for what their records repeat. */
   private invalidateLocalConsumers(
     change: ComponentIndexChange,
     elsewhere: ComponentNodeAddress[],
@@ -1589,6 +1621,7 @@ export class DeltaSerializerV2 {
     const resolution = this.instanceResolution;
     if (resolution === undefined) return [];
     const added: string[] = [];
+    const repaints = repaintsOnlyFills(change);
     for (const id of componentSourceConsumers(
       {
         pageId: resolution.pageId,
@@ -1599,6 +1632,7 @@ export class DeltaSerializerV2 {
       elsewhere,
     )) {
       if (this.invalidatedLocalConsumers.has(id)) continue;
+      if (repaints && !this.registry.repeatsPaint(id)) continue;
       this.invalidatedLocalConsumers.add(id);
       added.push(id);
     }
@@ -1826,8 +1860,10 @@ export class DeltaSerializerV2 {
     const withRevealed = (ids: ReadonlySet<string>): ReadonlySet<string> =>
       revealOnly.size === 0 ? ids : new Set([...ids, ...revealOnly]);
     const dependencyRecords: RecordV2[] = [];
+    const incoming = changedIds ?? this.drainGraphChanges();
+    const repainted = this.repaintedNodes(incoming, overlayOnlyIds);
     const graphChanged = this.withInvalidatedLocalConsumers(
-      changedIds ?? this.drainGraphChanges(),
+      this.withInstancesRepeating(repainted, without(incoming, repainted)),
     );
     this.refreshBlockedConsumers(graphChanged);
     const sourceConsumers =
@@ -1839,7 +1875,7 @@ export class DeltaSerializerV2 {
     if (overlayActive(this.localScene) || this.overlayWasActive) {
       const dependents = this.withDependentInstances(allChanged);
       const committedChanged = this.withOuterAutoLayoutDependents(dependents);
-      const overlayAffected = new Set([...this.invalidatedOverlayIds]);
+      const overlayAffected = without(this.invalidatedOverlayIds, repainted);
       const sources = this.withOverlayComponentConsumers(
         new Set([...committedChanged, ...overlayAffected]),
         committedChanged,
@@ -1865,6 +1901,8 @@ export class DeltaSerializerV2 {
           ]),
         ),
       );
+      // A container of something else that changed goes out whole.
+      for (const id of effectiveChanged) repainted.delete(id);
       const sourceVersion = this.graph.getVersion();
       const structure = this.localScene.size();
       const allowRootPositions =
@@ -1886,6 +1924,7 @@ export class DeltaSerializerV2 {
         overlayPrev: this.overlayPrev,
         allowRootPositions,
         committedChanged: effectiveChanged,
+        repainted,
         previewOnly: this.previewOnly(
           overlayAffected,
           allChanged,
@@ -1917,6 +1956,7 @@ export class DeltaSerializerV2 {
       this.overlayPrevCarriable = true;
       this.overlayWasActive = result.overlayWasActive;
       this.invalidatedOverlayIds.clear();
+      this.repaintedOverlayIds.clear();
       for (const id of result.affectedIds) {
         if (
           this.localScene.getEffectiveNode(id)?.components.text === undefined
@@ -1946,10 +1986,13 @@ export class DeltaSerializerV2 {
     const committedChanged = withRevealed(
       this.withoutWithheld(streamed.changed),
     );
+    // A container of something else that changed goes out whole.
+    for (const id of committedChanged) repainted.delete(id);
     this.pushedGraphVersion = this.graph.getVersion();
     const buffer = this.retireUnusedDependencies(
       this.serializeCommittedIncremental(
         committedChanged,
+        repainted,
         dependencyRecords,
         streamed.roots,
         stagedSlice,
@@ -1957,17 +2000,95 @@ export class DeltaSerializerV2 {
     );
     if (
       committedChanged.size > 0 ||
+      repainted.size > 0 ||
       dependencyRecords.length > 0 ||
       streamed.roots.length > 0 ||
       stagedSlice.length > 0
     ) {
       devTrace('delta-serializer.committed-incremental', () => ({
         serializerId: this.debugId,
-        changedIds: [...committedChanged],
+        changedIds: [...committedChanged, ...repainted.keys()],
         byteLength: buffer.byteLength,
       }));
     }
     return buffer;
+  }
+
+  /**
+   * The nodes of this batch whose every change was a repaint, previewed,
+   * released or committed, as they read now. Images and programs are recorded
+   * with the whole node, a text's own coloured words are not its layer's, and
+   * an instance paints over its component only what it is marked to.
+   */
+  private repaintedNodes(
+    changedIds: ReadonlySet<string>,
+    overlayOnlyIds: ReadonlySet<string> | undefined,
+  ): Map<string, BaseNode> {
+    const repainted = new Map<string, BaseNode>();
+    for (const id of new Set([...this.repaintedOverlayIds, ...changedIds])) {
+      const previewed = this.invalidatedOverlayIds.has(id);
+      const committed = changedIds.has(id) && !overlayOnlyIds?.has(id);
+      if (previewed ? !this.repaintedOverlayIds.has(id) : !committed) continue;
+      if (
+        committed &&
+        !touchesOnlyFills(this.positionWitness?.nodeTouches.get(id))
+      )
+        continue;
+      const node = this.localScene.getEffectiveNode(id);
+      if (
+        node === undefined ||
+        this.revealing.has(id) ||
+        this.stagedArrivals?.isStaged(id) ||
+        !this.registry.isEmitted(id) ||
+        node.components.instance !== undefined ||
+        this.registry.usesResources(id) ||
+        !node.components.fills?.fills.every(paintsWithoutResources) ||
+        (node.components.text !== undefined &&
+          hasTextFillOverrides(node.components.text))
+      )
+        continue;
+      repainted.set(id, node);
+    }
+    return repainted;
+  }
+
+  /** `ids` and the instances whose records repeat a fill of `repainted`. */
+  private withInstancesRepeating(
+    repainted: ReadonlyMap<string, BaseNode>,
+    ids: ReadonlySet<string>,
+  ): ReadonlySet<string> {
+    const resolution = this.instanceResolution;
+    if (resolution === undefined || repainted.size === 0) return ids;
+    const repeating = [
+      ...componentSourceConsumers(
+        {
+          pageId: resolution.pageId,
+          graph: this.graph,
+          components: resolution.components,
+        },
+        this.componentSetsAround(repainted.keys()),
+      ),
+    ].filter((id) => this.registry.repeatsPaint(id));
+    return repeating.length === 0 ? ids : new Set([...ids, ...repeating]);
+  }
+
+  /** The component sets `ids` belong to, committed or previewed. */
+  private componentSetsAround(ids: Iterable<string>): Set<string> {
+    const nodes = [...ids];
+    const sets = owningComponentSetIds(this.effectiveHierarchy(), nodes);
+    for (const id of owningComponentSetIds(
+      committedHierarchy(this.graph),
+      nodes,
+    ))
+      sets.add(id);
+    return sets;
+  }
+
+  private effectiveHierarchy(): ComponentSourceHierarchy {
+    return {
+      getNode: (id) => this.localScene.getEffectiveNode(id),
+      getParentId: (id) => this.localScene.getEffectiveParentId(id),
+    };
   }
 
   /**
@@ -2140,18 +2261,7 @@ export class DeltaSerializerV2 {
       sourceEdits.push(changedId);
     }
     if (sourceEdits.length === 0) return changedIds;
-    const componentSetIds = owningComponentSetIds(
-      {
-        getNode: (id) => this.localScene.getEffectiveNode(id),
-        getParentId: (id) => this.localScene.getEffectiveParentId(id),
-      },
-      sourceEdits,
-    );
-    for (const id of owningComponentSetIds(
-      committedHierarchy(this.graph),
-      sourceEdits,
-    ))
-      componentSetIds.add(id);
+    const componentSetIds = this.componentSetsAround(sourceEdits);
     if (componentSetIds.size === 0) return changedIds;
     const expanded = new Set(changedIds);
     for (const id of componentSourceConsumers(
@@ -2210,6 +2320,7 @@ export class DeltaSerializerV2 {
   /** The committed-graph incremental body, over an already-resolved changed set. */
   private serializeCommittedIncremental(
     changedIds: ReadonlySet<string>,
+    repainted: ReadonlyMap<string, BaseNode>,
     dependencyRecords: RecordV2[] = [],
     streamedUnits: readonly TakenSceneUnit[] = [],
     stagedSlice: readonly string[] = [],
@@ -2236,6 +2347,9 @@ export class DeltaSerializerV2 {
     // Streamed units and dirty ids can describe the same arrival.
     for (const unit of streamedUnits)
       this.emitStreamedUnit(unit, records, arrivals, affectedParents);
+
+    for (const node of repainted.values())
+      records.push({ op: OPS.FILLS, node });
 
     const departed: string[] = [];
     for (const nodeId of changedIds) {
@@ -2321,6 +2435,8 @@ export class DeltaSerializerV2 {
 
     // Pass-through frame: the overlay contributes nothing, so any prior overlay
     // snapshot is stale; clear it so a later activate diffs from empty.
+    this.invalidatedOverlayIds.clear();
+    this.repaintedOverlayIds.clear();
     this.overlayWasActive = false;
     this.overlaySourceVersion = null;
     if (this.overlayPrev.size > 0) this.overlayPrev.clear();
@@ -2333,7 +2449,7 @@ export class DeltaSerializerV2 {
 
   private recordTextLayoutUpserts(records: readonly RecordV2[]): void {
     for (const record of records) {
-      if (record.op !== OPS.UPSERT && record.op !== OPS.POSITION) continue;
+      if (record.op === OPS.REMOVE || record.op === OPS.REORDER) continue;
       const { node } = record;
       if (node.components.text === undefined) {
         this.textLayoutIdentity.delete(node.id);
@@ -2344,7 +2460,7 @@ export class DeltaSerializerV2 {
         revision: previous === undefined ? 1 : previous.revision + 1,
         geometry: JSON.stringify(node.components.transform),
         payload:
-          record.op === OPS.POSITION && previous !== undefined
+          record.op !== OPS.UPSERT && previous !== undefined
             ? previous.payload
             : textLayoutPayload(node),
       });

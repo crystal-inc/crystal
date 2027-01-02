@@ -1220,6 +1220,7 @@ mod tests {
         assert_eq!(OP_REMOVE, 2);
         assert_eq!(OP_REORDER, 3);
         assert_eq!(OP_POSITION, 4);
+        assert_eq!(OP_FILLS, 5);
         assert_eq!(KIND_SECTION, 8);
         assert_eq!(KIND_TEXT, 10);
         assert_eq!(KIND_INSTANCE, 11);

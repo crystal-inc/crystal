@@ -18,6 +18,7 @@ import {
 } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import { createEffectiveTransformFrame } from '../../core/effectiveTransform';
+import { touchesOnlyFills } from '../../core/nodeTouches';
 import {
   effectiveInstanceRootGraph,
   effectiveSceneGraph,
@@ -50,8 +51,6 @@ interface Topology {
   readonly committed: SceneGraphLike;
   readonly version: number;
   readonly page: string;
-  readonly tokens: unknown;
-  readonly tokenVersion: number | null;
   readonly componentRevision: number;
   /** Staged landings show no label. */
   readonly stagingRevision: number;
@@ -185,8 +184,6 @@ export class ContainerLabelPreparation {
     const feed = this.observeLocal(ctx.localScene);
     const version = committed.getVersion(),
       page = ctx.state.getActivePageId(),
-      tokens = ctx.state.getTokenStore?.(),
-      tokenVersion = tokens?.getVersion() ?? null,
       componentRevision = this.sources.componentRevision;
     const { sources, changed } = this.readLabelSources(
       committed,
@@ -206,8 +203,6 @@ export class ContainerLabelPreparation {
       !topology ||
       topology.committed !== committed ||
       topology.page !== page ||
-      topology.tokens !== tokens ||
-      topology.tokenVersion !== tokenVersion ||
       (topology.componentRevision !== componentRevision &&
         this.componentChangeMatters(topology)) ||
       (topology.stagingRevision !== this.arrivalRevision() &&
@@ -216,7 +211,7 @@ export class ContainerLabelPreparation {
       local ||
       changed === null
     ) {
-      topology = this.buildTopology(sources, version, tokens, tokenVersion);
+      topology = this.buildTopology(sources, version);
     } else {
       if (topology.componentRevision !== componentRevision) {
         topology = { ...topology, componentRevision };
@@ -230,7 +225,7 @@ export class ContainerLabelPreparation {
       if (topology.version !== version || overlayChanged)
         topology =
           this.patchTopology(topology, version, changedIds, fullUpdates) ??
-          this.buildTopology(sources, version, tokens, tokenVersion);
+          this.buildTopology(sources, version);
     }
     return this.hideDepartingLabels(this.readPose(topology, components, page));
   }
@@ -317,7 +312,8 @@ export class ContainerLabelPreparation {
     const stop = source.subscribe((change: LocalSceneChange) => {
       if (this.localFeed !== feed) return;
       if (change.affectedIds.length === 0) feed.all = true;
-      else for (const id of change.affectedIds) ids.add(id);
+      for (const id of change.affectedIds)
+        if (!touchesOnlyFills(change.touched?.get(id))) ids.add(id);
     });
     feed.stop = stop;
     return feed;
@@ -368,12 +364,7 @@ export class ContainerLabelPreparation {
     return { sources, changed: null };
   }
 
-  private buildTopology(
-    sources: LabelSources,
-    version: number,
-    tokens: unknown,
-    tokenVersion: number | null,
-  ): Topology {
+  private buildTopology(sources: LabelSources, version: number): Topology {
     const ctx = this.ctx,
       committed = sources.committed,
       page = sources.page,
@@ -466,8 +457,6 @@ export class ContainerLabelPreparation {
       committed,
       version,
       page,
-      tokens,
-      tokenVersion,
       componentRevision: this.sources.componentRevision,
       stagingRevision: this.arrivalRevision(),
       arriving,

@@ -32,6 +32,8 @@ export * from './plugin-network/contract';
 export * from './local-ai/discovery';
 export * from './local-ai/providers/identity';
 export * from './local-ai/agents/access-modes';
+export * from './local-ai/agents/history-before-copy';
+export * from './local-ai/agents/hosted-library';
 export * from './local-ai/agents/catalog';
 export * from './local-ai/agents/connection';
 export * from './local-ai/user-mcp';

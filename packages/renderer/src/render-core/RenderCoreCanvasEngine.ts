@@ -1659,7 +1659,7 @@ export class RenderCoreCanvasEngine {
     if (this.geometrySystem()?.refeedsLocalSceneChange(change)) return;
     if (change.affectedIds.length > 0 && this.dirtyTracker) {
       for (const id of change.affectedIds)
-        this.dirtyTracker.markOverlayNode(id);
+        this.dirtyTracker.markOverlayNode(id, change.touched?.get(id));
       this.frameDriver.signalStateChange('local-scene');
     } else this.markDirty('local-scene');
   }

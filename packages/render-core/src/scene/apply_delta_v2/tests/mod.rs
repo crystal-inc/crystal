@@ -5,6 +5,7 @@
 // via `use super::*`.
 
 mod component_props;
+mod fills;
 mod instance_overrides;
 mod long_counts;
 mod position;

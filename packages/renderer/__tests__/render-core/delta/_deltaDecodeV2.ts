@@ -1180,6 +1180,23 @@ export function applyDeltaV2ToPool(
       const x = view.getFloat32(bodyOff + POSITION_OFFSETS.x, true);
       const y = view.getFloat32(bodyOff + POSITION_OFFSETS.y, true);
       if (shape.x !== x || shape.y !== y) pool.upsert({ ...shape, x, y });
+    } else if (op === OPS.FILLS) {
+      if ((flags & HEADER_FLAGS.BULK) !== 0) throw new Error('FILLS in BULK');
+      const c = new Cursor(view, bodyOff, bodyEnd);
+      const id = c.u32();
+      const fills = parseFills(c);
+      if (c.pos !== bodyEnd) throw new Error('FILLS bodyLen mismatch');
+      const shape = pool.get(id);
+      if (shape === undefined) throw new Error('MissingPositionNode');
+      const text = shape.text && {
+        ...shape.text,
+        paragraphs: shape.text.paragraphs.map((paragraph) => ({
+          ...paragraph,
+          spans: paragraph.spans.map((span) => ({ ...span, fills })),
+        })),
+      };
+      const next = { ...shape, fills, ...(text ? { text } : {}) };
+      if (!sameDecodedValue(shape, next)) pool.upsert(next);
     } else if (op === OPS.REMOVE) {
       if (bodyLen !== REMOVE_SIZE) throw new Error(`REMOVE bodyLen ${bodyLen}`);
       pool.remove(view.getUint32(bodyOff, true));

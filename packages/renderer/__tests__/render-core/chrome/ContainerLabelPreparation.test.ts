@@ -26,6 +26,7 @@ import {
 } from '../../../src/rendering/helpers/effectiveSceneGraph';
 import { collectContainerLabelsChrome } from '../../../src/render-core/chrome/collectContainerLabelsChrome';
 import type { Point } from '@repo/engine/geometry';
+import type { BaseNode } from '@repo/engine/nodes';
 import type {
   BoxLabelPlacement,
   BoxLabelBounds,
@@ -43,6 +44,16 @@ import { assertChromeCleanup } from './_chromeCleanupAssertions';
 // Unused context channels are intentionally absent in this owner-only fixture.
 function partialMock<T>(value: Partial<T>): T {
   return value as T;
+}
+
+// A label is drawn from its layer's name and kind. A repaint leaves it standing,
+// with the layer it holds as that was painted before.
+function withoutPaint<Label extends { readonly node: BaseNode }>(label: Label) {
+  const { node } = label;
+  return {
+    ...label,
+    node: { ...node, components: { ...node.components, fills: undefined } },
+  };
 }
 
 // Equivalent canonical affine compositions can differ below a billionth of a
@@ -112,15 +123,12 @@ function fixture() {
   const live: {
     presence: GesturePresence | null;
     components: ComponentIndexReader;
-    tokenVersion: number;
-  } = { presence: null, components: emptyComponentIndex, tokenVersion: 0 };
-  const tokens = { getVersion: () => live.tokenVersion };
+  } = { presence: null, components: emptyComponentIndex };
   const ctx = partialMock<SharedEngineContext>({
     state: partialMock<CanvasStateProvider>({
       getGraph: () => graph,
       getActivePageId: () => 'page',
       getComponentIndex: () => live.components,
-      getTokenStore: () => tokens,
     }),
     localScene: new LocalScene(graph),
     presence: partialMock<PresenceProvider>({
@@ -147,8 +155,8 @@ function fixture() {
   function equalOracle() {
     const actual = owner.read(),
       expected = oracle();
-    expect(actual.labels).toEqual(
-      expected.labels.map((label) => ({
+    expect(actual.labels.map(withoutPaint)).toEqual(
+      expected.labels.map(withoutPaint).map((label) => ({
         ...label,
         area: expect.closeTo(label.area, 9),
         placement: closePlacement(label.placement),
@@ -323,7 +331,7 @@ describe('label source/pose prototype', () => {
     f.owner.dispose();
     expect(() => f.owner.read()).toThrow('Disposed');
   });
-  it('preserves label layout through viewport, hierarchy, collapsed and token-source changes', () => {
+  it('preserves label layout through viewport, hierarchy and collapsed changes', () => {
     const f = fixture();
     const source = f.owner.read();
     for (const scale of [0.1, 0.5, 1, 2])
@@ -388,8 +396,6 @@ describe('label source/pose prototype', () => {
     f.equalOracle();
     preview.clear();
     expect(f.equalOracle().labels).toEqual(first.labels);
-    f.live.tokenVersion++;
-    expect(f.owner.read()).not.toBe(first);
     f.graph.addNode(
       createTestNode('frame', {
         transform: { x: 40, y: 30, width: 200, height: 100 },
@@ -672,6 +678,20 @@ describe('label topology follows changes, not the page', () => {
     f.ctx.localScene
       .forOwner(Symbol('geometry'), { role: 'derived-background' })
       .overrideNode(f.backdrop.id, { transform: { height: 140 } });
+    expect(reposed().ids).toEqual(new Set([f.backdrop.id]));
+    // New fills leave a label where it is; more than that may move it.
+    const posed = f.owner.read();
+    const preview = f.ctx.localScene.forOwner(Symbol('preview'));
+    preview.overrideNode(f.backdrop.id, { fills: { fills: [] } });
+    const repainted = reposed();
+    expect(repainted.value).toBe(posed);
+    expect(repainted.ids).toEqual(new Set());
+    preview.batch(() => {
+      preview.overrideNode(f.backdrop.id, { fills: { fills: [] } });
+      preview.overrideNode(f.backdrop.id, { transform: { width: 90 } });
+    });
+    expect(reposed().ids).toEqual(new Set([f.backdrop.id]));
+    preview.clear();
     expect(reposed().ids).toEqual(new Set([f.backdrop.id]));
     // A new container joins the labels without a page walk.
     f.graph.addNode(

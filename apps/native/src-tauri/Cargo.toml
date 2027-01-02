@@ -86,7 +86,7 @@ tokio = { version = "1", features = ["sync", "time"] }
 [target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]
 futures-util = { version = "0.3", features = ["sink"] }
 uuid = { version = "1", features = ["v4"] }
-rusqlite = { version = "=0.40.2", features = ["bundled", "backup"] }
+rusqlite = { version = "=0.40.2", features = ["bundled", "backup", "blob"] }
 rusqlite_migration = "=2.6.0"
 reqwest = { version = "0.13.4", default-features = false, features = ["rustls-no-provider", "stream", "json"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

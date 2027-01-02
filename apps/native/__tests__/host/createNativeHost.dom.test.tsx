@@ -467,7 +467,10 @@ describe('createNativeHost', () => {
     await expect(files.save('hello', 'export.txt', 'text/plain')).resolves.toBe(
       'saved',
     );
-    expect(save).toHaveBeenCalledWith({ defaultPath: 'export.txt' });
+    expect(save).toHaveBeenCalledWith({
+      defaultPath: 'export.txt',
+      filters: [{ name: 'txt', extensions: ['txt'] }],
+    });
     expect(writeFile).toHaveBeenCalledWith(
       '/tmp/export.txt',
       new TextEncoder().encode('hello'),

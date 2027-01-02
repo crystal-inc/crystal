@@ -155,9 +155,10 @@ function nodeChangeTouches(
 }
 
 // The label owner tracks its own committed and LocalScene changes, so only
-// dirtiness with no equivalent source signal invalidates it explicitly.
+// dirtiness with no equivalent source signal invalidates it explicitly. A
+// token reaches a label through the layers it is written to, as one of those.
 function needsLabelPreparationInvalidation(dirty: DirtyFlags): boolean {
-  return dirty.tokens || dirty.nodes.has(ALL_SENTINEL);
+  return dirty.nodes.has(ALL_SENTINEL);
 }
 
 /**

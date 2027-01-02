@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { Plus } from '@repo/ui-kit/icons';
 import {
   MENU_LABEL_CLASS_NAME,
@@ -45,6 +46,7 @@ export function TokenPickerBody({
     accepts,
     sceneTarget,
   );
+  const list = useRef<HTMLDivElement>(null);
   return (
     <div className='flex flex-col'>
       <MenuSearch
@@ -52,10 +54,14 @@ export function TokenPickerBody({
         aria-label='Search tokens'
         autoFocus
         value={search}
-        onChange={(event) => setSearch(event.target.value)}
+        onChange={(event) => {
+          setSearch(event.target.value);
+          // Another search is another list: it starts at its top.
+          if (list.current) list.current.scrollTop = 0;
+        }}
       />
 
-      <div className='mt-1 max-h-[240px] overflow-y-auto'>
+      <div ref={list} className='mt-1 max-h-[240px] overflow-y-auto'>
         {groups.length === 0 ? (
           <p className={cn(MENU_NOTE_CLASS_NAME, 'py-3 text-center')}>
             No matching tokens

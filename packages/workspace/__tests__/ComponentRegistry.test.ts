@@ -311,6 +311,7 @@ describe('ComponentRegistry', () => {
           pageId: 'source',
           nodeIds: new Set(['layer']),
           componentSetIds: new Set(),
+          touched: new Map([['layer', new Set(['transform'])]]),
         },
         {
           pageId: 'source',
@@ -338,6 +339,7 @@ describe('ComponentRegistry', () => {
         pageId: 'source',
         nodeIds: new Set(['variant-layer']),
         componentSetIds: new Set(['set']),
+        touched: new Map([['variant-layer', new Set(['transform'])]]),
       });
     });
 
@@ -614,11 +616,40 @@ describe('ComponentRegistry', () => {
         pageId: 'source',
         nodeIds: new Set(['left-variant-layer', 'right-variant-layer']),
         componentSetIds: new Set(['left-set', 'right-set']),
+        touched: new Map([['right-variant-layer', new Set(['transform'])]]),
       });
       expect(reads).toEqual(['left-variant-layer']);
       expect(registry.getRevision()).toBe(revision + 1);
       expect(graphSubscriber).toHaveBeenCalledTimes(1);
       expect(publicationCountsAtGraph).toEqual([1]);
+      graph.destroy();
+      ydoc.destroy();
+    });
+
+    it('names every component a batch changed of a layer, but not of one it moved', () => {
+      const { graph, ydoc } = freshGraph();
+      const registry = new ComponentRegistry();
+      graph.setHooks(registry.createHooksForPage('source', () => graph));
+      addFamily(graph, 'left-set', 'left-variant');
+      addFamily(graph, 'right-set', 'right-variant');
+      const changes = vi.fn();
+      registry.subscribeComponentIndex(changes);
+      const resize = (id: string) =>
+        graph.updateComponent(id, 'transform', { width: 90 });
+      graph.batchUpdate(() => {
+        resize('right-variant-layer');
+        graph.updateComponent('right-variant-layer', 'appearance', {
+          opacity: 0.5,
+        });
+        graph.moveNode('left-variant-layer', 'right-variant');
+        resize('left-variant-layer');
+      });
+      expect(changes).toHaveBeenCalledTimes(1);
+      expect(changes.mock.calls[0]![0].touched).toEqual(
+        new Map([
+          ['right-variant-layer', new Set(['transform', 'appearance'])],
+        ]),
+      );
       graph.destroy();
       ydoc.destroy();
     });

@@ -1,9 +1,11 @@
 import { create } from 'zustand';
 import { observeFeature } from '@/features/product-analytics/core/observe';
 import type { BaseNode } from '@repo/engine/nodes';
+import { shouldCleanupNode } from '@repo/engine/operations';
 import type { PreparedRasterImage } from '@/features/editor/core/images/stageImage';
 import type { ToolId } from '@/features/editor/core/types/tools';
 import { useEditingStore } from './editing';
+import { useSceneStore } from './scene';
 import { useSelectionStore } from './selection';
 
 export interface PendingSvg {
@@ -27,7 +29,10 @@ interface ToolState {
 function exitActiveTextEditing(): void {
   const editing = useEditingStore.getState();
   if (editing.nodeId === null) return;
-  if (editing.lastEntrySource === 'yjs') {
+  const node = useSceneStore.getState().graph?.getNode(editing.nodeId);
+  // A text an undo reopened is left as it was found; one that undo emptied is
+  // removed like any other.
+  if (editing.lastEntrySource === 'yjs' && !(node && shouldCleanupNode(node))) {
     editing.exitEditingSilently();
     return;
   }

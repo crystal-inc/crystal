@@ -96,10 +96,30 @@ describe('DirtyTracker', () => {
       'preview-only',
       'touched',
     ]);
-    // An overlay mark is still a full update for every effective-scene reader.
+    // Said without its components, an overlay mark is a full update for every
+    // effective-scene reader.
     expect(flags.nodeTouches.has('preview-only')).toBe(false);
     expect([...(flags.overlayOnlyNodes ?? [])]).toEqual(['preview-only']);
     expect(dt.flush().overlayOnlyNodes).toBeUndefined();
+  });
+
+  it('keeps the components an overlay change names, until a full update', () => {
+    const dt = new DirtyTracker(mockProvider());
+    dt.markOverlayNode('repainted', ['fills']);
+    dt.markOverlayNode('repainted', ['strokes']);
+    dt.markOverlayNode('both', ['fills']);
+    dt.markNodeComponents('both', ['transform']);
+    dt.markOverlayNode('replaced', ['fills']);
+    dt.markOverlayNode('replaced');
+    const flags = dt.flush();
+    expect(flags.nodeTouches).toEqual(
+      new Map([
+        ['repainted', new Set(['fills', 'strokes'])],
+        ['both', new Set(['fills', 'transform'])],
+      ]),
+    );
+    expect(flags.nodes).toEqual(new Set(['repainted', 'both', 'replaced']));
+    expect(flags.overlayOnlyNodes).toEqual(new Set(['repainted', 'replaced']));
   });
 
   it('starts clean, drains precise and full marks, and retains later work', () => {
