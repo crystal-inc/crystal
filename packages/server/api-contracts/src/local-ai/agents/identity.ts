@@ -17,8 +17,7 @@ export const AcpRegistryIdSchema = z.string().regex(ACP_REGISTRY_ID_PATTERN);
  * that boundary.
  */
 export type AgentId =
-  | ManagedProvider
-  | `${typeof ACP_AGENT_ID_PREFIX}${string}`;
+  ManagedProvider | `${typeof ACP_AGENT_ID_PREFIX}${string}`;
 
 export type ParsedAgentId =
   | { kind: 'native'; provider: ManagedProvider }

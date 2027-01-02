@@ -83,9 +83,9 @@ describe('instance layers hierarchy', () => {
     expect(
       screen.queryAllByRole('button', { name: 'Lock layer Card body' }),
     ).toEqual([]);
-    expect(screen.queryAllByRole('img', { name: 'Card body is locked' })).toEqual(
-      [],
-    );
+    expect(
+      screen.queryAllByRole('img', { name: 'Card body is locked' }),
+    ).toEqual([]);
 
     act(() => {
       graph.updateComponent('source-child', 'appearance', { locked: true });

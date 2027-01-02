@@ -105,6 +105,7 @@ test('waitForNodeCount resolves only when the accessible name count matches', as
   let polls = 0;
   let requestedName = 'Copy Me';
   let requestedLiteral = '"Copy Me"';
+  // eslint-disable-next-line prefer-const -- The stub reads it before it is set.
   let driverFailure: Error | undefined;
   const missingRow = new Error('A JavaScript exception occurred');
   const queries: string[] = [];

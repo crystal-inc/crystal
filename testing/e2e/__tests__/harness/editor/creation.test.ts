@@ -93,7 +93,9 @@ test('Mac2 picks a sub-tool by aiming, because a menu item cannot be named', asy
         ];
       },
       async waitUntil(condition: () => Promise<boolean>) {
-        while (!(await condition())) {}
+        while (!(await condition())) {
+          // Ask again.
+        }
         return true;
       },
     },

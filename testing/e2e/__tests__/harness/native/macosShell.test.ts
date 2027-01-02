@@ -120,7 +120,7 @@ for (const [target, profile, error] of [
   [
     WEB_TARGET,
     WEB_CHROMIUM_PROFILE,
-    /Capability \"nativeClipboard\" is unavailable/,
+    /Capability "nativeClipboard" is unavailable/,
   ],
 ] as const) {
   test(`${profile.id} refuses native clipboard before any driver operation`, async () => {

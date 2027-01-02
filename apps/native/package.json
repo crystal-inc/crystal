@@ -57,6 +57,7 @@
     "react-dom": "catalog:react-19"
   },
   "devDependencies": {
+    "@orpc/client": "catalog:orpc",
     "@repo/vitest-config": "workspace:*",
     "@repo/workspace": "workspace:*",
     "@testing-library/react": "catalog:testing",

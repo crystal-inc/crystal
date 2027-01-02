@@ -1,1 +1,4 @@
-export function sortedQuantile(sorted: readonly number[], fraction: number): number;
+export function sortedQuantile(
+  sorted: readonly number[],
+  fraction: number,
+): number;

@@ -430,6 +430,7 @@ export async function observeAppearanceProperty<Result>(
         await input.keyboard.press('Escape');
         await picker.waitForClosed();
       } else if (open.length > 0) {
+        // eslint-disable-next-line no-unsafe-finally -- Another picker in its place makes what was read worthless.
         throw new Error(
           'The helper-owned Color picker was replaced during observation',
         );

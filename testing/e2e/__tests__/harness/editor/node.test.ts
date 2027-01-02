@@ -54,7 +54,9 @@ test('web editor node resolves the canvas scene treeitem by its accessible name'
         // The scene mirror is queried through an observable wait, so a stub of
         // the canvas has to answer one: poll until the node shows up, exactly
         // as WDIO does, and let a fatal observation break out on its own.
-        while (!(await condition())) {}
+        while (!(await condition())) {
+          // Ask again.
+        }
         return true;
       },
       async $$(selector: string) {
@@ -103,7 +105,9 @@ test('editor node rejects an ambiguous name inside Canvas', async () => {
         // The scene mirror is queried through an observable wait, so a stub of
         // the canvas has to answer one: poll until the node shows up, exactly
         // as WDIO does, and let a fatal observation break out on its own.
-        while (!(await condition())) {}
+        while (!(await condition())) {
+          // Ask again.
+        }
         return true;
       },
       async $$(selector: string) {
@@ -146,7 +150,9 @@ test('an editor node re-resolves bounds once for every shared physical action', 
         // The scene mirror is queried through an observable wait, so a stub of
         // the canvas has to answer one: poll until the node shows up, exactly
         // as WDIO does, and let a fatal observation break out on its own.
-        while (!(await condition())) {}
+        while (!(await condition())) {
+          // Ask again.
+        }
         return true;
       },
       async $$(selector: string) {
@@ -204,7 +210,7 @@ for (const profile of [
     };
     const root = {
       elementId: 'canvas',
-      async $$(selector: string) {
+      async $$() {
         return [element];
       },
     };

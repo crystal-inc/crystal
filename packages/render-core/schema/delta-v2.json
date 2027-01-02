@@ -1,6 +1,7 @@
 {
   "_versionComment": "THE BUNDLE-COMPATIBILITY STAMP FOR BOTH CHANNELS. Bump it for ANY wire-shape change, scene or chrome. The scene channel checks magic+version and recovers through deltaApplyRecovery -> signalReloadRequired; the chrome channel has neither, and set_chrome silently keeps the previous frame on a decode failure, so a chrome-only skew freezes the canvas chrome with no error anywhere. Deltas are pushed on any scene change, so bumping this is what makes a chrome skew surface at all. v16 adds program paints (type 7) and program effects (type 5, with a trailing payload). v17 lets the points of a line, the outlines of a path, the vertices of an outline, the paragraphs of a text and the spans of a paragraph outgrow a u16 (longCount). Three chrome wire changes (8937142f6, 172bd8af3, and the label-placement record) shipped without a bump before this note existed.",
-  "magic": "GLZD", "version": 17,
+  "magic": "GLZD",
+  "version": 17,
   "header": [
     { "name": "magic", "type": "u8x4" },
     { "name": "version", "type": "u16" },
@@ -13,9 +14,7 @@
     { "name": "_pad", "type": "u8x3" },
     { "name": "bodyLen", "type": "u32" }
   ],
-  "removeRecord": [
-    { "name": "id", "type": "u32" }
-  ],
+  "removeRecord": [{ "name": "id", "type": "u32" }],
   "positionRecord": [
     { "name": "id", "type": "u32" },
     { "name": "x", "type": "f32" },
@@ -25,11 +24,23 @@
     { "name": "id", "type": "u32" },
     { "name": "parent", "type": "u32" },
     { "name": "kind", "type": "u8" },
-    { "name": "flags", "type": "u8", "bits": ["visible", "clipContent", "flipHorizontal", "componentSet", "componentVariant"] },
+    {
+      "name": "flags",
+      "type": "u8",
+      "bits": [
+        "visible",
+        "clipContent",
+        "flipHorizontal",
+        "componentSet",
+        "componentVariant"
+      ]
+    },
     { "name": "blendMode", "type": "u8" },
     { "name": "_pad", "type": "u8" },
-    { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
-    { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" },
+    { "name": "x", "type": "f32" },
+    { "name": "y", "type": "f32" },
+    { "name": "w", "type": "f32" },
+    { "name": "h", "type": "f32" },
     { "name": "rotation", "type": "f32" },
     { "name": "skew", "type": "f32" },
     { "name": "opacity", "type": "f32" },
@@ -52,7 +63,23 @@
   ],
   "instanceOverrideRecord": [
     { "name": "sourceId", "type": "u32" },
-    { "name": "coreMask", "type": "u16", "bits": ["opacity", "visible", "clipContent", "blendMode", "instanceVariant", "cornerRadius", "cornerSmoothing", "width", "height", "x", "y"] },
+    {
+      "name": "coreMask",
+      "type": "u16",
+      "bits": [
+        "opacity",
+        "visible",
+        "clipContent",
+        "blendMode",
+        "instanceVariant",
+        "cornerRadius",
+        "cornerSmoothing",
+        "width",
+        "height",
+        "x",
+        "y"
+      ]
+    },
     { "name": "sectionMask", "type": "u16" },
     { "name": "scopeCount", "type": "u16" },
     { "name": "_scopePad", "type": "u16" },
@@ -70,42 +97,129 @@
     { "name": "y", "type": "f32" }
   ],
   "kinds": {
-    "rect": 1, "frame": 2, "ellipse": 3, "line": 4, "arrow": 5,
-    "path": 6, "slice": 7, "section": 8, "image": 9, "text": 10,
-    "instance": 11, "group": 12, "polygon": 13, "star": 14
+    "rect": 1,
+    "frame": 2,
+    "ellipse": 3,
+    "line": 4,
+    "arrow": 5,
+    "path": 6,
+    "slice": 7,
+    "section": 8,
+    "image": 9,
+    "text": 10,
+    "instance": 11,
+    "group": 12,
+    "polygon": 13,
+    "star": 14
   },
-  "paintTypes": { "solid": 1, "linear": 2, "radial": 3, "angular": 4, "diamond": 5, "image": 6, "program": 7 },
-  "effectTypes": { "dropShadow": 1, "innerShadow": 2, "blur": 3, "backgroundBlur": 4, "program": 5 },
+  "paintTypes": {
+    "solid": 1,
+    "linear": 2,
+    "radial": 3,
+    "angular": 4,
+    "diamond": 5,
+    "image": 6,
+    "program": 7
+  },
+  "effectTypes": {
+    "dropShadow": 1,
+    "innerShadow": 2,
+    "blur": 3,
+    "backgroundBlur": 4,
+    "program": 5
+  },
   "blendModes": {
-    "pass-through": 0, "normal": 1, "multiply": 2, "screen": 3, "overlay": 4,
-    "darken": 5, "lighten": 6, "color-dodge": 7, "color-burn": 8,
-    "hard-light": 9, "soft-light": 10, "difference": 11, "exclusion": 12,
-    "hue": 13, "saturation": 14, "color": 15, "luminosity": 16,
-    "linear-dodge": 17, "linear-burn": 18
+    "pass-through": 0,
+    "normal": 1,
+    "multiply": 2,
+    "screen": 3,
+    "overlay": 4,
+    "darken": 5,
+    "lighten": 6,
+    "color-dodge": 7,
+    "color-burn": 8,
+    "hard-light": 9,
+    "soft-light": 10,
+    "difference": 11,
+    "exclusion": 12,
+    "hue": 13,
+    "saturation": 14,
+    "color": 15,
+    "luminosity": 16,
+    "linear-dodge": 17,
+    "linear-burn": 18
   },
-  "sectionBits": { "fills": 1, "strokes": 2, "effects": 4, "points": 8, "path": 16, "image": 32, "text": 64, "componentProps": 128, "radial": 256, "instanceOverrides": 512 },
+  "sectionBits": {
+    "fills": 1,
+    "strokes": 2,
+    "effects": 4,
+    "points": 8,
+    "path": 16,
+    "image": 32,
+    "text": 64,
+    "componentProps": 128,
+    "radial": 256,
+    "instanceOverrides": 512
+  },
   "strokePositions": { "center": 0, "inside": 1, "outside": 2 },
   "strokeCaps": { "butt": 0, "round": 1, "square": 2 },
   "endpoints": { "none": 0, "arrow": 1, "circle": 2, "round": 3 },
-  "vertexTypes": { "straight": 0, "mirrored": 1, "asymmetric": 2, "disconnected": 3 },
+  "vertexTypes": {
+    "straight": 0,
+    "mirrored": 1,
+    "asymmetric": 2,
+    "disconnected": 3
+  },
   "fillRules": { "nonzero": 0, "evenodd": 1 },
   "imageFits": { "fill": 0, "contain": 1, "cover": 2, "crop": 3, "tile": 4 },
   "handleFlags": { "in": 1, "out": 2 },
   "longCount": 65535,
   "textAligns": { "left": 0, "center": 1, "right": 2, "justify": 3 },
-  "textCases": { "none": 0, "upper": 1, "lower": 2, "title": 3, "small-caps": 4 },
-  "textDecorations": { "none": 0, "underline": 1, "strike": 2, "underline-strike": 3 },
+  "textCases": {
+    "none": 0,
+    "upper": 1,
+    "lower": 2,
+    "title": 3,
+    "small-caps": 4
+  },
+  "textDecorations": {
+    "none": 0,
+    "underline": 1,
+    "strike": 2,
+    "underline-strike": 3
+  },
   "lineHeightUnits": { "auto": 0, "px": 1, "percent": 2 },
   "letterSpacingUnits": { "px": 0, "percent": 1 },
   "verticalAligns": { "top": 0, "middle": 1, "bottom": 2 },
   "textTruncations": { "none": 0, "ending": 1 },
-  "autoResizeModes": { "fixed": 0, "auto-height": 1, "auto-width": 2, "auto-both": 3 },
-  "listStyles": { "none": 0, "dot": 1, "dash": 2, "circle": 3, "decimal": 4, "lower-alpha": 5, "upper-alpha": 6, "lower-roman": 7, "upper-roman": 8 },
+  "autoResizeModes": {
+    "fixed": 0,
+    "auto-height": 1,
+    "auto-width": 2,
+    "auto-both": 3
+  },
+  "listStyles": {
+    "none": 0,
+    "dot": 1,
+    "dash": 2,
+    "circle": 3,
+    "decimal": 4,
+    "lower-alpha": 5,
+    "upper-alpha": 6,
+    "lower-roman": 7,
+    "upper-roman": 8
+  },
   "chromeTheme": { "light": 0, "dark": 1 },
   "snapAxes": { "x": 0, "y": 1 },
   "chromeLabelAlign": { "start": 0, "center": 1, "end": 2 },
   "chromeLabelStyle": { "plain": 0, "pill": 1 },
-  "chromeAutoLayoutMarkKind": { "content-dash": 0, "gap-band": 1, "gap-handle": 2, "padding-handle": 3, "insertion-slot": 4 },
+  "chromeAutoLayoutMarkKind": {
+    "content-dash": 0,
+    "gap-band": 1,
+    "gap-handle": 2,
+    "padding-handle": 3,
+    "insertion-slot": 4
+  },
   "chromeAutoLayoutMarkState": { "quiet": 0, "emphasized": 1 },
   "chromeLayout": {
     "_comment": "Separate per-frame chrome channel (NOT a node section: no sectionBit). Pushed each frame the chrome changes. All coords are WORLD-space and render-core projects them to screen. Buffer order: chromeHeader, selection records (each immediately followed by contourVertexCount shared hover vertex records), snap-line records, optional marquee, retired optional overlay record (historical flags.hasFocusDim; current writers omit it, readers skip its 28 bytes), hoverVertexCount hover-contour vertex records, label records, cursor records, corner-handle records, path-vertex records, measure-line records, remote-selection records, pen-guide records, layout-grid records, Component Set outline records, auto-layout mark records (four world points, RGBA, kind and emphasis), scene-reveal records (node id, local vertical clip and children opacity; screen presentation only), then one trailing UTF-8 blob holding label texts and cursor names in record order. Record groups after cursors carry no blob content. A label record is a RESOLVED PLACEMENT, not a box: a world anchor on the edge the label hangs off, the readable unit tangent and the outward unit normal in world space, the outside gap in CSS px, and an alignment along that tangent. The renderer projects the anchor, applies the gap, and paints; it never chooses an edge of its own. A label is plain glyphs (style 0) or glyphs in a pill (style 1): a rounded tag of pillBackground with a hairline pillBorder, inset by pillPadXPx / pillPadYPx and rounded by pillRadiusPx, all chosen by the producer so the click quad and the painted tag are one size. The gap is the clearance to the tag's near side. The pill fields are zero and ignored for style 0. Section names are pills; every other label is plain. Measure lines are live-drag dimension segments; their labels reuse labelRecord. Remote selections carry each collaborator's color. Pen guides are pen-creation affordances. Layout grids are axis-aligned world-space bands with their own RGBA color. Component Set outline records are retired: current writers send none and the renderer ignores them, since render-core paints each set's wrapper with content. The hover outline is a CONTOUR, not a box: its vertices are world-space anchors plus absolute bezier handle endpoints, grouped into rings by the startsSubPath flag, and every ring is drawn closed. This ordering is the encoder/decoder contract.",
@@ -114,7 +228,17 @@
       { "name": "snapLineCount", "type": "u16" },
       { "name": "labelCount", "type": "u16" },
       { "name": "cursorCount", "type": "u16" },
-      { "name": "flags", "type": "u16", "bits": ["hasMarquee", "hasHover", "hoverUsesComponentAccent", "hasFocusDim", "hasFrameGrowth"] },
+      {
+        "name": "flags",
+        "type": "u16",
+        "bits": [
+          "hasMarquee",
+          "hasHover",
+          "hoverUsesComponentAccent",
+          "hasFocusDim",
+          "hasFrameGrowth"
+        ]
+      },
       { "name": "theme", "type": "u8" },
       { "name": "_pad", "type": "u8" },
       { "name": "selectionColor", "type": "u32" },
@@ -138,108 +262,175 @@
       { "name": "opacity", "type": "f32" }
     ],
     "selectionRecord": [
-      { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
-      { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" },
-      { "name": "rotation", "type": "f32" }, { "name": "skew", "type": "f32" },
-      { "name": "flags", "type": "u8", "bits": ["usesComponentAccent", "isPrimary", "showHandles", "isDropTarget"] },
+      { "name": "x", "type": "f32" },
+      { "name": "y", "type": "f32" },
+      { "name": "w", "type": "f32" },
+      { "name": "h", "type": "f32" },
+      { "name": "rotation", "type": "f32" },
+      { "name": "skew", "type": "f32" },
+      {
+        "name": "flags",
+        "type": "u8",
+        "bits": [
+          "usesComponentAccent",
+          "isPrimary",
+          "showHandles",
+          "isDropTarget"
+        ]
+      },
       { "name": "handleMask", "type": "u8" },
       { "name": "contourVertexCount", "type": "u16" }
     ],
     "snapLineRecord": [
-      { "name": "axis", "type": "u8" }, { "name": "_pad", "type": "u8" },
+      { "name": "axis", "type": "u8" },
+      { "name": "_pad", "type": "u8" },
       { "name": "contactCount", "type": "u16" },
       { "name": "value", "type": "f32" },
-      { "name": "from", "type": "f32" }, { "name": "to", "type": "f32" }
+      { "name": "from", "type": "f32" },
+      { "name": "to", "type": "f32" }
     ],
     "snapContactRecord": [
-      { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" }
+      { "name": "x", "type": "f32" },
+      { "name": "y", "type": "f32" }
     ],
     "marqueeRect": [
-      { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
-      { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" }
+      { "name": "x", "type": "f32" },
+      { "name": "y", "type": "f32" },
+      { "name": "w", "type": "f32" },
+      { "name": "h", "type": "f32" }
     ],
     "focusDimRecord": [
-      { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
-      { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" },
-      { "name": "rotation", "type": "f32" }, { "name": "skew", "type": "f32" },
+      { "name": "x", "type": "f32" },
+      { "name": "y", "type": "f32" },
+      { "name": "w", "type": "f32" },
+      { "name": "h", "type": "f32" },
+      { "name": "rotation", "type": "f32" },
+      { "name": "skew", "type": "f32" },
       { "name": "alpha", "type": "f32" }
     ],
     "hoverVertexRecord": [
-      { "name": "ax", "type": "f32" }, { "name": "ay", "type": "f32" },
-      { "name": "inX", "type": "f32" }, { "name": "inY", "type": "f32" },
-      { "name": "outX", "type": "f32" }, { "name": "outY", "type": "f32" },
-      { "name": "flags", "type": "u8", "bits": ["hasIn", "hasOut", "startsSubPath"] },
+      { "name": "ax", "type": "f32" },
+      { "name": "ay", "type": "f32" },
+      { "name": "inX", "type": "f32" },
+      { "name": "inY", "type": "f32" },
+      { "name": "outX", "type": "f32" },
+      { "name": "outY", "type": "f32" },
+      {
+        "name": "flags",
+        "type": "u8",
+        "bits": ["hasIn", "hasOut", "startsSubPath"]
+      },
       { "name": "_pad", "type": "u8x3" }
     ],
     "labelRecord": [
-      { "name": "anchorX", "type": "f32" }, { "name": "anchorY", "type": "f32" },
-      { "name": "tangentX", "type": "f32" }, { "name": "tangentY", "type": "f32" },
-      { "name": "normalX", "type": "f32" }, { "name": "normalY", "type": "f32" },
-      { "name": "gapPx", "type": "f32" }, { "name": "fontSizePx", "type": "f32" },
+      { "name": "anchorX", "type": "f32" },
+      { "name": "anchorY", "type": "f32" },
+      { "name": "tangentX", "type": "f32" },
+      { "name": "tangentY", "type": "f32" },
+      { "name": "normalX", "type": "f32" },
+      { "name": "normalY", "type": "f32" },
+      { "name": "gapPx", "type": "f32" },
+      { "name": "fontSizePx", "type": "f32" },
       { "name": "color", "type": "u32" },
       { "name": "fitBasedVisibility", "type": "u8" },
-      { "name": "align", "type": "u8" }, { "name": "style", "type": "u8" },
+      { "name": "align", "type": "u8" },
+      { "name": "style", "type": "u8" },
       { "name": "_pad", "type": "u8" },
-      { "name": "textByteLen", "type": "u16" }, { "name": "_pad2", "type": "u16" },
-      { "name": "pillBackground", "type": "u32" }, { "name": "pillBorder", "type": "u32" },
-      { "name": "pillPadXPx", "type": "f32" }, { "name": "pillPadYPx", "type": "f32" },
+      { "name": "textByteLen", "type": "u16" },
+      { "name": "_pad2", "type": "u16" },
+      { "name": "pillBackground", "type": "u32" },
+      { "name": "pillBorder", "type": "u32" },
+      { "name": "pillPadXPx", "type": "f32" },
+      { "name": "pillPadYPx", "type": "f32" },
       { "name": "pillRadiusPx", "type": "f32" }
     ],
     "cursorRecord": [
-      { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
+      { "name": "x", "type": "f32" },
+      { "name": "y", "type": "f32" },
       { "name": "color", "type": "u32" },
-      { "name": "nameByteLen", "type": "u16" }, { "name": "_pad", "type": "u16" }
+      { "name": "nameByteLen", "type": "u16" },
+      { "name": "_pad", "type": "u16" }
     ],
     "cornerHandleRecord": [
-      { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
-      { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" },
+      { "name": "x", "type": "f32" },
+      { "name": "y", "type": "f32" },
+      { "name": "w", "type": "f32" },
+      { "name": "h", "type": "f32" },
       { "name": "rotation", "type": "f32" },
       { "name": "skew", "type": "f32" },
-      { "name": "r0", "type": "f32" }, { "name": "r1", "type": "f32" },
-      { "name": "r2", "type": "f32" }, { "name": "r3", "type": "f32" }
+      { "name": "r0", "type": "f32" },
+      { "name": "r1", "type": "f32" },
+      { "name": "r2", "type": "f32" },
+      { "name": "r3", "type": "f32" }
     ],
     "pathVertexRecord": [
-      { "name": "ax", "type": "f32" }, { "name": "ay", "type": "f32" },
-      { "name": "inX", "type": "f32" }, { "name": "inY", "type": "f32" },
-      { "name": "outX", "type": "f32" }, { "name": "outY", "type": "f32" },
+      { "name": "ax", "type": "f32" },
+      { "name": "ay", "type": "f32" },
+      { "name": "inX", "type": "f32" },
+      { "name": "inY", "type": "f32" },
+      { "name": "outX", "type": "f32" },
+      { "name": "outY", "type": "f32" },
       { "name": "flags", "type": "u8", "bits": ["hasIn", "hasOut"] },
       { "name": "_pad", "type": "u8x3" }
     ],
     "measureLineRecord": [
-      { "name": "x1", "type": "f32" }, { "name": "y1", "type": "f32" },
-      { "name": "x2", "type": "f32" }, { "name": "y2", "type": "f32" },
-      { "name": "flags", "type": "u8", "bits": ["startTick", "endTick", "equalMark"] },
+      { "name": "x1", "type": "f32" },
+      { "name": "y1", "type": "f32" },
+      { "name": "x2", "type": "f32" },
+      { "name": "y2", "type": "f32" },
+      {
+        "name": "flags",
+        "type": "u8",
+        "bits": ["startTick", "endTick", "equalMark"]
+      },
       { "name": "_pad", "type": "u8x3" }
     ],
     "remoteSelectionRecord": [
-      { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
-      { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" },
+      { "name": "x", "type": "f32" },
+      { "name": "y", "type": "f32" },
+      { "name": "w", "type": "f32" },
+      { "name": "h", "type": "f32" },
       { "name": "rotation", "type": "f32" },
       { "name": "color", "type": "u32" }
     ],
     "penGuideRecord": [
-      { "name": "x1", "type": "f32" }, { "name": "y1", "type": "f32" },
-      { "name": "x2", "type": "f32" }, { "name": "y2", "type": "f32" },
-      { "name": "flags", "type": "u8", "bits": ["isRubberBand", "isHint", "isConnect"] },
+      { "name": "x1", "type": "f32" },
+      { "name": "y1", "type": "f32" },
+      { "name": "x2", "type": "f32" },
+      { "name": "y2", "type": "f32" },
+      {
+        "name": "flags",
+        "type": "u8",
+        "bits": ["isRubberBand", "isHint", "isConnect"]
+      },
       { "name": "_pad", "type": "u8x3" }
     ],
     "layoutGridRecord": [
-      { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
-      { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" },
+      { "name": "x", "type": "f32" },
+      { "name": "y", "type": "f32" },
+      { "name": "w", "type": "f32" },
+      { "name": "h", "type": "f32" },
       { "name": "color", "type": "u32" }
     ],
     "autoLayoutMarkRecord": [
-      { "name": "x1", "type": "f32" }, { "name": "y1", "type": "f32" },
-      { "name": "x2", "type": "f32" }, { "name": "y2", "type": "f32" },
-      { "name": "x3", "type": "f32" }, { "name": "y3", "type": "f32" },
-      { "name": "x4", "type": "f32" }, { "name": "y4", "type": "f32" },
+      { "name": "x1", "type": "f32" },
+      { "name": "y1", "type": "f32" },
+      { "name": "x2", "type": "f32" },
+      { "name": "y2", "type": "f32" },
+      { "name": "x3", "type": "f32" },
+      { "name": "y3", "type": "f32" },
+      { "name": "x4", "type": "f32" },
+      { "name": "y4", "type": "f32" },
       { "name": "color", "type": "u32" },
-      { "name": "kind", "type": "u8" }, { "name": "state", "type": "u8" },
+      { "name": "kind", "type": "u8" },
+      { "name": "state", "type": "u8" },
       { "name": "_pad", "type": "u16" }
     ],
     "componentSetOutlineRecord": [
-      { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
-      { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" }
+      { "name": "x", "type": "f32" },
+      { "name": "y", "type": "f32" },
+      { "name": "w", "type": "f32" },
+      { "name": "h", "type": "f32" }
     ]
   },
   "textLayout": {
@@ -303,19 +494,32 @@
     "TINTS": 256,
     "FRAME_GROWTH_TRACKS": 32
   },
-  "animationInstanceFlags": { "screen": 1, "reducedMotion": 2, "labels": 4, "placementTransition": 8, "tintFade": 16, "followNode": 32 },
+  "animationInstanceFlags": {
+    "screen": 1,
+    "reducedMotion": 2,
+    "labels": 4,
+    "placementTransition": 8,
+    "tintFade": 16,
+    "followNode": 32
+  },
   "animationEasing": { "linear": 0, "easeOutCubic": 1 },
   "animationLayout": {
     "frameGrowthHeader": [
-      { "name": "tracks", "type": "u16" }, { "name": "placements", "type": "u16" }
+      { "name": "tracks", "type": "u16" },
+      { "name": "placements", "type": "u16" }
     ],
     "frameGrowthTrack": [
-      { "name": "nodeId", "type": "u32" }, { "name": "generation", "type": "u32" }, { "name": "previousGeneration", "type": "u32" },
-      { "name": "fromHeight", "type": "f64" }, { "name": "toHeight", "type": "f64" },
-      { "name": "elapsedMs", "type": "f64" }, { "name": "durationMs", "type": "f64" }
+      { "name": "nodeId", "type": "u32" },
+      { "name": "generation", "type": "u32" },
+      { "name": "previousGeneration", "type": "u32" },
+      { "name": "fromHeight", "type": "f64" },
+      { "name": "toHeight", "type": "f64" },
+      { "name": "elapsedMs", "type": "f64" },
+      { "name": "durationMs", "type": "f64" }
     ],
     "frameGrowthPlacement": [
-      { "name": "instanceId", "type": "u32" }, { "name": "nodeId", "type": "u32" },
+      { "name": "instanceId", "type": "u32" },
+      { "name": "nodeId", "type": "u32" },
       { "name": "quad", "type": "f64x8" }
     ],
     "placementTransition": [
@@ -324,9 +528,7 @@
       { "name": "from0", "type": "f32x4" },
       { "name": "from1", "type": "f32x4" }
     ],
-    "followNode": [
-      { "name": "nodeId", "type": "u32" }
-    ],
+    "followNode": [{ "name": "nodeId", "type": "u32" }],
     "tintFade": [
       { "name": "startMs", "type": "f32" },
       { "name": "durationMs", "type": "f32" },

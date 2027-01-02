@@ -1858,7 +1858,7 @@ test('canonical Mac2 W3C tracing preserves the primary perform error and separat
   clearActionTrace();
   const performFailure = new Error('sequence failed');
   const cleanupFailure = new Error('release failed');
-  const recording = installMacBrowser({
+  installMacBrowser({
     performError: performFailure,
     releaseError: cleanupFailure,
   });

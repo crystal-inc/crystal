@@ -8,7 +8,6 @@ import {
 } from '../../harness/teams/accounts.ts';
 import {
   teamsUi,
-  captureTeamsCatalogFailure,
   captureTeamsAccessFailure,
   openTeamsBrowser,
   createTeamsRectangle,

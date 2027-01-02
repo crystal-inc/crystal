@@ -1,4 +1,6 @@
 import { expect, it, vi } from 'vitest';
+import { createHelperPrincipalLease } from '@/features/agent/local/helperPrincipalLease';
+import { createBrowserToolExecution } from '@/features/editor/core/browser/browserToolExecution';
 import { createNativeLocalAiHost } from '../../src/host/localAiHost';
 
 const OPEN = { action: 'open' as const, url: 'https://example.com/' };
@@ -214,5 +216,80 @@ it('keeps the original Pro assignment identity fence after an unbind and same-ow
   } finally {
     controller.abort(new Error('connection retired'));
     await rejected;
+  }
+});
+
+it('the local native host runs open through the registered executor and answers 1.0.0 list itself', async () => {
+  const image = { mediaType: 'image/png' as const, base64: 'iVBORw0KGgo=' };
+  const captureScreenshot = vi.fn(async () => ({ ok: true as const, image }));
+  const invoke = vi.fn(async (command: string) => {
+    if (command !== 'local_ai_bind_principal')
+      throw new Error(`unexpected broker call: ${command}`);
+    return null;
+  });
+  const host = createNativeLocalAiHost(invoke, (onmessage) => ({ onmessage }));
+  const execute = createBrowserToolExecution({
+    assertAccess() {},
+    host: { captureScreenshot },
+  });
+  host.registerBrowserWorkspace!('workspace', 'owner', execute);
+  await host.bindPrincipal('owner');
+  await expect(
+    host.executeBrowserWorkspace!(
+      'workspace',
+      'owner',
+      { action: 'list' },
+      'list',
+    ),
+  ).resolves.toEqual({ result: { views: [] } });
+  const opened = await host.executeBrowserWorkspace!(
+    'workspace',
+    'owner',
+    { action: 'open', url: 'https://example.com' },
+    'operation',
+  );
+  expect(opened.image).toEqual(image);
+  expect(captureScreenshot).toHaveBeenCalledOnce();
+  expect(invoke).toHaveBeenCalledTimes(1);
+});
+
+it('binds both native identities for a Free local browser call', async () => {
+  const bindCalls: string[] = [];
+  const serverFetch = vi.spyOn(globalThis, 'fetch');
+  try {
+    const ai = createNativeLocalAiHost(
+      async (command, args) => {
+        if (command === 'local_ai_bind_principal')
+          bindCalls.push(`ai:${args?.principalId}`);
+        else throw new Error(`unexpected native command: ${command}`);
+        return null;
+      },
+      (onmessage) => ({ onmessage }),
+    );
+    ai.registerBrowserWorkspace!(
+      'doc',
+      'owner',
+      createBrowserToolExecution({
+        assertAccess() {},
+        host: { captureScreenshot: undefined },
+      }),
+    );
+    const lease = createHelperPrincipalLease({
+      ai,
+      agent: {
+        bindPrincipal: async (id) => {
+          bindCalls.push(`agent:${id}`);
+        },
+      },
+    });
+    lease.hold('owner');
+    await lease.bindAgent('owner');
+    await expect(
+      ai.executeBrowserWorkspace!('doc', 'owner', { action: 'list' }, 'op'),
+    ).resolves.toEqual({ result: { views: [] } });
+    expect(bindCalls).toEqual(['ai:owner', 'agent:owner']);
+    expect(serverFetch).not.toHaveBeenCalled();
+  } finally {
+    serverFetch.mockRestore();
   }
 });

@@ -343,6 +343,7 @@ export async function startAuthStack(
 
   log('starting postgres, redis, minio and mailpit containers');
   const containers = await startContainers({ minioUser, minioPassword });
+  // eslint-disable-next-line prefer-const -- `stop` may read it before it is set.
   let distribution: DistributionControl | undefined;
   let operatorEnv: Readonly<Record<string, string>> | undefined;
   let localOidc: LocalOidcProvider | undefined;
