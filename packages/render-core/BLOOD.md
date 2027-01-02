@@ -7,13 +7,13 @@ There is no runtime switch or silent fallback after a Blood trap.
 
 ## What runs where
 
-| Area | Blood | Rust and native libraries |
-| --- | --- | --- |
-| Scene | V2 decoding, persistent hierarchy, child order, batch insertion, cascade removal and traversal cursors | Rich shape payloads, pins, reverse resource indexes and borrowed hierarchy views |
-| Frame | Camera settling and prediction, admission, raster queue deadlines and completion | Frame orchestration, scene queries, measurements and native paint calls |
-| Tiles | Grid membership and dirtiness, batch planning, texture residency and eviction, retained coverage and composition plans | Surface and snapshot ownership, some zoom restoration and cross-pool pressure handling |
-| Paint and resources | Region clipping, draw order, occurrence precedence, program and animation policy, raster queue state, text and image scheduling | Some occurrence and cache preparation, Skia shaping, filters, rasterization, uploads and object lifetimes |
-| Presentation and export | Render demand, event transitions, ticket admission, submission order and export scheduling | Typed messages, threads, synchronization, Metal and Skia bindings, readback, image encoding and krilla PDF emission |
+| Area                    | Blood                                                                                                                           | Rust and native libraries                                                                                           |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Scene                   | V2 decoding, persistent hierarchy, child order, batch insertion, cascade removal and traversal cursors                          | Rich shape payloads, pins, reverse resource indexes and borrowed hierarchy views                                    |
+| Frame                   | Camera settling and prediction, admission, raster queue deadlines and completion                                                | Frame orchestration, scene queries, measurements and native paint calls                                             |
+| Tiles                   | Grid membership and dirtiness, batch planning, texture residency and eviction, retained coverage and composition plans          | Surface and snapshot ownership, some zoom restoration and cross-pool pressure handling                              |
+| Paint and resources     | Region clipping, draw order, occurrence precedence, program and animation policy, raster queue state, text and image scheduling | Some occurrence and cache preparation, Skia shaping, filters, rasterization, uploads and object lifetimes           |
+| Presentation and export | Render demand, event transitions, ticket admission, submission order and export scheduling                                      | Typed messages, threads, synchronization, Metal and Skia bindings, readback, image encoding and krilla PDF emission |
 
 The editor, Tauri shell and native graphics stack are shared. This is still a
 hybrid renderer. Blood owns persistent data as well as policy, and Rust has
@@ -104,3 +104,57 @@ The two builds share the worktree's E2E bundle path. Run the harness with
 run skips unrelated actions explicitly because `CRYSTAL_PERF_STEPS` only
 selects measurements. Check the per-scene JSON for confirmed presentations
 and the `displayedInputP95Ms` interval. A missing interval is not zero latency.
+
+## Full macOS client with AppKit wheel preview
+
+The desktop product already draws into a native Metal layer. The transparent
+Tauri view above it owns tools, panels, DOM hit testing and the canonical
+editor state. The separate `native_editor` example is a partial UI prototype.
+Exclude it from full-client performance comparisons.
+
+Use `CRYSTAL_NATIVE_WHEEL=1 pnpm native:dev` for the opt-in preview. Leave the
+variable unset for the standard path. A new trackpad stream first needs a
+matching wheel receipt from the editor at the same pointer position. AppKit
+can then offer precise pan and modifier-wheel zoom samples to the camera
+presenter, including the zoom anchor in canvas coordinates. It forwards every
+event to WebKit. Each editor receipt supplies an absolute camera and removes
+the acknowledged native inputs. Any newer motions replay over that pose.
+Ordinary phase-less mouse wheels still go through the editor. The embedded
+driver calls the responder directly and synthesizes phase-less pixel events,
+so it uses the same preview entry point through its own observation hook.
+
+For a paired comparison, build the full desktop app once per renderer as
+above. Keep the same executable for both input routes. Use a fresh output
+directory on each pair because the E2E observer appends records.
+
+```sh
+pair="$(mktemp -d)"
+for route in 0 1; do
+  CRYSTAL_NATIVE_WHEEL="$route" CRYSTAL_CAMERA_METRICS="$pair/$route.csv" \
+    CRYSTAL_E2E_BACKGROUND=0 CRYSTAL_PERF_REOPEN=1 \
+    CRYSTAL_PERF_SCENES=modern-10k CRYSTAL_PERF_STEPS=pan,zoom \
+    CRYSTAL_PERF_SKIP=hover,click,drag,marquee,resize,copy,paste,delete,select-all,duplicate \
+    CRYSTAL_PERF_OUT="$pair/$route.json" \
+    pnpm e2e:macos --no-build --profile embedded \
+      --spec specs/editor/perf/canvas-perf.gate.e2e.ts
+done
+```
+
+The embedded observer writes eight CSV fields per row. All times are in
+milliseconds. Only the second column uses the same host clock across all
+three stages. WebKit's event timestamp is rounded and converted separately.
+
+| Stage  | Host time                   | Source time                    | Three values                   | Flag                   | Last field   |
+| ------ | --------------------------- | ------------------------------ | ------------------------------ | ---------------------- | ------------ |
+| input  | Before WebKit dispatch      | NSEvent timestamp              | DOM-sign dx, dy, zoom modifier | Native motion accepted | Dropped rows |
+| editor | Receipt entered native code | DOM time mapped to host origin | Screen x, y, scale             | Matched raw input      | Dropped rows |
+| metal  | Drawable presented          | Submission                     | Screen x, y, scale             | Reprojected            | Dropped rows |
+
+Sort by display time. For a monotonic pan, match the visible positions to
+cumulative wheel deltas using both axes. Report time to the first display
+that reached or passed each input alongside coverage and any reversals.
+Verify the final camera against the editor and reject incomplete captures.
+The desktop's ordered input tickets alone cannot see every preview.
+The app still loads and updates the complete editor in both runs. Comparing
+the two routes measures the effect of overlapping work with WebKit, not a
+standalone cost per web view or a hardware trackpad-to-photon latency.

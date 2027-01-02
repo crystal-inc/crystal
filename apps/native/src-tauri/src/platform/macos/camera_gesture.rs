@@ -1,5 +1,8 @@
-//! AppKit may continue a canvas drag already accepted by the editor. Wheel
-//! events need the DOM hit target and reach presentation as exact receipts.
+//! AppKit may continue a drag or wheel stream already accepted by the editor.
+//! WebKit always receives the original input and publishes the canonical pose.
+#[cfg(feature = "e2e-runtime")]
+mod measurement;
+mod wheel;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::ptr::NonNull;
@@ -64,6 +67,7 @@ pub(crate) struct GestureRoutes(Mutex<InputRoutes>);
 #[derive(Default)]
 struct InputRoutes {
     current: Option<Route>,
+    wheel: wheel::Wheel,
     valid_from: f64,
     press: Option<Press>,
     release_at: Option<f64>,
@@ -276,8 +280,9 @@ impl GestureRoutes {
         let valid_from = routes.valid_from;
         let press = routes.press;
         let release_at = routes.release_at;
-        let current = &mut routes.current;
         let Some(receipt) = receipt else {
+            routes.wheel = wheel::Wheel::default();
+            let current = &mut routes.current;
             if current.as_ref().is_some_and(|route| {
                 route.matches(host, owner) && route.camera_generation == camera_generation
             }) {
@@ -307,12 +312,27 @@ impl GestureRoutes {
         if !receipt.valid()
             || (sample.at < valid_from && pressed_here.is_none() && released_here.is_none())
             || (live_drag && release_at.is_some())
-            || current
+            || routes
+                .current
                 .as_ref()
                 .is_some_and(|route| receipt.time_ms < route.last_receipt)
         {
             return;
         }
+        let matched = if matches!(receipt.kind, GestureKind::Wheel) && press.is_none() {
+            routes.wheel.confirm(sample)
+        } else {
+            None
+        };
+        #[cfg(feature = "e2e-runtime")]
+        if matches!(receipt.kind, GestureKind::Wheel) {
+            measurement::receipt(
+                receipt.time_ms - event_clock_origin_ms(),
+                receipt.camera,
+                matched.is_some(),
+            );
+        }
+        let current = &mut routes.current;
         let drag = current.as_ref().and_then(|route| {
             (route.matches(host, owner)
                 && route.camera_generation == camera_generation
@@ -343,7 +363,9 @@ impl GestureRoutes {
         } else if let Some(press) = pressed_here {
             press.sample.at
         } else {
-            receipt.time_ms
+            matched
+                .filter(|_| wheel::enabled())
+                .unwrap_or(receipt.time_ms)
         };
         if !host.acknowledge_camera_gesture(
             owner,
@@ -396,6 +418,7 @@ impl GestureRoutes {
 
     pub(crate) fn cancel(&self) {
         let mut routes = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        routes.wheel = wheel::Wheel::default();
         routes.valid_from = event_clock_now_ms();
         routes.press = None;
         routes.release_at = None;
@@ -404,7 +427,52 @@ impl GestureRoutes {
         }
     }
 
+    fn observe_wheel(&self, event: &NSEvent, point: [f32; 2], synthetic: bool) {
+        #[cfg(feature = "e2e-runtime")]
+        let start = objc2_quartz_core::CACurrentMediaTime() * 1000.;
+        let raw = event.timestamp() * 1000.;
+        let sample = PointerSample {
+            point,
+            at: event_clock_origin_ms() + raw,
+        };
+        let _accepted = self.0.try_lock().is_ok_and(|mut routes| {
+            let InputRoutes {
+                wheel,
+                current,
+                press,
+                ..
+            } = &mut *routes;
+            // Keep receipt matching active in both measured configurations.
+            let route = if wheel::enabled() && press.is_none() {
+                current.as_ref()
+            } else {
+                None
+            };
+            wheel.observe(event, sample, route, synthetic)
+        });
+        #[cfg(feature = "e2e-runtime")]
+        {
+            use objc2_app_kit::NSEventModifierFlags as Flags;
+            measurement::input(
+                raw,
+                start,
+                [
+                    -event.scrollingDeltaX() as f32,
+                    -event.scrollingDeltaY() as f32,
+                ],
+                event
+                    .modifierFlags()
+                    .intersects(Flags::Control | Flags::Command),
+                _accepted,
+            );
+        }
+    }
+
     fn observe(&self, event: &NSEvent, point: [f32; 2], at: f64) {
+        if event.r#type() == NSEventType::ScrollWheel {
+            self.observe_wheel(event, point, false);
+            return;
+        }
         // A delayed acknowledgement must never hold the AppKit event loop.
         // Another drag sample catches up using the last admitted position.
         let Ok(mut routes) = self.0.try_lock() else {
@@ -415,6 +483,7 @@ impl GestureRoutes {
             event.r#type(),
             NSEventType::LeftMouseDown | NSEventType::RightMouseDown | NSEventType::OtherMouseDown
         ) {
+            routes.wheel = wheel::Wheel::default();
             routes.valid_from = at;
             routes.press = match event.buttonNumber() {
                 0 => Some(Press { button: 0, sample }),
@@ -460,6 +529,15 @@ pub(crate) fn install(window: &tauri::WebviewWindow) -> tauri::Result<()> {
     event_clock_origin_ms();
     let owner = window.app_handle().clone();
     owner.manage(GestureRoutes::default());
+    #[cfg(feature = "e2e-runtime")]
+    {
+        measurement::install();
+        let app = owner.clone();
+        tauri_plugin_crystal_e2e_runtime::observe_wheel(move |event, point| {
+            app.state::<GestureRoutes>()
+                .observe_wheel(event, point, true);
+        });
+    }
     window.with_webview(move |webview| {
         // SAFETY: Tauri supplies its live WKWebView here on the main thread.
         let Some(view) = (unsafe { Retained::retain(webview.inner().cast::<NSView>()) }) else {
@@ -493,7 +571,13 @@ pub(crate) fn install(window: &tauri::WebviewWindow) -> tauri::Result<()> {
             }
             event.as_ptr()
         });
-        let mask = NSEventMask::LeftMouseDown
+        let wheel_mask = if wheel::enabled() {
+            NSEventMask::ScrollWheel
+        } else {
+            NSEventMask::empty()
+        };
+        let mask = wheel_mask
+            | NSEventMask::LeftMouseDown
             | NSEventMask::LeftMouseDragged
             | NSEventMask::LeftMouseUp
             | NSEventMask::RightMouseDown

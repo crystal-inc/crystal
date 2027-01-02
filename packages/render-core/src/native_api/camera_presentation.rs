@@ -342,11 +342,35 @@ impl CameraPresentation {
         at: f64,
         motion: CameraMotion,
     ) -> bool {
+        self.offer_gesture_sample(activation, generation, |gesture| gesture.push(at, motion))
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn offer_gesture_zoom(
+        &self,
+        activation: CameraActivation,
+        generation: u32,
+        at: f64,
+        anchor: [f32; 2],
+        factor: f32,
+    ) -> bool {
+        self.offer_gesture_sample(activation, generation, |gesture| {
+            gesture.push_zoom(at, anchor, factor)
+        })
+    }
+
+    #[cfg(target_os = "macos")]
+    fn offer_gesture_sample(
+        &self,
+        activation: CameraActivation,
+        generation: u32,
+        push: impl FnOnce(&mut CameraGesture) -> Option<CameraPose>,
+    ) -> bool {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if !state.accepts_input(activation, generation) {
             return false;
         }
-        let Some(pose) = state.gesture.push(at, motion) else {
+        let Some(pose) = push(&mut state.gesture) else {
             return false;
         };
         let order = CameraOrder {

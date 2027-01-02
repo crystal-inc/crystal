@@ -849,6 +849,17 @@ impl Drop for OutputReceipt {
                 .complete(self.submission, current && self.shown_at.is_some());
             current
         };
+        #[cfg(feature = "input-presentation-probe")]
+        if let (Some(probe), Some(shown)) = (super::OUTPUT_PROBE.get(), self.shown_at) {
+            let frame = self.submission.output;
+            let v = frame.pose.viewport();
+            probe(
+                shown * 1000.,
+                on_display_clock(self.submission.at),
+                [v.tx * v.scale, v.ty * v.scale, v.scale],
+                frame.kind != OutputKind::Exact,
+            );
+        }
         // A skipped first attempt still owns this scene's readiness observer.
         // The retry either proves its display or releases it for a redraw.
         let mut observer = self.preview_observer.take();

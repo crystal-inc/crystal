@@ -39,6 +39,18 @@ unsafe extern "C" {
 
 #[cfg(target_os = "macos")]
 mod camera_presentation;
+
+#[cfg(all(target_os = "macos", feature = "input-presentation-probe"))]
+type OutputProbe = fn(f64, f64, [f32; 3], bool);
+#[cfg(all(target_os = "macos", feature = "input-presentation-probe"))]
+static OUTPUT_PROBE: std::sync::OnceLock<OutputProbe> = std::sync::OnceLock::new();
+
+/// Observe confirmed display time, submission time, screen camera and whether
+/// pixels were reprojected. Called on Metal's completion thread. Do not block.
+#[cfg(all(target_os = "macos", feature = "input-presentation-probe"))]
+pub fn observe_camera_output(probe: OutputProbe) {
+    let _ = OUTPUT_PROBE.set(probe);
+}
 #[cfg(target_os = "macos")]
 mod output_pace;
 #[cfg(target_os = "macos")]

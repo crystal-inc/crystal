@@ -898,6 +898,22 @@ impl RenderHost {
             .is_some_and(|camera| camera.offer_gesture_motion(owner, camera_generation, at, motion))
     }
 
+    /// Preview a relative zoom at a canvas-local point in logical pixels.
+    /// The editor's next receipt replaces only the input it covers.
+    #[cfg(target_os = "macos")]
+    pub fn offer_camera_gesture_zoom(
+        &self,
+        owner: super::CameraActivation,
+        camera_generation: u32,
+        at: f64,
+        anchor: [f32; 2],
+        factor: f32,
+    ) -> bool {
+        self.camera_presentation.as_ref().is_some_and(|camera| {
+            camera.offer_gesture_zoom(owner, camera_generation, at, anchor, factor)
+        })
+    }
+
     #[cfg(target_os = "macos")]
     pub fn cancel_camera_gesture(&self, owner: super::CameraActivation, camera_generation: u32) {
         if let Some(camera) = &self.camera_presentation {

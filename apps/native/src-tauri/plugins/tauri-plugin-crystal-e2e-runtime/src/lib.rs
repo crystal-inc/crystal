@@ -7,6 +7,8 @@ mod executor;
 mod macos;
 pub mod protocol;
 mod runtime;
+#[cfg(target_os = "macos")]
+pub use macos::observe_wheel;
 pub use runtime::RuntimeState;
 
 /// Only the embedded driver opts into in-process background input.

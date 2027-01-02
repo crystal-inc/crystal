@@ -47,6 +47,16 @@ const APPKIT_MOUSE_DELIVERY_TIMEOUT: Duration = Duration::from_secs(2);
 static PRESSED_MOUSE_BUTTONS_OVERRIDE_INSTALLATION: OnceLock<Result<(), String>> = OnceLock::new();
 static PRESSED_MOUSE_BUTTONS_MASK: AtomicUsize = AtomicUsize::new(0);
 
+type WheelObserver = dyn Fn(&NSEvent, [f32; 2]) + Send + Sync;
+static WHEEL_OBSERVER: OnceLock<Box<WheelObserver>> = OnceLock::new();
+
+/// Direct WKWebView delivery bypasses AppKit's local event monitors. The first
+/// observer registered receives each synthetic wheel event on the main thread
+/// with its position in CSS pixels from the top left of the webview.
+pub fn observe_wheel(callback: impl Fn(&NSEvent, [f32; 2]) + Send + Sync + 'static) {
+    WHEEL_OBSERVER.get_or_init(|| Box::new(callback));
+}
+
 type PressedMouseButtonsImplementation = extern "C-unwind" fn(&AnyClass, Sel) -> usize;
 
 extern "C-unwind" fn pressed_mouse_buttons_override(_class: &AnyClass, _selector: Sel) -> usize {
@@ -987,8 +997,8 @@ fn dispatch_event(
         )));
     }
     let post_event_view_point = webview.convertPoint_fromView(post_event_point, None);
-    // The inverse CSS projection is diagnostic only. Keep out-of-bounds values
-    // intact so native and physical points outside the WebView stay observable.
+    // Keep out-of-bounds values intact so native and physical points outside
+    // the WebView stay observable.
     let css_point = |point: NSPoint| {
         let x = point.x - view_bounds.origin_x;
         let y = point.y - view_bounds.origin_y;
@@ -1165,6 +1175,11 @@ fn dispatch_event(
         // Wheel events use a distinct WebKit queue. Preserve their current route
         // rather than treating the mouse-only completion as wheel acknowledgement.
         set_pressed_mouse_buttons_override(pressed_buttons_mask)?;
+        if let Some(observer) = WHEEL_OBSERVER.get() {
+            let point = webview.convertPoint_fromView(native_event.locationInWindow(), None);
+            let (x, y) = css_point(point);
+            observer(&native_event, [x as f32, y as f32]);
+        }
         unsafe {
             webview.performSelector_withObject_afterDelay(selector, Some(&native_event), 0.0);
         }

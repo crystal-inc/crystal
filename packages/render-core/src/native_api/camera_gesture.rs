@@ -23,19 +23,37 @@ pub struct CameraMotion {
     pub delta: [f32; 2],
 }
 
-#[cfg(not(feature = "blood"))]
-impl CameraMotion {
-    pub(super) fn project(self, pose: CameraPose) -> Option<CameraPose> {
-        let [tx, ty, scale, width, height, dpr] = pose.values();
-        let [x, y] = self.delta;
-        CameraPose::new([tx + x / scale, ty + y / scale, scale, width, height, dpr])
-    }
-}
-
+// Retain the original input so a zoom clamped at the current scale can still
+// take effect when replayed over a corrected editor receipt.
 #[repr(C)]
 struct MotionSample {
     at: f64,
-    motion: CameraMotion,
+    delta_or_anchor: [f32; 2],
+    factor: f32,
+    zoom: bool,
+}
+
+#[cfg(not(feature = "blood"))]
+impl MotionSample {
+    fn project(&self, pose: CameraPose) -> Option<CameraPose> {
+        let [tx, ty, scale, width, height, dpr] = pose.values();
+        let [x, y] = self.delta_or_anchor;
+        if !self.zoom {
+            return CameraPose::new([tx + x / scale, ty + y / scale, scale, width, height, dpr]);
+        }
+        // engine/geometry/zoom.ts anchors screen pixels. CameraPose stores
+        // translation in world units, so preserve anchor / scale - translation.
+        let next = (scale as f64 * self.factor as f64).clamp(0.0149, 256.) as f32;
+        let shift = 1. / next as f64 - 1. / scale as f64;
+        CameraPose::new([
+            (tx as f64 + x as f64 * shift) as f32,
+            (ty as f64 + y as f64 * shift) as f32,
+            next,
+            width,
+            height,
+            dpr,
+        ])
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -124,7 +142,7 @@ impl CameraGesture {
             self.anchor.as_ref()?.projected
         } else {
             self.pending.iter().fold(exact, |current, sample| {
-                sample.motion.project(current).unwrap_or(current)
+                sample.project(current).unwrap_or(current)
             })
         };
         self.anchor = Some(CameraAnchor {
@@ -168,8 +186,35 @@ impl CameraGesture {
         Some(receipt.anchor.projected)
     }
 
-    #[cfg(not(feature = "blood"))]
     pub(super) fn push(&mut self, at: f64, motion: CameraMotion) -> Option<CameraPose> {
+        self.push_sample(MotionSample {
+            at,
+            delta_or_anchor: motion.delta,
+            factor: 1.,
+            zoom: false,
+        })
+    }
+
+    pub(super) fn push_zoom(
+        &mut self,
+        at: f64,
+        anchor: [f32; 2],
+        factor: f32,
+    ) -> Option<CameraPose> {
+        if !factor.is_finite() || factor <= 0. || !anchor.iter().all(|v| v.is_finite()) {
+            return None;
+        }
+        self.push_sample(MotionSample {
+            at,
+            delta_or_anchor: anchor,
+            factor,
+            zoom: true,
+        })
+    }
+
+    #[cfg(not(feature = "blood"))]
+    fn push_sample(&mut self, sample: MotionSample) -> Option<CameraPose> {
+        let at = sample.at;
         let anchor = self.anchor.as_mut()?;
         if !at.is_finite()
             || at <= anchor.acknowledged_through
@@ -188,8 +233,8 @@ impl CameraGesture {
             self.discarded_through = Some(at);
             return None;
         }
-        let projected = motion.project(anchor.projected)?;
-        self.pending.push_back(MotionSample { at, motion });
+        let projected = sample.project(anchor.projected)?;
+        self.pending.push_back(sample);
         if projected == anchor.projected {
             return None;
         }
@@ -198,10 +243,9 @@ impl CameraGesture {
     }
 
     #[cfg(feature = "blood")]
-    pub(super) fn push(&mut self, at: f64, motion: CameraMotion) -> Option<CameraPose> {
+    fn push_sample(&mut self, sample: MotionSample) -> Option<CameraPose> {
         let anchor = self.anchor.as_mut()?;
         let last = self.pending.back().map(|sample| sample.at).into();
-        let sample = MotionSample { at, motion };
         let mut discarded = self.discarded_through.into();
         let action = crate::blood::checked(|| unsafe {
             crystal_metal_camera_push(anchor, &sample, &last, self.pending.len(), &mut discarded)

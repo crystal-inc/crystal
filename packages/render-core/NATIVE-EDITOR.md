@@ -1,4 +1,9 @@
-# Crystal Native on Apple Silicon
+# Standalone editor prototype on Apple Silicon
+
+For the full Crystal application and the controlled input comparison, use
+[the desktop experiment](BLOOD.md#full-macos-client-with-appkit-wheel-preview).
+This smaller example omits product features and is unsuitable for claiming a
+performance improvement over the desktop application.
 
 This macOS experiment adds a small single-page editor to [the Blood renderer](BLOOD.md).
 It runs in an AppKit window with a CAMetalLayer. No WKWebView, Tauri, Node

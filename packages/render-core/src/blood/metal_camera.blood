@@ -83,7 +83,9 @@ pub fn metal_overlay_view(source: MetalCameraPose, transform: MetalProjection, m
 @repr(C) @derive(Copy)
 pub struct MetalCameraMotion {
     at: f64
-    delta: [f32; 2]
+    delta_or_anchor: [f32; 2]
+    factor: f32
+    zoom: bool
 }
 
 @repr(C) @derive(Copy)
@@ -104,8 +106,19 @@ pub struct MetalCameraReceipt {
 
 priv fn metal_motion_pose(pose: MetalCameraPose, motion: MetalCameraMotion) -> MetalCameraPose {
     let next = pose
-    next.values[0] += motion.delta[0] / pose.values[2]
-    next.values[1] += motion.delta[1] / pose.values[2]
+    let scale = pose.values[2]
+    if motion.zoom {
+        // Match zoomViewportToPoint in world units. Replay the factor against
+        // each receipt's actual scale, keeping the anchor in logical pixels.
+        let zoom = std.f64.clamp(scale.to_f64() * motion.factor.to_f64(), 0.0149, 256.0).to_f32()
+        let shift = 1.0 / zoom.to_f64() - 1.0 / scale.to_f64()
+        next.values[0] = (pose.values[0].to_f64() + motion.delta_or_anchor[0].to_f64() * shift).to_f32()
+        next.values[1] = (pose.values[1].to_f64() + motion.delta_or_anchor[1].to_f64() * shift).to_f32()
+        next.values[2] = zoom
+    } else {
+        next.values[0] += motion.delta_or_anchor[0] / scale
+        next.values[1] += motion.delta_or_anchor[1] / scale
+    }
     next
 }
 
