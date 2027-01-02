@@ -8,9 +8,8 @@
  * this stays a pure function of its arguments. GitHub calls are shelled through `gh api`
  * rather than a second HTTP client, reusing `perf-pr.yml`'s authenticated-request idiom.
  */
-import { spawnSync } from 'node:child_process';
-
 import { CliArgsError } from '../src/cli/args';
+import { ghApiLines, repoSlug, runGh } from '../src/cli/gh';
 import {
   parseRediffArgs,
   USAGE,
@@ -26,52 +25,6 @@ import {
   rediffOpenPullRequests,
   summarizeOutcomes,
 } from '../src/ci/rediff';
-
-/** `-f body=<markdown>` can be tens of KB, never let a failure message
- *  (which rides a `::warning::` annotation) inline the whole comment body. */
-function redactArg(arg: string): string {
-  return arg.startsWith('body=')
-    ? `body=<${arg.length - 5} chars omitted>`
-    : arg;
-}
-
-/** `spawnSync` (not `execFileSync`) so a failing `gh` call's stderr is
- *  captured for the thrown error rather than only its exit code. */
-function runGh(args: string[]): string {
-  const result = spawnSync('gh', args, {
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  if (result.error) throw result.error;
-  if (result.status !== 0) {
-    const shown = args.map(redactArg).join(' ');
-    throw new Error(
-      `gh ${shown} exited ${result.status}: ${(result.stderr ?? '').trim()}`,
-    );
-  }
-  return result.stdout ?? '';
-}
-
-/** `gh api --paginate` runs `--jq` once PER PAGE (R-2): a projecting filter
- *  like `.[].number` or `.[] | {id,body}` therefore already emits one JSON
- *  value per line across every page with no further slurping needed. */
-function ghApiLines(path: string, jqFilter: string): unknown[] {
-  const stdout = runGh(['api', path, '--paginate', '--jq', jqFilter]);
-  return stdout
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0)
-    .map((line) => JSON.parse(line) as unknown);
-}
-
-function repoSlug(): string {
-  const repo = process.env.GITHUB_REPOSITORY;
-  if (!repo)
-    throw new Error(
-      'GITHUB_REPOSITORY is not set: cannot address the GitHub API',
-    );
-  return repo;
-}
 
 /** The real `gh api`-backed `GitHubCommentsApi`: the one seam this CLI
  *  injects into `rediffOpenPullRequests`; tests inject a fake instead. */
