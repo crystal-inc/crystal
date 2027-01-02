@@ -19,7 +19,7 @@ import {
   DashboardSubmitButton,
 } from '@/shared/app-shell/dashboard-dialog/DashboardFormDialog';
 import {
-  FORM_SEGMENTS_CLASS,
+  DIALOG_SEGMENTS_CLASS,
   FORM_TEXT_AREA_CLASS,
 } from '@/shared/components/form/fields';
 import { ImageConversionError } from '@/shared/images/convertImage';
@@ -149,7 +149,10 @@ export function FeedbackDialog({
     >
       <SegmentedControl
         ariaLabel='What it is about'
-        className={FORM_SEGMENTS_CLASS}
+        className={cn(
+          DIALOG_SEGMENTS_CLASS,
+          'self-start [&>button]:min-w-[76px]',
+        )}
         value={draft.kind}
         onChange={(kind) => {
           draft.setKind(kind);
