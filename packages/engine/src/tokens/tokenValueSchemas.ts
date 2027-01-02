@@ -126,35 +126,35 @@ export function persistedTokenValueSchema(definition: TokenRegistryDefinition) {
     shape,
     `invalid ${definition.type === 'effect' ? 'effect part' : `${definition.type} parts`}`,
   ).superRefine((part, context) => {
-      const applicable = fields.filter((field) =>
-        compositeFieldApplies(field, part),
-      );
-      for (const key of Object.keys(part)) {
-        if (!applicable.some((field) => field.key === key))
-          context.addIssue({
-            code: 'custom',
-            path: [key],
-            message: UNKNOWN_FIELD,
-          });
-      }
-      // Effect variants own required, conditional fields; other stored composites may be partial.
-      if (definition.type !== 'effect') return;
-      const kind = applicable.find((field) => field.key === 'type');
-      if (!kind?.options?.includes(part.type ?? ''))
+    const applicable = fields.filter((field) =>
+      compositeFieldApplies(field, part),
+    );
+    for (const key of Object.keys(part)) {
+      if (!applicable.some((field) => field.key === key))
         context.addIssue({
           code: 'custom',
-          path: ['type'],
-          message: 'unknown effect type',
+          path: [key],
+          message: UNKNOWN_FIELD,
         });
-      for (const field of applicable) {
-        if (field.required && part[field.key] === undefined)
-          context.addIssue({
-            code: 'custom',
-            path: [field.key],
-            message: `invalid effect ${field.key}`,
-          });
-      }
-    });
+    }
+    // Effect variants own required, conditional fields; other stored composites may be partial.
+    if (definition.type !== 'effect') return;
+    const kind = applicable.find((field) => field.key === 'type');
+    if (!kind?.options?.includes(part.type ?? ''))
+      context.addIssue({
+        code: 'custom',
+        path: ['type'],
+        message: 'unknown effect type',
+      });
+    for (const field of applicable) {
+      if (field.required && part[field.key] === undefined)
+        context.addIssue({
+          code: 'custom',
+          path: [field.key],
+          message: `invalid effect ${field.key}`,
+        });
+    }
+  });
   return sourceOrPartsSchema(
     source,
     compositePartsEnvelopeSchema.extend({ type, parts }),

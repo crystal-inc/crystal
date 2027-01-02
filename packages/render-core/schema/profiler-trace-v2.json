@@ -38,12 +38,7 @@
     "pixel-verification": 6,
     "input-to-present": 7
   },
-  "clocks": [
-    "performance-now",
-    "rust-instant",
-    "metal-gpu",
-    "display-present"
-  ],
+  "clocks": ["performance-now", "rust-instant", "metal-gpu", "display-present"],
   "clockIds": {
     "performance-now": 1,
     "rust-instant": 2,
@@ -178,23 +173,14 @@
     "sink-degraded": 7,
     "unsupported-capability": 8
   },
-  "confidence": [
-    "confirmed",
-    "high-confidence",
-    "suspected",
-    "unverifiable"
-  ],
+  "confidence": ["confirmed", "high-confidence", "suspected", "unverifiable"],
   "confidenceIds": {
     "confirmed": 1,
     "high-confidence": 2,
     "suspected": 3,
     "unverifiable": 4
   },
-  "priorities": [
-    "performance",
-    "correctness",
-    "health"
-  ],
+  "priorities": ["performance", "correctness", "health"],
   "priorityIds": {
     "performance": 1,
     "correctness": 2,
@@ -329,12 +315,8 @@
       "subsystem": "profiler",
       "action": "signal",
       "semanticDescription": "Starts a development profiling session.",
-      "allowedReasons": [
-        "manual"
-      ],
-      "allowedSubjects": [
-        "session"
-      ]
+      "allowedReasons": ["manual"],
+      "allowedSubjects": ["session"]
     },
     {
       "id": 2,
@@ -344,14 +326,8 @@
       "subsystem": "profiler",
       "action": "verify",
       "semanticDescription": "Records the profiler heartbeat and missing-heartbeat evidence.",
-      "allowedReasons": [
-        "manual",
-        "heartbeat-missing"
-      ],
-      "allowedSubjects": [
-        "session",
-        "profiler"
-      ]
+      "allowedReasons": ["manual", "heartbeat-missing"],
+      "allowedSubjects": ["session", "profiler"]
     },
     {
       "id": 3,
@@ -361,14 +337,8 @@
       "subsystem": "native-bridge",
       "action": "submit",
       "semanticDescription": "Submits a frame commit to the native render host.",
-      "allowedReasons": [
-        "manual",
-        "deadline-miss"
-      ],
-      "allowedSubjects": [
-        "commit",
-        "frame"
-      ]
+      "allowedReasons": ["manual", "deadline-miss"],
+      "allowedSubjects": ["commit", "frame"]
     },
     {
       "id": 4,
@@ -378,13 +348,8 @@
       "subsystem": "native-bridge",
       "action": "drop",
       "semanticDescription": "Replaces a coalesced native invocation with the newest frame.",
-      "allowedReasons": [
-        "queue-coalesced"
-      ],
-      "allowedSubjects": [
-        "queue",
-        "frame"
-      ]
+      "allowedReasons": ["queue-coalesced"],
+      "allowedSubjects": ["queue", "frame"]
     },
     {
       "id": 5,
@@ -394,14 +359,8 @@
       "subsystem": "native-api",
       "action": "process",
       "semanticDescription": "Decodes a committed frame for native rendering. For broken v1 lineage, samples[0].score is the exact unknown-contributor count while count clamps at u32.",
-      "allowedReasons": [
-        "manual",
-        "broken-causal-lineage"
-      ],
-      "allowedSubjects": [
-        "commit",
-        "scene"
-      ]
+      "allowedReasons": ["manual", "broken-causal-lineage"],
+      "allowedSubjects": ["commit", "scene"]
     },
     {
       "id": 6,
@@ -411,16 +370,8 @@
       "subsystem": "render",
       "action": "process",
       "semanticDescription": "Processes the render loop until the current frame is complete.",
-      "allowedReasons": [
-        "manual",
-        "deadline-miss",
-        "broken-causal-lineage"
-      ],
-      "allowedSubjects": [
-        "frame",
-        "tile",
-        "gpu"
-      ]
+      "allowedReasons": ["manual", "deadline-miss", "broken-causal-lineage"],
+      "allowedSubjects": ["frame", "tile", "gpu"]
     },
     {
       "id": 7,
@@ -430,15 +381,8 @@
       "subsystem": "render",
       "action": "present",
       "semanticDescription": "Presents a completed native render frame.",
-      "allowedReasons": [
-        "manual",
-        "deadline-miss",
-        "broken-causal-lineage"
-      ],
-      "allowedSubjects": [
-        "frame",
-        "present"
-      ]
+      "allowedReasons": ["manual", "deadline-miss", "broken-causal-lineage"],
+      "allowedSubjects": ["frame", "present"]
     },
     {
       "id": 8,
@@ -448,13 +392,8 @@
       "subsystem": "watchdog",
       "action": "verify",
       "semanticDescription": "Detects a missing profiler heartbeat.",
-      "allowedReasons": [
-        "heartbeat-missing"
-      ],
-      "allowedSubjects": [
-        "profiler",
-        "session"
-      ]
+      "allowedReasons": ["heartbeat-missing"],
+      "allowedSubjects": ["profiler", "session"]
     },
     {
       "id": 9,
@@ -464,14 +403,8 @@
       "subsystem": "profile-sink",
       "action": "drop",
       "semanticDescription": "Reports bounded sink degradation and dropped trace records.",
-      "allowedReasons": [
-        "records-dropped",
-        "sink-degraded"
-      ],
-      "allowedSubjects": [
-        "transport",
-        "profiler"
-      ]
+      "allowedReasons": ["records-dropped", "sink-degraded"],
+      "allowedSubjects": ["transport", "profiler"]
     },
     {
       "id": 10,
@@ -481,14 +414,8 @@
       "subsystem": "profile-writer",
       "action": "submit",
       "semanticDescription": "Appends accepted native records to the profiling session.",
-      "allowedReasons": [
-        "manual",
-        "unsupported-capability"
-      ],
-      "allowedSubjects": [
-        "session",
-        "transport"
-      ]
+      "allowedReasons": ["manual", "unsupported-capability"],
+      "allowedSubjects": ["session", "transport"]
     },
     {
       "id": 11,
@@ -498,13 +425,8 @@
       "subsystem": "native-bridge",
       "action": "schedule",
       "semanticDescription": "Schedules an admitted causal frame commit on the native invoke queue.",
-      "allowedReasons": [
-        "manual"
-      ],
-      "allowedSubjects": [
-        "queue",
-        "frame"
-      ]
+      "allowedReasons": ["manual"],
+      "allowedSubjects": ["queue", "frame"]
     },
     {
       "id": 12,
@@ -514,13 +436,8 @@
       "subsystem": "render",
       "action": "drop",
       "semanticDescription": "Reports contributors omitted from a bounded native-frame causal sample or safe-total limit. samples[0].score is the exact omitted-contributor count while count clamps at u32.",
-      "allowedReasons": [
-        "records-dropped"
-      ],
-      "allowedSubjects": [
-        "commit",
-        "frame"
-      ]
+      "allowedReasons": ["records-dropped"],
+      "allowedSubjects": ["commit", "frame"]
     },
     {
       "id": 13,
@@ -530,13 +447,8 @@
       "subsystem": "render",
       "action": "drop",
       "semanticDescription": "Reports frame summary and present facts omitted after native frame identity exhaustion.",
-      "allowedReasons": [
-        "records-dropped"
-      ],
-      "allowedSubjects": [
-        "frame",
-        "present"
-      ]
+      "allowedReasons": ["records-dropped"],
+      "allowedSubjects": ["frame", "present"]
     },
     {
       "id": 14,
@@ -546,12 +458,8 @@
       "subsystem": "profile-recorder",
       "action": "drop",
       "semanticDescription": "Reports exact native recorder rejection and priority-eviction loss segments. samples[0].score is the affected priority ID; scopeId and count are the affected scope and exact segment count.",
-      "allowedReasons": [
-        "records-dropped"
-      ],
-      "allowedSubjects": [
-        "profiler"
-      ]
+      "allowedReasons": ["records-dropped"],
+      "allowedSubjects": ["profiler"]
     },
     {
       "id": 15,
@@ -561,12 +469,8 @@
       "subsystem": "profile-sink",
       "action": "drop",
       "semanticDescription": "Reports exact native trace encode-degradation segments without claiming retained source records were discarded. samples[0].score is the affected priority ID; scopeId and count are the affected scope and exact segment count.",
-      "allowedReasons": [
-        "sink-degraded"
-      ],
-      "allowedSubjects": [
-        "transport"
-      ]
+      "allowedReasons": ["sink-degraded"],
+      "allowedSubjects": ["transport"]
     },
     {
       "id": 16,
@@ -576,12 +480,8 @@
       "subsystem": "profile-sink",
       "action": "drop",
       "semanticDescription": "Reports exact native trace Full-handoff degradation segments without claiming retained source records were discarded. samples[0].score is the affected priority ID; scopeId and count are the affected scope and exact segment count.",
-      "allowedReasons": [
-        "sink-degraded"
-      ],
-      "allowedSubjects": [
-        "transport"
-      ]
+      "allowedReasons": ["sink-degraded"],
+      "allowedSubjects": ["transport"]
     },
     {
       "id": 17,
@@ -591,12 +491,8 @@
       "subsystem": "profile-sink",
       "action": "drop",
       "semanticDescription": "Reports exact native trace Closed-handoff degradation segments without claiming retained source records were discarded. samples[0].score is the affected priority ID; scopeId and count are the affected scope and exact segment count.",
-      "allowedReasons": [
-        "sink-degraded"
-      ],
-      "allowedSubjects": [
-        "transport"
-      ]
+      "allowedReasons": ["sink-degraded"],
+      "allowedSubjects": ["transport"]
     },
     {
       "id": 18,
@@ -606,12 +502,8 @@
       "subsystem": "native-bridge",
       "action": "process",
       "semanticDescription": "DEV-only native invoke queue timing, same performance-now clock. Numeric facts: 1 phase (1 dispatch, 2 fulfilled, 3 rejected, 4 closed); 2 queued age ms; 3 surviving request wait ms; 4 IPC service ms (absent on dispatch and undispatched closure); 5 total age ms; 6 backlog at enqueue (including active); 7 pending at dispatch; 8 coalesced replacements; 9 command class (0 other, 1 frame_commit, 2 resize_surface, 3 readback); 10 queue invocation sequence. Queued age retains the original queue slot; survivor wait resets at replacement. Service ends at JavaScript promise acknowledgement or queue closure, not native presentation.",
-      "allowedReasons": [
-        "manual"
-      ],
-      "allowedSubjects": [
-        "queue"
-      ]
+      "allowedReasons": ["manual"],
+      "allowedSubjects": ["queue"]
     },
     {
       "id": 19,
@@ -621,13 +513,8 @@
       "subsystem": "render-diagnostics",
       "action": "process",
       "semanticDescription": "DEV recording only. Fixed shards of completed-frame numeric diagnostics, joined by nativeFrameId. count is the 1-based shard ordinal, sampleTotal is the complete metric count, samples.subjectId identifies diagnosticMetrics entries. Zero samples are explicit; missing shards mean incomplete. Native presentation endpoints measure CPU submission, not photons. The longest tile flush and latest composition flush_and_submit report exact macOS mach_absolute_time intervals for correlation with Instruments. A zero start denotes no observed interval. CPU microseconds are valid only when the corresponding CPU observed flag is set. Each render pass composes at most once. If several attempts run before a successful submission, function.compose_submit.calls counts them and only the latest composition interval is retained.",
-      "allowedReasons": [
-        "manual",
-        "broken-causal-lineage"
-      ],
-      "allowedSubjects": [
-        "frame"
-      ]
+      "allowedReasons": ["manual", "broken-causal-lineage"],
+      "allowedSubjects": ["frame"]
     }
   ],
   "diagnosticMetrics": {

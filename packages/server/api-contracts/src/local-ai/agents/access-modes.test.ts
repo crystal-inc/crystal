@@ -2,7 +2,10 @@ import { expect, it } from 'vitest';
 import { orderedAccessModes, parseAccessModeHeader } from './access-modes';
 
 it('orders modes in menu order, unique, dropping unknown values', () => {
-  expect(orderedAccessModes(['full-access', 'ask', 'x', 'ask'])).toEqual(['ask', 'full-access']);
+  expect(orderedAccessModes(['full-access', 'ask', 'x', 'ask'])).toEqual([
+    'ask',
+    'full-access',
+  ]);
 });
 
 it('parses the access header', () => {

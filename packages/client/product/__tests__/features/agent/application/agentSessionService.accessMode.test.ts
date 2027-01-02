@@ -234,7 +234,9 @@ it('uses Full access automatically and preserves the previous stored preference'
   try {
     await service.createSession({ documentId, model });
     await service.sendMessage({ ...message, sessionId: 'session-1' });
-    expect(sends()[0]?.headers.get('x-crystal-agent-access')).toBe('full-access');
+    expect(sends()[0]?.headers.get('x-crystal-agent-access')).toBe(
+      'full-access',
+    );
     expect(appShellStorage.get(storedModeKey, null)).toBe('ask');
   } finally {
     service.dispose();

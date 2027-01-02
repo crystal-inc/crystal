@@ -73,7 +73,7 @@ export function sniffAssetType(bytes: Uint8Array): LocalAssetMediaType | null {
   // An SVG is text whose first element is <svg> (after a prolog, comments or a doctype).
   const head = new TextDecoder('utf-8', { fatal: false })
     .decode(bytes.subarray(0, 4096))
-    .replace(/^﻿/, '');
+    .replace(/^\uFEFF/, '');
   const prolog =
     /^\s*(?:<\?xml[^>]*\?>\s*|<!--(?:[^-]|-(?!->))*-->\s*|<!DOCTYPE[^>]*>\s*)*<svg[\s>]/i;
   if (prolog.test(head)) return 'image/svg+xml';

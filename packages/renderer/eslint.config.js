@@ -61,7 +61,8 @@ export default [
             {
               name: '@repo/engine/scene',
               importNames: ['resolveSceneTarget'],
-              message: 'Use countedResolveSceneTarget so routed interaction work remains measurable.',
+              message:
+                'Use countedResolveSceneTarget so routed interaction work remains measurable.',
             },
           ],
         },

@@ -28,6 +28,8 @@ const SOURCE_EXTENSIONS = new Set([
 ]);
 const GROUPING_DIRECTORIES = ['client', 'server', 'plugins', 'tooling'];
 const PLATFORM_DETECTORS = ['isTauri', '__TAURI__', '__TAURI_INTERNALS__'];
+/** The one module through which the native app calls its shell's commands. */
+const NATIVE_INVOKE_MODULE = 'apps/native/src/host/invokeCommand.ts';
 const REGEX_PREFIX_KEYWORDS = new Set([
   'await',
   'case',
@@ -530,7 +532,7 @@ function appImport(
   appPackages: ReadonlyMap<string, string>,
   appDirectories: ReadonlySet<string>,
 ): string | null {
-  for (const [packageName, appDirectory] of appPackages) {
+  for (const packageName of appPackages.keys()) {
     if (specifier === packageName || specifier.startsWith(`${packageName}/`))
       return packageName;
   }
@@ -637,6 +639,38 @@ function isDirectBootstrapInvocation(code: string, offset: number): boolean {
   return /^\s*(?:;|}|$)/.test(suffix.slice(cursor));
 }
 
+/**
+ * The native invoke module names the bridge in a type cast and calls it at once.
+ * Neither can ask whether the bridge is there: without it the call throws.
+ */
+function isInvokeModuleBridgeUse(code: string, offset: number): boolean {
+  const prefix = code.slice(0, offset);
+  const suffix = code.slice(offset + '__TAURI_INTERNALS__'.length);
+  return (
+    (/\bas\s*\{\s*$/.test(prefix) && /^\s*:/.test(suffix)) ||
+    (/[^?]\.\s*$/.test(prefix) && /^\s*\.\s*invoke\s*[<(]/.test(suffix))
+  );
+}
+
+/** The uses of Tauri's bridge that are not a platform probe. */
+function isBridgeUse(
+  file: ScannedFile,
+  code: string,
+  offset: number,
+  bootstraps: ReadonlySet<string>,
+): boolean {
+  // The native app's tests stand in for the shell, and never ship.
+  if (file.relativePath.startsWith('apps/native/__tests__/')) return true;
+  if (file.relativePath === NATIVE_INVOKE_MODULE)
+    return isInvokeModuleBridgeUse(code, offset);
+  return (
+    bootstraps.has(file.path) &&
+    isNativePath(file.relativePath) &&
+    extname(file.path) === '.js' &&
+    isDirectBootstrapInvocation(code, offset)
+  );
+}
+
 export function checkPlatformBoundaries(root = process.cwd()): Violation[] {
   const files: ScannedFile[] = [];
   const approvedWorkspaceLinks = readApprovedWorkspaceLinks(root);
@@ -727,10 +761,7 @@ export function checkPlatformBoundaries(root = process.cwd()): Violation[] {
         (candidate) =>
           !(
             detector === '__TAURI_INTERNALS__' &&
-            bootstraps.has(file.path) &&
-            isNativePath(file.relativePath) &&
-            extname(file.path) === '.js' &&
-            isDirectBootstrapInvocation(code, candidate.index)
+            isBridgeUse(file, code, candidate.index, bootstraps)
           ),
       );
       if (match) {

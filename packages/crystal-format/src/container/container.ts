@@ -1,10 +1,4 @@
-import {
-  strFromU8,
-  strToU8,
-  unzipSync,
-  zipSync,
-  type Zippable,
-} from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
 import { IMPORT_ARCHIVE_LIMITS, sha256 } from '@repo/shared';
 import type {
   WorkspaceFontMetadata,

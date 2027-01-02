@@ -469,7 +469,9 @@ test('a property edit asks to hold focus; opening a chooser does not', async () 
         return [];
       },
       async waitUntil(condition: () => Promise<boolean>) {
-        while (!(await condition())) {}
+        while (!(await condition())) {
+          // Ask again.
+        }
         return true;
       },
       async crystalReadAccessibleControlValue() {
@@ -589,7 +591,7 @@ test('chooses the semantic option when its name also exists in the scene and Lay
     async getTagName() {
       return 'button';
     },
-    async getAttribute(name: string) {
+    async getAttribute(_name: string) {
       return null;
     },
     async getText() {

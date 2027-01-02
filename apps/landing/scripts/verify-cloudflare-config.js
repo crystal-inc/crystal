@@ -3,8 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const read = (relativePath) => fs.readFileSync(path.join(appRoot, relativePath), 'utf8');
+const appRoot = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '..',
+);
+const read = (relativePath) =>
+  fs.readFileSync(path.join(appRoot, relativePath), 'utf8');
 
 const packageJson = JSON.parse(read('package.json'));
 const viteSource = read('vite.config.ts');
@@ -15,7 +19,10 @@ const { default: cloudflareConfig } = await import(
 assert.equal(packageJson.type, 'module');
 assert.equal(packageJson.scripts.dev, 'vinext dev --port 3001');
 assert.equal(packageJson.scripts.build, 'vinext build');
-assert.equal(packageJson.scripts['check-types'], 'next typegen && tsc --noEmit');
+assert.equal(
+  packageJson.scripts['check-types'],
+  'next typegen && tsc --noEmit',
+);
 assert.equal(packageJson.scripts.start, 'vite preview');
 assert.equal(packageJson.scripts['check:vinext'], 'vinext check');
 assert.equal(packageJson.scripts['dev:vinext'], 'vinext dev --port 3001');

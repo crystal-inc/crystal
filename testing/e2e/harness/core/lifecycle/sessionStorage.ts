@@ -130,6 +130,7 @@ export function createSessionStorage(
             restored.read ||
             restored.write
           ) {
+            // eslint-disable-next-line no-unsafe-finally -- A fault left on spoils the specs after it.
             throw new Error('Session storage faults were not restored');
           }
         }
@@ -149,6 +150,7 @@ export function createSessionStorage(
         );
         const restored = await browser.crystalRestoreSessionStorageFaults();
         if (restored.read || restored.write) {
+          // eslint-disable-next-line no-unsafe-finally -- A fault left on spoils the specs after it.
           throw new Error('Session storage faults were not restored');
         }
       }

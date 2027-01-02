@@ -41,7 +41,7 @@ try {
     );
   }
   bytes = readFileSync(inputPath);
-} catch (error) {
+} catch {
   fail(66, 'input-unreadable', 'Could not read trace input.');
 }
 

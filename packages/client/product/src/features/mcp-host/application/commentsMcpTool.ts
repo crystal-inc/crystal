@@ -15,10 +15,7 @@ import {
   type CommentThread,
   type WorkspaceDoc,
 } from '@repo/workspace';
-import {
-  parseToolInput,
-  type EditorMcpTool,
-} from './editorMcpTools';
+import { parseToolInput, type EditorMcpTool } from './editorMcpTools';
 
 /** Every MCP message is the agent's: it reads as Crystal to collaborators, like a hand-off. */
 const AGENT: CommentAuthor = { kind: 'agent' };

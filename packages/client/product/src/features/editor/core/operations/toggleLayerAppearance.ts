@@ -103,9 +103,7 @@ export async function toggleLayerAppearance(
   const planning = { pageId: page.id, graph, components: doc.componentIndex };
   const intents = layers
     .filter((layer) => layer.node.components.appearance[field] !== value)
-    .map((layer) =>
-      createSetPropertyIntent(layer.target, rule.property, value),
-    )
+    .map((layer) => createSetPropertyIntent(layer.target, rule.property, value))
     .filter((intent) => planEditIntent(planning, intent).ok);
   await commitEditIntents(
     rule.label(value, scene.subject),

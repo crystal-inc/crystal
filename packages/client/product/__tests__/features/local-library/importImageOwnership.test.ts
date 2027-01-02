@@ -164,7 +164,6 @@ it('keeps one native image owner through import handoff and catalog closure, the
   }
 });
 
-
 it('audits resources again before publishing a resumed import and preserves its original population', async () => {
   const lib = localLibraryFixture(crypto.randomUUID(), false);
   const services = servicesFor(lib);

@@ -1,10 +1,9 @@
 import { cleanup } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
-import { getClientHost } from '@/platform';
+import { getClientHost, type LocalAiHost } from '@/platform';
 import { signedInProductAuth } from '@test/features/auth/_testProductRuntime';
 import { AuthServicesProvider } from '@/features/auth/core/authServices';
 import { RouterProvider } from '@/navigation/RouterProvider';
-import { createNativeLocalAiHost } from '../../../../../../../apps/native/src/host/localAiHost';
 import { renderWithDoc } from '../../../_test-utils';
 import { Editor } from '@/features/editor/ui/editor';
 
@@ -23,18 +22,17 @@ it('keeps the workspace Browser executor registered while the editor is mounted'
     capturePage: capture,
     captureScreenshot: capture,
   };
-  const localAi = createNativeLocalAiHost(
-    async (command) => {
-      if (command === 'local_ai_bind_principal') return null;
-      throw new Error(`Unexpected command ${command}`);
+  // The accounts whose executor each workspace holds now.
+  const registered = new Map<string, string>();
+  client.localAi = {
+    registerBrowserWorkspace(workspaceId: string, principalId: string) {
+      registered.set(workspaceId, principalId);
+      return () => registered.delete(workspaceId);
     },
-    (onmessage) => ({ onmessage }),
-  );
-  client.localAi = localAi;
+  } as unknown as LocalAiHost;
   const auth = signedInProductAuth();
 
   try {
-    await localAi.bindPrincipal('test-user');
     const { doc, unmount } = await renderWithDoc(
       <AuthServicesProvider session={auth.session} api={auth.api}>
         <RouterProvider>
@@ -42,18 +40,10 @@ it('keeps the workspace Browser executor registered while the editor is mounted'
         </RouterProvider>
       </AuthServicesProvider>,
     );
-    // A 1.0.0 `list` is answered once the workspace's executor is found.
-    const list = () =>
-      localAi.executeBrowserWorkspace!(
-        doc.id,
-        'test-user',
-        { action: 'list' },
-        'list',
-      );
     try {
-      await expect(list()).resolves.toEqual({ result: { views: [] } });
+      expect([...registered]).toEqual([[doc.id, 'test-user']]);
       unmount();
-      await expect(list()).rejects.toThrow('workspace-unavailable');
+      expect(registered.size).toBe(0);
     } finally {
       unmount();
       await doc.destroy();
