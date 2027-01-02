@@ -39,10 +39,7 @@ export function Sidebar({
   resizeLabel: string;
   sidebar: SidebarPanel;
   lead: ReactNode;
-  /**
-   * Short rows that stay at the bottom, set apart from the `foot` under them. They share a line
-   * where it is wide enough for them, and stand one under another where it is not.
-   */
+  /** Rows that stay at the bottom, set apart from the `foot` under them. */
   footRows?: ReactNode;
   /** The row that stays at the bottom: the account. */
   foot?: ReactNode;
@@ -112,7 +109,8 @@ export function Sidebar({
               {footRows ? (
                 <div
                   className={cn(
-                    'flex flex-wrap gap-px pt-2 pb-[7px] [&>button]:w-auto [&>button]:flex-auto [&>button]:pr-1',
+                    'pt-2 pb-[7px]',
+                    SIDEBAR_LIST_CLASS_NAME,
                     COLUMN_INSET,
                   )}
                 >
