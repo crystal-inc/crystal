@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { FigmaMark } from '@repo/ui-kit/icons';
 import { MenuRow } from '@repo/ui-kit/overlays';
-import { useDesignConnection } from '@/features/design-connections/queries/useDesignConnection';
 import { apiClient } from '@/shared/api/client';
 import { importFigmaLink } from './importFigmaLink';
 import { FigmaImportDialog } from './ui/FigmaImportDialog';
+import { useFigmaAccounts } from './useFigmaAccounts';
 import {
   useFigFileImport,
   type FigmaImportDestination,
@@ -18,10 +18,7 @@ export function ImportFigmaButton(destination: FigmaImportDestination) {
   const importer = useFigFileImport(destination);
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
-  const connection = useDesignConnection('figma');
-  // Only once the server says so: most have no Figma set up, and the row would come and go.
-  const available =
-    connection.state === 'connected' || connection.state === 'disconnected';
+  const { connection, available } = useFigmaAccounts();
   if (!available && !open) return null;
   return (
     <>
