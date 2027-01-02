@@ -68,6 +68,9 @@ const local = (t: string, n: string, e?: Expr): Declaration => ({
   e,
 });
 
+/** Marks a uniform nothing was given for; one the shader never reads is no loss. */
+const UNBOUND = 'unbound:';
+
 function parseExpr(text: string): Expr {
   const [func] = parseShader(`void main(){return ${text};}`).functions;
   const [statement] = func!.body;
@@ -90,6 +93,8 @@ export function glslToSksl(source: ShaderSource): string {
     visitBody(body, (e) => {
       if (e.k === 'call' && /^texture/.test(e.f))
         throw new ShaderUnsupportedError('a picture');
+      if (e.k === 'id' && e.n.startsWith(UNBOUND))
+        throw new ShaderUnsupportedError(`no value for ${e.n}`);
     });
   const code = [...withDerivatives(functions.slice(0, -1), main)].map(
     printFunc,
@@ -345,6 +350,8 @@ function bindUniforms(
     t: string,
     elements: readonly Expr[],
   ): string => {
+    if (elements.length === 0)
+      throw new ShaderUnsupportedError(`nothing in ${key}`);
     const n = names.of(`table:${key}`);
     const i = names.of('index');
     added.set(n, {
@@ -395,7 +402,7 @@ function bindUniforms(
           e.n !== source.pictureSampler &&
           !source.noiseSamplers.includes(e.n)
         )
-          return id(`sampler:${e.n}`);
+          return id(`${UNBOUND}${e.n}`);
         return e;
       }
       if (e.k === 'at' && e.e.k === 'id') {
@@ -797,11 +804,11 @@ const HELPERS: readonly (readonly [name: string, source: string])[] = [
       ),
     ].join(''),
   ],
-  // The picture is drawn into the layer's own box, its edge pixels go on past it, and a texture's
-  // colours are not multiplied by their alpha.
+  // The picture is drawn into the layer's own box, and its edge pixels go on past it. Its colours
+  // are multiplied by their alpha, as in the textures Paper's package makes.
   [
     '_picture',
-    'vec4 _picture(vec2 u){vec2 h=min(vec2(.5/pixelScale),size*.5);vec4 c=content.eval(clamp(u*size,h,size-h));return c.a>0.?vec4(c.rgb/c.a,c.a):vec4(0.);}',
+    'vec4 _picture(vec2 u){vec2 h=min(vec2(.5/pixelScale),size*.5);return content.eval(clamp(u*size,h,size-h));}',
   ],
   ['_pictureSize', 'ivec2 _pictureSize(){return ivec2(size*pixelScale);}'],
   // The tile repeats every 128 texels, as the texture it stands for does.

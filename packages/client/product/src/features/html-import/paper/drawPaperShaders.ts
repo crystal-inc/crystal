@@ -16,18 +16,25 @@ export async function drawPaperShaders(
   signal?: AbortSignal,
 ): Promise<HtmlDesign> {
   if (!SHADER.test(text)) return read();
-  const [{ paperShaderProgram }, { preparePaperPicture, preparesPicture }] =
-    await Promise.all([
-      import('./paperShaders'),
-      import('./preparePaperPicture'),
-    ]);
+  const [
+    { paperPicturePlacement, paperShaderProgram },
+    { preparePaperPicture, preparesPicture },
+  ] = await Promise.all([
+    import('./paperShaders'),
+    import('./preparePaperPicture'),
+  ]);
   const pictures = new Map<string, PreparedPicture | null>();
   const wanted = new Map<string, { name: string; image: string }>();
   const drawShader: DrawShader = (name, title, props) => {
     const { image } = props;
     if (typeof image !== 'string' || !image || !preparesPicture(name)) {
       const definition = paperShaderProgram(name, title, props);
-      return definition && { definition };
+      return (
+        definition && {
+          definition,
+          placement: paperPicturePlacement(name, props) ?? undefined,
+        }
+      );
     }
     const key = `${name} ${image}`;
     const picture = pictures.get(key);

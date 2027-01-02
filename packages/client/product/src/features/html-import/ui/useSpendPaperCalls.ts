@@ -53,6 +53,7 @@ export function useSpendPaperCalls() {
       file: id,
       name,
       outline: outlines.get(id),
+      frameFirst: true,
     }));
     const calls = choices.reduce(
       (sum, { outline }) => sum + (outline ? framesIn(outline) : LEAST_CALLS),

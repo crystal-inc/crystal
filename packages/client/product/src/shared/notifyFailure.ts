@@ -15,8 +15,19 @@ export function notifyRetryableFailure(
   });
 }
 
-/** Features own their copy; unexpected browser/transport diagnostics stay in logs. */
-export function notifyFailure(error: unknown, fallback: string): void {
+/**
+ * Features own their copy; unexpected browser/transport diagnostics stay in logs. Under a `group`
+ * the same reason is shown once, however many things failed for it.
+ */
+export function notifyFailure(
+  error: unknown,
+  fallback: string,
+  group?: string,
+): void {
   const message = describeFailure(error, fallback);
-  notify(message, { severity: 'error', durationMs: FAILURE_TOAST_MS });
+  notify(message, {
+    severity: 'error',
+    durationMs: FAILURE_TOAST_MS,
+    ...(group ? { id: `${group}:${message}` } : {}),
+  });
 }

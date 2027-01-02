@@ -15,6 +15,7 @@ import { convertedFileImport } from '@/features/import-jobs/core/convertedFileIm
 import { convertCapturedPageInBackground } from '@/features/web-import';
 import { HtmlImportError } from '../HtmlImportError';
 import type { HtmlDesign, HtmlDesignFormat } from './htmlDesignFormat';
+import { readHtmlText } from './readHtmlText';
 import { withDesignPrograms } from './withDesignPrograms';
 import { withDesignTokens } from './withDesignTokens';
 import { withoutStage } from './withoutStage';
@@ -36,7 +37,8 @@ export function importHtmlDesign(
         if (file.size > MAX_HTML_BYTES)
           throw new HtmlImportError('limit-exceeded', `${file.size} bytes`);
       },
-      convert: (signal) => convertHtmlDesign(format, file, name, signal),
+      convert: async (signal) =>
+        convertHtmlDesign(format, await readHtmlText(file), name, signal),
       label: 'Import HTML',
       isImportError: (error) => error instanceof HtmlImportError,
       invalidDesign: (error) =>
@@ -48,11 +50,10 @@ export function importHtmlDesign(
 
 export async function convertHtmlDesign(
   format: HtmlDesignFormat,
-  file: File,
+  text: string,
   rootName: string,
   signal: AbortSignal,
 ): Promise<SourceImportIR> {
-  const text = await file.text();
   if (!text.trim()) throw new HtmlImportError('empty', 'no text');
   const design = await format.read(text);
   signal.throwIfAborted();

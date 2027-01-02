@@ -18,12 +18,13 @@ import { joinDesigns, type PlacedDesign } from '../core/joinDesigns';
 import { askPaper } from './askPaper';
 import { drawPaperShaders } from './drawPaperShaders';
 import { paperFileTokens, paperFrameToHtml } from './paperFrameToHtml';
-import type {
-  PaperApi,
-  PaperFile,
-  PaperFrame,
-  PaperOutline,
-  PaperPageFrames,
+import {
+  readPaperOutline,
+  type PaperApi,
+  type PaperFile,
+  type PaperFrame,
+  type PaperOutline,
+  type PaperPageFrames,
 } from './readPaperOutline';
 
 export interface PaperFileChoice {
@@ -33,6 +34,8 @@ export interface PaperFileChoice {
   readonly name: string | null;
   /** Where it is known already, so that Paper is not asked, and does not count, twice. */
   readonly outline?: PaperOutline;
+  /** The account's calls may be used up: no file is made before Paper gave a frame for it. */
+  readonly frameFirst?: boolean;
 }
 
 /** Measured on the page's own thread. */
@@ -50,25 +53,32 @@ interface Reading {
   file?: PaperFile;
   readonly pages: Map<string, PaperPageFrames>;
   readonly code: Map<string, string>;
+  /** What Paper refused before the file was made, by frame: not asked again for the same import. */
+  readonly refused: Map<string, HtmlImportError>;
 }
 
 export async function importPaperFile(
-  { file, name, outline }: PaperFileChoice,
+  { file, name, outline: known, frameFirst = false }: PaperFileChoice,
   api: PaperApi,
   options: ImportIntoNewFileDeps,
 ): Promise<NewFileImportResult> {
+  let limitRanOut = false;
+  const signal =
+    options.hosted?.runtime.scope.signal ?? new AbortController().signal;
+  const outline =
+    known ??
+    (frameFirst ? await readPaperOutline(file, api, signal) : undefined);
   const reading: Reading = {
     file: outline?.file,
     pages: new Map(outline?.pages),
     code: new Map(),
+    refused: new Map(),
   };
-  let limitRanOut = false;
-  const signal =
-    options.hosted?.runtime.scope.signal ?? new AbortController().signal;
   const workspaceName =
     name ??
     (reading.file = await askPaper(() => api.open({ file }), signal, [])).name;
-  if (outline) await readFirstFrame(outline, api, reading, signal);
+  if (outline && frameFirst)
+    await readFirstFrame(outline, api, reading, signal);
   const spec = convertedFileImport({
     source: 'paper',
     workspaceName,
@@ -114,22 +124,25 @@ async function readFirstFrame(
   reading: Reading,
   signal: AbortSignal,
 ) {
-  const first = [...pages.values()].flatMap(({ frames }) => frames)[0];
-  if (!first) return;
-  try {
-    const { jsx } = await askPaper(
-      () => api.frame({ id: file.id, nodeId: first.id }, { signal }),
-      signal,
-    );
-    reading.code.set(first.id, jsx);
-  } catch (error) {
-    if (
-      error instanceof HtmlImportError &&
-      (error.code === 'paper-limit' || ENDS_FILE.has(error.code))
-    )
-      throw error;
-    // This frame alone cannot be read: the import leaves it out.
-  }
+  for (const { frames } of pages.values())
+    for (const { id } of frames)
+      try {
+        const { jsx } = await askPaper(
+          () => api.frame({ id: file.id, nodeId: id }, { signal }),
+          signal,
+        );
+        reading.code.set(id, jsx);
+        return;
+      } catch (error) {
+        if (
+          !(error instanceof HtmlImportError) ||
+          error.code === 'paper-limit' ||
+          ENDS_FILE.has(error.code)
+        )
+          throw error;
+        // This frame alone cannot be read: the import leaves it out.
+        reading.refused.set(id, error);
+      }
 }
 
 export async function readPaperFile(
@@ -203,6 +216,12 @@ async function readPages(
       });
       return [];
     };
+    const refused = reading.refused.get(frame.id);
+    if (refused) {
+      // Once: a retry asks for it again.
+      reading.refused.delete(frame.id);
+      return lost(refused);
+    }
     try {
       const jsx =
         reading.code.get(frame.id) ??

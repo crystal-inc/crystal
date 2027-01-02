@@ -51,6 +51,11 @@ it.each([
   ['  <div class="a"><p>x</p></div>\n', 'HTML', 400],
   ['<style>p{color:red}</style><p>x</p>', 'HTML', 400],
   ['<my-card><p>x</p></my-card>', 'HTML', 400],
+  [
+    '<div title="<Card a={1}>">x</div><script>const a = <Card b={c} className="d" />;</script>',
+    'HTML',
+    400,
+  ],
 ])('knows HTML code: %s', async (code, name, width) => {
   expect(await plain(code)).toMatchObject({
     format: width === 1440 ? plainHtmlFormat : htmlFragmentFormat,
@@ -70,6 +75,8 @@ it.each([
   '<svg width="9"><rect width="9" height="9"/></svg>',
   "<div style={{ color: 'red' }}>x</div>",
   '<div className="flex">x</div>',
+  '<section id="a"><Card title="x">y</Card></section>',
+  '<ul>{items.map((item) => <li key={item.id}>x</li>)}</ul>',
 ])('leaves the rest to the canvas: %s', async (text) => {
   expect(await plain(text)).toBeNull();
 });

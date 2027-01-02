@@ -2,17 +2,15 @@ import { expect, it } from 'vitest';
 import { finalizeSourceImport } from '@repo/workspace/operations';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { HtmlDesignFormat } from '@/features/html-import/core/htmlDesignFormat';
-import { plainHtmlFormat } from '@/features/html-import/core/htmlDesignFormat';
+import {
+  htmlFragmentFormat,
+  plainHtmlFormat,
+} from '@/features/html-import/core/htmlDesignFormat';
 import { convertHtmlDesign } from '@/features/html-import/core/importHtmlDesign';
 import { paperFormat } from '@/features/html-import/paper/paperFormat';
 
 const convert = (format: HtmlDesignFormat, text: string) =>
-  convertHtmlDesign(
-    format,
-    new File([text], 'Landing.html'),
-    'Landing',
-    new AbortController().signal,
-  );
+  convertHtmlDesign(format, text, 'Landing', new AbortController().signal);
 
 it('turns an HTML file into one named frame of editable layers', async () => {
   const ir = await convert(
@@ -46,6 +44,30 @@ it('turns code copied from Paper into its frame, without a page around it', asyn
   expect(ir.warnings.map((warning) => warning.reason)).toContain(
     'Shader "Grain Gradient" was replaced by its colors',
   );
+});
+
+it.each([
+  [
+    'several elements, laid out by the body',
+    '<style>body{display:flex;gap:10px;margin:40px}body > .box{width:50px;height:20px;background:#f00}</style><div class="box"></div><div class="box"></div>',
+    { root: { width: 1440, height: 20 }, second: 60, fills: 0 },
+  ],
+  [
+    'one element on a page that is painted',
+    '<style>body{background:#111;color:#fff}.box{width:50px;height:20px;background:#f00}</style><div class="box"></div>',
+    { root: { width: 1440, height: 20 }, second: undefined, fills: 1 },
+  ],
+  [
+    'one element on its own',
+    '<style>.box{width:50px;height:20px;background:#f00}</style><div class="box"></div>',
+    { root: { width: 50, height: 20 }, second: undefined, fills: 1 },
+  ],
+])('takes a piece of a page: %s', async (_name, html, expected) => {
+  const ir = await convert(htmlFragmentFormat, html);
+  const [root, , second] = ir.pages[0]!.nodes;
+  expect(root!.components.transform).toMatchObject(expected.root);
+  expect(root!.components.fills?.fills ?? []).toHaveLength(expected.fills);
+  expect(second?.components.transform.x).toBe(expected.second);
 });
 
 it.each(['   ', '<script>x</script>'])('refuses %j as empty', async (text) => {

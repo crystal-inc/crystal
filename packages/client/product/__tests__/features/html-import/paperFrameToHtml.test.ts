@@ -61,6 +61,14 @@ it('gives a frame the size Paper left out of its code', () => {
   expect(html(null)).toContain('width:max-content');
 });
 
+it.each([
+  ['a fragment', `export default () => <><div style={{}}>x</div></>;`],
+  ['a component', `const Tile = () => <div style={{}}>x</div>; <Tile />`],
+])('gives the size to the one element in %s', (_name, jsx) => {
+  const { html } = paperFrameToHtml({ jsx, width: 320, height: 180 }, tokens);
+  expect(html).toContain('width:320px;height:180px');
+});
+
 it('stands frames without a place in rows beside the others', () => {
   const loose = { x: null, y: null, width: 10, height: 20 };
   expect(

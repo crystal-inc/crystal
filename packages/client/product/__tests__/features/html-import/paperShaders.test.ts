@@ -44,7 +44,8 @@ it.each(['PaperTexture', ...PICTURE.filter((name) => name !== 'Heatmap')])(
   (name) => {
     const program = paperShaderProgram(name, name, { image });
     expect(program?.role).toBe('effect');
-    expect(program!.source).toContain('content.eval(');
+    // As it is: both multiply a picture's colors by their alpha.
+    expect(program!.source).toContain('return content.eval(');
     expect(program!.source).not.toMatch(/\bu_\w+|\btexture\w*\(|sampler|a\.b/);
   },
 );
@@ -66,6 +67,13 @@ it('has nothing to draw for a picture shader without a picture', () => {
   for (const name of PICTURE)
     expect(paperShaderProgram(name, name, {})?.role, name).not.toBe('effect');
 });
+
+it.each([{ colors: [] }, { distortion: '0.5' }])(
+  'draws nothing of a shader without a value it reads: %j',
+  (props) => {
+    expect(paperShaderProgram('MeshGradient', 'Sky', props)).toBeNull();
+  },
+);
 
 it('takes the settings a layer has, and offers them for editing', () => {
   const program = paperShaderProgram('MeshGradient', 'Sky', {

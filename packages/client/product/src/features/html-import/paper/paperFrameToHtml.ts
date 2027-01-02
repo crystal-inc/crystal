@@ -3,7 +3,7 @@
  * (`designConnections.paper.frame`). The file's tokens stand beside it, by name and CSS value.
  */
 import type { HtmlDesign, HtmlDesignToken } from '../core/htmlDesignFormat';
-import { evaluateModule, JsxElement } from './evaluateJsx';
+import { Component, evaluateModule, JsxElement } from './evaluateJsx';
 import { jsxToHtml, type DrawShader } from './jsxToHtml';
 import { paperToken } from './paperToken';
 import { parseReactCode } from './parseReactCode';
@@ -48,16 +48,17 @@ export function paperFileTokens(
   };
 }
 
+const MAX_TOKEN_TEXT = 10_000;
+
 /** A value with the tokens it names in place; one that names itself never ends, so not for long. */
 function resolved(value: string, sources: ReadonlyMap<string, string>): string {
-  let text = value;
+  let text = value.slice(0, MAX_TOKEN_TEXT);
   for (let depth = 0; depth < 10 && text.includes('var('); depth += 1)
     text = text
-      .replace(
-        /var\(\s*(--[\w-]+)\s*\)/g,
-        (name, id) => sources.get(id) ?? name,
+      .replace(/var\(\s*(--[\w-]+)\s*\)/g, (name, id) =>
+        (sources.get(id) ?? name).slice(0, MAX_TOKEN_TEXT),
       )
-      .slice(0, 10_000);
+      .slice(0, MAX_TOKEN_TEXT);
   return text;
 }
 
@@ -85,15 +86,23 @@ export function paperFrameToHtml(
 /** Paper leaves out a size the frame takes from its canvas; a page would stretch it instead. */
 function withSize(
   value: unknown,
-  { width, height }: Readonly<{ width: number | null; height: number | null }>,
+  frame: Readonly<{ width: number | null; height: number | null }>,
 ): unknown {
-  if (!(value instanceof JsxElement) || typeof value.type !== 'string')
-    return value;
+  if (!(value instanceof JsxElement)) return value;
+  const { type } = value;
+  // The size belongs to the element a component draws.
+  if (type instanceof Component)
+    return new JsxElement(
+      new Component((args) => withSize(type.invoke(args), frame), type.name),
+      value.name,
+      value.props,
+    );
+  const { width, height } = frame;
   const style =
     typeof value.props.style === 'object' && value.props.style !== null
       ? (value.props.style as Record<string, unknown>)
       : {};
-  return new JsxElement(value.type, value.name, {
+  return new JsxElement(type, value.name, {
     ...value.props,
     style: {
       width: width ?? 'max-content',

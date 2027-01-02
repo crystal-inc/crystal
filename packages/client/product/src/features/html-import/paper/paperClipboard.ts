@@ -87,7 +87,11 @@ export function parsePaperClipboard(html: string): PaperClipboard {
   const marked = html.slice(Math.max(0, html.indexOf(MARKER)));
   const start = marked.indexOf('{');
   // The data stands unescaped in an attribute, up to the element's own end.
-  const end = marked.lastIndexOf('}', marked.indexOf('</paper-paste-start'));
+  const end = marked.lastIndexOf(
+    '}',
+    // The last one: a layer's name may hold the same words.
+    marked.lastIndexOf('</paper-paste-start'),
+  );
   try {
     return PaperClipboardSchema.parse(
       JSON.parse(marked.slice(start, end + 1)) as unknown,

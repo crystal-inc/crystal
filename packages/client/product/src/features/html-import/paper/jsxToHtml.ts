@@ -50,6 +50,14 @@ export interface DrawnShader {
   readonly definition: ProgramDefinition;
   /** The picture an effect works on, over the whole box, when it is not the shader's own. */
   readonly picture?: string;
+  /** Where the shader has its own picture. */
+  readonly placement?: PicturePlacement;
+}
+
+/** As CSS places a background. */
+export interface PicturePlacement {
+  readonly size: 'contain' | 'cover';
+  readonly position: string;
 }
 
 /** Deepest nesting of components: one that draws itself without end is refused. */
@@ -334,7 +342,7 @@ class HtmlWriter {
 
   /** A shader over a picture: a box with the picture, which the shader is an effect on. */
   private pictured(
-    { definition, picture: prepared }: DrawnShader,
+    { definition, picture: prepared, placement }: DrawnShader,
     title: string,
     props: Readonly<Record<string, unknown>>,
     size: Readonly<Record<string, unknown>>,
@@ -353,7 +361,7 @@ class HtmlWriter {
     const whole = 'position:absolute;inset:0';
     const picture = prepared
       ? `<img aria-label="${mark}" src="${escapeHtml(prepared)}" style="${whole};width:100%;height:100%">`
-      : `<div aria-label="${mark}" style="${whole};${escapeHtml(pictureStyle(address))}"></div>`;
+      : `<div aria-label="${mark}" style="${whole};${escapeHtml(pictureStyle({ ...address, ...placement }))}"></div>`;
     return `<div aria-label="${escapeHtml(title)}" style="${escapeHtml(css)}">${picture}</div>`;
   }
 
@@ -405,7 +413,7 @@ class HtmlWriter {
       this.dropped('Layer type', 'A style computed by code was left out');
     return this.noting(cssFromStyleObject(style)).replace(
       // Paper leaves out the colour space, which older engines require.
-      /color-mix\(\s*(?!in\s)/g,
+      /color-mix\((?!\s*in\s)\s*/gi,
       'color-mix(in oklab, ',
     );
   }
@@ -426,9 +434,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-interface Picture {
+interface Picture extends PicturePlacement {
   readonly url: string;
-  readonly size: 'contain' | 'cover';
 }
 
 /** The picture a shader draws over, placed in its box, or null when it has none. */
@@ -442,9 +449,13 @@ function pictureBackground({
     /["\\\n\r\f]/g,
     (character) => `\\${character.charCodeAt(0).toString(16)} `,
   );
-  return { url, size: fit === 'contain' ? 'contain' : 'cover' };
+  return {
+    url,
+    size: fit === 'contain' ? 'contain' : 'cover',
+    position: 'center',
+  };
 }
 
 /** The layer's own background colour stays under it. */
-const pictureStyle = ({ url, size }: Picture) =>
-  `background-image:url("${url}");background-position:center;background-size:${size};background-repeat:no-repeat`;
+const pictureStyle = ({ url, size, position }: Picture) =>
+  `background-image:url("${url}");background-position:${position};background-size:${size};background-repeat:no-repeat`;

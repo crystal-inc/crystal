@@ -158,7 +158,7 @@ function useImportGesture({
     if (!jobStarted)
       observeProduct({ type: 'output', kind: 'import', status: 'failed' });
     console.error('Import failed:', error);
-    notifyFailure(error, 'Import failed');
+    notifyFailure(error, 'Import failed', 'import');
   };
   /** Opens the new file, unless the user went on to something else. */
   const show = (

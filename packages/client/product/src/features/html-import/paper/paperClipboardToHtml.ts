@@ -271,6 +271,7 @@ class LayerReader {
       if (!node?.isVisible || !node.tag || !this.first(child)) return [];
       return [
         element(node.tag, node.tag, {
+          ...(node.tag === 'g' ? {} : { fill: 'none' }),
           ...node.props,
           // A group paints nothing and passes nothing on.
           ...(node.tag === 'g' ? {} : this.styles.svgPaint(node.styleMeta)),

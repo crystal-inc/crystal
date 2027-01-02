@@ -69,7 +69,7 @@ function htmlCode(plain: string): RecognizedDesign | null {
   if (!tag || !text.endsWith('>')) return null;
   const isPage = /^(?:!doctype|html|head|body)$/i.test(tag);
   if (!isPage && !isHtmlTag(tag)) return null;
-  if (/\sclassName=|\sstyle=\{\{/.test(text)) return null;
+  if (isComponentCode(text)) return null;
   const { body, title } = new DOMParser().parseFromString(text, 'text/html');
   if (!body.querySelector(`:not(${UNSEEN_HTML})`)) return null;
   return {
@@ -78,6 +78,25 @@ function htmlCode(plain: string): RecognizedDesign | null {
     name: title.trim() || 'HTML',
     size: isPage ? PAGE : { width: 400, height: 300 },
   };
+}
+
+/**
+ * React code, and its like: a component's tag, or a value in braces where HTML quotes it. What a
+ * page's own scripts and styles say does not count.
+ */
+function isComponentCode(text: string): boolean {
+  const markup = text.replace(
+    /<(script|style)\b[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/gi,
+    '',
+  );
+  for (const [, name, attributes] of markup.matchAll(
+    /<([a-z][\w:.-]*)((?:"[^"]*"|'[^']*'|[^"'<>])*)/gi,
+  )) {
+    if (/^[A-Z][a-z]/.test(name!)) return true;
+    const unquoted = attributes!.replace(/"[^"]*"|'[^']*'/g, '""');
+    if (/=\s*\{|\sclassName=/.test(unquoted)) return true;
+  }
+  return false;
 }
 
 const isHtmlTag = (tag: string) =>

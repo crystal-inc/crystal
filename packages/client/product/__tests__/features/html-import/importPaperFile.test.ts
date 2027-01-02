@@ -60,7 +60,11 @@ const frame = (id: string, x: number | null = 0) => ({
   width: 100,
   height: 50,
 });
-const reading = () => ({ pages: new Map(), code: new Map() });
+const reading = () => ({
+  pages: new Map(),
+  code: new Map(),
+  refused: new Map(),
+});
 const failure = (code: string) => new ORPCError(code);
 
 const api = {
@@ -144,7 +148,7 @@ it('reads only the frames of a file looked into before', async () => {
   const { ir } = await readPaperFile(
     'F',
     api as unknown as Api,
-    { file, pages: new Map(pages), code: new Map() },
+    { ...reading(), file, pages: new Map(pages) },
     signal,
   );
   expect(ir.pages.flatMap(({ nodes }) => nodes)).toHaveLength(3);
@@ -152,12 +156,18 @@ it('reads only the frames of a file looked into before', async () => {
   expect(api.page).toHaveBeenCalledTimes(1);
 });
 
-const importFile = async () =>
+/** On the free plan. `known`: the file was looked into before the user agreed to the calls. */
+const importFile = async (known = true) =>
   importPaperFile(
     {
       file: 'F',
       name: 'Trips',
-      outline: await readPaperOutline('F', api as unknown as Api, signal),
+      ...(known
+        ? {
+            outline: await readPaperOutline('F', api as unknown as Api, signal),
+          }
+        : {}),
+      frameFirst: true,
     },
     api as unknown as Api,
     {} as Parameters<typeof importPaperFile>[2],
@@ -168,6 +178,28 @@ it('makes no file when the limit is used up before the first frame', async () =>
   await expect(importFile()).rejects.toMatchObject({ code: 'paper-limit' });
   expect(file.made).toBe(0);
   expect(api.frame).toHaveBeenCalledTimes(1);
+});
+
+it('makes no file when the limit is used up before the file was looked into', async () => {
+  api.open.mockRejectedValueOnce(failure('DESIGN_TOOL_LIMIT_REACHED'));
+  await expect(importFile(false)).rejects.toMatchObject({
+    code: 'paper-limit',
+  });
+  expect(file.made).toBe(0);
+});
+
+it('asks once for a frame Paper refused before the file was made', async () => {
+  api.frame.mockImplementation(async ({ nodeId }) => {
+    if (nodeId === 'a') throw failure('DESIGN_FILE_NO_ACCESS');
+    return { jsx };
+  });
+  await importFile();
+  expect(converted.names.sort()).toEqual(['Frame b', 'Frame c']);
+  expect(api.frame.mock.calls.map(([{ nodeId }]) => nodeId).sort()).toEqual([
+    'a',
+    'b',
+    'c',
+  ]);
 });
 
 it('says so when the limit ends on the way', async () => {

@@ -111,6 +111,9 @@ it.each([
   ['a filter', '', `{['a', '', 'b'].filter((x) => x !== '').join('-')}`, 'a-b'],
   ['a fallback', `const t: { a?: string } = {};`, `{t.a ?? 'none'}`, 'none'],
   ['a cast', '', `{('x' as string)!}`, 'x'],
+  ['loose equality', '', `{1 == '1' ? 'a' : 'b'}{1 != '1' ? 'a' : 'b'}`, 'ab'],
+  ['a search from a place', '', `{['A', 'B'].indexOf('A', 1)}`, '-1'],
+  ['another base', '', `{(255).toString(16)}`, 'ff'],
   ['what draws nothing', '', `{false}{null}{undefined}{0}`, '0'],
 ])('works out %s', (_name, before, inside, expected) => {
   const read = code(
@@ -118,6 +121,13 @@ it.each([
   );
   expect(read.body).toBe(`<p>${expected}</p>`);
   expect(read.warnings).toEqual([]);
+});
+
+it('draws a component written below its export', () => {
+  const read = code(
+    `export default C; const label = text(); function C() { return <p style={{}}>{label}</p>; } function text() { return 'x'; }`,
+  );
+  expect(read.body).toBe('<p>x</p>');
 });
 
 it.each([
@@ -220,6 +230,15 @@ it.each([
     );
   },
   60_000,
+);
+
+it.each(['color-mix( in oklab, red, blue)', 'color-mix( red, blue)'])(
+  'mixes colors in one color space: %s',
+  (color) => {
+    expect(code(`<p style={{ color: '${color}' }} />`).body).toMatch(
+      /^<p style="color:color-mix\( ?in oklab, red, blue\)">/,
+    );
+  },
 );
 
 it('writes an image layer painted by its background as a box', () => {

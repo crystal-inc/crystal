@@ -74,7 +74,14 @@ export const plainHtmlFormat: HtmlDesignFormat = {
 export const UNSEEN_HTML =
   ':is(script, style, link, meta, title, template, base)';
 
-/** A piece of a page: its one element is the design, or all of them together; never a page. */
+/** A style of the page itself that paints it. */
+const PAINTS_PAGE =
+  /(?:^|[\s,}])(?:html|body|:root)\s*(?:,[^{}]*)?\{[^{}]*\bbackground/i;
+
+/**
+ * A piece of a page: its one element is the design, or the body where there are several or the
+ * piece paints it, so the styles written for either still hold.
+ */
 export const htmlFragmentFormat: HtmlDesignFormat = {
   source: 'html',
   read: async (html) => {
@@ -85,18 +92,16 @@ export const htmlFragmentFormat: HtmlDesignFormat = {
       [...body.childNodes].every(
         (node) => node.nodeType !== Node.TEXT_NODE || !node.nodeValue?.trim(),
       );
-    const start = `${head.innerHTML}<style>body{margin:0}</style>`;
-    // A lone element stays the body's own child, so the piece's styles still find it.
-    return isLone
-      ? {
-          html: `${start}${body.innerHTML}`,
-          rootSelector: `body > :not(${UNSEEN_HTML})`,
-          warnings: [],
-        }
-      : {
-          html: `${start}<div id="crystal-fragment" style="display:flow-root">${body.innerHTML}</div>`,
-          rootSelector: '#crystal-fragment',
-          warnings: [],
-        };
+    const isPainted = [
+      ...head.querySelectorAll('style'),
+      ...body.querySelectorAll('style'),
+    ].some(({ textContent }) => PAINTS_PAGE.test(textContent ?? ''));
+    return {
+      // The body holds the margins of what is in it, unless the piece lays it out otherwise.
+      html: `<style>:where(body){display:flow-root}</style>${head.innerHTML}<style>body{margin:0}</style>${body.innerHTML}`,
+      rootSelector:
+        isLone && !isPainted ? `body > :not(${UNSEEN_HTML})` : 'body',
+      warnings: [],
+    };
   },
 };

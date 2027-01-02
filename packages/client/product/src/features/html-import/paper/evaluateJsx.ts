@@ -115,9 +115,15 @@ function takes(
     : args.every((arg) => arg === undefined || isPlain(arg));
 }
 
-/** What an operator reads of two texts. */
+/** What an operator reads of the texts it is given. */
 function operandCost(operator: string, left: unknown, right: unknown): number {
-  if (typeof left !== 'string' || typeof right !== 'string') return 0;
+  if (typeof left !== 'string' || typeof right !== 'string')
+    // Compared with a number, a text is read as one.
+    return /^[!=]=$/.test(operator)
+      ? total([left, right], (side) =>
+          typeof side === 'string' ? side.length : 0,
+        )
+      : 0;
   return /^[=!<>]/.test(operator)
     ? Math.min(left.length, right.length)
     : left.length + right.length;
@@ -171,6 +177,22 @@ function pick(items: readonly unknown[], callback: unknown): unknown[] | null {
   return items.filter((_, index) => answers[index]);
 }
 
+/** Looks for an item from a place on; unknown where the code alone does not tell. */
+const search =
+  (
+    find: (
+      items: readonly unknown[],
+      item: unknown,
+      from?: number,
+    ) => number | boolean,
+  ): Method =>
+  (items: unknown[], [item, from]) =>
+    item === UNKNOWN ||
+    items.includes(UNKNOWN) ||
+    (from !== undefined && typeof from !== 'number')
+      ? UNKNOWN
+      : find(items, item, from);
+
 const ARRAY_METHODS: Readonly<Record<string, Method>> = {
   map: (items: unknown[], [callback]) => each(items, callback) ?? UNKNOWN,
   flatMap: (items: unknown[], [callback]) => {
@@ -203,8 +225,8 @@ const ARRAY_METHODS: Readonly<Record<string, Method>> = {
   concat: (items: unknown[], args) => items.concat(...args),
   reverse: (items: unknown[]) => [...items].reverse(),
   flat: (items: unknown[]) => items.flat(),
-  includes: (items: unknown[], [item]) => items.includes(item),
-  indexOf: (items: unknown[], [item]) => items.indexOf(item),
+  includes: search((items, item, from) => items.includes(item, from)),
+  indexOf: search((items, item, from) => items.indexOf(item, from)),
   join: (items: unknown[], [separator]) => {
     const texts = items.map((item) => asText(item ?? ''));
     return texts.includes(null)
@@ -261,7 +283,10 @@ const NUMBER_METHODS: Readonly<Record<string, Method>> = {
     const count = Number(digits ?? 0);
     return count >= 0 && count <= 100 ? value.toFixed(count) : UNKNOWN;
   },
-  toString: (value: number) => String(value),
+  toString: (value: number, [radix]: readonly unknown[]) => {
+    const base = Number(radix ?? 10);
+    return base >= 2 && base <= 36 ? value.toString(base) : UNKNOWN;
+  },
 };
 
 const MATH_METHODS = new Set(
@@ -313,13 +338,23 @@ function callGlobal(
   return UNKNOWN;
 }
 
+/** `==`: two kinds of plain values are compared as numbers, nothing is equal only to nothing. */
+function looselyEqual(left: unknown, right: unknown): unknown {
+  const [a, b] = [left ?? null, right ?? null];
+  if (a === b) return true;
+  if (a === null || b === null || typeof a === typeof b) return false;
+  return isPlain(a) && isPlain(b) ? Number(a) === Number(b) : UNKNOWN;
+}
+
 function binary(operator: string, left: unknown, right: unknown): unknown {
   if (left === UNKNOWN || right === UNKNOWN) return UNKNOWN;
   if (operator === '===') return left === right;
   if (operator === '!==') return left !== right;
-  if (operator === '==')
-    return left === right || (left ?? null) === (right ?? null);
-  if (operator === '!=') return !binary('==', left, right);
+  if (operator === '==') return looselyEqual(left, right);
+  if (operator === '!=') {
+    const equal = looselyEqual(left, right);
+    return equal === UNKNOWN ? UNKNOWN : !equal;
+  }
   if (
     operator === '+' &&
     (typeof left === 'string' || typeof right === 'string')
@@ -430,6 +465,12 @@ class Interpreter {
 
   /** What the module gives out: its default export and bare JSX, or else its last component. */
   private exported(statements: readonly Syntax[], scope: Scope): unknown[] {
+    // A function may be used above the line that declares it.
+    for (const statement of statements) {
+      const declaration = declarationOf(statement);
+      if (declaration?.type === 'FunctionDeclaration' && declaration.id)
+        this.statement(declaration, scope);
+    }
     const drawn: unknown[] = [];
     let last: Component | undefined;
     for (const statement of statements) {
@@ -446,18 +487,14 @@ class Interpreter {
         drawn.push(value);
         continue;
       }
-      const declaration = (
-        statement.type === 'ExportNamedDeclaration'
-          ? statement.declaration
-          : statement
-      ) as Syntax | null;
-      if (
-        declaration?.type !== 'FunctionDeclaration' &&
-        declaration?.type !== 'VariableDeclaration'
-      )
-        continue;
-      this.statement(declaration, scope);
-      const value = [...scope.names.values()].at(-1);
+      const declaration = declarationOf(statement);
+      if (declaration?.type === 'VariableDeclaration')
+        this.statement(declaration, scope);
+      else if (declaration?.type !== 'FunctionDeclaration') continue;
+      const { id } = (declaration.declarations as Syntax[] | undefined)?.at(
+        -1,
+      ) ?? { id: declaration.id };
+      const value = scope.names.get((id as Syntax).name as string);
       if (value instanceof Component) last = value;
     }
     return drawn.length > 0 ? drawn : last ? [last] : [];
@@ -689,7 +726,7 @@ class Interpreter {
       case 'JSXElement':
         return this.element(node, scope);
       case 'JSXFragment':
-        return this.children(node.children as Syntax[], scope);
+        return fragment(this.children(node.children as Syntax[], scope));
       default:
         return UNKNOWN;
     }
@@ -825,7 +862,7 @@ class Interpreter {
     const tag = opening.name as Syntax;
     const name = tagName(tag);
     const children = this.children(node.children as Syntax[], scope);
-    if (name === 'Fragment') return children;
+    if (name === 'Fragment') return fragment(children);
     const props = record();
     for (const attribute of opening.attributes as Syntax[]) {
       if (attribute.type === 'JSXSpreadAttribute') {
@@ -874,6 +911,22 @@ class Interpreter {
         : [this.value(expression, scope)];
     });
   }
+}
+
+/** What a statement of a module declares, exported or not. */
+function declarationOf(statement: Syntax): Syntax | null {
+  return statement.type.startsWith('Export')
+    ? (statement.declaration as Syntax | null)
+    : statement;
+}
+
+/** Around one element a fragment is that element: it takes the place and size meant for both. */
+function fragment(children: readonly unknown[]): unknown {
+  const shown = children.filter(
+    (child) =>
+      child !== undefined && child !== null && typeof child !== 'boolean',
+  );
+  return shown.length === 1 ? shown[0] : shown;
 }
 
 function tagName(node: Syntax): string {

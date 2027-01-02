@@ -164,6 +164,92 @@ it('addresses pictures at Paper, and only by a plain id', async () => {
   expect((await at('png/../../x')).html).not.toContain('url(');
 });
 
+it('leaves out a token that comes back to itself, not the design', async () => {
+  const { html, tokens, warnings } = await read(
+    inFrame(
+      { styleMeta: { fill: [solid('#ff0000')] } },
+      {
+        tokens: {
+          ...TOKENS,
+          't:a': { name: 'a', type: 'color', value: 't:b' },
+          't:b': { name: 'b', type: 'color', value: 't:a' },
+        },
+      },
+    ),
+  );
+  expect(html).toContain('background-color:#ff0000');
+  expect(tokens!.values.has('--ink')).toBe(true);
+  expect(warnings.map(({ reason }) => reason).join()).toContain('a, b');
+});
+
+it.each([
+  [
+    'tokens that each name the one before twice',
+    Object.fromEntries(
+      Array.from({ length: 60 }, (_, at) => [
+        `t:${at}`,
+        {
+          name: `t${at}`,
+          type: 'fontFamily',
+          value: at === 0 ? 'Inter' : `t:${at - 1} t:${at - 1}`,
+        },
+      ]),
+    ),
+    {},
+  ],
+  [
+    'a long token under many names',
+    { 't:0': { name: 't', type: 'fontFamily', value: 'x'.repeat(1_000_000) } },
+    Object.fromEntries(
+      Array.from({ length: 5_000 }, (_, at) => [`--name-${at}`, 't:0']),
+    ),
+  ],
+])('reads a design with %s', async (_name, tokens, names) => {
+  const { html } = await read(
+    inFrame(
+      { styleMeta: { fill: [solid('#ff0000')] } },
+      {
+        tokens,
+        components: {
+          C: { name: 'C', source: '', bindings: { tokens: names } },
+        },
+      },
+    ),
+  );
+  expect(html).toContain('background-color:#ff0000');
+  expect(html.length).toBeLessThan(100_000_000);
+});
+
+it('writes the lengths of borders and shadows, tokens and plain numbers', async () => {
+  const { html } = await read(
+    inFrame(
+      {
+        styleMeta: {
+          borders: { all: { width: 't:2-0', color: 'red' } },
+          outerShadow: [{ color: 'red', offsetY: 't:2-0', blur: 4 }],
+        },
+      },
+      { tokens: TOKENS },
+    ),
+  );
+  expect(html).toContain('border-width:var(--t-2-0)');
+  expect(html).toContain('box-shadow:red 0px var(--t-2-0) 4px 0px');
+});
+
+it('names a font kept in a token', async () => {
+  const { html } = await read(
+    inFrame({ component: 'Text', styles: { fontFamily: 'var(--face)' } }),
+  );
+  expect(html).toContain('font-family:var(--face)');
+});
+
+it('reads a design with a layer named like the end of the copy', async () => {
+  const { html } = await read(
+    inFrame({ label: 'Hero </paper-paste-start>', labelIsModified: true }),
+  );
+  expect(html).toContain('aria-label="Hero &lt;/paper-paste-start&gt;"');
+});
+
 it('writes paragraphs in their order with the style of each run', async () => {
   const { html } = await read(
     inFrame({
@@ -256,6 +342,30 @@ it('draws an instance from its component, with its style and slots', async () =>
   expect(html).not.toContain('$id');
 });
 
+it('places an instance whose component draws its element in a fragment', async () => {
+  const { html } = await read({
+    topLevelNodeIds: ['a', 'b'],
+    nodes: Object.fromEntries(
+      ['a', 'b'].map((id) => [
+        id,
+        frame({
+          label: id,
+          labelIsModified: true,
+          styles: { width: '320px', height: '180px' },
+          ref: { id: 'T', props: {}, overrides: {} },
+        }),
+      ]),
+    ),
+    positions: { a: [0, 0], b: [400, 0] },
+    components: {
+      T: { name: 'Tile', source: `export default () => <><div>A</div></>` },
+    },
+  });
+  expect(html).toMatch(
+    /aria-label="b"[^>]*width:320px;height:180px;position:absolute;left:400px/,
+  );
+});
+
 it('applies overrides to list items, nested instances and what fills them', async () => {
   const text = (value: string) => ({ b: { 0: ['a', [value]] } });
   const { html } = await read(
@@ -307,6 +417,28 @@ it('gives each icon its own gradient ids', async () => {
   });
   expect(html).toContain('id="px-g"');
   expect(html).toContain('fill="url(#px-g)"');
+});
+
+it('keeps the paint a shape has of its own', async () => {
+  const shape = (more: Payload = {}) =>
+    frame({ component: 'SVGVisualElement', tag: 'rect', ...more });
+  const { html } = await read({
+    topLevelNodeIds: ['f'],
+    nodes: {
+      f: frame(),
+      s: frame({ component: 'SVG', tag: 'svg' }),
+      own: shape({ props: { fill: '#ff0000' } }),
+      hidden: shape({
+        props: { fill: '#ff0000' },
+        styleMeta: { svgFill: { color: '#00ff00', isVisible: false } },
+      }),
+      none: shape(),
+    },
+    parentToChildrenIndex: { f: ['s'], s: ['own', 'hidden', 'none'] },
+  });
+  expect(
+    [...html.matchAll(/<rect[^>]* fill="([^"]*)"/g)].map(([, fill]) => fill),
+  ).toEqual(['#ff0000', 'none', 'none']);
 });
 
 it('refuses data it cannot read', async () => {
@@ -392,6 +524,38 @@ it('lands a shader over a picture as an effect on the layer with that picture', 
       },
     },
   });
+});
+
+it.each([
+  ['as the shader has it by itself', {}, '50% 50%;background-size:contain'],
+  ['as set', { fit: 'cover', originX: 0 }, '0% 50%;background-size:cover'],
+])('places the picture of a shader %s', async (_name, set, expected) => {
+  const { html } = await read(
+    inFrame({
+      component: 'ShaderWater',
+      styles: { width: '100px', height: '100px' },
+      props: { image: 'https://a.b/c.png', ...set },
+    }),
+  );
+  expect(html).toContain(`background-position:${expected}`);
+});
+
+it('gives a shader its colors with their opacity', async () => {
+  const { programs } = await read(
+    inFrame({
+      component: 'ShaderMeshGradient',
+      styles: { width: '80px', height: '40px' },
+      propMeta: {
+        colors: [
+          { color: { type: 'alpha', base: '#ff0000', alpha: 0.5 } },
+          { color: '#00ff00' },
+        ],
+      },
+    }),
+  );
+  const [{ definition } = { definition: undefined }] = [...programs!.values()];
+  const [first] = definition!.inputs.filter(({ type }) => type === 'color');
+  expect(first!.default).toEqual([1, 0, 0, expect.closeTo(0.5, 2)]);
 });
 
 it('shows the picture of a shader that cannot be drawn over it', async () => {

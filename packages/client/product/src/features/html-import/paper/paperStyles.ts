@@ -45,9 +45,18 @@ const KNOWN = new Set(
   textDecoration lineClamp svgFill svgStroke`.split(/\s+/),
 );
 
+/**
+ * Most characters the tokens put in, all together. A token can name others, so a few short ones
+ * can stand for a text without end; 10 000 long ones under three names each take about 3 000 000.
+ */
+const MAX_PUT_IN = 50_000_000;
+
 export class PaperStyles {
   private readonly tokens: PaperClipboard['tokens'];
   private readonly clipboard: PaperClipboard;
+  /** The tokens worked out so far, as plain values. */
+  private readonly values = new Map<string, string>();
+  private putIn = 0;
   /** Panels this reader does not know, by name. */
   readonly unknown = new Set<string>();
 
@@ -101,15 +110,27 @@ export class PaperStyles {
     return declarations.length ? `:root{${declarations.join(';')}}` : '';
   }
 
+  /** A token's own value, nothing for one that comes back to itself or past `MAX_PUT_IN`. */
   private token(id: string): string {
+    let value = this.values.get(id);
+    if (value === undefined) {
+      this.values.set(id, '');
+      value = this.tokenValue(id);
+      this.values.set(id, value);
+    }
+    this.putIn += value.length;
+    return this.putIn > MAX_PUT_IN ? '' : value;
+  }
+
+  private tokenValue(id: string): string {
     const token = this.tokens[id];
     if (!token) return '';
     if (token.type === 'color')
       return this.color(token.value, true) ?? 'transparent';
     if (token.type === 'opacity' && typeof token.value === 'number')
       return percent(token.value);
-    if (token.type === 'fontFamily') return fontStack(text(token.value));
-    return text(token.value);
+    const value = this.plain(token.value);
+    return token.type === 'fontFamily' ? fontStack(value) : value;
   }
 
   /** A plain value, naming its tokens by their custom properties. */
@@ -119,6 +140,12 @@ export class PaperStyles {
     return value.replace(/\bt:[\w-]+/g, (id) =>
       this.tokens[id] ? `var(${propertyOf(id)})` : id,
     );
+  }
+
+  /** A length of a panel: a number there counts pixels. */
+  private length(value: unknown, fallback: string): string {
+    const written = this.written(value) ?? fallback;
+    return /^-?[\d.]+$/.test(String(written)) ? `${written}px` : `${written}`;
   }
 
   /** A value of a layer's own styles with those of its tokens in place. */
@@ -144,9 +171,12 @@ export class PaperStyles {
         typeof value.alpha === 'number'
           ? percent(value.alpha)
           : named(text(value.alpha));
-      return base && alpha
-        ? `color-mix(in oklab, ${base} ${alpha}, transparent)`
-        : base;
+      if (!base || !alpha) return base;
+      const own = plain ? cssToRgba(base) : null;
+      const share = parseFloat(alpha) / (alpha.endsWith('%') ? 100 : 1);
+      return own && Number.isFinite(share)
+        ? rgbaToHex8({ ...own, a: own.a * share })
+        : `color-mix(in oklab, ${base} ${alpha}, transparent)`;
     }
     if (!isValues(value.value)) return null;
     const { mode, l, c, h, alpha } = value.value;
@@ -183,8 +213,8 @@ export class PaperStyles {
     this.text(styleMeta, style);
     if (visible(styleMeta.outline)) {
       const { width, offset, style: line, color } = styleMeta.outline;
-      style.outline = `${text(width, '1px')} ${text(line, 'solid')} ${this.color(color) ?? 'transparent'}`;
-      style.outlineOffset = text(offset, '0px');
+      style.outline = `${this.length(width, '1px')} ${text(line, 'solid')} ${this.color(color) ?? 'transparent'}`;
+      style.outlineOffset = this.length(offset, '0px');
     }
     const backdrop = this.filters(styleMeta.backdropFilter);
     if (backdrop) style.backdropFilter = backdrop;
@@ -298,7 +328,7 @@ export class PaperStyles {
       const border = borders[key];
       if (!visible(border)) continue;
       const name = (part: string) => `border${side}${part}`;
-      style[name('Width')] = text(border.width, '1px');
+      style[name('Width')] = this.length(border.width, '1px');
       style[name('Style')] = text(border.style, 'solid');
       style[name('Color')] = this.color(border.color) ?? 'transparent';
     }
@@ -307,10 +337,10 @@ export class PaperStyles {
   private shadow(shadow: Values, spread: boolean): string {
     return [
       this.color(shadow.color) ?? 'transparent',
-      text(shadow.offsetX, '0px'),
-      text(shadow.offsetY, '0px'),
-      text(shadow.blur, '0px'),
-      ...(spread ? [text(shadow.spread, '0px')] : []),
+      this.length(shadow.offsetX, '0px'),
+      this.length(shadow.offsetY, '0px'),
+      this.length(shadow.blur, '0px'),
+      ...(spread ? [this.length(shadow.spread, '0px')] : []),
     ].join(' ');
   }
 
@@ -336,19 +366,22 @@ export class PaperStyles {
   private filters(filters: unknown): string {
     return (Array.isArray(filters) ? filters.filter(visible) : [])
       .filter(({ type }) => /^[a-z-]+$/.test(text(type)))
-      .map(({ type, value }) => `${text(type)}(${text(value)})`)
+      .map(
+        ({ type, value }) =>
+          `${text(type)}(${type === 'blur' ? this.length(value, '0px') : (this.written(value) ?? '')})`,
+      )
       .join(' ');
   }
 
   private text(meta: Values, style: Style): void {
     if (visible(meta.textStroke))
-      style.WebkitTextStroke = `${numberOr(meta.textStroke.width, 1)}px ${this.color(meta.textStroke.color) ?? 'transparent'}`;
+      style.WebkitTextStroke = `${this.length(meta.textStroke.width, '1px')} ${this.color(meta.textStroke.color) ?? 'transparent'}`;
     if (visible(meta.textDecoration)) {
       const { line, style: kind, thickness, color } = meta.textDecoration;
       style.textDecoration = [
         text(line, 'underline'),
         text(kind, 'solid'),
-        text(thickness),
+        this.length(thickness, ''),
         this.color(color) ?? '',
       ]
         .filter(Boolean)
@@ -363,7 +396,7 @@ export class PaperStyles {
       });
   }
 
-  /** The paint attributes of an SVG shape. */
+  /** The paint attributes of an SVG shape its panels hold; the others are its own. */
   svgPaint(meta: Values): Record<string, string | number> {
     const paint = (value: unknown): string | null =>
       !visible(value)
@@ -374,11 +407,14 @@ export class PaperStyles {
     const stroke = visible(meta.svgStroke) ? meta.svgStroke : null;
     const color = paint(stroke);
     return {
-      fill: paint(meta.svgFill) ?? 'none',
+      ...(meta.svgFill === undefined
+        ? {}
+        : { fill: paint(meta.svgFill) ?? 'none' }),
+      ...(meta.svgStroke !== undefined && !color ? { stroke: 'none' } : {}),
       ...(stroke && color
         ? {
             stroke: color,
-            strokeWidth: numberOr(stroke.width, 1),
+            strokeWidth: this.plain(stroke.width) || 1,
             ...(stroke.lineCap ? { strokeLinecap: text(stroke.lineCap) } : {}),
             ...(stroke.lineJoin
               ? { strokeLinejoin: text(stroke.lineJoin) }
@@ -399,5 +435,9 @@ function propertyOf(id: string): string {
 
 /** One family as Paper writes it, with the fallback Paper gives it. */
 function fontStack(family: string): string {
-  return /[,"']/.test(family) ? family : `"${family}", system-ui`;
+  return /[,"']|^(var\(.*|inherit|(ui-)?(sans-serif|serif|monospace)|system-ui)$/.test(
+    family,
+  )
+    ? family
+    : `"${family}", system-ui`;
 }

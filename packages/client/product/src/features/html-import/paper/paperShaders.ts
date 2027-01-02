@@ -16,6 +16,7 @@ import { programSourceHash } from '@repo/engine/programs';
 import { glslToSksl, SKSL_WORDS } from '../shaders/glslToSksl';
 import { ShaderUnsupportedError } from '@repo/paint/glsl-syntax';
 import { paperVertexShader } from './paperVertexShader';
+import type { PicturePlacement } from './jsxToHtml';
 import type { PreparedPicture } from './preparePaperPicture';
 
 type Props = Readonly<Record<string, unknown>>;
@@ -57,6 +58,23 @@ export function paperShaderProgram(
     program(title, mount, { image, prepared, numbers: true }) ??
     program(title, mount, { image, prepared, numbers: false })
   );
+}
+
+/** Where a shader has the picture it draws over, as its package works it out; null for none. */
+export function paperPicturePlacement(
+  name: string,
+  props: Props,
+): PicturePlacement | null {
+  const { image } = props;
+  const uniforms =
+    typeof image === 'string' ? mounted(name, props, image)?.uniforms : null;
+  if (!uniforms) return null;
+  const along = (origin: unknown) =>
+    `${(isNumber(origin) ? origin : 0.5) * 100}%`;
+  return {
+    size: uniforms.u_fit === 1 ? 'contain' : 'cover',
+    position: `${along(uniforms.u_originX)} ${along(uniforms.u_originY)}`,
+  };
 }
 
 function mounted(name: string, props: Props, image: string): Mount | null {

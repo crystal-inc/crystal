@@ -31,6 +31,6 @@ const htmlPaste = ({
   async convert(signal) {
     const { convertHtmlDesign } =
       await import('@/features/html-import/core/importHtmlDesign');
-    return convertHtmlDesign(format, new File([text], name), name, signal);
+    return convertHtmlDesign(format, text, name, signal);
   },
 });
