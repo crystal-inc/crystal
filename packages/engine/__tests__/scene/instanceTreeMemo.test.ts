@@ -582,6 +582,117 @@ describe('copies of one component', () => {
     ]);
   });
 
+  const ownWidth = (value: number) => ({
+    properties: [
+      {
+        layerPath: [componentLayerId('body')],
+        property: {
+          kind: 'component-field',
+          component: 'transform',
+          path: ['width'],
+        } as const,
+        value: { kind: 'value', value } as const,
+      },
+    ],
+  });
+  /** Resolve at each width; how many of them had to be laid out. */
+  const layoutsOf = (
+    { graph, components }: ReturnType<typeof withCopies>,
+    memo: InstanceTreeMemo,
+    instanceId: string,
+    widths: readonly number[],
+  ) => {
+    const before = memo.misses;
+    for (const width of widths) {
+      graph.updateComponent(instanceId, 'instanceOverrides', ownWidth(width));
+      const { result } = resolve(graph, components, memo, undefined, {
+        instanceId,
+      });
+      expect(layerWidth(result, 'body')).toBe(width);
+    }
+    return memo.misses - before;
+  };
+
+  it('changed step by step leave no layout of a past step behind', () => {
+    const scene = withCopies(1);
+    const memo = new InstanceTreeMemo();
+    const steps = Array.from({ length: 100 }, (_, index) => 100 + index);
+    expect(layoutsOf(scene, memo, scene.ids[0]!, steps)).toBe(steps.length);
+    // The last two are kept: a gesture is read beside the document it changes.
+    const back = [...steps].reverse();
+    expect(layoutsOf(scene, memo, scene.ids[0]!, back)).toBe(steps.length - 2);
+  });
+
+  it('keep a layout for as long as one of them shows it', () => {
+    const scene = withCopies(2);
+    const memo = new InstanceTreeMemo();
+    const [moving, standing] = scene.ids as [string, string];
+    expect(layoutsOf(scene, memo, standing, [50])).toBe(1);
+    expect(layoutsOf(scene, memo, moving, [50, 60, 70, 80])).toBe(3);
+    expect(layoutsOf(scene, memo, moving, [50])).toBe(0);
+    // Nobody shows it once the last copy has moved on as well.
+    expect(layoutsOf(scene, memo, standing, [90, 91])).toBe(2);
+    expect(layoutsOf(scene, memo, moving, [92, 93])).toBe(2);
+    expect(layoutsOf(scene, memo, moving, [50])).toBe(1);
+  });
+
+  it('read a component once to see that it changed, and once to lay it out', () => {
+    const { graph, components, ids } = withCopies(1);
+    const memo = new InstanceTreeMemo();
+    const getNode = vi.spyOn(graph, 'getNode');
+    const reads = (used?: InstanceTreeMemo) => {
+      getNode.mockClear();
+      resolve(graph, components, used, undefined, { instanceId: ids[0]! });
+      return getNode.mock.calls.length;
+    };
+    const walk = reads();
+    reads(memo);
+    const comparison = reads(memo);
+    graph.updateComponent('label', 'transform', { width: 70 });
+    expect(reads(memo)).toBeLessThanOrEqual(comparison + walk);
+    getNode.mockRestore();
+  });
+
+  it('are not compared again for a change outside their component', () => {
+    const { graph, components, ids } = withCopies(3);
+    const memo = new InstanceTreeMemo();
+    memo.whileStill(() => {
+      for (const instanceId of ids) {
+        resolve(graph, components, memo, undefined, { instanceId });
+        graph.updateComponent(instanceId, 'transform', { width: 300 });
+        memo.changed(instanceId);
+      }
+    });
+    expect(memo.misses).toBe(1);
+    expect(memo.comparisons).toBe(0);
+  });
+
+  it('that all differ cost a repeated scan of the page no recording', () => {
+    const { graph, components, ids } = withCopies(1000);
+    graph.batchUpdate(() => {
+      ids.forEach((id, index) =>
+        graph.updateComponent(id, 'instanceOverrides', ownWidth(100 + index)),
+      );
+    });
+    const memo = new InstanceTreeMemo();
+    const store = vi.spyOn(memo, 'store');
+    const recordings = () => {
+      store.mockClear();
+      const pass = memo.pass();
+      for (const instanceId of ids)
+        resolve(graph, components, undefined, undefined, {
+          instanceId,
+          memo: pass,
+        });
+      return store.mock.calls.length;
+    };
+    // It may fill its share of the memo first, a part at a time.
+    expect(recordings()).toBeLessThanOrEqual(256);
+    expect(recordings()).toBeLessThanOrEqual(256);
+    expect(recordings()).toBe(0);
+    expect(recordings()).toBe(0);
+  });
+
   const ownLabel = (value: string) => ({
     properties: [
       {

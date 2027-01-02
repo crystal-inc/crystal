@@ -33,6 +33,7 @@ import type {
 } from './componentIdentity';
 import type { ResolvedSceneTarget } from './resolveSceneTarget';
 import {
+  readStillInstances,
   recordInstanceTreeReads,
   type InstanceTreeGraph,
   type InstanceTreeMemoPass,
@@ -2095,7 +2096,10 @@ export function resolveInstanceTreeResult(
   const source = instanceNode(input.graph.getNode(input.instanceId));
   if (source === undefined) return { status: 'unavailable' };
   try {
-    return resolveRememberedTree(input, source);
+    // Nothing changes while one instance is resolved either.
+    return readStillInstances(input.memo?.memo, () =>
+      resolveRememberedTree(input, source),
+    );
   } catch (error) {
     if (error instanceof InstanceTreeProjectionRejected)
       return { status: 'rejected' };
@@ -2129,7 +2133,7 @@ function resolveRememberedTree(
     control.preflight(peak);
     control.allocate(charged);
   };
-  const placed = pass?.memo.placed(instanceId, ownRead, input, read.components);
+  const placed = pass?.placed(instanceId, ownRead, input, read.components);
   if (placed !== undefined) {
     admit(placed.entry);
     return placed.result;
@@ -2141,7 +2145,7 @@ function resolveRememberedTree(
   let entry =
     key === null
       ? undefined
-      : pass?.memo.lookup(key, instanceId, input, read.components);
+      : pass?.lookup(key, instanceId, input, read.components);
   let occurrence: SettledOccurrence | undefined;
   if (entry !== undefined) {
     admit(entry);

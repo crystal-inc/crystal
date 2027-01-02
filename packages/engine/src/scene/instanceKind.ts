@@ -103,11 +103,8 @@ export function instanceKindOf(input: InstanceKindInput): InstanceKind {
   };
 }
 
-/** Longer texts are named by their digest: a kind's name stays short. */
-const MAX_PLAIN_TEXT = 200;
-
 /**
- * The text naming a component value, `null` where the value is not plain
+ * The digest naming a component value, `null` where the value is not plain
  * data. Owner: the value itself, held weakly. A scene hands out a new value
  * for every change, so an entry always names the value it was made from.
  */
@@ -119,8 +116,7 @@ function nameOf(value: object | undefined | null): string | null {
   if (known !== undefined) return known;
   let name: string | null;
   try {
-    const text = canonicalJsonStringify(value);
-    name = text.length > MAX_PLAIN_TEXT ? sha256(text) : text;
+    name = sha256(canonicalJsonStringify(value));
   } catch {
     name = null;
   }
@@ -136,7 +132,7 @@ export function instanceKindKey(kind: InstanceKind): string | null {
   if (!kind.shareable) return null;
   const { ownedByParent, parentLayout, root } = kind;
   const { transform, appearance, ...rest } = root.components;
-  // No name holds a line break, so the parts cannot run into one another.
+  // No part holds a line break, so they cannot run into one another.
   let key = JSON.stringify([
     kind.pageId,
     root.type,

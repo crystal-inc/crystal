@@ -189,6 +189,37 @@ describe('solveFlexContainer', () => {
     ).toEqual(asked(after.container, after.children, null));
   });
 
+  it('lets go of answers nobody asked for while many others were found', () => {
+    const rows = Array.from({ length: 9_000 }, row);
+    const ask = ({ container, children }: ReturnType<typeof row>) => {
+      const before = solver.calls;
+      const solve = solveFlexContainer(container, children, null, SOURCE);
+      expect(solve).toMatchObject({ container: { width: 90, height: 20 } });
+      return solver.calls - before;
+    };
+    const [used, unused, ...others] = rows as [
+      ReturnType<typeof row>,
+      ReturnType<typeof row>,
+      ...ReturnType<typeof row>[],
+    ];
+    expect([ask(used), ask(unused)]).toEqual([1, 1]);
+    for (const [index, other] of others.entries()) {
+      expect(ask(other)).toBe(1);
+      if (index % 1_000 === 0) expect(ask(used)).toBe(0);
+    }
+    expect([ask(used), ask(unused)]).toEqual([0, 1]);
+  });
+
+  it('asks it again once a child was added or taken out', () => {
+    const { container, children } = row();
+    const [first, second] = children as [BaseNode, BaseNode];
+    for (const shown of [[first, second], [first], [first, second, second]])
+      expect(solveFlexContainer(container, shown, null, SOURCE)).toEqual(
+        asked(container, shown, null),
+      );
+    expect(solver.calls).toBe(6);
+  });
+
   it('tells apart parents that lay the container out differently', () => {
     const { container, children } = row();
     const filling = withParts(container, {

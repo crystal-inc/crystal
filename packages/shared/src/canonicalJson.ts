@@ -582,8 +582,9 @@ const SHA256_SCHEDULE = new Int32Array(64);
 const SHA256_TAIL = new Uint8Array(128);
 const SHA256_SCRATCH_RETAIN = 64 * 1024;
 let sha256TextScratch = new Uint8Array(1024);
-const HEX_BYTE: readonly string[] = Array.from({ length: 256 }, (_, byte) =>
-  byte.toString(16).padStart(2, '0'),
+const SHA256_TEXT: number[] = new Array<number>(64).fill(0);
+const HEX_CODE: readonly number[] = Array.from('0123456789abcdef', (digit) =>
+  digit.charCodeAt(0),
 );
 
 /** Compress every whole 64-byte block of `bytes[offset, end)` into the state. */
@@ -701,16 +702,12 @@ function sha256Digest(bytes: Uint8Array, length: number): string {
   tail[tailLength - 1] = low;
   sha256Blocks(tail, 0, tailLength);
 
-  let hex = '';
-  for (let i = 0; i < 8; i++) {
-    const word = state[i]!;
-    hex +=
-      HEX_BYTE[word >>> 24]! +
-      HEX_BYTE[(word >>> 16) & 0xff]! +
-      HEX_BYTE[(word >>> 8) & 0xff]! +
-      HEX_BYTE[word & 0xff]!;
-  }
-  return hex;
+  // Made at once: a text grown piece by piece keeps every piece for as long as
+  // it is held, and digests are held by the thousand.
+  const codes = SHA256_TEXT;
+  for (let at = 0; at < 64; at++)
+    codes[at] = HEX_CODE[(state[at >>> 3]! >>> (28 - 4 * (at & 7))) & 0xf]!;
+  return String.fromCharCode(...codes);
 }
 
 /**

@@ -32,6 +32,14 @@ export interface InstanceTreeMemoEntry {
   /** Work units the walk charged, and the most it needed admitted at once. */
   readonly charged: number;
   readonly peak: number;
+  /** `null` where the layers serve one instance alone. */
+  readonly use: KindUse | null;
+}
+
+/** The instances known to show one remembered answer of a kind. */
+interface KindUse {
+  readonly kindKey: string;
+  instances: number;
 }
 
 /** What a tree takes from its instance beside the layers of its kind. */
@@ -112,15 +120,21 @@ const MISMATCH = Symbol('instance-tree-memo.mismatch');
 
 /** A walk recording more reads than this is not remembered. */
 const MAX_RECORDED_READS = 50_000;
-/** Kinds, and placed instances, remembered at once; the least recently stored
- * goes first. */
-const MAX_REMEMBERED = 512;
+/** Placed instances remembered at once; the least recently stored goes first. */
+const MAX_PLACED = 512;
+/** What one pass may add to the placed instances, and to the kinds. */
+const MAX_PASS_ADDITIONS = 256;
 /**
- * What one pass may add to each. Half the capacity: a pass over a whole scene
- * repeats the same first reads each time, so it can claim no more than these
- * and leaves the rest to local work.
+ * Kinds one pass may claim: it records a walk only among the first of them it
+ * reads. A pass over a whole scene reads the same kinds first each time, so
+ * once these are remembered it records no more, however many follow.
  */
-const MAX_PASS_ADDITIONS = MAX_REMEMBERED / 2;
+const MAX_PASS_KINDS = 512;
+/** Kinds remembered at once, so that a whole scene leaves room for local work;
+ * the least recently stored goes first. */
+const MAX_KINDS = MAX_PASS_KINDS + 256;
+/** Instances whose kinds are known. Each costs a map slot, never a tree. */
+const MAX_KNOWN_USERS = 65_536;
 /**
  * Answers kept per kind and per instance, the last used ones. Readers that see
  * a source differently each find their own: during a gesture one reads the
@@ -436,11 +450,25 @@ function readNodeIds(reads: readonly RecordedRead[]): ReadonlySet<string> {
 
 /**
  * The view one still operation reads, with the entries already found to stand
- * in it, each beside the instance it was checked for.
+ * in it, each beside the instance it was checked for, and those that do not.
  */
 interface StillView {
   view: InstanceTreeView | null;
   readonly standing: Map<InstanceTreeMemoEntry, string>;
+  readonly refused: Set<InstanceTreeMemoEntry>;
+}
+
+/** Whether a component holds this node: nothing else is read by a walk. */
+function isInsideComponent(graph: InstanceTreeGraph, nodeId: string): boolean {
+  for (let id: string | null = nodeId; id !== null;) {
+    const node = graph.getNode(id);
+    // An ancestor this view does not know may be one.
+    if (node === undefined) return true;
+    if (node.components.componentVariant || node.components.componentSet)
+      return true;
+    id = node.parentId;
+  }
+  return false;
 }
 
 function isSameView(a: InstanceTreeView | null, b: InstanceTreeView): boolean {
@@ -461,27 +489,41 @@ function isSameView(a: InstanceTreeView | null, b: InstanceTreeView): boolean {
  * on (see `InstanceKind`), and stands only while replaying its reads against
  * the asking view answers the same (see {@link readsStand}). Nothing is keyed
  * on a revision, so views that differ never share layers. Capacity:
- * {@link VIEWS_KEPT} per kind and per instance, {@link MAX_REMEMBERED} of
- * each. Cleared when the engine rebinds its graph, disposed with the engine.
- * Readers resolve through a {@link InstanceTreeMemoPass}, one per operation.
+ * {@link VIEWS_KEPT} per kind and per instance, {@link MAX_KINDS} and
+ * {@link MAX_PLACED}. An answer leaves as soon as no instance shows it among
+ * its last {@link VIEWS_KEPT}, so an instance changed step by step does not
+ * leave one behind per step. Cleared when the engine rebinds its graph,
+ * disposed with the engine. Readers resolve through a
+ * {@link InstanceTreeMemoPass}, one per operation.
  */
 export class InstanceTreeMemo {
   private readonly cacheScope = createCacheScope();
   private readonly kinds = this.cacheScope.boundedMap<
     string,
     readonly InstanceTreeMemoEntry[]
-  >(MAX_REMEMBERED);
+  >(MAX_KINDS);
   private readonly instances = this.cacheScope.boundedMap<
     string,
     readonly PlacedInstance[]
-  >(MAX_REMEMBERED);
+  >(MAX_PLACED);
+  /** The answers each instance showed last, the latest first. */
+  private readonly uses = this.cacheScope.boundedMap<
+    string,
+    readonly KindUse[]
+  >(MAX_KNOWN_USERS);
   /** Set only while {@link whileStill} runs, so it never outlives its view. */
   private still: StillView | null = null;
   private missed = 0;
+  private compared = 0;
 
   /** Instances laid out so far because nothing remembered answered. */
   get misses(): number {
     return this.missed;
+  }
+
+  /** Remembered layers so far found to stand by replaying their reads. */
+  get comparisons(): number {
+    return this.compared;
   }
 
   /** Begin one operation's reads: a frame's index update, a wire batch. */
@@ -497,7 +539,7 @@ export class InstanceTreeMemo {
    */
   whileStill<T>(read: () => T): T {
     if (this.still !== null) return read();
-    this.still = { view: null, standing: new Map() };
+    this.still = { view: null, standing: new Map(), refused: new Set() };
     try {
       return read();
     } finally {
@@ -507,8 +549,11 @@ export class InstanceTreeMemo {
 
   /** The still view answers differently for this node from now on. */
   changed(nodeId: string): void {
-    const standing = this.still?.standing;
-    if (standing === undefined) return;
+    const { still } = this;
+    if (still === null || still.view === null) return;
+    if (!isInsideComponent(still.view.graph, nodeId)) return;
+    const { standing, refused } = still;
+    refused.clear();
     for (const entry of standing.keys())
       if (this.nodeIdsOf(entry).has(nodeId)) standing.delete(entry);
   }
@@ -533,33 +578,56 @@ export class InstanceTreeMemo {
     view: InstanceTreeView,
     components: ComponentIndexReader,
   ): boolean {
-    const standing = this.standingIn(view);
-    const like = standing?.get(entry);
+    const still = this.stillIn(view);
+    const like = still?.standing.get(entry);
     if (like !== undefined) {
       if (like !== instanceId)
         view.projectLayoutNode?.adopt?.(instanceId, like);
       return true;
     }
+    if (still?.refused.has(entry)) return false;
     if (
       !bodiesStand(entry.bodies) ||
       !readsStand(entry.reads, instanceId, { ...view, components })
-    )
+    ) {
+      still?.refused.add(entry);
       return false;
-    standing?.set(entry, instanceId);
+    }
+    still?.standing.set(entry, instanceId);
+    this.compared += 1;
     return true;
   }
 
-  /** What stands in `view` while nothing changes; `null` outside such a read. */
-  private standingIn(
-    view: InstanceTreeView,
-  ): Map<InstanceTreeMemoEntry, string> | null {
+  /** What is known of `view` while nothing changes; `null` outside such a
+   * read. */
+  private stillIn(view: InstanceTreeView): StillView | null {
     const { still } = this;
     if (still === null) return null;
     if (!isSameView(still.view, view)) {
       still.view = view;
       still.standing.clear();
+      still.refused.clear();
     }
-    return still.standing;
+    return still;
+  }
+
+  /** `instanceId` shows `entry` now; what only it showed before may leave. */
+  private showing(instanceId: string, { use }: InstanceTreeMemoEntry): void {
+    if (use === null) return;
+    const shown = this.uses.get(instanceId) ?? [];
+    if (shown[0] === use) return;
+    const others = shown.filter((other) => other !== use);
+    if (others.length === shown.length) use.instances += 1;
+    this.uses.set(instanceId, [use, ...others.slice(0, VIEWS_KEPT - 1)]);
+    for (const left of others.slice(VIEWS_KEPT - 1)) {
+      left.instances -= 1;
+      if (left.instances === 0) this.forgetKind(left);
+      dropKept(this.instances, instanceId, ({ entry }) => entry.use === left);
+    }
+  }
+
+  private forgetKind(use: KindUse): void {
+    dropKept(this.kinds, use.kindKey, (entry) => entry.use === use);
   }
 
   /** The tree remembered for this very instance, if `view` reads it the same. */
@@ -569,13 +637,15 @@ export class InstanceTreeMemo {
     view: InstanceTreeView,
     components: ComponentIndexReader,
   ): PlacedInstance | undefined {
-    return findKept(
+    const found = findKept(
       this.instances,
       instanceId,
       (known) =>
         samePlacement(known.read, read) &&
         this.stands(known.entry, instanceId, view, components),
     );
+    if (found !== undefined) this.showing(instanceId, found.entry);
+    return found;
   }
 
   /** The layers remembered for this kind, if `view` reads them the same. */
@@ -585,9 +655,11 @@ export class InstanceTreeMemo {
     view: InstanceTreeView,
     components: ComponentIndexReader,
   ): InstanceTreeMemoEntry | undefined {
-    return findKept(this.kinds, kindKey, (entry) =>
+    const found = findKept(this.kinds, kindKey, (entry) =>
       this.stands(entry, instanceId, view, components),
     );
+    if (found !== undefined) this.showing(instanceId, found);
+    return found;
   }
 
   /** Count one instance laid out. */
@@ -603,16 +675,18 @@ export class InstanceTreeMemo {
     kindKey: string | null,
     instanceId: string,
     view: InstanceTreeView,
-    found: Omit<InstanceTreeMemoEntry, 'reads' | 'bodies'>,
+    found: Omit<InstanceTreeMemoEntry, 'reads' | 'bodies' | 'use'>,
     recording: Recording,
   ): InstanceTreeMemoEntry | undefined {
     if (this.cacheScope.disposed || recording.overflow) return undefined;
     // Noted once the walk is done: only bodies it actually read are built.
     const bodies = new Map<Y.XmlFragment, number>();
     for (const read of recording.reads) noteBodies(bodies, read.result);
-    const entry = { ...found, reads: recording.reads, bodies };
+    const use = kindKey === null ? null : { kindKey, instances: 0 };
+    const entry = { ...found, reads: recording.reads, bodies, use };
     if (kindKey !== null) keepNewest(this.kinds, kindKey, entry);
-    this.standingIn(view)?.set(entry, instanceId);
+    this.stillIn(view)?.standing.set(entry, instanceId);
+    this.showing(instanceId, entry);
     return entry;
   }
 
@@ -657,6 +731,19 @@ function findKept<Value>(
   return found;
 }
 
+/** Forget the answers of `key` that are not wanted any more. */
+function dropKept<Value>(
+  map: KeptAnswers<Value>,
+  key: string,
+  unwanted: (value: Value) => boolean,
+): void {
+  const kept = map.get(key);
+  if (kept === undefined || !kept.some(unwanted)) return;
+  const left = kept.filter((value) => !unwanted(value));
+  if (left.length === 0) map.delete(key);
+  else map.set(key, left);
+}
+
 function keepNewest<Value>(
   map: KeptAnswers<Value>,
   key: string,
@@ -673,15 +760,16 @@ function keepNewest<Value>(
  * Remembering pays only when something is read again before it leaves the
  * memo. A few instances are; a scan of more than the memo holds would evict
  * each entry just before returning to it, and pay to record every one. So a
- * pass adds at most {@link MAX_PASS_ADDITIONS} kinds and as many placed
- * instances. Later reads still reuse what is remembered and otherwise walk
- * unrecorded. The rule counts what the operation reads, never what the
- * document holds.
+ * pass records at most {@link MAX_PASS_ADDITIONS} walks, all among the first
+ * {@link MAX_PASS_KINDS} kinds it reads, and places its first instances only.
+ * Later reads still reuse what is remembered and otherwise walk unrecorded. The
+ * rule counts what the operation reads, never what the document holds.
  */
 export class InstanceTreeMemoPass {
   readonly memo: InstanceTreeMemo;
   private reads = 0;
-  private walks = 0;
+  private kindsRead = 0;
+  private recorded = 0;
 
   constructor(memo: InstanceTreeMemo) {
     this.memo = memo;
@@ -693,10 +781,31 @@ export class InstanceTreeMemoPass {
     return this.reads <= MAX_PASS_ADDITIONS;
   }
 
+  placed(
+    ...args: Parameters<InstanceTreeMemo['placed']>
+  ): ReturnType<InstanceTreeMemo['placed']> {
+    const { comparisons } = this.memo;
+    const found = this.memo.placed(...args);
+    if (this.memo.comparisons > comparisons) this.kindsRead += 1;
+    return found;
+  }
+
+  lookup(
+    ...args: Parameters<InstanceTreeMemo['lookup']>
+  ): ReturnType<InstanceTreeMemo['lookup']> {
+    const { comparisons } = this.memo;
+    const found = this.memo.lookup(...args);
+    if (this.memo.comparisons > comparisons) this.kindsRead += 1;
+    return found;
+  }
+
   /** Count one walk: whether it is worth recording. */
   walk(): boolean {
     this.memo.miss();
-    this.walks += 1;
-    return this.walks <= MAX_PASS_ADDITIONS;
+    this.kindsRead += 1;
+    if (this.kindsRead > MAX_PASS_KINDS || this.recorded >= MAX_PASS_ADDITIONS)
+      return false;
+    this.recorded += 1;
+    return true;
   }
 }

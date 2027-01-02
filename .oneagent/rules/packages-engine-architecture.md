@@ -1483,25 +1483,32 @@ reads returned.
 **Reading many instances.** Inside `readStillInstances(memo, read)` an entry
 that answered once answers for every instance of its kind without another replay.
 Wrap a synchronous loop over instances in it, only where nothing they read
-changes meanwhile; report an exception with `memo.changed(nodeId)`. Pass one
+changes meanwhile; report an exception with `memo.changed(nodeId)` (a node no
+component holds changes no layers, so reporting it costs nothing). Pass one
 `projectLayoutNode` for the whole loop: a new function is a new view. A projector
 that keeps a record per instance implements `adopt`.
 
-**Capacity.** The two answers used last, for each of 512 kinds and 512
-instances, cleared by the owner when it rebinds its graph. Two, because during a
-gesture one reader stays with the document while another sees every preview. The
-canvas holds one `InstanceTreeMemo`; each operation (an index update, a geometry
-projection, a wire batch) reads through its own `memo.pass()`, never one per
-instance. Recording a walk costs more than the walk and pays only when it is
-read again, so a pass records its first 256 walks and leaves the rest of the
-memo to local work.
+**Capacity.** Two answers per kind and per instance, the ones used last, because
+during a gesture one reader stays with the document while another sees every
+preview. An answer leaves the memo as soon as no instance shows it among its last
+two, so changing one instance step by step holds no more than two layouts. At
+most 768 kinds and 512 placed instances are kept; the owner clears them when it
+rebinds its graph.
+
+The canvas holds one `InstanceTreeMemo`; each operation (an index update, a
+geometry projection, a wire batch) reads through its own `memo.pass()`, never one
+per instance. Recording a walk costs more than the walk and pays only when it is
+read again, so a pass records at most 256 walks, all among the first 512 kinds
+it reads. Repeated scans of a page with more kinds than that record nothing, and
+the rest of the memo is left to local work.
 
 **Copies with changes of their own** are kinds of their own.
 `solveFlexContainer` still spares them most of the layout: it keeps the last
 eight answers for a container's layout and gives one back when the container and
 its children measure the same. It hands the solver a reduced copy of each node
-(`solverInput`), so a new input of the solver has to be added there and to
-`sameInput`.
+(`solverInput`), so a new input of the solver has to be added there, to
+`inputsOf` and to `sameInputs`. Of the answers for all layouts, it keeps those
+asked for among the last 4,096 to 8,192.
 
 ## Operations (`@repo/engine/operations`)
 
