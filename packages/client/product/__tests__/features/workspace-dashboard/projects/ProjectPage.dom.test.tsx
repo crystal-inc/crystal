@@ -36,7 +36,10 @@ import {
 } from '../../workspace-catalog/_fakeCatalog';
 import { signedInProductAuth } from '../../auth/_testProductRuntime';
 import { pickFiles as hostPickFiles } from '../../../_setup/clientHost';
-import { getToastsSnapshot } from '@repo/ui-kit/feedback/notify';
+import {
+  clearAllToasts,
+  getToastsSnapshot,
+} from '@repo/ui-kit/feedback/notify';
 
 const mocks = vi.hoisted(() => ({
   importFigFile: vi.fn(),
@@ -217,6 +220,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  clearAllToasts();
   cleanup();
   onlineManager.setOnline(true);
   Object.defineProperty(navigator, 'onLine', {
