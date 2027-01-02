@@ -318,6 +318,144 @@ fn failed_candidate_integrity_is_never_promoted() {
     );
 }
 #[test]
+fn a_changed_byte_anywhere_in_a_large_value_is_found() {
+    // Larger than the pieces a value is checked in, and no multiple of them.
+    let bytes: Vec<u8> = (0..700_001_u32).map(|at| (at % 251) as u8).collect();
+    for (table, column) in [
+        ("streams", "checkpoint"),
+        ("journal_updates", "update_bytes"),
+        ("keyed_values", "value_bytes"),
+    ] {
+        for place in [0, 262_144, bytes.len() - 1] {
+            let (_root, identity, mut store) = library();
+            let prefix = store
+                .append(&identity, "document-one", "operation-one", &[1])
+                .unwrap();
+            store
+                .checkpoint(&identity, "document-one", &prefix.sequence, &bytes)
+                .unwrap();
+            store
+                .append(&identity, "document-one", "operation-two", &bytes)
+                .unwrap();
+            store
+                .compare_exchange_value(&identity, "key", None, Some(&bytes))
+                .unwrap();
+            let loaded = store.load(&identity, "document-one").unwrap();
+            assert_eq!(loaded.checkpoint.as_ref(), Some(&bytes));
+            assert_eq!(loaded.updates, vec![bytes.clone()]);
+            store.backup(&identity, DAY).unwrap();
+            let mut changed = bytes.clone();
+            changed[place] ^= 1;
+            store.test_install_hook(move |point, path| {
+                if point == "backup-before-verify" {
+                    rusqlite::Connection::open(path)
+                        .unwrap()
+                        .execute(&format!("UPDATE {table} SET {column}=?1"), [&changed])
+                        .unwrap();
+                }
+            });
+            assert!(
+                matches!(
+                    store.backup(&identity, 2 * DAY),
+                    Err(LocalLibraryError::Corrupt)
+                ),
+                "{table} at {place}"
+            );
+        }
+    }
+}
+#[test]
+fn a_copy_without_a_column_the_library_needs_is_refused_even_when_it_holds_no_rows() {
+    for (table, column) in [
+        ("journal_updates", "update_bytes"),
+        ("keyed_values", "value_bytes"),
+    ] {
+        let (_root, identity, mut store) = library();
+        let prefix = store
+            .append(&identity, "document-one", "operation-one", &[1])
+            .unwrap();
+        store
+            .checkpoint(&identity, "document-one", &prefix.sequence, &[10])
+            .unwrap();
+        store.test_install_hook(move |point, path| {
+            if point == "backup-before-verify" {
+                rusqlite::Connection::open(path)
+                    .unwrap()
+                    .execute_batch(&format!("ALTER TABLE {table} RENAME COLUMN {column} TO x"))
+                    .unwrap();
+            }
+        });
+        assert!(
+            matches!(
+                store.backup(&identity, DAY),
+                Err(LocalLibraryError::Corrupt)
+            ),
+            "{table}"
+        );
+    }
+}
+#[test]
+fn a_document_stored_as_text_is_refused() {
+    for (table, column) in [
+        ("streams", "checkpoint"),
+        ("journal_updates", "update_bytes"),
+    ] {
+        let (root, identity, mut store) = library();
+        let prefix = store
+            .append(&identity, "document-one", "operation-one", b"one")
+            .unwrap();
+        store
+            .checkpoint(&identity, "document-one", &prefix.sequence, b"both")
+            .unwrap();
+        store
+            .append(&identity, "document-one", "operation-two", b"two")
+            .unwrap();
+        let path = store.path().to_owned();
+        drop(store);
+        // A strict table refuses text, so the rule is lifted while it is written.
+        let edit = |sql: &str| {
+            let db = rusqlite::Connection::open(&path).unwrap();
+            db.execute_batch(sql).unwrap();
+        };
+        edit(&format!("PRAGMA writable_schema=ON; UPDATE sqlite_schema SET sql=replace(sql,'STRICT','') WHERE name='{table}';"));
+        edit(&format!(
+            "UPDATE {table} SET {column}=CAST({column} AS TEXT);"
+        ));
+        edit(&format!("PRAGMA writable_schema=ON; UPDATE sqlite_schema SET sql=sql||' STRICT' WHERE name='{table}';"));
+        let mut reopened = LibraryStore::open(root.path(), identity.clone()).unwrap();
+        assert!(
+            matches!(
+                reopened.load(&identity, "document-one"),
+                Err(LocalLibraryError::Corrupt)
+            ),
+            "{table}"
+        );
+    }
+}
+#[test]
+fn a_damaged_newest_copy_leaves_the_older_one_as_the_latest() {
+    let (_root, identity, mut store) = library();
+    for day in 1..=2 {
+        store
+            .append(
+                &identity,
+                "document-one",
+                &format!("operation-{day}"),
+                &[day as u8],
+            )
+            .unwrap();
+        store.backup(&identity, day * DAY).unwrap();
+    }
+    assert!(store.backup_if_due(&identity, 2 * DAY).unwrap().is_none());
+    let newest = store.list_recovery(&identity).unwrap()[0].copy_id.clone();
+    let recovery = store.path().parent().unwrap().join("recovery");
+    rusqlite::Connection::open(recovery.join(format!("copy-{newest}.sqlite3")))
+        .unwrap()
+        .execute("UPDATE journal_updates SET update_bytes=x'00'", [])
+        .unwrap();
+    assert!(store.backup_if_due(&identity, 2 * DAY).unwrap().is_some());
+}
+#[test]
 fn schema_upgrade_creates_a_verified_copy_before_changing_the_database() {
     let (root, identity, mut store) = library();
     store

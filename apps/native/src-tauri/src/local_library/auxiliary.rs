@@ -1,4 +1,5 @@
 use super::{
+    stored_bytes::{expect_blob, StoredBytes},
     types::{validate_id, validate_operation_id},
     CompareExchangeResult, LibraryIdentity, LibraryStore, LocalLibraryError, StoredValue,
     WorkspaceReservation,
@@ -281,13 +282,20 @@ impl LibraryStore {
     }
 }
 pub(super) fn verify_auxiliary(connection: &Connection) -> Result<(), LocalLibraryError> {
-    let mut statement = connection.prepare("SELECT value_bytes,digest FROM keyed_values")?;
+    let mut statement =
+        connection.prepare("SELECT rowid,typeof(value_bytes),digest FROM keyed_values")?;
     let rows = statement.query_map([], |row| {
-        Ok((row.get::<_, Vec<u8>>(0)?, row.get::<_, Vec<u8>>(1)?))
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, Vec<u8>>(2)?,
+        ))
     })?;
+    let mut stored = StoredBytes::new(connection, c"keyed_values", c"value_bytes");
     for row in rows {
-        let (value, digest) = row?;
-        if Sha256::digest(value).to_vec() != digest {
+        let (row, stored_type, digest) = row?;
+        expect_blob(&stored_type)?;
+        if stored.digest(row)?.as_slice() != digest {
             return Err(LocalLibraryError::Corrupt);
         }
     }

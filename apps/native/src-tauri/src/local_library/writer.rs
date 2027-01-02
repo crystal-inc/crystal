@@ -1,5 +1,5 @@
 use super::{
-    recovery::{list_at, BackupWorker},
+    recovery::{verified_at, BackupWorker},
     LibraryDiagnostics, LibraryIdentity, LibraryStore, LoadedStream, LocalLibraryError,
     RecoveryCopy, WorkspaceWriteReceipt,
 };
@@ -374,7 +374,7 @@ impl LibraryWriter {
         identity: &LibraryIdentity,
     ) -> Result<Vec<RecoveryCopy>, LocalLibraryError> {
         self.require_binding(identity)?;
-        list_at(&self.owner.path, identity)
+        Ok(verified_at(&self.owner.path, identity)?.collect())
     }
     pub fn last_backup_error(
         &self,
