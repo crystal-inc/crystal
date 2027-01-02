@@ -40,7 +40,10 @@ const NOWHERE = 'https://imported-file.invalid/';
 
 /** What an imported document must not bring: code, other documents, and policies of its own. */
 const REMOVED =
-  'script, noscript, iframe, frame, object, embed, meta[http-equiv], link[rel~="preload" i], link[rel~="modulepreload" i]';
+  'script, noscript, iframe, frame, object, embed, meta[http-equiv], meta[name="referrer" i], link[rel~="preload" i], link[rel~="modulepreload" i]';
+
+/** A picture's own word on telling its server where it is shown; ours holds for every one. */
+const REFERRER = 'referrerpolicy';
 
 /** Rounds of cleaning after which markup that still brings some of it is refused. */
 const MAX_CLEANINGS = 5;
@@ -68,12 +71,12 @@ const randomHex = (): string =>
     byte.toString(16).padStart(2, '0'),
   ).join('');
 
-/** What must not be there, a template's own document (a shadow root to be) included. */
-function removedIn(root: ParentNode): Element[] {
+/** Every match, in a template's own document (a shadow root to be) too. */
+function matching(root: ParentNode, selector: string): Element[] {
   return [
-    ...root.querySelectorAll(REMOVED),
+    ...root.querySelectorAll(selector),
     ...[...root.querySelectorAll('template')].flatMap(({ content }) =>
-      removedIn(content),
+      matching(content, selector),
     ),
   ];
 }
@@ -87,13 +90,15 @@ function cleanHtml(html: string): { clean: string; base: string } {
   let clean = html;
   for (let round = 0; round < MAX_CLEANINGS; round += 1) {
     const parsed = new DOMParser().parseFromString(clean, 'text/html');
-    const removed = removedIn(parsed);
-    if (round > 0 && removed.length === 0) {
+    const removed = matching(parsed, REMOVED);
+    const telling = matching(parsed, `[${REFERRER}]`);
+    if (round > 0 && removed.length + telling.length === 0) {
       const base =
         parsed.querySelector('base[href]')?.getAttribute('href') ?? '';
       return { clean, base: /^https:\/\//i.test(base) ? base : NOWHERE };
     }
     for (const element of removed) element.remove();
+    for (const element of telling) element.removeAttribute(REFERRER);
     // A document without a doctype lays out in quirks mode, and keeps doing so.
     const doctype = parsed.compatMode === 'CSS1Compat' ? '<!doctype html>' : '';
     clean = doctype + parsed.documentElement.outerHTML;
@@ -122,9 +127,12 @@ function frameDocument(html: string, key: string): string {
   return [
     doctype,
     `<meta http-equiv="Content-Security-Policy" content="${policy}">`,
+    '<meta name="referrer" content="no-referrer">',
     `<script nonce="${nonce}">${bootstrap(key)}</script>`,
     // Of several the first counts; without one, a srcdoc resolves against the app itself.
     `<base href="${base.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">`,
+    // A page longer than the frame must not lose the width of a scrollbar.
+    '<style>html{scrollbar-width:none!important}html::-webkit-scrollbar{display:none!important}</style>',
     clean.slice(doctype.length),
   ].join('');
 }

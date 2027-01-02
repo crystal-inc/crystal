@@ -62,4 +62,28 @@ async function probeIsolation() {
   return { reach, pending: await pending };
 }
 
-Object.assign(globalThis, { captureHtml, probeIsolation });
+/** What the frame's page tells other servers, and whether its scrollbar takes room. */
+async function probePage(html: string) {
+  const { host, dispose } = await openHtmlCaptureFrame(html, {
+    viewport: VIEWPORT,
+    normalizeFont: async () => null,
+  });
+  try {
+    return await host.evaluate(
+      () => ({
+        policies: [
+          ...[...document.querySelectorAll('meta[name="referrer" i]')].map(
+            (meta) => meta.getAttribute('content'),
+          ),
+          ...[...document.images].map((image) => image.referrerPolicy),
+        ],
+        scrollbar: getComputedStyle(document.documentElement).scrollbarWidth,
+      }),
+      undefined,
+    );
+  } finally {
+    dispose();
+  }
+}
+
+Object.assign(globalThis, { captureHtml, probeIsolation, probePage });

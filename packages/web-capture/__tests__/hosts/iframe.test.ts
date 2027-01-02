@@ -167,6 +167,107 @@ describe.each([
     expect(named(result, 'kept')?.fills).toHaveLength(1);
   });
 
+  it('captures a form that has a field named "id"', async () => {
+    const result = await capture(
+      '<form id="order" style="background:#0f0"><input name="id"><input name="name"><p>Order</p></form>',
+    );
+    expect(named(result, 'order')?.kind).toBe('frame');
+    expect(named(result, 'Order')?.kind).toBe('text');
+  });
+
+  it.each([
+    ['a translucent body', 'rgba(255,0,0,.5)'],
+    ['a transparent body of a colour', 'rgba(255,0,0,0)'],
+  ])('stands %s on white', async (_name, color) => {
+    const result = await capture(
+      `<body style="margin:0;background:${color}"><p>x</p>`,
+    );
+    expect(result.layerTree.root.fills).toMatchObject([
+      { type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } },
+    ]);
+  });
+
+  /** A 20 × 10 picture, as a raster, as an SVG with lengths and as one with proportions alone. */
+  const svg = (attributes: string) =>
+    `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" ${attributes}><path d="M0 0h20v10H0z"/></svg>`)}`;
+  const PNG =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAIAAAA7N+mxAAAAFUlEQVR4nGP4z8BANiJf56jmEaMZADFExzl02osRAAAAAElFTkSuQmCC';
+  const SIZED = svg('width="20" height="10"');
+  const RATIO = svg('viewBox="0 0 20 10"');
+  const box = (style: string) =>
+    `<body style="margin:0"><div id="box" style="width:200px;height:100px;${style}"></div>`;
+  it.each([
+    [
+      'its own size, in a corner',
+      PNG,
+      'no-repeat 100% 0',
+      { x: 180, y: 0, width: 20, height: 10 },
+    ],
+    [
+      'an SVG of its own size, in the middle',
+      SIZED,
+      'no-repeat center',
+      { x: 90, y: 45, width: 20, height: 10 },
+    ],
+    [
+      'one length, from the proportions',
+      RATIO,
+      'no-repeat 10px center/40px',
+      { x: 10, y: 40, width: 40, height: 20 },
+    ],
+    [
+      'a share of the box',
+      PNG,
+      'no-repeat 0 100%/50% auto',
+      { x: 0, y: 50, width: 100, height: 50 },
+    ],
+    [
+      'inside a border',
+      PNG,
+      'no-repeat 0 0;border:5px solid red;box-sizing:border-box',
+      { x: 5, y: 5, width: 20, height: 10 },
+    ],
+  ])('places a small background: %s', async (_name, url, rest, rect) => {
+    const result = await capture(box(`background:url('${url}') ${rest}`));
+    const node = named(result, 'box');
+    expect(node?.fills).toEqual([]);
+    expect(node?.kind === 'frame' && node.children).toMatchObject([
+      { kind: 'image', rect },
+    ]);
+  });
+
+  it('leaves out a repeated background instead of stretching one tile', async () => {
+    const result = await capture(box(`background:#0f0 url('${PNG}')`));
+    expect(named(result, 'box')?.fills).toMatchObject([{ type: 'solid' }]);
+    expect(result.warnings.map(({ code }) => code)).toContain(
+      'STYLE_UNSUPPORTED',
+    );
+  });
+
+  it('stretches a background asked to fill its box', async () => {
+    const result = await capture(box(`background:url('${PNG}') 0 0/100% 100%`));
+    expect(named(result, 'box')?.fills).toMatchObject([
+      { type: 'image', scaleMode: 'crop', cropTransform: [1, 0, 0, 0, 1, 0] },
+    ]);
+  });
+
+  it('gives a long page the whole width and tells no server where it is shown', async () => {
+    const { policies, scrollbar } = await page.evaluate(() =>
+      (
+        globalThis as unknown as {
+          probePage(html: string): Promise<{
+            policies: string[];
+            scrollbar: string;
+          }>;
+        }
+      ).probePage(
+        '<meta name="referrer" content="unsafe-url"><body><img referrerpolicy="unsafe-url" src="data:,"><div style="height:5000px"></div>',
+      ),
+    );
+    expect(policies).toEqual(['no-referrer', '']);
+    expect(scrollbar).toBe('none');
+  });
+
   it('keeps the frame out of the app and rejects what a closed frame owes', async () => {
     const { reach, pending } = await page.evaluate(() =>
       (

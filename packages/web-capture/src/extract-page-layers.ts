@@ -3,6 +3,7 @@ import {
   containedBackgroundImage,
   coverBackgroundCrop,
   explicitBackgroundImageSize,
+  usedBackgroundImageSize,
   type BackgroundImageSize,
 } from './css-background-image';
 import {
@@ -32,6 +33,7 @@ import {
   createCaptureImageReader,
   type CaptureImageReader,
 } from './resources/image-resource-reader';
+import { naturalImageSizeInPage } from './in-page/natural-image-size';
 import { rasterizeSvgFillInPage } from './in-page/rasterize-svg-fill';
 import { releaseCaptureState } from './in-page/release-state';
 import { scrollCaptureViewport } from './in-page/scroll-viewport';
@@ -89,21 +91,13 @@ export function dataUrlPayloadBytes(url: string): number {
 }
 
 /** Explicit CSS pixels may stretch an image independently on both axes. */
-function pixelBackgroundCrop(
-  size: string,
+function backgroundCrop(
+  { width, height }: { width: number; height: number },
   box: { width: number; height: number },
   scale: number,
   x: string,
   y: string,
 ): [number, number, number, number, number, number] | null {
-  const dimensions = size.trim().split(/\s+/);
-  if (
-    dimensions.length !== 2 ||
-    dimensions.some((value) => !/^(?:\d+(?:\.\d+)?|\.\d+)px$/.test(value))
-  )
-    return null;
-  const width = Number.parseFloat(dimensions[0]!) * scale;
-  const height = Number.parseFloat(dimensions[1]!) * scale;
   const left = backgroundImagePosition(x, box.width - width, scale);
   const top = backgroundImagePosition(y, box.height - height, scale);
   if (
@@ -325,6 +319,10 @@ export async function extractPageLayers(
       { assetId: string; width: number; height: number } | null
     >();
     const imageSizes = new Map<string, { width: number; height: number }>();
+    const naturalSizes = new Map<
+      string,
+      Awaited<ReturnType<typeof naturalImageSizeInPage>>
+    >(); // call-local, one reading per image
     const byUrl = new Map<string, string | null>(); // call-local memo; bounded by the captured node list
     const byDataUrl = new Map<string, string>(); // same body may arrive from different URLs
     const imageLimit = imageAssetCharacterLimit(limits);
@@ -405,6 +403,25 @@ export async function extractPageLayers(
           timeoutMs: limits.maxEvaluateMs,
         }),
       ).catch(() => null);
+    const naturalImageSize = async (url: string) => {
+      let size = naturalSizes.get(url);
+      if (size === undefined) {
+        const source = url.startsWith('data:')
+          ? url
+          : await readImages.read(url);
+        size = source
+          ? await step(
+              'measure background image',
+              host.evaluate(naturalImageSizeInPage, {
+                dataUrl: source,
+                timeoutMs: limits.maxEvaluateMs,
+              }),
+            ).catch(() => null)
+          : null;
+        naturalSizes.set(url, size);
+      }
+      return size;
+    };
     const readPlacedBackground = async (
       url: string,
       size: BackgroundImageSize,
@@ -567,16 +584,41 @@ export async function extractPageLayers(
       );
       const positionsX = splitCssList(layer.backgroundPositionX ?? '0%');
       const positionsY = splitCssList(layer.backgroundPositionY ?? '0%');
+      const paintScale = layer.paintScale ?? 1;
+      /** What a host without pixels cannot place, and so leaves out. */
+      const unplaced = new Set<unknown>();
+      let placedSize: BackgroundImageSize | null = null;
       for (const background of paints.imageLayers) {
-        if (['auto', 'auto auto', 'cover', 'contain'].includes(background.size))
-          continue;
-        const crop = pixelBackgroundCrop(
-          background.size,
-          rect,
-          layer.paintScale ?? 1,
-          positionsX[background.index % positionsX.length] ?? '0%',
-          positionsY[background.index % positionsY.length] ?? '0%',
-        );
+        if (['cover', 'contain'].includes(background.size)) continue;
+        const isAuto = ['auto', 'auto auto'].includes(background.size);
+        let size: BackgroundImageSize | null;
+        if (host.capturesPixels === false) {
+          const natural = background.size.includes('auto')
+            ? await naturalImageSize(background.fill.assetId)
+            : null;
+          // One that cannot be read is reported missing with the other images.
+          if (isAuto && !natural) continue;
+          size = usedBackgroundImageSize(
+            background.size,
+            layer.backgroundPlacement?.fragment ?? rect,
+            natural,
+            paintScale,
+          );
+        } else {
+          if (isAuto) continue;
+          size = explicitBackgroundImageSize(background.size, paintScale);
+        }
+        placedSize = size;
+        const crop =
+          size?.width && size.height
+            ? backgroundCrop(
+                { width: size.width, height: size.height },
+                rect,
+                paintScale,
+                positionsX[background.index % positionsX.length] ?? '0%',
+                positionsY[background.index % positionsY.length] ?? '0%',
+              )
+            : null;
         if (crop) {
           background.fill.scaleMode = 'crop';
           background.fill.cropTransform = crop;
@@ -584,12 +626,13 @@ export async function extractPageLayers(
           paints.unsupported.push(
             `Background image size or position: ${background.size}`,
           );
+          if (host.capturesPixels === false) unplaced.add(background.fill);
         }
       }
       const color = cssToRgba(layer.backgroundColor);
       const fills: WebImportLayerNode['fills'] = [
         ...(color && color.a > 0 ? [{ type: 'solid' as const, color }] : []),
-        ...paints.fills,
+        ...paints.fills.filter((fill) => !unplaced.has(fill)),
       ];
       const effects = [
         ...parseBoxShadows(layer.boxShadow),
@@ -765,8 +808,8 @@ export async function extractPageLayers(
         background &&
         kept(parent, node, retained)
       ) {
-        const scale = layer.paintScale ?? 1;
-        const size = explicitBackgroundImageSize(background.size, scale);
+        const scale = paintScale;
+        const size = placedSize;
         if (size) {
           const box = placement.fragment ?? { ...rect, x: 0, y: 0 };
           const image = await readPlacedBackground(

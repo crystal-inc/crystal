@@ -365,7 +365,8 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
   const nameOf = (el: Element) =>
     el.getAttribute('aria-label') ||
     el.getAttribute('name') ||
-    el.id ||
+    // Not `el.id`: on a form, a field named "id" answers in its place.
+    el.getAttribute('id') ||
     el.tagName.toLowerCase();
   const transforms = new Map<
     Element,
@@ -1054,6 +1055,13 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     cs: CSSStyleDeclaration,
     paintScale: number,
   ): DomLayer['backgroundPlacement'] => {
+    const border = {
+      top: px(cs.borderTopWidth),
+      right: px(cs.borderRightWidth),
+      bottom: px(cs.borderBottomWidth),
+      left: px(cs.borderLeftWidth),
+    };
+    const isBordered = Object.values(border).some((width) => width !== 0);
     if (
       cs.backgroundImage === 'none' ||
       cs.backgroundRepeat !== 'no-repeat' ||
@@ -1061,12 +1069,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       cs.backgroundOrigin !== 'padding-box' ||
       cs.backgroundClip !== 'border-box' ||
       cs.backgroundBlendMode !== 'normal' ||
-      [
-        cs.borderTopWidth,
-        cs.borderRightWidth,
-        cs.borderBottomWidth,
-        cs.borderLeftWidth,
-      ].some((width) => px(width) !== 0) ||
+      (isBordered && !options.withoutPixels) ||
       [
         cs.borderTopLeftRadius,
         cs.borderTopRightRadius,
@@ -1076,6 +1079,19 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     )
       return;
     const fragments = el.getClientRects();
+    if (fragments.length === 1 && isBordered) {
+      // The image is placed inside the border.
+      const [box] = fragments;
+      return {
+        pixelRatio: devicePixelRatio,
+        fragment: {
+          x: border.left * paintScale,
+          y: border.top * paintScale,
+          width: (box!.width - border.left - border.right) * paintScale,
+          height: (box!.height - border.top - border.bottom) * paintScale,
+        },
+      };
+    }
     if (fragments.length === 1) return { pixelRatio: devicePixelRatio };
     const decorationBreak =
       cs.getPropertyValue('box-decoration-break') ||
@@ -1087,6 +1103,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       cs.writingMode !== 'horizontal-tb' ||
       cs.direction !== 'ltr' ||
       cs.unicodeBidi !== 'normal' ||
+      isBordered ||
       decorationBreak !== 'slice' ||
       !['100%', 'right'].includes(cs.backgroundPositionX) ||
       Array.from(fragments).some(
@@ -2430,16 +2447,28 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
         ? { x: [-Infinity, Infinity], y: [-Infinity, Infinity] }
         : { x: [0, innerWidth], y: [0, fullHeight] },
     );
-    const transparent = (color: string) => color === 'rgba(0, 0, 0, 0)';
+    const alpha = (color: string): number => {
+      const value = /(?:^rgba\([^)]*,|\/)\s*([\d.]+%?)\s*\)$/.exec(color)?.[1];
+      if (value === undefined) return 1;
+      return Number.parseFloat(value) / (value.endsWith('%') ? 100 : 1);
+    };
+    const transparent = (color: string) => alpha(color) === 0;
     // The canvas takes the root's background, and the body's when the root has none
     // (CSS Backgrounds 3 §2.11.2), also below a body shorter than the page.
     const rootStyle = getComputedStyle(root);
-    const pageColor =
+    const bodyColor =
       transparent(rootStyle.backgroundColor) &&
       rootStyle.backgroundImage === 'none' &&
       document.body
         ? getComputedStyle(document.body).backgroundColor
-        : rootStyle.backgroundColor;
+        : null;
+    // The body's own layer paints its colour as well: a translucent one would count twice.
+    const pageColor =
+      bodyColor === null
+        ? rootStyle.backgroundColor
+        : alpha(bodyColor) === 1
+          ? bodyColor
+          : 'white';
     if (options.rootKey) {
       const box = captureRoot.getBoundingClientRect();
       const color = getComputedStyle(captureRoot).backgroundColor;
