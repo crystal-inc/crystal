@@ -157,6 +157,7 @@ import {
   traceUnsettledLayout,
 } from './sceneGeometry/editGeometryResult';
 import {
+  measuredTextBytes,
   measureTextIntrinsic,
   textMetricsResourceVersion,
 } from './sceneGeometry/textIntrinsicSize';
@@ -795,6 +796,15 @@ function assertTextMeasurementBudget(bytes: number): number {
   return bytes;
 }
 
+/** What one budget of text measured ahead of a projection came to. */
+interface MeasuredAhead {
+  /** The texts the budget did not reach, in order. */
+  readonly remaining: readonly string[];
+  readonly measuredBytes: number;
+  /** Whether one budget holds the whole text, remembered or not. */
+  readonly fitsOneBudget: boolean;
+}
+
 /** Pure coordinator for geometry derived from an effective scene read. */
 export class SceneGeometryProjection {
   private readonly stages: readonly GeometryStage[];
@@ -917,16 +927,16 @@ export class SceneGeometryProjection {
    * the text stage's own `measureTextIntrinsic` call, against the box `read`
    * gives it, within one pass budget of new text. The answers stay in the
    * measurement cache, where that projection reads them back uncharged.
-   * Answers the ids the budget did not reach, in order, and the bytes it
-   * measured.
    */
   premeasureText(
     read: GeometryReadView,
     nodeIds: readonly string[],
     maxBytes = this.maxTextMeasurementBytesPerPass,
-  ): { readonly remaining: readonly string[]; readonly measuredBytes: number } {
+  ): MeasuredAhead {
     const provider = this.getTextLayoutMetricsProvider();
-    if (!provider) return { remaining: [], measuredBytes: 0 };
+    if (!provider)
+      return { remaining: [], measuredBytes: 0, fitsOneBudget: true };
+    let textBytes = 0;
     let admittedBytes = 0;
     let exhausted = false;
     const admission: TextMeasurementAdmission = {
@@ -969,12 +979,17 @@ export class SceneGeometryProjection {
           undefined,
           admission,
         );
+        textBytes += measuredTextBytes(provider, id);
       } catch (error) {
         if (!(error instanceof TextLayoutMetricsError)) throw error;
         if (exhausted) remaining.push(id);
       }
     }
-    return { remaining, measuredBytes: admittedBytes };
+    return {
+      remaining,
+      measuredBytes: admittedBytes,
+      fitsOneBudget: remaining.length === 0 && textBytes <= maxBytes,
+    };
   }
 
   project(
@@ -3207,7 +3222,7 @@ export class SceneGeometrySystem implements EngineSystem {
   private premeasure(
     graph: SceneGraphLike,
     ids: readonly string[],
-  ): { readonly remaining: readonly string[]; readonly measuredBytes: number } {
+  ): MeasuredAhead {
     const editing = this.context.state.getEditingState().nodeId;
     return this.projection.premeasureText(
       patchedGeometryRead(
@@ -3231,8 +3246,9 @@ export class SceneGeometrySystem implements EngineSystem {
    * one budget; the next frame projects the whole scene. Text changed since
    * the last frame (typing) projects once measured instead of waiting again. `ahead`: measured
    * over earlier frames, the page projects now and owes that projection one
-   * budget at most (what its layout moved). `none`: the page's text fitted
-   * this frame's budget, or this is no whole-scene projection.
+   * budget at most (what its layout moved). `none`: one budget holds all the
+   * page's text, or this is no whole-scene projection. A page whose text is
+   * merely remembered is `ahead`: its layout may move all of it.
    */
   private measureSceneTextAhead(
     graph: SceneGraphLike,
@@ -3252,14 +3268,17 @@ export class SceneGeometrySystem implements EngineSystem {
     const changedSince = continuing && owed.version !== graph.getVersion();
     const ids =
       continuing && !changedSince ? owed.ids : measurableTextIds(graph);
-    const { remaining, measuredBytes } = this.premeasure(graph, ids);
+    const { remaining, measuredBytes, fitsOneBudget } = this.premeasure(
+      graph,
+      ids,
+    );
     // Text changed since is measured once and projected, or typing never ends the wait.
     if (
       remaining.length === 0 &&
-      (!continuing || measuredBytes === 0 || changedSince)
+      (measuredBytes === 0 || changedSince || (!continuing && fitsOneBudget))
     ) {
       this.sceneTextAhead = null;
-      return continuing ? 'ahead' : 'none';
+      return continuing || !fitsOneBudget ? 'ahead' : 'none';
     }
     this.sceneTextAhead = {
       graph,

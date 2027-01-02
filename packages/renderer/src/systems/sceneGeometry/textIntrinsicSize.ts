@@ -240,6 +240,16 @@ function joined(own: MeasuredEntry, measured: MeasuredEntry): MeasuredEntry {
 const isSameText = (left: MeasuredEntry, right: MeasuredEntry): boolean =>
   sameDocument(left, right) || sameBytes(left.document, right.document);
 
+/** The bytes `nodeId`'s text was measured from, now or earlier; 0 without any. */
+export function measuredTextBytes(
+  provider: TextLayoutMetricsProvider,
+  nodeId: string,
+): number {
+  const { entries, shared } = cacheFor(provider);
+  const entry = entries.get(nodeId) ?? shared.get(nodeId);
+  return entry?.kind === 'measured' ? entry.document.byteLength : 0;
+}
+
 /**
  * `nodeId` shows the text measured for `measuredId`, in the same box. Whoever
  * reads `nodeId` next, alone or in another order, then finds that answer
