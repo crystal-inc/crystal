@@ -687,19 +687,26 @@ export interface CloseBarrierHandlers {
   failed?(error: unknown, quitAnyway: () => Promise<void>): void;
 }
 
-/**
- * Updates the shell installs on its own. The shell only reports a completed
- * update and restarts into it; when and how the reader is told is the
- * product's.
- */
+export type AppUpdateChannel = 'stable' | 'nightly';
+
+export interface AppUpdatePreferences {
+  readonly channel: AppUpdateChannel;
+  /** The running build, independent of the selected channel and any pending update. */
+  readonly version: string;
+  readonly waitingForStable: boolean;
+}
+
+/** The shell owns the device preference, download, verification and installation. */
 export interface AppUpdatesHost {
-  /**
-   * Call `listener` with the version of every completed update, including one
-   * that completed before subscribing. Resolves to the unsubscribe; rejects
-   * when the shell cannot report updates.
-   */
-  subscribeReady(listener: (version: string) => void): Promise<() => void>;
-  /** Restart into the installed update. */
+  /** Report a pending update (including one already ready), or null when withdrawn. */
+  subscribeReady(
+    listener: (version: string | null) => void,
+  ): Promise<() => void>;
+  /** Report current and subsequent preferences only on shells with channel selection. */
+  subscribePreferences(
+    listener: (preferences: AppUpdatePreferences) => void,
+  ): Promise<() => void>;
+  setChannel(channel: AppUpdateChannel): Promise<AppUpdatePreferences>;
   restart(): Promise<void>;
 }
 

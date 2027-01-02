@@ -4,7 +4,7 @@
 //! RenderHost behind it, using Metal on Apple or Vulkan on Windows and Linux.
 //! The command protocol and output identities are shared across platforms.
 
-#[cfg(desktop)]
+#[cfg(all(desktop, not(feature = "release-preview")))]
 mod app_updates;
 mod browser;
 #[cfg(desktop)]
@@ -350,6 +350,8 @@ pub fn run() {
     // building windows, consistently across development and release configs.
     #[allow(unused_mut)]
     let mut context = tauri::generate_context!();
+    build_identity::validate_preview(context.config(), cfg!(feature = "release-preview"))
+        .expect("Crystal Preview requires an isolated macOS bundle without updates");
     #[cfg(target_os = "macos")]
     if let Some(window) = context
         .config_mut()
@@ -424,7 +426,7 @@ pub fn run() {
     #[cfg(debug_assertions)]
     let builder = builder.plugin(tauri_plugin_crystal_dev_profile::init());
 
-    #[cfg(desktop)]
+    #[cfg(all(desktop, not(feature = "release-preview")))]
     let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(app_updates::UpdateState::default());
@@ -924,7 +926,13 @@ pub fn run() {
             local_library::commands::local_library_test_cleanup,
             #[cfg(all(target_os = "macos", feature = "e2e-runtime"))]
             local_library::commands::local_library_test_cleanup_run,
+            #[cfg(not(feature = "release-preview"))]
+            commands::app_update_preferences,
+            #[cfg(not(feature = "release-preview"))]
+            commands::app_update_set_channel,
+            #[cfg(not(feature = "release-preview"))]
             commands::app_update_ready,
+            #[cfg(not(feature = "release-preview"))]
             commands::app_update_restart,
             commands::frame_commit,
             commands::frame_presentation,
@@ -1127,7 +1135,7 @@ pub fn run() {
                     api.prevent_exit();
                 }
             }
-            #[cfg(desktop)]
+            #[cfg(all(desktop, not(feature = "release-preview")))]
             if matches!(event, tauri::RunEvent::Ready) {
                 app_updates::start(app_handle);
             }
@@ -1218,7 +1226,7 @@ pub fn run() {
                     .lock()
                     .unwrap_or_else(|error| error.into_inner())
                     .clear();
-                #[cfg(windows)]
+                #[cfg(all(any(windows, target_os = "macos"), not(feature = "release-preview")))]
                 app_updates::install_on_exit(app_handle);
                 #[cfg(target_os = "macos")]
                 if restarting {

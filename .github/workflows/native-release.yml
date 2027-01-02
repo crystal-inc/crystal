@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       bump:
-        description: Bump the last published nightly version
+        description: Choose the next release line based on the highest published Stable
         required: true
         default: patch
         type: choice

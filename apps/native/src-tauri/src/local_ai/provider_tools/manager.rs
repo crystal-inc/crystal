@@ -1,6 +1,6 @@
 use super::{
-    catalog, notify_auth_ready, registry, releases, retention, storage, update, Artifact,
-    Installation, Listener, Provider, ProviderListener,
+    catalog, registry, releases, retention, storage, Artifact, Installation, Listener, Provider,
+    ProviderListener,
 };
 use crate::local_ai::downloads::{admission, disk, disk::private_directory, transfer, Progress};
 use semver::Version;
@@ -589,7 +589,8 @@ impl ProviderTools {
         result?;
         Ok(())
     }
-    pub fn prefetch_verified_update(app: &tauri::AppHandle, catalog: update::UpdateCatalog) {
+    #[cfg(not(feature = "release-preview"))]
+    pub fn prefetch_verified_update(app: &tauri::AppHandle, catalog: super::update::UpdateCatalog) {
         use tauri::Manager;
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
@@ -602,7 +603,7 @@ impl ProviderTools {
                     catalog.artifacts,
                     Arc::new(move |progress| {
                         if matches!(progress, Progress::Ready) {
-                            notify_auth_ready(&ready_app);
+                            super::notify_auth_ready(&ready_app);
                         }
                     }),
                 )

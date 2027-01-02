@@ -16,6 +16,7 @@ it('signs, verifies with the app public key, then retains a deterministic signat
     await signUpdaterArchive({
       archive,
       publicKey: key,
+      appVersion: '1.0.20',
       run: async (step) => {
         steps.push(step);
         if (step.command === 'cargo')
@@ -31,6 +32,14 @@ it('signs, verifies with the app public key, then retains a deterministic signat
         }
       },
     });
+    expect(steps[0]?.args).toEqual([
+      'tauri',
+      'signer',
+      'sign',
+      '--app-version',
+      '1.0.20',
+      archive,
+    ]);
     expect(steps.map((step) => step.command)).toEqual(['cargo', 'minisign']);
     expect(await readFile(`${archive}.sig`, 'utf8')).toBe(`${signature}\n`);
     await expect(readdir(steps[0]!.cwd)).rejects.toThrow();

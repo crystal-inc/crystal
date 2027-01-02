@@ -2,6 +2,14 @@
 
 The independent Tauri composition root for Crystal on macOS, Windows, Linux and iOS. It installs the native `ClientHost` before rendering the shared `@repo/product` `ProductApp`.
 
+## Preview on macOS
+
+[Build macOS installers](scripts/README.md#build-requests) can produce one
+signed Preview from a trusted source commit. Install Crystal Preview.app
+alongside Crystal. Preview uses its own app data and sign-in callback, with
+no updater or channel selector. It connects to the hosted API, so use a
+test account to keep cloud edits separate.
+
 ## Startup
 
 The native entry registers the close listener before loading the product. A close that arrived earlier is replayed when the listener arms. The local MCP relay starts alongside Home, and callers share its connection result. A connection failure does not prevent Home from mounting. Stopping refuses new starts and waits for the ones already sent before native stops the service. Background tasks keep the worker readiness handshake while the bundled factory loads. Page capture loads the font normalizer on first use.

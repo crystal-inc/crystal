@@ -1,7 +1,7 @@
 //! The Node runtime the on-device helpers (the local AI executor and the local MCP server) run on.
 //!
 //! The app no longer ships Node. On startup it installs the pinned runtime from Crystal's releases
-//! into a per-user store shared by every Crystal app on the Mac, and each helper launch waits for
+//! into a per-user store (separate for Crystal Preview), and each helper launch waits for
 //! it. The store lives beside, never inside, the provider-tool store: released apps read that
 //! one's metadata strictly, and must never meet an entry they do not know.
 //!
@@ -35,7 +35,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-/// Data and cache roots, shared by every Crystal app of this macOS user.
+/// Data and cache roots for the managed Node runtime.
 pub fn roots(data: PathBuf, cache: PathBuf) -> (PathBuf, PathBuf) {
     crate::local_ai::target::store_roots(data, cache, "runtimes/node")
 }

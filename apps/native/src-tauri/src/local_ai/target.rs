@@ -19,7 +19,7 @@ pub(super) fn matches_mac_catalog(architecture: &str) -> bool {
 /// Keep the shipped Mac layout. Elsewhere isolate even npm trees by target, since they may
 /// contain native dependencies and a roaming profile can be shared across architectures.
 pub(super) fn store_roots(data: PathBuf, cache: PathBuf, store: &str) -> (PathBuf, PathBuf) {
-    let mut root = PathBuf::from("com.crystal.design");
+    let mut root = PathBuf::from(crate::build_identity::DOWNLOAD_NAMESPACE);
     if OS != "macos" {
         root.push(format!("{OS}-{ARCH}"));
     }

@@ -26,6 +26,7 @@ pub struct Artifact {
     pub installed_bytes: Option<u64>,
 }
 
+#[cfg(not(feature = "release-preview"))]
 pub use crate::local_ai::target::architecture;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

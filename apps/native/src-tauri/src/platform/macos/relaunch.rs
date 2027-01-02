@@ -36,6 +36,13 @@ name=$(/usr/bin/plutil -extract CFBundleExecutable raw "$bundle/Contents/Info.pl
 exec "$executable" "$@"
 "#;
 
+pub(crate) fn enclosing_bundle(executable: &Path) -> Option<&Path> {
+    executable
+        .ancestors()
+        .nth(3)
+        .filter(|path| path.extension().is_some_and(|extension| extension == "app"))
+}
+
 struct Tools<'a> {
     open: &'a Path,
     lsappinfo: &'a Path,
@@ -49,7 +56,7 @@ pub(crate) fn exit_and_relaunch(app: &AppHandle) {
     let Ok(executable) = tauri::process::current_binary(&env) else {
         return;
     };
-    let Some(bundle) = crate::app_updates::enclosing_bundle(&executable) else {
+    let Some(bundle) = enclosing_bundle(&executable) else {
         return;
     };
     match spawn_waiter(

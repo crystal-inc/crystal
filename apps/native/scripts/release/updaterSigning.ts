@@ -18,6 +18,7 @@ export async function signUpdaterArchive(
   input: Readonly<{
     archive: string;
     publicKey: string;
+    appVersion?: string;
     run: (step: NativeProcessStep) => Promise<void>;
   }>,
 ): Promise<void> {
@@ -26,7 +27,13 @@ export async function signUpdaterArchive(
   try {
     await input.run({
       command: 'cargo',
-      args: ['tauri', 'signer', 'sign', input.archive],
+      args: [
+        'tauri',
+        'signer',
+        'sign',
+        ...(input.appVersion ? ['--app-version', input.appVersion] : []),
+        input.archive,
+      ],
       cwd: directory,
     });
     const signaturePath = `${input.archive}.sig`;

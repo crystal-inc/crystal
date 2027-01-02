@@ -36,3 +36,16 @@ export function releaseFileNames(
   const stem = `Crystal_${requireReleaseVersion(version)}_darwin-${arch}`;
   return { installer: `${stem}.dmg`, updater: `${stem}.app.tar.gz` };
 }
+
+export const previewApp = {
+  productName: 'Crystal Preview',
+  identifier: 'com.crystal.design.preview',
+  authScheme: 'crystal-auth-dev-preview',
+} as const;
+
+export function previewInstallerFileName(
+  version: string,
+  arch: MacosReleaseArchitecture,
+) {
+  return `Crystal_Preview_${requireReleaseVersion(version)}_darwin-${arch}.dmg`;
+}

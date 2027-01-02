@@ -1371,7 +1371,35 @@ pub fn host_platform() -> &'static str {
     }
 }
 
+#[cfg(not(feature = "release-preview"))]
+#[tauri::command]
+pub fn app_update_preferences(app: tauri::AppHandle) -> Option<serde_json::Value> {
+    #[cfg(target_os = "macos")]
+    return crate::app_updates::preferences(&app);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        None
+    }
+}
+
+#[cfg(not(feature = "release-preview"))]
+#[tauri::command]
+pub fn app_update_set_channel(
+    app: tauri::AppHandle,
+    channel: String,
+) -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "macos")]
+    return crate::app_updates::set_channel(&app, &channel);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, channel);
+        Err("Update channels unavailable".into())
+    }
+}
+
 /// A read-only snapshot also covers updates completed before the webview subscribed.
+#[cfg(not(feature = "release-preview"))]
 #[tauri::command]
 pub fn app_update_ready(app: tauri::AppHandle) -> Option<String> {
     #[cfg(desktop)]
@@ -1385,6 +1413,7 @@ pub fn app_update_ready(app: tauri::AppHandle) -> Option<String> {
     }
 }
 
+#[cfg(not(feature = "release-preview"))]
 #[tauri::command]
 pub fn app_update_restart(app: tauri::AppHandle) -> Result<(), String> {
     #[cfg(desktop)]

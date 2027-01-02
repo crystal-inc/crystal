@@ -1,4 +1,4 @@
-//! One immutable provider store per macOS user, independent of app/worktree profiles.
+//! One provider store per macOS user shared by release and dev builds. Preview has its own.
 //! File locks extend the existing in-process gates across independently running apps.
 use super::{catalog::Artifact, storage};
 use crate::local_ai::downloads::locks::lock;

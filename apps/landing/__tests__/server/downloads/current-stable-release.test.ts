@@ -1,10 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  currentStableRelease,
-  FALLBACK_RELEASE,
-} from '../../../src/server/downloads/current-stable-release';
-
-const fallback = FALLBACK_RELEASE;
+import { currentStableRelease } from '../../../src/server/downloads/current-stable-release';
 
 const downloads =
   'https://github.com/crystal-inc/crystal-releases/releases/download';
@@ -18,6 +13,8 @@ const update = (arch: string, version = '1.0.1', from = base) => ({
 const manifest = {
   schemaVersion: 1,
   version: '1.0.1',
+  channel: 'stable',
+  releaseTag: 'stable-42543014888',
   platforms: {
     'darwin-aarch64': update('aarch64'),
     'darwin-x86_64': update('x86_64'),
@@ -45,17 +42,48 @@ describe('currentStableRelease', () => {
     expect(console.error).not.toHaveBeenCalled();
   });
 
-  it('never asks the GitHub API, whose limit the Worker shares with others', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(Response.json(manifest));
+  it('uses the uncached Stable API and stops offering a withdrawn build immediately', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(manifest))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
     vi.stubGlobal('fetch', fetchMock);
 
-    await currentStableRelease();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(new URL(fetchMock.mock.calls[0]![0]).host).toBe('github.com');
+    expect(await currentStableRelease()).not.toBeNull();
+    expect(await currentStableRelease()).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      'https://api.crystal.design/app-updates/manifest',
+      expect.objectContaining({ cache: 'no-store', redirect: 'error' }),
+    );
+    expect(console.error).not.toHaveBeenCalled();
   });
 
-  it.each([403, 404, 429, 500])(
-    'returns pinned installers and logs HTTP %s with GitHub diagnostics',
+  it('follows a rollback to a lower version on both architectures', async () => {
+    const old = `${downloads}/stable-1`;
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(manifest))
+      .mockResolvedValueOnce(
+        Response.json({
+          version: '1.0.0',
+          platforms: {
+            'darwin-aarch64': update('aarch64', '1.0.0', old),
+            'darwin-x86_64': update('x86_64', '1.0.0', old),
+          },
+        }),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+    expect((await currentStableRelease())?.version).toBe('1.0.1');
+    expect(await currentStableRelease()).toEqual({
+      version: '1.0.0',
+      appleSilicon: `${old}/Crystal_1.0.0_darwin-aarch64.dmg`,
+      intel: `${old}/Crystal_1.0.0_darwin-x86_64.dmg`,
+    });
+  });
+
+  it.each([206, 302, 403, 404, 429, 500])(
+    'withholds both installers and logs HTTP %s',
     async (status) => {
       vi.stubGlobal(
         'fetch',
@@ -63,20 +91,17 @@ describe('currentStableRelease', () => {
           new Response('Too many requests', {
             status,
             headers: {
-              'x-github-request-id': 'github-request',
               'retry-after': '60',
             },
           }),
         ),
       );
 
-      expect(await currentStableRelease()).toEqual(fallback);
+      expect(await currentStableRelease()).toBeNull();
       expect(console.error).toHaveBeenCalledExactlyOnceWith({
-        event: 'downloads.release-fallback',
+        event: 'downloads.release-unavailable',
         reason: 'http-error',
-        fallbackVersion: fallback.version,
         status,
-        githubRequestId: 'github-request',
         retryAfter: '60',
       });
     },
@@ -86,14 +111,13 @@ describe('currentStableRelease', () => {
     new TypeError('Network unavailable'),
     new DOMException('Timed out', 'TimeoutError'),
     new SyntaxError('Invalid JSON'),
-  ])('returns pinned installers and logs a $name', async (error) => {
+  ])('withholds both installers and logs a $name', async (error) => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(error));
 
-    expect(await currentStableRelease()).toEqual(fallback);
+    expect(await currentStableRelease()).toBeNull();
     expect(console.error).toHaveBeenCalledExactlyOnceWith({
-      event: 'downloads.release-fallback',
+      event: 'downloads.release-unavailable',
       reason: 'request-failed',
-      fallbackVersion: fallback.version,
       errorName: error.name,
     });
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain(
@@ -101,9 +125,9 @@ describe('currentStableRelease', () => {
     );
   });
 
-  it('uses the fallback when GitHub returns invalid JSON', async () => {
+  it('withholds installers when the API returns invalid JSON', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('not json')));
-    expect(await currentStableRelease()).toEqual(fallback);
+    expect(await currentStableRelease()).toBeNull();
     expect(console.error).toHaveBeenCalledWith(
       expect.objectContaining({
         reason: 'request-failed',
@@ -119,6 +143,8 @@ describe('currentStableRelease', () => {
     });
     const releases = [
       ['missing Intel build', withIntel(undefined)],
+      ['wrong channel', { ...manifest, channel: 'nightly' }],
+      ['contradictory release tag', { ...manifest, releaseTag: 'stable-1' }],
       [
         'nightly release',
         {
@@ -152,7 +178,7 @@ describe('currentStableRelease', () => {
     for (const [label, invalid] of releases) {
       const fetchMock = vi.fn().mockResolvedValue(Response.json(invalid));
       vi.stubGlobal('fetch', fetchMock);
-      expect(await currentStableRelease(), label).toEqual(fallback);
+      expect(await currentStableRelease(), label).toBeNull();
       expect(fetchMock, label).toHaveBeenCalledTimes(1);
     }
   });
@@ -163,13 +189,11 @@ describe('currentStableRelease', () => {
       vi.fn().mockResolvedValue(Response.json({ private: 'do not log this' })),
     );
 
-    expect(await currentStableRelease()).toEqual(fallback);
+    expect(await currentStableRelease()).toBeNull();
     expect(console.error).toHaveBeenCalledExactlyOnceWith({
-      event: 'downloads.release-fallback',
+      event: 'downloads.release-unavailable',
       reason: 'invalid-release',
-      fallbackVersion: fallback.version,
       status: 200,
-      githubRequestId: null,
       retryAfter: null,
     });
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain(

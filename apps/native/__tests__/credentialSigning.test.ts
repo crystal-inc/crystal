@@ -78,23 +78,38 @@ describe('credential signing authorization', () => {
     ).toThrow(/Apple Development/);
   });
 
-  it('accepts an exact distribution app ID without a development-device restriction', () => {
-    const signing = authorizeCredentialSigning(
-      {
+  it.each(['com.crystal.design', 'com.crystal.design.preview'])(
+    'requires a profile that authorizes the exact distribution app ID %s',
+    (identifier) => {
+      const distribution = {
         ...profile,
-        applicationIdentifier: 'PREFIX.com.crystal.design',
+        applicationIdentifier: `PREFIX.${identifier}`,
         provisionedDevices: [],
         provisionsAllDevices: true,
-      },
-      {
+      };
+      const signingRequest = {
         ...request,
-        identifier: 'com.crystal.design',
-        kind: 'developer-id',
+        identifier,
+        kind: 'developer-id' as const,
         identities: `1) ${'A'.repeat(40)} "Developer ID Application: Crystal (TEAM)"`,
-      },
-    );
-    expect(signing.kind).toBe('developer-id');
-  });
+      };
+      const signing = authorizeCredentialSigning(distribution, signingRequest);
+      expect(signing.kind).toBe('developer-id');
+      expect(signing.credentials.entitlements).toContain(
+        `<string>PREFIX.${identifier}</string>`,
+      );
+      const otherIdentifier =
+        identifier === 'com.crystal.design'
+          ? 'com.crystal.design.preview'
+          : 'com.crystal.design';
+      expect(() =>
+        authorizeCredentialSigning(distribution, {
+          ...signingRequest,
+          identifier: otherIdentifier,
+        }),
+      ).toThrow('does not authorize this bundle identifier');
+    },
+  );
 });
 
 it('keeps a concrete private app ID when an Apple team profile authorizes all bundle IDs', () => {

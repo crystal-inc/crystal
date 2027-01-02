@@ -2,7 +2,58 @@ use std::{env, fs, path::PathBuf, process::Command};
 
 use sha2::{Digest, Sha256};
 
+fn validate_preview_build() {
+    assert_eq!(env::var("CARGO_CFG_TARGET_OS").as_deref(), Ok("macos"));
+    assert!(env::var_os("CARGO_FEATURE_DEV_ACCOUNT").is_none());
+    assert!(env::var_os("CARGO_FEATURE_E2E_RUNTIME").is_none());
+    // Tauri strips createUpdaterArtifacts from the embedded runtime config.
+    // Check the packaging override here, before a release can be bundled.
+    println!("cargo:rerun-if-env-changed=TAURI_CONFIG");
+    if env::var("PROFILE").as_deref() == Ok("release") {
+        let config: serde_json::Value = serde_json::from_str(
+            &env::var("TAURI_CONFIG").expect("Missing Crystal Preview configuration"),
+        )
+        .expect("Invalid Crystal Preview configuration");
+        assert!(
+            config["identifier"] == "com.crystal.design.preview"
+                && config.pointer("/plugins/updater") == Some(&serde_json::Value::Null)
+                && config["bundle"]["createUpdaterArtifacts"] == false,
+            "Preview packaging requires the isolated app ID and disabled updater"
+        );
+    }
+    for name in [
+        "CRYSTAL_RELEASE_DECISION_PUBLIC_KEY",
+        "CRYSTAL_RELEASE_DECISION_PRIVATE_KEY",
+        "CRYSTAL_RELEASE_BUILD_ID",
+        "CRYSTAL_RELEASE_BUILD_DATE",
+        "CRYSTAL_RELEASE_BUILD_NUMBER",
+        "CRYSTAL_RELEASE_NIGHTLY_NUMBER",
+        "TAURI_SIGNING_PRIVATE_KEY",
+        "TAURI_SIGNING_PRIVATE_KEY_PATH",
+        "TAURI_SIGNING_PRIVATE_KEY_PASSWORD",
+    ] {
+        println!("cargo:rerun-if-env-changed={name}");
+        assert!(
+            env::var_os(name).is_none(),
+            "{name} cannot be set for Preview"
+        );
+    }
+    println!("cargo:rerun-if-env-changed=CRYSTAL_SIGNED_UPDATES");
+    if let Some(enabled) = env::var_os("CRYSTAL_SIGNED_UPDATES") {
+        assert_eq!(enabled, "0", "Preview cannot enable signed app updates");
+    }
+    if let Some(origin) = env::var_os("CRYSTAL_LOCAL_LIBRARY_API_URL") {
+        assert_eq!(
+            origin, "https://api.crystal.design",
+            "Preview requires the hosted API"
+        );
+    }
+}
+
 fn main() {
+    if env::var_os("CARGO_FEATURE_RELEASE_PREVIEW").is_some() {
+        validate_preview_build();
+    }
     println!("cargo:rerun-if-env-changed=CRYSTAL_LOCAL_LIBRARY_API_URL");
     let library_commands = &[
         "native_auth_request",

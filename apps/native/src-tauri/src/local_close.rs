@@ -14,6 +14,7 @@ pub enum CloseKind {
     /// subsequent Tauri request joins this ticket.
     #[cfg(target_os = "macos")]
     AppKitQuit,
+    #[cfg(not(feature = "release-preview"))]
     Update,
 }
 #[derive(Clone, Serialize)]
@@ -280,7 +281,10 @@ pub fn local_close_abandon(
     owner: String,
 ) -> Result<(), String> {
     main_view(&view)?;
-    finish_close(view.app_handle(), gate.abandon(&owner)?)
+    let kind = gate.abandon(&owner)?;
+    #[cfg(all(target_os = "macos", not(feature = "release-preview")))]
+    crate::app_updates::skip_install_on_exit(view.app_handle());
+    finish_close(view.app_handle(), kind)
 }
 
 fn finish_close(app: &tauri::AppHandle, kind: CloseKind) -> Result<(), String> {
@@ -288,6 +292,7 @@ fn finish_close(app: &tauri::AppHandle, kind: CloseKind) -> Result<(), String> {
         CloseKind::Quit => app.exit(0),
         #[cfg(target_os = "macos")]
         CloseKind::AppKitQuit => crate::platform::macos::app_quit::reply(true),
+        #[cfg(not(feature = "release-preview"))]
         CloseKind::Update => crate::app_updates::restart_after_close(app)?,
 
         CloseKind::Window => {
@@ -319,6 +324,8 @@ pub(crate) fn try_emit(app: &tauri::AppHandle, kind: CloseKind) -> Result<bool, 
                     Wait::Done => return,
                     Wait::Until(deadline) => tokio::time::sleep_until(deadline.into()).await,
                     Wait::Expired(kind) => {
+                        #[cfg(all(target_os = "macos", not(feature = "release-preview")))]
+                        crate::app_updates::skip_install_on_exit(&app);
                         eprintln!(
                             "[crystal-native] close stopped making progress, finishing {kind:?}"
                         );
@@ -467,6 +474,7 @@ mod tests {
         );
     }
 
+    #[cfg(not(feature = "release-preview"))]
     #[test]
     fn an_unanswered_update_still_restarts_into_the_installed_version() {
         let now = Instant::now();

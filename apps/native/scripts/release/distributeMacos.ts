@@ -4,7 +4,9 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { plistStringValue } from '../build/macos/plist.ts';
 import { buildMacosDmg } from './buildMacosDmg.ts';
+import { decisionIdentity, macosBuildVersion } from './decisionIdentity.ts';
 import { signUpdaterArchive } from './updaterSigning.ts';
 import { createMacosUpdaterArchive } from './createMacosUpdaterArchive.ts';
 import { notarizeAndStapleMacosArtifact } from './notarizeMacosArtifact.ts';
@@ -16,6 +18,8 @@ import type { MacosAppSigning } from '../build/macosSigning.ts';
 import { verifyPublishedNodeRuntime } from '../build/nodeRuntime.ts';
 import { z } from 'zod';
 import {
+  previewApp,
+  previewInstallerFileName,
   releaseFileNames,
   requireReleaseVersion,
   type MacosReleaseArchitecture,
@@ -52,12 +56,55 @@ function appSigningConfiguration(
   }
 }
 
+function assertPreviewPlist(path: string) {
+  // Check every registered scheme. A second handler could steal production sign-ins.
+  const plist = JSON.parse(
+    execFileSync('/usr/bin/plutil', ['-convert', 'json', '-o', '-', path], {
+      encoding: 'utf8',
+    }),
+  );
+  const result = z
+    .object({
+      CFBundleName: z.literal(previewApp.productName),
+      CFBundleDisplayName: z.literal(previewApp.productName),
+      CFBundleURLTypes: z.tuple([
+        z.object({
+          CFBundleURLSchemes: z.tuple([z.literal(previewApp.authScheme)]),
+        }),
+      ]),
+    })
+    .safeParse(plist);
+  if (!result.success)
+    throw new Error('Unexpected Preview name or URL registration');
+}
+
 export async function distributeMacos(
   options: PackagingOptions,
 ): Promise<void> {
   if (process.platform !== 'darwin' || !['arm64', 'x64'].includes(process.arch))
     throw new Error('macOS release must be built on a matching macOS runner');
   const version = requireReleaseVersion(requiredEnv('CRYSTAL_RELEASE_VERSION'));
+  const variant = z
+    .literal('preview')
+    .optional()
+    .parse(process.env.CRYSTAL_RELEASE_VARIANT);
+  const identity = decisionIdentity(process.env);
+  if (
+    variant === 'preview' &&
+    (options.appSigning !== 'developer-id' ||
+      options.updaterSigning !== 'unsigned' ||
+      identity ||
+      process.env.CRYSTAL_RELEASE_DECISION_PRIVATE_KEY ||
+      process.env.TAURI_SIGNING_PRIVATE_KEY ||
+      process.env.TAURI_SIGNING_PRIVATE_KEY_PATH ||
+      process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD ||
+      process.env.CRYSTAL_SIGNED_UPDATES === '1')
+  )
+    throw new Error(
+      'Preview requires Developer ID signing without updater credentials or channel identity',
+    );
+  if (identity && options.updaterSigning !== 'signed')
+    throw new Error('Channel builds require signed updater packages');
   const signing = appSigningConfiguration(options.appSigning);
   if (options.updaterSigning === 'signed')
     requiredEnv('TAURI_SIGNING_PRIVATE_KEY');
@@ -95,8 +142,12 @@ export async function distributeMacos(
   await mkdir(output, { recursive: true });
   // Keep .app staging outside the upload directory: only the explicit packages leave CI.
   const staging = await mkdtemp(join(tmpdir(), 'crystal-distribution-'));
-  const app = join(staging, 'Crystal.app');
-  const { installer, updater } = releaseFileNames(version, arch);
+  const appName = variant === 'preview' ? previewApp.productName : 'Crystal';
+  const app = join(staging, `${appName}.app`);
+  const installer =
+    variant === 'preview'
+      ? previewInstallerFileName(version, arch)
+      : releaseFileNames(version, arch).installer;
   const execute = (
     phase: ReleasePhase,
     command: string,
@@ -112,16 +163,34 @@ export async function distributeMacos(
       repoRoot,
       run,
       env: process.env,
-      release: { version, outputDirectory: staging, signing },
+      release: {
+        version,
+        outputDirectory: staging,
+        variant,
+        signing,
+        ...(identity
+          ? { bundleVersion: macosBuildVersion(identity.buildNumber) }
+          : {}),
+      },
     });
-    const infoPlist = await readFile(join(app, 'Contents/Info.plist'), 'utf8');
-    if (!infoPlist.includes('<string>com.crystal.design</string>'))
+    const plistPath = join(app, 'Contents/Info.plist');
+    const infoPlist = await readFile(plistPath, 'utf8');
+    if (variant === 'preview') assertPreviewPlist(plistPath);
+    if (
+      plistStringValue(infoPlist, 'CFBundleIdentifier') !==
+      (variant === 'preview' ? previewApp.identifier : 'com.crystal.design')
+    )
       throw new Error('Unexpected release bundle identity');
     // The release identity and version must match both packaged architectures.
-    if (!infoPlist.includes(`<string>${version}</string>`))
+    if (
+      plistStringValue(infoPlist, 'CFBundleShortVersionString') !== version ||
+      (identity &&
+        plistStringValue(infoPlist, 'CFBundleVersion') !==
+          macosBuildVersion(identity.buildNumber))
+    )
       throw new Error('Unexpected release bundle version');
     if (signing.kind === 'developer-id') {
-      const zip = join(staging, 'Crystal.notarization.zip');
+      const zip = join(staging, `${appName}.notarization.zip`);
       await execute('notarization-archive', '/usr/bin/ditto', [
         '-c',
         '-k',
@@ -168,6 +237,7 @@ export async function distributeMacos(
       app,
     ]);
     if (updaterConfig) {
+      const { updater } = releaseFileNames(version, arch);
       // Archive only after the app's final signature and stapled ticket are ready.
       await runReleaseStep('updater-archive', () =>
         createMacosUpdaterArchive({
@@ -180,6 +250,7 @@ export async function distributeMacos(
         signUpdaterArchive({
           archive: join(output, updater),
           publicKey: updaterConfig.pubkey,
+          ...(identity ? { appVersion: version } : {}),
           run,
         }),
       );
@@ -192,9 +263,13 @@ export async function distributeMacos(
         appSigning: options.appSigning,
         updaterSigning: options.updaterSigning,
       });
+      const extra =
+        variant === 'preview'
+          ? { variant, identifier: previewApp.identifier }
+          : identity;
       await writeFile(
         join(output, `build-${arch}.json`),
-        `${JSON.stringify(metadata, null, 2)}\n`,
+        `${JSON.stringify({ ...metadata, ...extra }, null, 2)}\n`,
       );
     });
   } finally {

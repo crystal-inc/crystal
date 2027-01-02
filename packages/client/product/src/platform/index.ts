@@ -17,6 +17,8 @@ export {
   type PageHostLookup,
 } from './BrowserHost';
 export type {
+  AppUpdateChannel,
+  AppUpdatePreferences,
   AppUpdatesHost,
   ClientHost,
   CloseBarrierHandlers,
