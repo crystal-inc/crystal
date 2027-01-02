@@ -234,7 +234,7 @@ pub(super) enum BaseTextPlan {
     Candidates(TextCandidates),
     Ready {
         paragraphs: usize,
-        modifiers: u64,
+        sizes: u64,
     },
 }
 

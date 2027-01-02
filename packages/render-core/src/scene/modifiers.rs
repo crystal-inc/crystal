@@ -151,6 +151,7 @@ pub struct Modifiers {
     revision: u64,
     membership_revision: u64,
     translation_group_membership_revision: u64,
+    size_revision: u64,
     translations: HashMap<u32, (f32, f32)>,
     translation_group: Option<TranslationGroup>,
     boxes: HashMap<u32, BoxOverride>,
@@ -340,6 +341,7 @@ impl Modifiers {
             .wrapping_add(u64::from(previous.is_none()));
         let changed = previous != Some(next);
         self.revision = self.revision.wrapping_add(u64::from(changed));
+        self.size_revision = self.size_revision.wrapping_add(u64::from(changed));
         changed
     }
 
@@ -402,6 +404,12 @@ impl Modifiers {
 
     pub(crate) fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// Advances with every change `box_dims` can report. A drag moves shapes
+    /// without resizing them, so it leaves this alone.
+    pub(crate) fn size_revision(&self) -> u64 {
+        self.size_revision
     }
 
     pub(crate) fn apply_local(&self, id: u32, mut eff: EffectiveLocal) -> EffectiveLocal {
@@ -473,6 +481,9 @@ impl Modifiers {
         self.translation_group_membership_revision = self
             .translation_group_membership_revision
             .wrapping_add(u64::from(had_translation_group));
+        self.size_revision = self
+            .size_revision
+            .wrapping_add(u64::from(!self.boxes.is_empty()));
         self.translations.clear();
         self.translation_group = None;
         self.boxes.clear();

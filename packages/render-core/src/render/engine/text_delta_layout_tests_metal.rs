@@ -117,6 +117,35 @@ fn settled_simple_text_skips_scans_until_the_plan_or_layouts_change() {
 }
 
 #[test]
+fn a_drag_leaves_settled_text_alone_and_a_resize_lays_it_out() {
+    let mut state = fresh();
+    let mut still = state.pool.get(1).unwrap().clone();
+    still.id = 2;
+    still.y += 40.;
+    state.pool.upsert(still);
+    tiles::reindex_grid(&mut state);
+    let clock = crate::render::InstantClock::new();
+    for _ in 0..4 {
+        state.render(1000., &clock);
+    }
+    let scanned = || crate::metrics::frame_metrics().text_nodes_scanned;
+    assert_eq!(scanned(), 0);
+
+    assert!(state.set_modifier_group(&[1], 1., 1.));
+    state.render(1000., &clock);
+    for step in 2..6 {
+        assert!(state.update_modifier_group(step as f32, step as f32));
+        state.render(1000., &clock);
+        assert_eq!(scanned(), 0, "step {step}");
+    }
+
+    assert!(state.set_modifier_box(1, 0., 0., 47., 17., 0., 0., false));
+    state.render(1000., &clock);
+    assert!(scanned() > 0);
+    assert!(state.valid_cached_text(1).is_some());
+}
+
+#[test]
 fn replacing_a_solid_text_fill_with_a_pending_image_resumes_paint_checks() {
     use crate::scene::paint_data::{ImageRef, Paint};
 

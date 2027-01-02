@@ -476,12 +476,12 @@ pub(super) fn layout_text_nodes(
     #[cfg(debug_assertions)]
     let traversal_timer = PhaseTimer::start(Phase::Traversal);
     // A ready plan covers exactly the hot set. Font evictions and a rejected
-    // delta shrink it; a readback adding any paragraph drops the plan. Check
-    // the full modifier revision even when translation shares a raster key.
+    // delta shrink it; a readback adding any paragraph drops the plan. The
+    // sizes are checked here because the key of a translation leaves them out.
     if matches!(
         state.resource_needs.base_text,
-        BaseTextPlan::Ready { paragraphs, modifiers }
-            if paragraphs == state.text_layout.len() && modifiers == state.modifiers.revision()
+        BaseTextPlan::Ready { paragraphs, sizes }
+            if paragraphs == state.text_layout.len() && sizes == state.modifiers.size_revision()
     ) {
         return;
     }
@@ -620,7 +620,7 @@ pub(super) fn layout_text_nodes(
             if state.deferred_text_ids.is_empty() && state.text_layout.len() == visible.len() {
                 BaseTextPlan::Ready {
                     paragraphs: visible.len(),
-                    modifiers: state.modifiers.revision(),
+                    sizes: state.modifiers.size_revision(),
                 }
             } else {
                 BaseTextPlan::Candidates(membership)
