@@ -39,16 +39,11 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 function post(env: Record<string, string> = {}) {
   const { status, stdout } = spawnSync(
     'bash',
-    [
-      '-c',
-      'PATH="$FAKE:$PATH" exec bash "$0" "$1"',
-      SCRIPT,
-      join(dir, 'comment.md'),
-    ],
+    [SCRIPT, join(dir, 'comment.md')],
     {
       encoding: 'utf8',
       env: {
-        ...process.env,
+        PATH: `${dir}:/usr/bin:/bin`,
         FAKE: dir,
         REPO: 'o/r',
         PR: '7',
