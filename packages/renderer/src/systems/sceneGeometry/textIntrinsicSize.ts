@@ -88,10 +88,17 @@ interface DocumentKey {
   readonly emptyParagraphStyle: FlatTextEmptyParagraphStyle | undefined;
 }
 
+/** The layout of a text in one box. */
+interface BoxAnswer {
+  readonly constraintWidth: number;
+  readonly constraintHeight: number;
+  readonly metrics: TextLayoutMetrics;
+}
+
 /**
- * One node's last outcome: a measurement and the exact request it answered,
- * or a refusal because the document alone exceeds the per-request limit. It
- * holds plain values only, never the component or its live body.
+ * What is remembered of one node's text: how it was laid out, or a refusal
+ * because the document alone exceeds the per-request limit. It holds plain
+ * values only, never the component or its live body.
  */
 type CacheEntry = DocumentKey & {
   /** The last revision a provider was asked about; `-1` before any. */
@@ -100,19 +107,25 @@ type CacheEntry = DocumentKey & {
     | {
         readonly kind: 'measured';
         readonly document: Uint8Array;
-        readonly constraintWidth: number;
-        readonly constraintHeight: number;
-        readonly metrics: TextLayoutMetrics;
+        /** The last {@link BOXES_KEPT} boxes, the one used last first. */
+        readonly answers: readonly BoxAnswer[];
       }
     | { readonly kind: 'refused'; readonly encodedBytes: number }
   );
 
+type MeasuredEntry = Extract<CacheEntry, { kind: 'measured' }>;
+
+/**
+ * Boxes remembered per text. One frame can read a text in two: as stored, and
+ * as its container fitted it. With one kept, each reader would forget what the
+ * other needs, and a text nobody changes would be measured, and charged, in
+ * every frame.
+ */
+const BOXES_KEPT = 2;
+
 /** One synchronous pass may ask first for sizing and then for the same baseline. */
-interface PassCacheEntry extends DocumentKey {
+interface PassCacheEntry extends DocumentKey, BoxAnswer {
   readonly provider: TextLayoutMetricsProvider;
-  readonly constraintWidth: number;
-  readonly constraintHeight: number;
-  readonly metrics: TextLayoutMetrics;
 }
 
 /**
@@ -142,7 +155,7 @@ interface MeasurementCache {
  * torn-down engine's cache goes with it). Valid while the provider's fonts are
  * unchanged, a font push clears it, and per entry while the document key
  * and constraints match. Capacity: {@link MAX_CACHED_NODES}, LRU, and
- * {@link MAX_SHARED_NAMES}.
+ * {@link MAX_SHARED_NAMES}, each with its last {@link BOXES_KEPT} boxes.
  *
  * Keying by provider rather than globally is what makes a cache hit sound: two
  * providers can legitimately answer the same payload differently (the fixture
@@ -185,10 +198,47 @@ function remember(
   nodeId: string,
   entry: CacheEntry,
 ): void {
+  const isShared = shared.get(nodeId) === entry;
   entries.delete(nodeId);
-  entries.set(nodeId, entry);
   shared.delete(nodeId);
+  (isShared ? shared : entries).set(nodeId, entry);
 }
+
+const sameBox = (
+  left: Omit<BoxAnswer, 'metrics'>,
+  right: Omit<BoxAnswer, 'metrics'>,
+): boolean =>
+  left.constraintWidth === right.constraintWidth &&
+  left.constraintHeight === right.constraintHeight;
+
+/** `entry` with `answer` as the one used last. */
+function withAnswer(entry: MeasuredEntry, answer: BoxAnswer): MeasuredEntry {
+  if (entry.answers[0] === answer) return entry;
+  const others = entry.answers.filter((other) => !sameBox(other, answer));
+  return {
+    ...entry,
+    answers: [answer, ...others.slice(0, BOXES_KEPT - 1)],
+  };
+}
+
+/**
+ * What two names know of one text, under the body it was measured with last.
+ * An entry itself where it knows it all.
+ */
+function joined(own: MeasuredEntry, measured: MeasuredEntry): MeasuredEntry {
+  const isIn = (entry: MeasuredEntry) => (answer: BoxAnswer) =>
+    entry.answers.some((other) => sameBox(other, answer));
+  if (sameDocument(own, measured) && measured.answers.every(isIn(own)))
+    return own;
+  const others = own.answers
+    .filter((answer) => !isIn(measured)(answer))
+    .slice(0, BOXES_KEPT - measured.answers.length);
+  if (others.length === 0) return measured;
+  return { ...measured, answers: [...measured.answers, ...others] };
+}
+
+const isSameText = (left: MeasuredEntry, right: MeasuredEntry): boolean =>
+  sameDocument(left, right) || sameBytes(left.document, right.document);
 
 /**
  * `nodeId` shows the text measured for `measuredId`, in the same box. Whoever
@@ -201,8 +251,16 @@ export function rememberMeasuredAs(
   nodeId: string,
 ): void {
   const { entries, shared } = cacheFor(provider);
-  const entry = entries.get(measuredId) ?? shared.get(measuredId);
-  if (entry === undefined || shared.get(nodeId) === entry) return;
+  const measured = entries.get(measuredId) ?? shared.get(measuredId);
+  const own = entries.get(nodeId) ?? shared.get(nodeId);
+  if (measured === undefined || own === measured) return;
+  const entry =
+    own?.kind === 'measured' &&
+    measured.kind === 'measured' &&
+    isSameText(own, measured)
+      ? joined(own, measured)
+      : measured;
+  if (entry === own) return;
   shared.delete(nodeId);
   shared.set(nodeId, entry);
   entries.delete(nodeId);
@@ -374,7 +432,7 @@ export function textBoxFromMetrics(
 }
 
 /**
- * Measure one text node through `provider`, reusing the last answer when the
+ * Measure one text node through `provider`, reusing an answer when the
  * payload, the wrapping constraint and the box height are all unchanged.
  *
  * The gate is not an optimisation detail. It is a correctness requirement of
@@ -465,15 +523,13 @@ export function measureTextIntrinsic(
       'measurement-limit-exceeded',
     );
   }
-  // The last answer, where only the document can still make it a wrong one.
-  const answered =
-    previous?.kind === 'measured' &&
-    previous.constraintWidth === constraintWidth &&
-    previous.constraintHeight === constraintHeight
-      ? previous
-      : undefined;
-  if (answered && unchangedDocument) {
-    remember(cache, nodeId, answered);
+  const measured = previous?.kind === 'measured' ? previous : undefined;
+  // The answer for this box, where only the document can still make it wrong.
+  const answered = measured?.answers.find((answer) =>
+    sameBox(answer, { constraintWidth, constraintHeight }),
+  );
+  if (measured && answered && unchangedDocument) {
+    remember(cache, nodeId, withAnswer(measured, answered));
     return rememberForPass(answered.metrics);
   }
 
@@ -533,8 +589,12 @@ export function measureTextIntrinsic(
     throw error;
   }
 
-  if (answered && sameBytes(answered.document, probe.document)) {
-    remember(cache, nodeId, { ...answered, ...key });
+  const sameText =
+    measured && sameBytes(measured.document, probe.document)
+      ? { ...measured, ...key }
+      : undefined;
+  if (sameText && answered) {
+    remember(cache, nodeId, withAnswer(sameText, answered));
     return rememberForPass(answered.metrics);
   }
 
@@ -547,14 +607,19 @@ export function measureTextIntrinsic(
     );
   }
 
-  remember(cache, nodeId, {
-    ...key,
-    kind: 'measured',
-    document: request.document,
-    constraintWidth,
-    constraintHeight,
-    revision,
-    metrics,
-  });
+  const answer = { constraintWidth, constraintHeight, metrics };
+  remember(
+    cache,
+    nodeId,
+    sameText
+      ? { ...withAnswer(sameText, answer), revision }
+      : {
+          ...key,
+          kind: 'measured',
+          document: request.document,
+          revision,
+          answers: [answer],
+        },
+  );
   return rememberForPass(metrics);
 }
