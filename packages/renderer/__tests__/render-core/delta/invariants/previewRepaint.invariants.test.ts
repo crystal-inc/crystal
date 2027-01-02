@@ -66,14 +66,21 @@ const LAYERS = [
   'variant',
   'part',
   'label',
+  'caption',
   'instance',
 ] as const;
 type InstanceOverrides = NonNullable<NodeComponents['instanceOverrides']>;
 
-const COMPONENT: readonly string[] = ['set', 'variant', 'part', 'label'];
-/** Copies with a text or a fill of their own, and as they come. */
-const REPEATING = ['instance', 'nested', 'outer'];
-const INSTANCES = [...REPEATING, 'copy', 'inside'];
+const COMPONENT: readonly string[] = [
+  'set',
+  'variant',
+  'part',
+  'label',
+  'caption',
+];
+/** Copies with a text or a fill of their own or of the copy inside them. */
+const REPEATING = ['instance', 'nested', 'inside', 'outer', 'outer-copy'];
+const INSTANCES = [...REPEATING, 'copy'];
 const PARENTS = ['list', 'inner', 'variant'] as const;
 
 type Edit =
@@ -168,6 +175,11 @@ function buildScene() {
     null,
     createTestNode('frame', {
       componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+      componentPropertyDefs: {
+        definitions: [
+          { id: 'words', name: 'Words', type: 'text', defaultValue: 'Caption' },
+        ],
+      },
     }),
   );
   add(
@@ -192,6 +204,15 @@ function buildScene() {
     createTestNode('text', {
       text: text(['Label']),
       componentLayer: { id: componentLayerId('label') },
+    }),
+  );
+  add(
+    'caption',
+    'variant',
+    createTestNode('text', {
+      text: text(['Caption']),
+      componentLayer: { id: componentLayerId('caption') },
+      componentPropertyRefs: { characters: 'words' },
     }),
   );
   const copy = (
@@ -246,10 +267,31 @@ function buildScene() {
       componentLayer: { id: componentLayerId('outer-variant') },
     }),
   );
-  const inside = copy('variant');
+  const inside = copy('variant', [
+    {
+      layerPath: [componentLayerId('caption')],
+      property: { kind: 'text-field', field: 'fontSize' },
+      value: { kind: 'value', value: 20 },
+    },
+  ]);
   inside.components.componentLayer = { id: componentLayerId('inside') };
   add('inside', 'outer-variant', inside);
   add('outer', null, copy('outer-variant', half(['inside', 'part'])));
+  add(
+    'outer-copy',
+    null,
+    copy('outer-variant', [
+      {
+        layerPath: [componentLayerId('inside')],
+        property: {
+          kind: 'component-field',
+          component: 'componentProperties',
+          path: ['values', 'words'],
+        },
+        value: { kind: 'value', value: 'Other caption' },
+      },
+    ]),
+  );
   materializeSceneGeometry(graph, [...graph.getAllNodes().keys()]);
   return graph;
 }
@@ -411,6 +453,25 @@ class Scene {
 }
 
 describe('a repaint', () => {
+  // Its record repeats that text whole, though it sets nothing but the words.
+  it('reaches a copy that gives other words to a text styled inside it', () => {
+    const scene = new Scene();
+    try {
+      for (const paint of [1, 2, 3]) {
+        scene.apply({
+          kind: 'paint',
+          on: LAYERS.indexOf('caption'),
+          paint,
+          second: false,
+        });
+        scene.push();
+        scene.expectBulkEquivalent();
+      }
+    } finally {
+      scene.dispose();
+    }
+  });
+
   it.prop(
     [
       fc.array(fc.array(edit, { minLength: 1, maxLength: 4 }), {
