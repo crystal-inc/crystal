@@ -12,7 +12,7 @@ import { FolderRenameInput } from '../../../shared/components/FolderRenameInput'
 import { computeSetCoverage } from '../../../shared/domain/coverage';
 import { membershipOf } from '../../../shared/domain/themeMembership';
 import { useTokenThemeManagement } from '../../../themes/hooks/useTokenThemeManagement';
-import { PANEL_SEGMENTS_CLASS } from '../../panelSegments';
+import { FORM_SEGMENTS_CLASS } from '@/shared/components/form/fields';
 
 const MEMBERSHIP_OPTIONS: readonly SegmentedControlOption<TokenSetStatus>[] = [
   {
@@ -168,7 +168,7 @@ export function ThemeMembershipPane({
               </div>
               <div className='w-full min-w-0'>
                 <SegmentedControl
-                  className={PANEL_SEGMENTS_CLASS}
+                  className={FORM_SEGMENTS_CLASS}
                   value={status}
                   onChange={(next) => {
                     if (next !== status)

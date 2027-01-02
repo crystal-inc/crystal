@@ -5,7 +5,7 @@ import { createElement } from 'react';
 import { afterEach, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
 import { TokensView } from '@/features/tokens/panel';
-import { PANEL_SEGMENTS_CLASS } from '@/features/tokens/panel/panelSegments';
+import { FORM_SEGMENTS_CLASS } from '@/shared/components/form/fields';
 import { EditorListSearch } from '@/shared/app-shell/sidebar/EditorListSearch';
 import { SegmentedControl } from '@repo/ui-kit/inputs/SegmentedControl';
 import { applyUtilities } from '../../_setup/applyBrowserUtilities';
@@ -132,7 +132,7 @@ it('draws the theme switch with the fill and the edge of the search above it', a
       }),
       createElement(SegmentedControl<'light' | 'dark'>, {
         ariaLabel: 'Themes',
-        className: PANEL_SEGMENTS_CLASS,
+        className: FORM_SEGMENTS_CLASS,
         value: 'light',
         onChange: () => {},
         options: [

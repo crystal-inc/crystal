@@ -286,7 +286,12 @@ describe('EditorLoadingSurface', () => {
       Array.from(surface.querySelectorAll('button')).filter(
         (button) => !button.closest('[inert]'),
       ),
-    ).toEqual([back, screen.getByRole('button', { name: 'Collapse sidebar' })]);
+    ).toEqual([
+      back,
+      screen.getByRole('button', { name: "What's new" }),
+      screen.getByRole('button', { name: 'Feedback' }),
+      screen.getByRole('button', { name: 'Collapse sidebar' }),
+    ]);
     expect(screen.getByRole('navigation', { name: 'Projects' })).toBeTruthy();
 
     const workSurface = [...surface.querySelectorAll<HTMLElement>('div')].find(

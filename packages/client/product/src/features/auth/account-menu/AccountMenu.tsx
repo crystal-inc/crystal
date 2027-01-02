@@ -15,12 +15,12 @@ import { useAuthActions } from '../mutations/useAuthActions';
 import { useProfileData } from '@/features/profile/queries/useProfile';
 import { Avatar } from '@/features/profile/avatar/Avatar';
 import { cn } from '@repo/ui-kit/utils/cn';
-import { SIDEBAR_ROW_CLASS_NAME } from '@/shared/app-shell/sidebar/rowStyles';
+import { SIDEBAR_MENU_ROW_CLASS_NAME } from '@/shared/app-shell/sidebar/rowStyles';
 
 /** A row like the sidebar's others. */
 const SIDEBAR_TRIGGER_CLASS = cn(
-  SIDEBAR_ROW_CLASS_NAME,
-  'overflow-hidden aria-expanded:bg-[var(--editor-list-hover)]',
+  SIDEBAR_MENU_ROW_CLASS_NAME,
+  'overflow-hidden',
 );
 
 /**

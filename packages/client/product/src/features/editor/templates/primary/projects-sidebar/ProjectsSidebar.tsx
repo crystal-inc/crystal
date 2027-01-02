@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
+import { FeedbackRow } from '@/features/feedback/ui/FeedbackRow';
+import { WhatsNewRow } from '@/features/whats-new/ui/WhatsNewRow';
 import { useWorkspaceNameAvailability } from '@/features/editor/core/hooks/useWorkspace';
 import { Sidebar } from '@/shared/app-shell/sidebar/Sidebar';
 import { SidebarHeading } from '@/shared/app-shell/sidebar/SidebarHeading';
@@ -14,7 +16,7 @@ import { SidebarSearch } from './SidebarSearch';
 /**
  * The editor's navigation: the way home, the open file's `actions` and a
  * search, that file with its chats (`children`), the other files, and at its
- * foot the account. A file that is still opening has the same sidebar without
+ * foot Feedback and the account. A file that is still opening has the same sidebar without
  * what comes from the file.
  */
 export function ProjectsSidebar({
@@ -45,6 +47,12 @@ export function ProjectsSidebar({
             <HomeRow onClick={onHome} />
             {actions}
             <SidebarSearch query={query} onQueryChange={setQuery} />
+          </>
+        }
+        footRows={
+          <>
+            <WhatsNewRow />
+            <FeedbackRow />
           </>
         }
         foot={<AccountMenu appearance='sidebar' compact={!sidebar.open} />}

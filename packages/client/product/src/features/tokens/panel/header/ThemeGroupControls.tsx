@@ -15,7 +15,7 @@ import {
 import { runNotifiedAction } from '@/shared/runNotifiedAction';
 import { useTokenThemeManagement } from '../../themes/hooks/useTokenThemeManagement';
 import { themeHeaderLayout, type ThemeGroupRow } from '../domain/themeControls';
-import { PANEL_SEGMENTS_CLASS } from '../panelSegments';
+import { FORM_SEGMENTS_CLASS } from '@/shared/components/form/fields';
 import { PanelAddButton } from './PanelAddButton';
 
 const ADD_THEME = 'Add theme';
@@ -60,7 +60,7 @@ function ThemeRow({
         {row.control === 'segmented' ? (
           <SegmentedControl
             ariaLabel={label}
-            className={cn('min-w-0 flex-1', PANEL_SEGMENTS_CLASS)}
+            className={cn('min-w-0 flex-1', FORM_SEGMENTS_CLASS)}
             value={row.activeThemeId}
             onChange={(id) => onChoose(row.groupId, id)}
             options={row.themes.map((theme) => ({
