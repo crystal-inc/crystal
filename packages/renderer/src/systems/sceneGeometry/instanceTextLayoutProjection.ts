@@ -13,7 +13,11 @@ import {
   type TextMeasurementAdmission,
   type TextLayoutMetricsProvider,
 } from '../../text-metrics/types';
-import { measureTextIntrinsic, textBoxFromMetrics } from './textIntrinsicSize';
+import {
+  measureTextIntrinsic,
+  rememberMeasuredAs,
+  textBoxFromMetrics,
+} from './textIntrinsicSize';
 
 /** One bounded canonical-text projection shared by a synchronous occurrence batch. */
 export interface InstanceTextLayoutProjection {
@@ -24,6 +28,9 @@ export interface InstanceTextLayoutProjection {
   readonly projectedNodes: Map<string, BaseNode>;
   /** The ledger keys of texts no source layer holds, by text and then box. */
   readonly overriddenTextKeys: Map<TextComponent, Map<string, string>>;
+  /** The ledger keys those texts were answered under, by the instance that
+   * shows them and then by occurrence. */
+  readonly answeredTextKeys: Map<string, Map<number, string>>;
   /**
    * Instances with occurrence text that fit the per-request limit but not
    * what was left of this batch's budget. Their occurrences went out with
@@ -88,6 +95,7 @@ export function createInstanceTextLayoutProjection(
     },
     projectedNodes: new Map(),
     overriddenTextKeys: new Map(),
+    answeredTextKeys: new Map(),
     deferredInstanceIds: new Set(),
     admittedInstanceIds: new Set(),
     refusedInstanceIds: new Set(),
@@ -150,6 +158,14 @@ export function createInstanceTextLayoutProjection(
             projection.refusedInstanceIds,
           ])
             if (ids.has(likeInstanceId)) ids.add(instanceId);
+          const answered = projection.answeredTextKeys.get(likeInstanceId);
+          if (answered === undefined) return;
+          for (const [occurrenceKey, key] of answered)
+            rememberMeasuredAs(
+              projection.provider,
+              key,
+              occurrenceMeasurementKey(instanceId, occurrenceKey),
+            );
         },
       },
     ),
@@ -182,6 +198,28 @@ function overriddenTextKey(
     byBox.set(box, key);
   }
   return key;
+}
+
+/**
+ * Note which measurement answers for one occurrence, and keep it under the
+ * occurrence's own name too: a reader that comes to this instance by itself
+ * asks by that name, whichever instance the text was measured for.
+ */
+function noteAnsweredText(
+  projection: InstanceTextLayoutProjection,
+  measurementKey: string,
+  instanceId: string,
+  occurrenceKey: number,
+): void {
+  let answered = projection.answeredTextKeys.get(instanceId);
+  if (answered === undefined) {
+    answered = new Map();
+    projection.answeredTextKeys.set(instanceId, answered);
+  }
+  answered.set(occurrenceKey, measurementKey);
+  const ownKey = occurrenceMeasurementKey(instanceId, occurrenceKey);
+  if (ownKey !== measurementKey)
+    rememberMeasuredAs(projection.provider, measurementKey, ownKey);
 }
 
 /** Project one effective virtual occurrence before engine-owned Flex runs. */
@@ -240,11 +278,15 @@ export function projectInstanceLayoutNode(
     }
     if (projection.refusedKeys.has(measurementKey)) {
       projection.refusedInstanceIds.add(instanceId);
+      if (!unchangedSource)
+        noteAnsweredText(projection, measurementKey, instanceId, occurrenceKey);
     }
     projection.projectedNodes.set(projectionKey, node);
     return node;
   }
   projection.admittedInstanceIds.add(instanceId);
+  if (!unchangedSource)
+    noteAnsweredText(projection, measurementKey, instanceId, occurrenceKey);
   const box = textBoxFromMetrics(
     node.components.text.autoResize,
     metrics,

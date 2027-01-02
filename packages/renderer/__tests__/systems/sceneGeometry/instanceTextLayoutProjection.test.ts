@@ -70,6 +70,64 @@ describe('instance text layout projection', () => {
     expect(requests).toEqual(['instance-occurrence:first:7']);
   });
 
+  it('finds the text again for a placement another one was measured for', () => {
+    const { requests, provider, projection } = measured();
+    const source = label();
+    const nested = overridden(source, 'Nested');
+    const heightIn = (
+      pass: typeof projection,
+      instanceId: string,
+      node: BaseNode,
+    ) =>
+      projectInstanceLayoutNode(pass, instanceId, node, 7, source).components
+        .transform.height;
+    heightIn(projection, 'first', nested);
+    heightIn(projection, 'second', nested);
+    projection.project.adopt!('adopted', 'first');
+    requests.length = 0;
+    const instanceIds = ['second', 'adopted', 'first'];
+    for (const instanceId of instanceIds)
+      // A reader of its own, which resolved a node of its own.
+      expect(
+        heightIn(
+          createInstanceTextLayoutProjection(provider)!,
+          instanceId,
+          overridden(source, 'Nested'),
+        ),
+      ).toBe(40);
+    expect(requests).toEqual([]);
+  });
+
+  it('measures a placement again once its own text or box differs', () => {
+    const { requests, provider, projection } = measured();
+    const source = label();
+    const show = (instanceId: string, node: BaseNode) => {
+      projectInstanceLayoutNode(
+        createInstanceTextLayoutProjection(provider),
+        instanceId,
+        node,
+        7,
+        source,
+      );
+      return requests.splice(0);
+    };
+    const nested = overridden(source, 'Nested');
+    projectInstanceLayoutNode(projection, 'first', nested, 7, source);
+    projection.project.adopt!('second', 'first');
+    requests.length = 0;
+    expect(show('second', overridden(source, 'Mine'))).toHaveLength(1);
+    expect(show('second', overridden(source, 'Mine'))).toEqual([]);
+    expect(show('first', nested)).toEqual([]);
+    expect(show('first', widened(nested, 200))).toHaveLength(1);
+    expect(show('second', overridden(source, 'Mine'))).toEqual([]);
+    // Back among the copies that show one text: not by its own older answer.
+    const later = createInstanceTextLayoutProjection(provider)!;
+    projectInstanceLayoutNode(later, 'third', nested, 7, source);
+    later.project.adopt!('second', 'third');
+    requests.length = 0;
+    expect(show('second', overridden(source, 'Nested'))).toEqual([]);
+  });
+
   it('measures each box and each text of its own', () => {
     const { requests, projection } = measured();
     const source = label();

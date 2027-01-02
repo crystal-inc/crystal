@@ -123,10 +123,26 @@ interface PassCacheEntry extends DocumentKey {
 const MAX_CACHED_NODES = 16_384;
 
 /**
+ * Ceiling on the names that stand for another node's entry (see
+ * {@link rememberMeasuredAs}). A name costs its map slot, never an entry.
+ */
+const MAX_SHARED_NAMES = 65_536;
+
+interface MeasurementCache {
+  readonly scope: CacheScope;
+  /** What was measured, by the node it was measured for. */
+  readonly entries: Map<string, CacheEntry>;
+  /** Entries of `entries` under the names of others that show the same text.
+   * A name is in one of the two maps at most. */
+  readonly shared: Map<string, CacheEntry>;
+}
+
+/**
  * Per-provider measurement memory. Owner: the provider (weakly keyed, so a
  * torn-down engine's cache goes with it). Valid while the provider's fonts are
  * unchanged, a font push clears it, and per entry while the document key
- * and constraints match. Capacity: {@link MAX_CACHED_NODES}, LRU.
+ * and constraints match. Capacity: {@link MAX_CACHED_NODES}, LRU, and
+ * {@link MAX_SHARED_NAMES}.
  *
  * Keying by provider rather than globally is what makes a cache hit sound: two
  * providers can legitimately answer the same payload differently (the fixture
@@ -134,7 +150,7 @@ const MAX_CACHED_NODES = 16_384;
  */
 const cachesByProvider = new WeakMap<
   TextLayoutMetricsProvider,
-  { readonly scope: CacheScope; readonly entries: Map<string, CacheEntry> }
+  MeasurementCache
 >();
 
 /**
@@ -149,26 +165,47 @@ const passCachesByAdmission = new WeakMap<
   Map<string, PassCacheEntry>
 >();
 
-function cacheFor(
-  provider: TextLayoutMetricsProvider,
-): Map<string, CacheEntry> {
+function cacheFor(provider: TextLayoutMetricsProvider): MeasurementCache {
   let cache = cachesByProvider.get(provider);
   if (!cache) {
     const scope = createCacheScope();
-    cache = { scope, entries: scope.boundedMap(MAX_CACHED_NODES) };
+    cache = {
+      scope,
+      entries: scope.boundedMap(MAX_CACHED_NODES),
+      shared: scope.boundedMap(MAX_SHARED_NAMES),
+    };
     cachesByProvider.set(provider, cache);
   }
-  return cache.entries;
+  return cache;
 }
 
 /** Remember `entry` as the most recently used. */
 function remember(
-  cache: Map<string, CacheEntry>,
+  { entries, shared }: MeasurementCache,
   nodeId: string,
   entry: CacheEntry,
 ): void {
-  cache.delete(nodeId);
-  cache.set(nodeId, entry);
+  entries.delete(nodeId);
+  entries.set(nodeId, entry);
+  shared.delete(nodeId);
+}
+
+/**
+ * `nodeId` shows the text measured for `measuredId`, in the same box. Whoever
+ * reads `nodeId` next, alone or in another order, then finds that answer
+ * instead of measuring, and being charged for, the text once more.
+ */
+export function rememberMeasuredAs(
+  provider: TextLayoutMetricsProvider,
+  measuredId: string,
+  nodeId: string,
+): void {
+  const { entries, shared } = cacheFor(provider);
+  const entry = entries.get(measuredId) ?? shared.get(measuredId);
+  if (entry === undefined || shared.get(nodeId) === entry) return;
+  shared.delete(nodeId);
+  shared.set(nodeId, entry);
+  entries.delete(nodeId);
 }
 
 function documentKey(
@@ -370,7 +407,7 @@ export function measureTextIntrinsic(
   admission?: TextMeasurementAdmission,
 ): TextLayoutMetrics {
   const cache = cacheFor(provider);
-  const previous = cache.get(nodeId);
+  const previous = cache.entries.get(nodeId) ?? cache.shared.get(nodeId);
   const constraintWidth = layoutConstraintWidth(
     text.autoResize,
     transform.width,
