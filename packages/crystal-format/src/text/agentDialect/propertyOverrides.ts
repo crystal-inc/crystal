@@ -92,7 +92,7 @@ export function showPropertyOverrides(attrs: CrystalAttrs): CrystalAttrs {
 /**
  * `attrs` as an agent wrote them, each value the `source` instance holds as an override
  * back in that override, at its place. One the text leaves out is gone; one the text
- * states as an override itself stays as written, except that a new value beside an
+ * states as an override itself stays as written, except that a value beside an
  * override that only takes the value away is given to it.
  */
 export function storePropertyOverrides(
@@ -113,8 +113,7 @@ export function storePropertyOverrides(
     if (at < 0)
       overrides.splice(index, 0, withOverrideValue(entry, values[id]!));
     else if (written) {
-      const stands = givenValue(overrides[at]!) !== undefined;
-      if (stands || values[id] === hidden[id]) return;
+      if (givenValue(overrides[at]!) !== undefined) return;
       overrides[at] = withOverrideValue(entry, values[id]!);
     }
     // The agent never saw the value this override hides, so that one stays.

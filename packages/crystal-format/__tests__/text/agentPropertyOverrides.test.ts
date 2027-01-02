@@ -171,12 +171,15 @@ describe('a property value a person set in the panel, for an agent', () => {
     });
   });
 
-  it('means the same in a text that states what the instance holds', () => {
+  it('takes its place with the value it hides, which nobody saw', () => {
     const before = open([NO_ICON], { icon: false });
 
-    expect(read(/<Instance [^\n]*/.exec(print(before))![0], before)).toEqual(
-      before.nodes.get('buy')!.attrs,
-    );
+    expect(
+      read(tagOf(before).replace(' />', ' props={{"icon":false}} />'), before),
+    ).toMatchObject({
+      overrides: [byPerson('icon', false)],
+      props: { icon: false },
+    });
   });
 
   prop.prop([
