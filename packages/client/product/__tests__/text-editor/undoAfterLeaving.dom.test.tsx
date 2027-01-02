@@ -34,7 +34,7 @@ const HEADING_STYLE = {
   fontSize: 102,
   fontWeight: 600,
   lineHeight: LINE_HEIGHT,
-  letterSpacing: { unit: 'percent', value: -6 },
+  letterSpacing: { unit: 'percent' as const, value: -6 },
 };
 
 function Editor({ id }: { id: string }) {
