@@ -746,6 +746,43 @@ describe('NativeSceneSnapshotV4', () => {
     },
   );
 
+  it('exports each variant with the properties of its own component', () => {
+    const graph = createStandaloneSceneGraph();
+    for (const [id, value] of [
+      ['state', 'Hover'],
+      ['size', 'Large'],
+    ] as const) {
+      const axis = variantAxisId(id);
+      graph.addNode(
+        node('frame', `${id}-set`, {
+          componentSet: {
+            defaultVariantId: `${id}-variant`,
+            variantAxes: [
+              { id: axis, name: id, values: [value], defaultValue: value },
+            ],
+          },
+        }),
+      );
+      graph.addNode(
+        node('frame', `${id}-variant`, {
+          componentVariant: { coordinates: { [axis]: value } },
+        }),
+        `${id}-set`,
+      );
+    }
+
+    const { nodes } = encodeNativeSceneSnapshot(graph, [
+      'state-set',
+      'size-set',
+    ]);
+
+    expect(
+      nodes.flatMap(
+        ({ components }) => components.componentVariant?.coordinates ?? [],
+      ),
+    ).toEqual([{ state: 'Hover' }, { size: 'Large' }]);
+  });
+
   it('round-trips each selected-root role and includes only its exact component owners', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(node('rect', 'ordinary'));
