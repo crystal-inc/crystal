@@ -1,11 +1,13 @@
 /** A Token that paints many layers alike is planned once, not once per layer. */
 import { afterEach, expect, it, vi } from 'vitest';
+import type * as Y from 'yjs';
 import { createTestNode } from '@repo/engine/testing';
 import * as operations from '@repo/engine/operations';
 import { parseTokenId } from '@repo/engine/tokens';
 import type { Paint } from '@repo/paint';
 import { WorkspaceTesting } from '../../src/testing';
 import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
+import { planValueSourcePreviews } from '../../src/operations/values/planValueSourcePreviews';
 import { propagateValueSources } from '../../src/operations/values/propagateValueSources';
 
 vi.mock('@repo/engine/operations', async (load) => {
@@ -111,6 +113,51 @@ it('plans a colour once for all layers it paints alike', async () => {
   expect(results).toHaveLength(40);
   expect(results.every(({ ok }) => ok)).toBe(true);
   expect(plans).toHaveBeenCalledTimes(1);
+  await doc.destroy();
+});
+
+it('previews a paint stored without an id under the id its binding names', async () => {
+  const { doc, graph } = await openWith(0, {
+    ink: { type: 'opacity', source: '0.5' },
+  });
+  for (const id of ['first', 'second']) {
+    const node = createTestNode('rect', {
+      fills: {
+        fills: [
+          { referenceId: 'legacy', paint: white, opacity: 1, visible: true },
+        ],
+      },
+      valueSources: { sources: { 'fill:legacy:opacity': { source: '{ink}' } } },
+    });
+    node.id = id;
+    graph.addNode(node);
+  }
+  // Stored before ids were mandatory: no write of the engine leaves one out.
+  await doc.atomic('Drop the ids', () => {
+    const { yNodes } = graph as unknown as { yNodes: Y.Map<Y.Map<unknown>> };
+    for (const id of ['first', 'second'])
+      for (const fill of yNodes.get(id)!.get('fills') as Y.Array<
+        Y.Map<unknown>
+      >)
+        fill.delete('referenceId');
+  });
+  expect(
+    graph.getNode('first')!.components.fills!.fills[0]!.referenceId,
+  ).toBeUndefined();
+  const pages = planValueSourcePreviews(doc, ['ink'], {
+    previewSelection: { kind: 'canonical' },
+  });
+  const layers = pages!.get(doc.getPages()[0]!.id)!;
+  expect(
+    ['first', 'second'].map((id) =>
+      layers
+        .get(id)
+        ?.fills?.fills?.map(({ referenceId, opacity }) => [
+          referenceId,
+          opacity,
+        ]),
+    ),
+  ).toEqual([[['legacy', 0.5]], [['legacy', 0.5]]]);
   await doc.destroy();
 });
 

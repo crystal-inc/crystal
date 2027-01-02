@@ -311,7 +311,10 @@ function layerWithOwnPaints(
   return node?.components.instance === undefined ? node : undefined;
 }
 
-/** `patch`, planned for a layer like `node`, on the paints of `node`. */
+/**
+ * `patch`, planned for a layer like `node`, on the paints of `node`. A paint
+ * stored without an id keeps the one its binding was given in the plan.
+ */
 function withOwnPaintIds(
   patch: LocalSceneComponentPatch,
   node: BaseNode,
@@ -326,7 +329,10 @@ function withOwnPaintIds(
       [collection]: planned[collection]!.map((item, index) =>
         item.referenceId === undefined
           ? item
-          : { ...item, referenceId: items[index]!.referenceId },
+          : {
+              ...item,
+              referenceId: items[index]!.referenceId ?? item.referenceId,
+            },
       ),
     };
   }
