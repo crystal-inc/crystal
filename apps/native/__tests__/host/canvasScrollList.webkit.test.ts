@@ -81,35 +81,49 @@ type Change = 'toggle' | keyof Changes;
 /**
  * Presses Page Down on the first row and makes `change` while the list is on its way. Every offset
  * it was at, up to where it came to rest.
+ *
+ * WebKit itself ends a scroll on its way, also that of a plain list, when a change holds the page
+ * for about a tenth of a second, as it does on a busy machine. Such a run says nothing about our
+ * list, so it is made again.
  */
 async function pageDown(change?: Change) {
+  for (let run = 1; ; run++) {
+    const { offsets, held } = await pressPageDown(change);
+    if (held < 50 || run === 5) return offsets;
+  }
+}
+
+/** One run of it, and for how many ms the change held the page. */
+async function pressPageDown(change?: Change) {
   await scrollTo(0);
   await list().getByRole('checkbox').first().focus();
-  const offsets = list().evaluate(
+  const run = list().evaluate(
     (element, name) =>
-      new Promise<number[]>((done) => {
+      new Promise<{ offsets: number[]; held: number }>((done) => {
         const seen = [0];
         let still = 0;
-        let changed = false;
+        let changedAt: number | undefined;
+        let held: number | undefined;
         const look = () => {
           const now = element.scrollTop;
           still = now > 0 && now === seen.at(-1) ? still + 1 : 0;
           seen.push(now);
-          if (!changed && now > 20) {
-            changed = true;
+          if (changedAt !== undefined) held ??= performance.now() - changedAt;
+          else if (now > 20) {
+            changedAt = performance.now();
             if (name === 'toggle')
               (document.activeElement as HTMLElement).click();
             else if (name) (globalThis as unknown as Changes)[name]();
           }
           if (still < 15 && seen.length < 600) requestAnimationFrame(look);
-          else done(seen);
+          else done({ offsets: seen, held: held ?? 0 });
         };
         requestAnimationFrame(look);
       }),
     change,
   );
   await page.keyboard.press('PageDown');
-  return offsets;
+  return run;
 }
 
 for (const scale of [0.73, 1, 1.52])
