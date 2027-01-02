@@ -450,18 +450,26 @@ export class DirtyTracker {
     id: string,
     components: readonly (keyof NodeComponents)[],
   ): void {
+    this.addTouches(id, components);
+    this._sourceNodes.add(id);
+  }
+
+  private addTouches(
+    id: string,
+    components: Iterable<keyof NodeComponents>,
+  ): void {
     this._siblingOrderOnlyNodes.delete(id);
     this._nodes.add(id);
-    this._sourceNodes.add(id);
     if (this._fullUpdateNodes.has(id)) return;
     let touched = this._nodeTouches.get(id);
     if (!touched) {
       touched = new Set<keyof NodeComponents>();
       this._nodeTouches.set(id, touched);
     }
-    for (const key of components) touched.add(key);
-    if (components.includes('transform'))
-      this._transformPositionOnly.set(id, false);
+    for (const key of components) {
+      touched.add(key);
+      if (key === 'transform') this._transformPositionOnly.set(id, false);
+    }
   }
 
   markNode(id: string): void {
@@ -469,9 +477,16 @@ export class DirtyTracker {
     this._sourceNodes.add(id);
   }
 
-  /** A full update whose only cause is a LocalScene overlay change. */
-  markOverlayNode(id: string): void {
-    this.markFullUpdate(id);
+  /**
+   * An update whose only cause is a LocalScene overlay change: of these
+   * components, or a full one when the change says no more than the id.
+   */
+  markOverlayNode(
+    id: string,
+    components?: Iterable<keyof NodeComponents>,
+  ): void {
+    if (components) this.addTouches(id, components);
+    else this.markFullUpdate(id);
     this._overlayNodes.add(id);
   }
 

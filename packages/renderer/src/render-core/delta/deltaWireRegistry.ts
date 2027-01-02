@@ -130,6 +130,32 @@ export class DeltaWireRegistry {
     this.nodeProgramIds.delete(nodeId);
   }
 
+  /** Live nodes whose last record repeats the paint of layers it does not own. */
+  private readonly paintRepeaters = this.cacheScope.set<string>();
+
+  recordRepeatedPaint(nodeId: string, repeats: boolean): void {
+    if (repeats) this.paintRepeaters.add(nodeId);
+    else this.paintRepeaters.delete(nodeId);
+  }
+
+  /**
+   * Whether an instance's record repeats paint of the layers it draws. The
+   * mirror draws those layers from their component, so a new fill there reaches
+   * every instance by itself; only the fills and texts sent with the instance
+   * lie on top of the source's.
+   */
+  repeatsPaint(nodeId: string): boolean {
+    return this.paintRepeaters.has(nodeId);
+  }
+
+  /** Whether a live node's wire record uses an image or a program. */
+  usesResources(nodeId: string): boolean {
+    return (
+      (this.nodeAssetSources.get(nodeId)?.size ?? 0) > 0 ||
+      this.nodeProgramIds.has(nodeId)
+    );
+  }
+
   /**
    * Track the exact image and program references emitted by each live node's
    * wire record.
@@ -438,6 +464,7 @@ export class DeltaWireRegistry {
     this.nodeProgramIds.clear();
     this.programUsers.clear();
     this.projectedTransforms.clear();
+    this.paintRepeaters.clear();
     this.interned.clear();
     this.nextInternId = 1;
     this.childOrder.clear();
@@ -472,6 +499,7 @@ export class DeltaWireRegistry {
       (id) => {
         this.releaseNodeResources(id);
         this.projectedTransforms.delete(id);
+        this.paintRepeaters.delete(id);
         return this.childOrder
           .get(id)
           ?.filter((child) => this.parentOf.get(child) === id);

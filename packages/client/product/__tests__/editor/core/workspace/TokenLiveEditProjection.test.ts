@@ -3,7 +3,7 @@ import * as Y from 'yjs';
 import { parseTokenId, type TokenValue } from '@repo/engine/tokens';
 import { createNode } from '@repo/engine/nodes';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
-import { LocalScene } from '@repo/engine/scene';
+import { LocalScene, type LocalSceneChange } from '@repo/engine/scene';
 import { uniformValue } from '@repo/shared';
 import { getDocumentPresence } from '@/features/editor/core/engine/presenceProvider';
 import { getWorkspaceCollaboration } from '@/features/editor/core/workspace/collaboration/documentPresence';
@@ -751,6 +751,20 @@ describe('TokenLiveEditSession', () => {
         cornerRadius: { cornerRadius: uniformValue(6) },
       },
     });
+
+    // A step names what it changed, so the canvas redraws no more than that.
+    const steps: LocalSceneChange[] = [];
+    const stop = localScene.subscribe((change) => steps.push(change));
+    for (const source of ['7', '7'])
+      session.preview({
+        tokenId: id,
+        expectedLocation: { setId: 'tokens', path: 'size' },
+        changes: { value: numberValue(source) },
+      });
+    stop();
+    expect(steps.map(({ touched }) => touched)).toEqual([
+      new Map([['rect', new Set(['transform', 'cornerRadius'])]]),
+    ]);
 
     session.preview({
       tokenId: id,

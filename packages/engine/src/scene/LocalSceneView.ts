@@ -47,6 +47,12 @@ export interface LocalSceneChange {
   readonly owner: OverlayOwner | null;
   readonly kind: LocalSceneChangeKind;
   readonly affectedIds: readonly NodeId[];
+  /**
+   * What an override wrote or released, for the affected ids nothing else
+   * happened to: exactly these components can read differently. An id without
+   * an entry changed as a whole.
+   */
+  readonly touched?: ReadonlyMap<NodeId, ReadonlySet<keyof NodeComponents>>;
 }
 
 export interface OwnedLocalScene {

@@ -1,14 +1,14 @@
 {
-  "_versionComment": "THE BUNDLE-COMPATIBILITY STAMP FOR BOTH CHANNELS. Bump it for ANY wire-shape change, scene or chrome. The scene channel checks magic+version and recovers through deltaApplyRecovery -> signalReloadRequired; the chrome channel has neither, and set_chrome silently keeps the previous frame on a decode failure, so a chrome-only skew freezes the canvas chrome with no error anywhere. Deltas are pushed on any scene change, so bumping this is what makes a chrome skew surface at all. v16 adds program paints (type 7) and program effects (type 5, with a trailing payload). v17 lets the points of a line, the outlines of a path, the vertices of an outline, the paragraphs of a text and the spans of a paragraph outgrow a u16 (longCount). Three chrome wire changes (8937142f6, 172bd8af3, and the label-placement record) shipped without a bump before this note existed.",
+  "_versionComment": "THE BUNDLE-COMPATIBILITY STAMP FOR BOTH CHANNELS. Bump it for ANY wire-shape change, scene or chrome. The scene channel checks magic+version and recovers through deltaApplyRecovery -> signalReloadRequired; the chrome channel has neither, and set_chrome silently keeps the previous frame on a decode failure, so a chrome-only skew freezes the canvas chrome with no error anywhere. Deltas are pushed on any scene change, so bumping this is what makes a chrome skew surface at all. v16 adds program paints (type 7) and program effects (type 5, with a trailing payload). v17 lets the points of a line, the outlines of a path, the vertices of an outline, the paragraphs of a text and the spans of a paragraph outgrow a u16 (longCount). v18 adds the FILLS record. Three chrome wire changes (8937142f6, 172bd8af3, and the label-placement record) shipped without a bump before this note existed.",
   "magic": "GLZD",
-  "version": 17,
+  "version": 18,
   "header": [
     { "name": "magic", "type": "u8x4" },
     { "name": "version", "type": "u16" },
     { "name": "count", "type": "u32" },
     { "name": "flags", "type": "u16", "bits": ["bulk"] }
   ],
-  "ops": { "UPSERT": 1, "REMOVE": 2, "REORDER": 3, "POSITION": 4 },
+  "ops": { "UPSERT": 1, "REMOVE": 2, "REORDER": 3, "POSITION": 4, "FILLS": 5 },
   "recordTag": [
     { "name": "op", "type": "u8" },
     { "name": "_pad", "type": "u8x3" },

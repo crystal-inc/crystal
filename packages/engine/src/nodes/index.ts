@@ -193,6 +193,7 @@ export {
 } from './imageKeys';
 
 export {
+  hasTextFillOverrides,
   identifyTextFills,
   resolveTextRunFills,
   resolveTextFillMark,

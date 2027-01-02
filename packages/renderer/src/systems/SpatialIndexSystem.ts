@@ -23,6 +23,7 @@ import {
   type SceneGraphLike,
 } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../core/EnginePlugin';
+import { repaintsOnlyFills, touchesOnlyFills } from '../core/nodeTouches';
 import type { LandingPreparer } from '../core/arrivalStaging/types';
 import { holdsStaged } from '../core/arrivalStaging/holdsStaged';
 import type { DirtyFlags } from '../types';
@@ -121,6 +122,14 @@ export function reconcileSpatialIndex(
 }
 
 type NodeTouches = ReadonlyMap<string, ReadonlySet<keyof NodeComponents>>;
+
+/** The dirty ids whose change can move a box: a fill has no reach of its own. */
+function idsWithMovedBoxes(dirty: DirtyFlags): ReadonlySet<string> {
+  const moved = new Set<string>();
+  for (const id of dirty.nodes)
+    if (!touchesOnlyFills(dirty.nodeTouches.get(id))) moved.add(id);
+  return moved;
+}
 
 /**
  * Whether a change can move a node's descendants. They are placed through
@@ -599,6 +608,7 @@ export class SpatialIndexSystem implements EngineSystem {
       this.recordFullBuild(graph, pageId, components, new Set());
       this.unsubscribeComponents = components.subscribeComponentIndex(
         (change) => {
+          if (repaintsOnlyFills(change)) return;
           // An instance's box can move with a source elsewhere; the next
           // resync cannot rely on the last build.
           this.fullBuild.current = null;
@@ -703,15 +713,11 @@ export class SpatialIndexSystem implements EngineSystem {
         );
         this.recordFullBuild(graph, pageId, components, overlayIds);
       } else {
+        const moved = idsWithMovedBoxes(dirty);
         reconcileSpatialIndex(
           settled,
           this.context.spatialIndex,
-          expandComponentGeometryDirtyIds(
-            graph,
-            pageId,
-            components,
-            dirty.nodes,
-          ),
+          expandComponentGeometryDirtyIds(graph, pageId, components, moved),
           bounds,
           notStaged,
           dirty.nodeTouches,
@@ -720,7 +726,7 @@ export class SpatialIndexSystem implements EngineSystem {
         reconcileInsertionIndex(
           settled,
           this.context.insertionIndex,
-          dirty.nodes,
+          moved,
           dirty.nodeTouches,
           notStaged,
           staged,

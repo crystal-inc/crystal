@@ -45,6 +45,10 @@ import {
   graphGeometryRead,
   writeGeometryPlan,
 } from '../../../src/systems/sceneGeometry/readPlan';
+import {
+  HEADER_SIZE,
+  OPS,
+} from '../../../src/render-core/generated/deltaLayoutV2';
 import { dumpBuffersJsonV2 } from './_deltaDecodeV2';
 import {
   field,
@@ -1552,6 +1556,40 @@ it('v2-position-retained: actual serializer fixture retains untouched sections',
       { file: 'v2-position-retained.delta.bin', buf: position },
     ],
     expectedJson: dumpBuffersJsonV2([bulk, position]),
+  });
+  serializer.dispose();
+});
+
+it('v2-fills-retained: a previewed repaint retains everything but the fills', () => {
+  const graph = createStandaloneSceneGraph();
+  graph.addNode(
+    createNode('text', {
+      text: {
+        ...createNode('text').components.text!,
+        doc: buildTextDocFragment(
+          ['Two', 'lines'].map((text) => ({ runs: [{ text, marks: [] }] })),
+        ),
+      },
+    }),
+  );
+  for (const type of ['path', 'frame', 'rect'] as const)
+    graph.addNode(createNode(type));
+  const local = new LocalScene(graph),
+    serializer = new DeltaSerializerV2(graph, local);
+  const bulk = serializer.serializeBulk();
+  const owner = local.forOwner(Symbol('preview'));
+  for (const id of graph.getRootIds())
+    owner.overrideNode(id, {
+      fills: { fills: [solidFill({ r: 0.2, g: 0.4, b: 0.6, a: 1 })] },
+    });
+  const fills = serializer.serializeIncremental();
+  expect(new DataView(fills).getUint8(HEADER_SIZE)).toBe(OPS.FILLS);
+  reconcileFixture('v2-fills-retained', {
+    bins: [
+      { file: 'v2-fills-retained.bulk.bin', buf: bulk },
+      { file: 'v2-fills-retained.delta.bin', buf: fills },
+    ],
+    expectedJson: dumpBuffersJsonV2([bulk, fills]),
   });
   serializer.dispose();
 });
