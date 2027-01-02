@@ -122,66 +122,63 @@ describe('workspace image store', () => {
     }
   });
 
-  it(
-    'recognizes a missing override image on the first portable capture with a cold library page',
-    async () => {
-      const source = await WorkspaceDoc.createEphemeral({
-        workspaceId: 'cold-library',
+  it('recognizes a missing override image on the first portable capture with a cold library page', async () => {
+    const source = await WorkspaceDoc.createEphemeral({
+      workspaceId: 'cold-library',
+    });
+    let compact: WorkspaceDoc | undefined;
+    try {
+      const canvas = source.getPages()[0]!;
+      const library = source.getPage(source.addPage('Library'))!;
+      const variant = createNode('frame', {
+        componentVariant: { coordinates: {} },
       });
-      let compact: WorkspaceDoc | undefined;
-      try {
-        const canvas = source.getPages()[0]!;
-        const library = source.getPage(source.addPage('Library'))!;
-        const variant = createNode('frame', {
-          componentVariant: { coordinates: {} },
-        });
-        const set = createNode('frame', {
-          componentSet: { defaultVariantId: variant.id, variantAxes: [] },
-        });
-        const photo = componentLayerId('photo');
-        const image = createNode('image', {
-          componentLayer: { id: photo },
-          image: { src: 'original', fit: 'fill' },
-        });
-        const instance = createInstanceNode({
-          componentSetId: set.id,
-          variantId: variant.id,
-          transform: variant.components.transform,
-        });
-        instance.components.instanceOverrides = {
-          properties: [
-            {
-              layerPath: [photo],
-              property: {
-                kind: 'component-field',
-                component: 'image',
-                path: ['src'],
-              },
-              value: { kind: 'value', value: 'alternate' },
+      const set = createNode('frame', {
+        componentSet: { defaultVariantId: variant.id, variantAxes: [] },
+      });
+      const photo = componentLayerId('photo');
+      const image = createNode('image', {
+        componentLayer: { id: photo },
+        image: { src: 'original', fit: 'fill' },
+      });
+      const instance = createInstanceNode({
+        componentSetId: set.id,
+        variantId: variant.id,
+        transform: variant.components.transform,
+      });
+      instance.components.instanceOverrides = {
+        properties: [
+          {
+            layerPath: [photo],
+            property: {
+              kind: 'component-field',
+              component: 'image',
+              path: ['src'],
             },
-          ],
-        };
-        await source.atomic('Set up cross-page instance', () => {
-          library.sceneGraph.addNode(set);
-          library.sceneGraph.addNode(variant, set.id);
-          library.sceneGraph.addNode(image, variant.id);
-          canvas.sceneGraph.addNode(instance);
-          source.addImage('original', bytes);
-        });
-        compact = await WorkspaceDoc.createCompactFromWorkspace(source, {
-          eagerPages: false,
-          firstPageId: canvas.id,
-        });
-        expect(compact.getPage(library.id)!.isSceneGraphLoaded).toBe(false);
-        await expect(compact.captureEmbeddedSnapshot()).rejects.toThrow(
-          "Image 'alternate' is unavailable",
-        );
-      } finally {
-        await compact?.destroy();
-        await source.destroy();
-      }
-    },
-  );
+            value: { kind: 'value', value: 'alternate' },
+          },
+        ],
+      };
+      await source.atomic('Set up cross-page instance', () => {
+        library.sceneGraph.addNode(set);
+        library.sceneGraph.addNode(variant, set.id);
+        library.sceneGraph.addNode(image, variant.id);
+        canvas.sceneGraph.addNode(instance);
+        source.addImage('original', bytes);
+      });
+      compact = await WorkspaceDoc.createCompactFromWorkspace(source, {
+        eagerPages: false,
+        firstPageId: canvas.id,
+      });
+      expect(compact.getPage(library.id)!.isSceneGraphLoaded).toBe(false);
+      await expect(compact.captureEmbeddedSnapshot()).rejects.toThrow(
+        "Image 'alternate' is unavailable",
+      );
+    } finally {
+      await compact?.destroy();
+      await source.destroy();
+    }
+  });
 
   it('routes SHA-256 and legacy images to the right store for direct and atomic writes', async () => {
     const { store, held, puts } = memoryStore();

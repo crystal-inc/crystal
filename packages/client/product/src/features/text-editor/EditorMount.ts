@@ -36,6 +36,7 @@ import {
 } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
 import { buildNavigationKeymap, buildTextKeymap } from './keymap';
 import { buildTextStoredMarks } from './storedMarks';
+import type { EmptyTextStyle } from './emptyTextStyle';
 import {
   selectionDecorationPlugin,
   resolveTextHitAtScreenPoint,
@@ -98,6 +99,8 @@ export interface MountTextEditorOptions {
    * entry omits it and derives editor typography from its ordinary node data.
    */
   initialTextCreationProperties?: TextCreationProperties;
+  /** What the text was last typed in while it was empty. */
+  emptyStyle?: EmptyTextStyle;
   /** One-shot caret placement for a Text-tool click on existing text. */
   entrySelection?: TextEditingEntrySelection;
   /** Node-level autoResize: drives PM's wrap mode (canvas-matching). */
@@ -508,10 +511,15 @@ export function mountTextEditor(
             });
           }
           if (marks) tr.setStoredMarks([...marks]);
+          // Undo took the words: the text stays in the style they had.
+          else if (isPassiveYjsTransaction(tr))
+            tr.setStoredMarks([...resolveActiveTextEditorMarks(this.state)]);
         }
       }
       const next = this.state.apply(tr);
       this.updateState(next);
+      if (next.storedMarks && next.doc.textContent.length === 0)
+        options.emptyStyle?.keep(next.storedMarks);
       // Push the new PM selection into the editing store so caret/selection
       // consumers (renderers, scrub labels, …) reflect the live cursor.
       // Collapsed → null range; expanded → numeric range.
@@ -614,13 +622,18 @@ export function mountTextEditor(
   // height is per-font and comes from the canonical layout, so the shim drifts
   // from the canvas by that difference (Inter at 100px: 121 vs 120).
   const initialRuns = initialTextCreationProperties ?? preset.runs;
+  const isEmpty = view.state.doc.textContent.length === 0;
+  const keptMarks =
+    isEmpty && !initialTextCreationProperties
+      ? options.emptyStyle?.read()
+      : undefined;
   const marks = presentation?.resumed
     ? resolveActiveTextEditorMarks(view.state)
-    : [];
+    : keptMarks;
   const value = (name: string) =>
-    marks.find((mark) => mark.type.name === name)?.attrs.value;
+    marks?.find((mark) => mark.type.name === name)?.attrs.value;
   const fields = TEXT_CREATION_PROPERTY_FIELD_CONFIG;
-  const runs = presentation?.resumed
+  const runs = marks
     ? {
         fontFamily:
           fields.fontFamily.parse(value('fontFamily')) ??
@@ -658,16 +671,24 @@ export function mountTextEditor(
       ? `${runs.letterSpacing.value}px`
       : `${runs.letterSpacing.value / 100}em`;
 
-  // Set initial stored marks immediately so the very first character inherits
-  // preset attrs even before the focus event fires.
-  if (!presentation?.resumed)
-    view.dispatch(
-      view.state.tr
-        .setStoredMarks(
-          buildTextStoredMarks(preset, initialTextCreationProperties),
-        )
-        .setMeta(TEXT_EDITOR_BOOTSTRAP_TRANSACTION_META, true),
+  // Every mount dispatches once: the sync plugin writes an emptied text to the
+  // document only after a transaction has shown it the text. An empty text
+  // takes the preset as stored marks, or the style it was last typed in, so its
+  // very first character inherits it even before the focus event fires. A text
+  // with characters has a style of its own, which stored marks would hide: one
+  // an undo reopened would read, and type on, in the preset.
+  if (!presentation?.resumed) {
+    const bootstrap = view.state.tr.setMeta(
+      TEXT_EDITOR_BOOTSTRAP_TRANSACTION_META,
+      true,
     );
+    if (isEmpty)
+      bootstrap.setStoredMarks([
+        ...(keptMarks ??
+          buildTextStoredMarks(preset, initialTextCreationProperties)),
+      ]);
+    view.dispatch(bootstrap);
+  }
 
   // User-driven entry: select the whole doc so the first keystroke replaces
   // existing content. Skipped for empty docs. There's nothing to select,

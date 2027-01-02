@@ -58,6 +58,7 @@ pnpm build
 pnpm test
 pnpm check-types
 pnpm lint
+pnpm format              # Prettier and rustfmt, over the whole repository
 ```
 
 Focused endpoint commands are available through their own manifests; for example `pnpm --filter native build:macos` and `pnpm --filter web test`.

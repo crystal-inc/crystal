@@ -6,6 +6,19 @@ import {
 import { Fragment, type Node as ProseMirrorNode } from 'prosemirror-model';
 import { textSchema } from './schema';
 
+/** The run whose marks a replacement inherits. An empty first paragraph has none. */
+export function textOverrideMarkStart(
+  fragment: Y.XmlFragment,
+): number | undefined {
+  const doc = textSchema.nodeFromJSON(yXmlFragmentToProsemirrorJSON(fragment));
+  let position = 0;
+  for (let node = doc.firstChild; node; node = node.firstChild) {
+    if (node.isText) return position;
+    position++;
+  }
+  return undefined;
+}
+
 function replaceFirstTextRun(
   node: ProseMirrorNode,
   text: string,

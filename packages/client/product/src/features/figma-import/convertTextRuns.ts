@@ -19,7 +19,7 @@ import {
  * the fields it sets differ from the base; every unset field falls back to the
  * node's base value. Keep this in lockstep with `TextStyleSource`.
  */
-const RUN_STYLE_FIELDS = [
+export const RUN_STYLE_FIELDS = [
   'fontSize',
   'fontName',
   'lineHeight',

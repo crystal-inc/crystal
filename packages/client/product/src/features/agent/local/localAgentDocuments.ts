@@ -6,9 +6,10 @@ import { workspaceHeadRegistry } from '@/features/editor/core/workspace/workspac
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { LocalAgentHost } from '@/platform';
 import { LocalAgentEditorRequestError } from '@/platform';
-import type {
-  HostedDocumentRequest,
-  HostedAgentDocumentResult,
+import {
+  HOSTED_AGENT_LIBRARY,
+  type HostedDocumentRequest,
+  type HostedAgentDocumentResult,
 } from '@repo/api-contracts';
 import type {
   LocalAgentEditorWorkObservation,
@@ -53,6 +54,8 @@ type Registered = {
   pinned: boolean;
   /** Somebody waits for the copy, so it no longer waits for its own moment. */
   awaited: boolean;
+  /** The first copy is on its way: what it needed of this thread is done. */
+  copySent: boolean;
   releaseRequests?: () => void;
   /** The live projection hosted reads answer from, held while editor requests are served. */
   projection?: ReturnType<typeof acquireProjection>;
@@ -68,8 +71,12 @@ type HostedDocumentHandler = (
 ) => Promise<HostedAgentDocumentResult>;
 
 export function hostedAgentLibraryId(endpoint: string): string {
-  return `hosted:${sha256(new URL(endpoint).href)}`;
+  return `${HOSTED_AGENT_LIBRARY}${sha256(new URL(endpoint).href)}`;
 }
+
+/** The helper holds no copy of this file yet. */
+const firstCopyPending = ({ status }: Registered): boolean =>
+  status === 'detached' || status === 'opening';
 
 /** A failure the agent panel maps to its own copy; `code` is the helper's vocabulary. */
 function localAgentError(code: 'NOT_OPEN' | 'UNAVAILABLE' | 'TOO_LARGE') {
@@ -424,6 +431,11 @@ export function createLocalAgentDocuments(
           ? { prepareWhen: entry.prepareWhen }
           : {}),
         ...(entry.hosted ? { hosted: true } : {}),
+        onSent: () => {
+          if (entry.copySent) return;
+          entry.copySent = true;
+          notify(entry.doc.id);
+        },
         onStatus: (status) => {
           if (
             registered.get(entry.doc.id) === entry &&
@@ -536,6 +548,7 @@ export function createLocalAgentDocuments(
         holds: 0,
         pinned: false,
         awaited: false,
+        copySent: false,
       };
       const replaced = registered.get(doc.id);
       if (replaced) void close(replaced);
@@ -600,6 +613,52 @@ export function createLocalAgentDocuments(
     },
 
     subscribe,
+
+    /**
+     * Whether a file open in an editor here has not got its first copy into the helper yet.
+     * Never for a hosted one: its access is the editor's to decide.
+     */
+    awaitsFirstCopy(documentId: string): boolean {
+      const entry = registered.get(documentId);
+      return (
+        entry !== undefined &&
+        !entry.hosted &&
+        hasEditor(entry) &&
+        firstCopyPending(entry)
+      );
+    },
+
+    /**
+     * Resolves once the first copy has left this thread, or needs it no more: from then on
+     * drawing a conversation delays neither the file's picture nor its copy. Like a read, it
+     * waits no longer than `READ_WAITS_MS`. Rejects only with the signal's reason.
+     */
+    whenCopySent(documentId: string, signal: AbortSignal): Promise<void> {
+      const entry = registered.get(documentId);
+      return new Promise<void>((resolve, reject) => {
+        const settle = () => {
+          stop();
+          clearTimeout(overdue);
+          signal.removeEventListener('abort', settle);
+          if (signal.aborted) reject(signal.reason);
+          else resolve();
+        };
+        const check = () => {
+          if (
+            !entry ||
+            entry.copySent ||
+            registered.get(documentId) !== entry ||
+            !firstCopyPending(entry)
+          )
+            settle();
+        };
+        const overdue = setTimeout(settle, READ_WAITS_MS);
+        const stop = subscribe(documentId, check);
+        signal.addEventListener('abort', settle, { once: true });
+        if (signal.aborted) settle();
+        else check();
+      });
+    },
 
     /**
      * Pins the document until its last editor closes and resolves once its replica

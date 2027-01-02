@@ -29,7 +29,7 @@ export function candidateRenderChunkName(runId: number, index: number): string {
   return `Candidate render PNG run ${runId} chunk ${index}`;
 }
 
-interface CandidateRenderElement {}
+type CandidateRenderElement = object;
 
 export interface CandidateRenderTransportDependencies {
   findByAccessibleName(

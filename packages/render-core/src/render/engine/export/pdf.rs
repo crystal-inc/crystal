@@ -50,7 +50,7 @@ struct AcceptedPdfExport {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PdfExportPhase {
+pub(super) enum PdfExportPhase {
     Projection,
     Resources,
     Fonts,
@@ -342,9 +342,16 @@ impl RenderState {
         self.pdf_export_queue.active.is_some() || !self.pdf_export_queue.queued.is_empty()
     }
 
-    /// Advance exactly one persistent PDF phase. Each phase transition remains
-    /// observable even with an infinite caller budget, preserving a scheduling
-    /// boundary before the serializer's indivisible finalization.
+    /// The active job's phase. `export_step` goes on with one phase until its
+    /// deadline and never into the next: each transition stays observable even with
+    /// an infinite caller budget, which preserves a scheduling boundary before the
+    /// serializer's indivisible finalization.
+    pub(super) fn pdf_export_phase(&self) -> Option<PdfExportPhase> {
+        let (_, job) = self.pdf_export_queue.active.as_ref()?;
+        Some(job.phase)
+    }
+
+    /// Advance the active job by one unit of its phase: a node, a field, a layout.
     pub(super) fn advance_pdf_export(&mut self) -> crate::render::FrameType {
         self.pdf_export_queue.start_next();
         let Some((id, mut job)) = self.pdf_export_queue.active.take() else {

@@ -14,7 +14,9 @@
  * do). The writes undo makes are recorded by the store like any other and
  * become the redo entry, so redo is the same operation in the other direction.
  * An entry whose steps no longer change anything is dropped and the next one
- * undone instead, so a single undo always does something when it can.
+ * undone instead, so a single undo always does something when it can. The same
+ * holds for an entry of effects only, once a later change outside the document
+ * has overtaken them.
  *
  * Grouping: consecutive tracked writes within {@link CAPTURE_TIMEOUT} of each
  * other share an entry unless {@link stopCapturing} closed it; inside an open
@@ -22,7 +24,8 @@
  * {@link HistoryManager.beginScope}) join its entry however long it runs (only
  * `stopCapturing` splits it), while other writers keep the capture window
  * among their own writes and never join the action's entry; an
- * atomic action detaches the redo branch until its outcome is known; the undo
+ * atomic action detaches the redo branch until its outcome is known, unless it
+ * tidies up after undone steps ({@link HistoryManager.keepRedo}); the undo
  * stack keeps {@link HISTORY_LIMIT} entries.
  *
  * Rollback of a failed atomic action inverts the steps of the entries it
@@ -91,6 +94,10 @@ const OUTSIDE_WRITES_LIMIT = 4096;
 export interface HistoryEffect {
   readonly apply: () => void;
   readonly revert: () => void;
+  /** Would replaying it now change anything? Without an answer it would. */
+  readonly replays?: (kind: 'undo' | 'redo') => boolean;
+  /** See {@link HistoryManager.endWithLocalEffect}. */
+  readonly trailing?: true;
 }
 
 export interface HistoryEntry {
@@ -116,6 +123,12 @@ interface MutableEntry extends HistoryEntry {
   retained: HistoryRetention[];
   /** Shared with this entry's undo and redo counterparts. */
   lineage: Lineage;
+  /** Where its last write was made, see {@link HistoryManagerOptions.place}. */
+  madeIn: unknown;
+  /** The redo entry an action that kept redo was made over, by id: while it
+   * is on the redo stack, this entry stands between it and the state it
+   * redoes from (see {@link HistoryManager.keepRedo}). */
+  overRedo?: number;
 }
 
 /** One action's identity in the write timelines (see {@link Timeline}). */
@@ -195,6 +208,8 @@ export interface HistoryScope {
   /** When another tracked writer last wrote during the action. */
   otherLastChange: number;
   readonly detachedRedo: MutableEntry[];
+  /** See {@link HistoryManager.keepRedo}. */
+  keepsRedo: boolean;
   settled: boolean;
   /** Entities the action created: foreign writes matter to rollback only
    * at or below one of them. */
@@ -217,6 +232,8 @@ export interface HistoryManagerOptions {
   readonly now?: () => number;
   readonly captureTimeout?: number;
   readonly limit?: number;
+  /** What the user works in, outside the document: a text open for typing. */
+  readonly place?: () => unknown;
 }
 
 /** A property value an undo or redo is about to write. */
@@ -326,6 +343,7 @@ export class HistoryManager {
   private readonly now: () => number;
   private readonly captureTimeout: number;
   private readonly limit: number;
+  private readonly place: () => unknown;
 
   constructor(options: HistoryManagerOptions) {
     this.mergeText = options.mergeText;
@@ -333,6 +351,7 @@ export class HistoryManager {
     this.now = options.now ?? (() => Date.now());
     this.captureTimeout = options.captureTimeout ?? CAPTURE_TIMEOUT;
     this.limit = options.limit ?? HISTORY_LIMIT;
+    this.place = options.place ?? (() => null);
   }
 
   // --- recording ---------------------------------------------------------
@@ -342,7 +361,6 @@ export class HistoryManager {
    * opened a new entry (`true`) or joined the open one.
    */
   recordTracked(batch: HistoryBatch): boolean {
-    this.clearRedo();
     const now = this.now();
     const top = this.undoStack[this.undoStack.length - 1];
     let added = false;
@@ -351,6 +369,7 @@ export class HistoryManager {
     // the capture window). Only explicit capture boundaries split it.
     const scope = this.scope;
     const member = scope !== null && this.isActionWrite(scope, batch.origin);
+    if (!member || !scope.keepsRedo) this.clearRedo();
     const actionEntry = member ? this.liveActionEntry(scope) : null;
     // Another writer coalesces only with its own entry, timed by its own
     // writes: never with the action's.
@@ -371,6 +390,7 @@ export class HistoryManager {
     this.noteWrites(entry, batch.steps);
     this.appendSteps(entry, batch.steps);
     if (batch.retention) entry.retained.push(batch.retention);
+    entry.madeIn = this.place();
     if (target) entry.localOnly = false;
     else {
       this.undoStack.push(entry);
@@ -1093,6 +1113,7 @@ export class HistoryManager {
         : null;
     if (joins) {
       joins.effects.push(effect);
+      joins.madeIn = this.place();
       return false;
     }
     if (!scope) this.clearRedo();
@@ -1108,6 +1129,23 @@ export class HistoryManager {
     this.emit('added', { entry, origin, type: 'undo' });
     this.trim();
     return true;
+  }
+
+  /**
+   * End the newest step with the user leaving `place`, already done: one undo
+   * takes both back, and leaving is no step of its own. Without a document
+   * change made in `place` on top there is no step to end, and it stays outside
+   * history.
+   */
+  endWithLocalEffect(effect: HistoryEffect, place: unknown): void {
+    const top = this.undoStack[this.undoStack.length - 1];
+    if (top && top.steps.length > 0 && top.madeIn === place)
+      top.effects.push({
+        apply: effect.apply,
+        revert: effect.revert,
+        trailing: true,
+      });
+    this.stopCapturing();
   }
 
   /** Attach a late, already-applied amendment to the entry `origin` wrote. */
@@ -1202,6 +1240,7 @@ export class HistoryManager {
       entries: new Set(),
       otherLastChange: 0,
       detachedRedo: this.redoStack.splice(0),
+      keepsRedo: false,
       settled: false,
       created: new Set(),
       foreign: { records: new Map(), byPrefix: new Map() },
@@ -1210,13 +1249,32 @@ export class HistoryManager {
     return scope;
   }
 
+  /**
+   * The open action, which has written nothing yet, tidies up after undone
+   * steps instead of starting anew: redo keeps them. Its entry then stands
+   * before the redo it was made over. That redo takes the action back first,
+   * and undoing the action leaves redo as it was. A later edit drops redo as
+   * ever and makes the entry an ordinary one.
+   */
+  keepRedo(): void {
+    const scope = this.scope;
+    if (!scope || this.undoStack.length > scope.baselineUndoLength) return;
+    scope.keepsRedo = true;
+    this.redoStack.push(...scope.detachedRedo.splice(0));
+  }
+
   /** A committed action invalidates the detached redo branch. */
   commitScope(scope: HistoryScope): void {
     this.settle(scope);
     this.settlePeerHolds(false);
-    // Anything that left redo while the action ran is gone for good.
-    this.discard(this.redoStack.splice(0));
-    this.discard(scope.detachedRedo);
+    if (scope.keepsRedo) {
+      const redo = this.redoStack[this.redoStack.length - 1];
+      for (const entry of scope.entries) entry.overRedo = redo?.id;
+    } else {
+      // Anything that left redo while the action ran is gone for good.
+      this.discard(this.redoStack.splice(0));
+      this.discard(scope.detachedRedo);
+    }
     this.trim();
     this.endRecording();
   }
@@ -1268,11 +1326,13 @@ export class HistoryManager {
         firstFailure ??= effectFailure;
         this.emit('popped', { entry, origin: this, type: 'undo' });
       }
-      this.discard(this.redoStack.splice(0));
-      // Another writer's entries stay: redo no longer follows the state,
-      // so it is invalidated as a commit would.
-      if (others.length) this.discard(scope.detachedRedo);
-      else this.redoStack = [...scope.detachedRedo];
+      if (!scope.keepsRedo) {
+        this.discard(this.redoStack.splice(0));
+        // Another writer's entries stay: redo no longer follows the state,
+        // so it is invalidated as a commit would.
+        if (others.length) this.discard(scope.detachedRedo);
+        else this.redoStack = [...scope.detachedRedo];
+      }
       this.discard(entries);
       this.lastChange = 0;
       this.trim();
@@ -1360,8 +1420,9 @@ export class HistoryManager {
     kind: 'undo' | 'redo',
     target: Pick<HistoryTarget, 'readProperty'>,
   ): readonly HistoryPropertyWrite[] | null {
-    const entry = (kind === 'undo' ? this.undoStack : this.redoStack).at(-1);
+    const entry = this.next(kind);
     if (!entry || entry.effects.length > 0) return null;
+    if (kind === 'redo' && this.entriesOver(entry).length > 0) return null;
     const writes: HistoryPropertyWrite[] = [];
     for (const step of entry.steps) {
       if (step.kind !== 'property') return null;
@@ -1385,36 +1446,26 @@ export class HistoryManager {
   ): HistoryEntry | null {
     const from = kind === 'undo' ? this.undoStack : this.redoStack;
     const to = kind === 'undo' ? this.redoStack : this.undoStack;
-    const active = kind === 'redo';
     const dead: MutableEntry[] = [];
     try {
       while (from.length) {
+        if (kind === 'redo') this.takeBackOver(from[from.length - 1]!, target);
         const entry = from.pop()!;
-        const counterpart = this.createEntry(entry.origin);
-        counterpart.label = entry.label;
-        counterpart.origin = entry.origin;
-        counterpart.lineage = entry.lineage;
-        this.counterpart = counterpart;
-        let performed: boolean;
-        try {
-          performed = this.invertSteps(entry.steps, target, {
-            flip: new Set([entry.lineage]),
-            ownerOf: () => entry.lineage,
-          });
-        } catch (error) {
-          counterpart.retained.unshift(...entry.retained);
-          dead.push(counterpart);
-          throw error;
-        } finally {
-          this.counterpart = null;
+        if (this.overtaken(entry, kind)) {
+          dead.push(entry);
+          continue;
         }
-        entry.lineage.active = active;
+        const { counterpart, performed } = this.invertEntry(
+          entry,
+          kind,
+          target,
+        );
         const dropped = !entry.localOnly && !performed;
         // An edit a later write outside history replaced is consumed as its
         // own step rather than reaching past it.
         if (
           dropped &&
-          !entry.effects.length &&
+          entry.effects.every((effect) => effect.trailing) &&
           !this.foreignOverwrote(from) &&
           !this.heldActionOverwrote(entry) &&
           !this.backgroundOverwrote(entry)
@@ -1427,13 +1478,17 @@ export class HistoryManager {
         counterpart.effects = entry.effects;
         counterpart.lineage.entry = counterpart;
         counterpart.retained.unshift(...entry.retained);
-        to.push(counterpart);
         if (kind === 'undo') this.lastChange = 0;
-        this.emit('added', {
-          entry: counterpart,
-          origin: this,
-          type: kind === 'undo' ? 'redo' : 'undo',
-        });
+        const redo = kind === 'undo' ? this.redoUnder(entry) : undefined;
+        if (redo) this.joinRedo(counterpart, redo);
+        else {
+          to.push(counterpart);
+          this.emit('added', {
+            entry: counterpart,
+            origin: this,
+            type: kind === 'undo' ? 'redo' : 'undo',
+          });
+        }
         const failure = this.runEffects(entry.effects, kind);
         this.emit('popped', { entry, origin: this, type: kind });
         if (failure) throw failure.error;
@@ -1442,6 +1497,68 @@ export class HistoryManager {
       return null;
     } finally {
       this.discard(dead);
+    }
+  }
+
+  /** Invert `entry`'s steps; what that writes is recorded as its counterpart. */
+  private invertEntry(
+    entry: MutableEntry,
+    kind: 'undo' | 'redo',
+    target: HistoryTarget,
+  ): { counterpart: MutableEntry; performed: boolean } {
+    const counterpart = this.createEntry(entry.origin);
+    counterpart.label = entry.label;
+    counterpart.origin = entry.origin;
+    counterpart.lineage = entry.lineage;
+    counterpart.madeIn = entry.madeIn;
+    this.counterpart = counterpart;
+    try {
+      const performed = this.invertSteps(entry.steps, target, {
+        flip: new Set([entry.lineage]),
+        ownerOf: () => entry.lineage,
+      });
+      entry.lineage.active = kind === 'redo';
+      return { counterpart, performed };
+    } catch (error) {
+      counterpart.retained.unshift(...entry.retained);
+      this.discard([counterpart]);
+      throw error;
+    } finally {
+      this.counterpart = null;
+    }
+  }
+
+  /** The actions made over `redo` that kept it, newest first. */
+  private entriesOver(redo: MutableEntry): MutableEntry[] {
+    return this.undoStack
+      .filter((entry) => entry.overRedo === redo.id)
+      .reverse();
+  }
+
+  /** The redo entry an action that kept redo stands before, while it lasts. */
+  private redoUnder(entry: MutableEntry): MutableEntry | undefined {
+    return entry.overRedo === undefined
+      ? undefined
+      : this.redoStack.find((redo) => redo.id === entry.overRedo);
+  }
+
+  /** An action made over `redo` was taken back and is no step any more: what
+   * it kept alive is what `redo` goes on from. */
+  private joinRedo(counterpart: MutableEntry, redo: MutableEntry): void {
+    this.retireLineage(counterpart.lineage, false);
+    redo.retained.push(...counterpart.retained.splice(0));
+  }
+
+  /** Back to the state `redo` was undone to: the actions made over it go. */
+  private takeBackOver(redo: MutableEntry, target: HistoryTarget): void {
+    for (const entry of this.entriesOver(redo)) {
+      this.undoStack.splice(this.undoStack.indexOf(entry), 1);
+      const { counterpart } = this.invertEntry(entry, 'undo', target);
+      counterpart.retained.unshift(...entry.retained);
+      this.joinRedo(counterpart, redo);
+      const failure = this.runEffects(entry.effects, 'undo');
+      this.emit('popped', { entry, origin: this, type: 'undo' });
+      if (failure) throw failure.error;
     }
   }
 
@@ -1617,11 +1734,28 @@ export class HistoryManager {
   }
 
   peekUndo(): HistoryEntry | undefined {
-    return this.undoStack[this.undoStack.length - 1];
+    return this.next('undo');
   }
 
   peekRedo(): HistoryEntry | undefined {
-    return this.redoStack[this.redoStack.length - 1];
+    return this.next('redo');
+  }
+
+  /** The newest entry an undo or redo does not pass over. */
+  private next(kind: 'undo' | 'redo'): MutableEntry | undefined {
+    const stack = kind === 'undo' ? this.undoStack : this.redoStack;
+    for (let index = stack.length - 1; index >= 0; index -= 1)
+      if (!this.overtaken(stack[index]!, kind)) return stack[index];
+    return undefined;
+  }
+
+  /** Holds only effects, and none of them would change anything now. */
+  private overtaken(entry: MutableEntry, kind: 'undo' | 'redo'): boolean {
+    return (
+      entry.steps.length === 0 &&
+      entry.effects.length > 0 &&
+      entry.effects.every((effect) => effect.replays?.(kind) === false)
+    );
   }
 
   /** Entries newest last, for inspection. */
@@ -1722,6 +1856,7 @@ export class HistoryManager {
       localOnly: false,
       retained: [],
       lineage,
+      madeIn: this.place(),
     };
     lineage.entry = entry;
     return entry;

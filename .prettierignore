@@ -12,3 +12,40 @@ apps/server
 # Generated from package READMEs by `pnpm sync:rules`, and by Next.js.
 .oneagent/rules/*-architecture.md
 apps/landing/next-env.d.ts
+
+# Written by tools: the lockfile, the landing's built scenes, Tauri's schemas and
+# Apple project, Icon Composer's icon, the exported canvas animations, the files
+# that come with an installed skill.
+pnpm-lock.yaml
+apps/landing/public/scenes
+apps/native/src-tauri/gen
+apps/native/src-tauri/icons/*.icon
+apps/native/src-tauri/plugins/*/permissions/schemas
+packages/client/product/src/features/agent/ui/canvas-animation-assets
+.oneagent/skills/**/*.cjs
+.oneagent/skills/**/*.yaml
+
+# Built or downloaded locally. Git ignores them through a package's own
+# `.gitignore`, and Prettier reads only the root one.
+**/target
+**/.toolchains
+**/.assetpack
+**/test-results
+**/playwright-report
+**/blob-report
+**/.playwright
+apps/landing/scenes-out
+apps/landing/.cloudflare
+apps/native/src-tauri/macos/plugin-host-build
+apps/native/src-tauri/resources/local-ai
+packages/render-core/tests/fixtures/scenes
+
+# Read by tests exactly as they are.
+scripts/__tests__/fixtures
+**/fixtures/**/*.html
+**/fixtures/**/*.js
+**/fixtures/**/*.json
+**/*.snapshots/**
+
+# CI is laid out by hand.
+.github/**/*.yml

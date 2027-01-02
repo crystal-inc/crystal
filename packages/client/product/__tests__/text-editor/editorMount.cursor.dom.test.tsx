@@ -406,7 +406,7 @@ describe('EditorMount: initial selection', () => {
 
     // Simulate the undo/redo / remote-peer path: `_setNodeIdFromYjs` is what
     // the `yEditingSessions` → Zustand bridge calls when Yjs restores an
-    // editing session (e.g. Cmd+Z reverting "Exit editing").
+    // editing session (e.g. Cmd+Z after the text was left).
     useEditingStore.getState()._setNodeIdFromYjs(nodeId);
     await findProseMirror();
 

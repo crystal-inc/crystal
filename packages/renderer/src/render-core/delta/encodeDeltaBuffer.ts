@@ -1,6 +1,14 @@
-import type { LocalScene, SceneGraph } from '@repo/engine/scene';
+import {
+  resolveInstanceTreeResult,
+  type ComponentSourceScene,
+  type LocalScene,
+  type ResolveInstanceTreeResult,
+  type SceneGraph,
+} from '@repo/engine/scene';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
+import type { InstanceSwapTarget } from './componentWireResolution';
 import type { BlendMode } from '@repo/paint';
+import { devTrace } from '@repo/shared';
 import {
   HEADER_OFFSETS,
   HEADER_SIZE,
@@ -15,6 +23,7 @@ import {
   OPS,
   DELTA_MAGIC_BYTES,
   DELTA_V2_VERSION,
+  SECTION_BITS,
 } from '../generated/deltaLayoutV2';
 import { sectionsOf, type NodeSections } from './collectNodeSections';
 import { variantRef } from './nodeWireIdentity';
@@ -22,10 +31,11 @@ import { resolveInstanceWireDependency } from './nodeWireIdentity';
 import { cornerRadiusToWireTuple } from './geometryWire';
 import type { DeltaWireRegistry } from './deltaWireRegistry';
 import { setWireF32 } from './wireF32';
-import type {
-  InstanceOverrideDigests,
-  InstanceOverrideResolutionContext,
-} from './instanceOverrideWire';
+import type { InstanceOverrideResolutionContext } from './instanceOverrideWire';
+import {
+  createInstanceRecordBatch,
+  type InstanceRecordBatch,
+} from './nestedRecordReach';
 import { encodeNodeSections, measureNodeSections } from './encodeNodeSections';
 import {
   projectWireAutoLayout,
@@ -41,6 +51,10 @@ import type { TextLayoutMetricsProvider } from '../../text-metrics/types';
 const REORDER_BODY_HEADER_SIZE = 8;
 /** Each REORDER child list entry is one interned u32. */
 const REORDER_CHILD_ID_SIZE = 4;
+/** FILLS body header: node u32, before its fills section. */
+const FILLS_BODY_HEADER_SIZE = 4;
+/** The sections of an instance's record that hold the fills of a layer. */
+const REPEATED_PAINT = SECTION_BITS.fills | SECTION_BITS.text;
 
 export type RecordV2 =
   | {
@@ -55,7 +69,15 @@ export type RecordV2 =
       parentId: string | null;
       /** Page that owns this node and therefore scopes raw component refs. */
       sourcePageId?: string;
+      /** Hierarchy of that page, for a node the active scene does not hold. */
+      sourceScene?: ComponentSourceScene;
     }
+  /**
+   * The fills of a node the mirror holds otherwise as it reads now, on every
+   * span of a text. Only fills without an image or a program: those are
+   * recorded as the node's resources with its whole record.
+   */
+  | { op: typeof OPS.FILLS; node: BaseNode }
   | { op: typeof OPS.REMOVE; removeId: number }
   | { op: typeof OPS.REORDER; parent: number; childIds: readonly number[] };
 
@@ -63,6 +85,13 @@ interface RecordPlan {
   record: RecordV2;
   bodyLen: number;
   sections?: NodeSections;
+}
+
+function fillsSection(node: BaseNode): NodeSections {
+  return {
+    mask: SECTION_BITS.fills,
+    fills: node.components.fills?.fills ?? [],
+  };
 }
 
 /**
@@ -84,9 +113,13 @@ export interface EncodeContext {
   /**
    * Told which instances' occurrence text this batch could not admit (see
    * `InstanceTextLayoutProjection.deferredInstanceIds`), once per batch that
-   * deferred any. The owner re-encodes them in a later batch.
+   * deferred any, and which texts it measured instead. The owner re-encodes
+   * the instances in a later batch.
    */
-  onDeferredInstanceText?: (instanceIds: ReadonlySet<string>) => void;
+  onDeferredInstanceText?: (
+    instanceIds: ReadonlySet<string>,
+    chargedKeys: ReadonlySet<string>,
+  ) => void;
   /** `undefined` supports legacy callers; `null` disables measurement for this host. */
   textLayoutMetrics?: TextLayoutMetricsProvider | null;
   /** Cold detached scenes opt into the same bounded whole-scene text policy. */
@@ -99,6 +132,20 @@ export interface EncodeContext {
    * mirror may hold now. Absent: every emitted node may.
    */
   admitsReflow?: (nodeId: string) => boolean;
+  /** Append any definitions selected by this instance's wire sections.
+   * `refused`: it is inside a definition and could not be read. */
+  foreignSwaps?: (
+    node: BaseNode,
+    targets: readonly InstanceSwapTarget[] | undefined,
+    records: RecordV2[],
+    refused: boolean,
+  ) => void;
+  /** Observe the exact references the encoded UPSERT leaves in the mirror. */
+  recordVariantUsers?: (
+    id: string,
+    variant: number,
+    sections: NodeSections,
+  ) => void;
 }
 
 /**
@@ -113,10 +160,10 @@ function writeCore(
   off: number,
   node: BaseNode,
   parentId: string | null,
-  sectionMask: number,
+  sections: NodeSections,
   ctx: EncodeContext,
   sourcePageId?: string,
-): void {
+): number {
   const { registry, graph, coreBlendMode } = ctx;
   // C.7: instance kind override. An instance is
   // a `frame`-typed node carrying the `instance` component; on the wire it is
@@ -127,7 +174,8 @@ function writeCore(
   const instance = node.components.instance;
   const kind = instance !== undefined ? KINDS_V2.instance : KINDS_V2[node.type];
   const t = node.components.transform;
-  const a = node.components.appearance;
+  const a =
+    sections.instanceOverrides?.rootAppearance ?? node.components.appearance;
 
   view.setUint32(off + CORE_OFFSETS.id, registry.intern(node.id), true);
   view.setUint32(
@@ -136,6 +184,7 @@ function writeCore(
     true,
   );
   view.setUint8(off + CORE_OFFSETS.kind, kind);
+  let variant = 0;
   if (instance !== undefined) {
     const blocked = ctx.instanceResolution?.blockedInstanceIds?.has(node.id);
     const dependency =
@@ -146,15 +195,13 @@ function writeCore(
             node,
           )
         : undefined;
-    view.setUint32(
-      off + CORE_OFFSETS._reserved,
+    variant =
       ctx.instanceResolution === undefined
         ? variantRef(graph, registry, instance.variantId)
         : dependency === undefined
           ? 0
-          : variantRef(dependency.source.scene, registry, instance.variantId),
-      true,
-    );
+          : variantRef(dependency.source.scene, registry, instance.variantId);
+    view.setUint32(off + CORE_OFFSETS._reserved, variant, true);
   }
 
   let flags = 0;
@@ -189,7 +236,8 @@ function writeCore(
     node.components.cornerSmoothing?.cornerSmoothing ?? 0,
     true,
   );
-  view.setUint16(off + CORE_OFFSETS.sectionMask, sectionMask, true);
+  view.setUint16(off + CORE_OFFSETS.sectionMask, sections.mask, true);
+  return variant;
 }
 
 /**
@@ -234,6 +282,100 @@ function appendReflowedRecords(
       ctx.effectiveScene?.getEffectiveNode(id) ?? ctx.graph.getNode(id);
     if (!authored) continue;
     records.push({ op: OPS.UPSERT, node: { ...authored, parentId }, parentId });
+  }
+}
+
+/** What the mirror holds for the instances nested in this batch's components. */
+function instanceRecordBatch(
+  ctx: EncodeContext,
+  projection: WireAutoLayoutProjection<SceneGraph> | undefined,
+): InstanceRecordBatch {
+  const resolution = ctx.instanceResolution;
+  let skipped: Map<string, boolean> | undefined;
+  return createInstanceRecordBatch({
+    skipsRecords(node, pageId) {
+      if (
+        !node.components.instance ||
+        !resolution ||
+        pageId === resolution.pageId
+      )
+        return false;
+      let skip = skipped?.get(node.id);
+      if (skip === undefined) {
+        skip = showsComponentAsItIs(node, { ...resolution, pageId });
+        (skipped ??= new Map()).set(node.id, skip);
+      }
+      return skip;
+    },
+    sentTransform: (id) =>
+      projection?.nodes.get(id)?.components.transform ??
+      ctx.registry.projectedTransform(id),
+    resolve(nested, component) {
+      if (resolution === undefined) return { status: 'unavailable' };
+      if (component.pageId === resolution.pageId && projection !== undefined)
+        return projection.sentOccurrence(nested.id);
+      const source = resolution.components.resolveComponentSet(component);
+      if (source === undefined) return { status: 'unavailable' };
+      return readDefinition(
+        nested.id,
+        () =>
+          resolveInstanceTreeResult({
+            pageId: component.pageId,
+            graph: source.scene,
+            components: resolution.components,
+            instanceId: nested.id,
+            memo: resolution.memo,
+          }),
+        () => NO_RECORDS,
+      );
+    },
+  });
+}
+
+/**
+ * Whether an instance nested in another page's component shows its own
+ * component as it is, so it has no records to send. Resolving every level of a
+ * chain of such instances to find that out would cost the chain squared.
+ */
+function showsComponentAsItIs(
+  { components: { instance, instanceOverrides, transform } }: BaseNode,
+  resolution: InstanceOverrideResolutionContext | undefined,
+): boolean {
+  if (
+    instance === undefined ||
+    resolution === undefined ||
+    (instanceOverrides?.properties.length ?? 0) > 0
+  )
+    return false;
+  const source = resolution.components.resolveComponentSet({
+    pageId: resolution.pageId,
+    nodeId: instance.componentSetId,
+  });
+  const box =
+    source &&
+    resolution.components.getVariant({
+      pageId: source.address.pageId,
+      componentSetId: source.address.nodeId,
+      variantId: instance.variantId,
+    })?.components.transform;
+  return box?.width === transform.width && box.height === transform.height;
+}
+const NO_RECORDS: ResolveInstanceTreeResult = { status: 'unavailable' };
+
+/**
+ * What `read` makes of an instance inside another page's component, or `none`
+ * where it fails. The fault is that page's to report: a page that only holds
+ * the definition is drawn, and the instance goes out without records.
+ */
+function readDefinition<T>(nodeId: string, read: () => T, none: () => T): T {
+  try {
+    return read();
+  } catch (error) {
+    devTrace('delta-serializer.definition-refused', () => ({
+      nodeId,
+      reason: String(error),
+    }));
+    return none();
   }
 }
 
@@ -326,16 +468,18 @@ function encodeMeasuredRecords(
     for (const node of activeNodes) positions.set(node.id, node);
     projectedNodes = positions;
   }
-  const effectiveRecords = records.map((record): RecordV2 => {
-    if (!isActiveUpsert(record)) return record;
-    const node = projectedNodes.get(record.node.id);
-    return node === undefined ? record : { ...record, node };
-  });
-
-  const overrideDigests: InstanceOverrideDigests = new Map();
-  const plans: RecordPlan[] = effectiveRecords.map((record) => {
+  let targets: InstanceSwapTarget[] | undefined;
+  const onSwapTarget = (target: InstanceSwapTarget) => {
+    (targets ??= []).push(target);
+  };
+  const recordBatch = instanceRecordBatch(ctx, projection);
+  const measure = (record: RecordV2): RecordPlan => {
+    if (isActiveUpsert(record)) {
+      const node = projectedNodes.get(record.node.id);
+      if (node !== undefined) record = { ...record, node };
+    }
     if (record.op === OPS.UPSERT) {
-      const active = isActiveUpsert(record);
+      const active: boolean = isActiveUpsert(record);
       const baseResolution = active
         ? projection?.resolution
         : ctx.instanceResolution;
@@ -345,16 +489,41 @@ function encodeMeasuredRecords(
           : {
               ...baseResolution,
               pageId: record.sourcePageId ?? baseResolution.pageId,
+              onSwapTarget,
             };
-      const sections = sectionsOf(
-        record.node,
-        active ? (projection?.graph ?? ctx.graph) : ctx.graph,
-        ctx.registry,
-        instanceResolution,
-        instanceTextProjection,
-        active ? projection?.occurrences.get(record.node.id) : undefined,
-        overrideDigests,
-      );
+      const { node, sourcePageId, sourceScene } = record;
+      const collect = (occurrence: ResolveInstanceTreeResult | undefined) =>
+        sectionsOf(
+          node,
+          active
+            ? (projection?.graph ?? ctx.graph)
+            : (sourceScene ?? ctx.graph),
+          ctx.registry,
+          instanceResolution,
+          // Another page's instances keep the text boxes their page stored: a
+          // measurement this batch puts off is owed to this page's nodes only.
+          active ? instanceTextProjection : undefined,
+          occurrence,
+          recordBatch,
+        );
+      let refused = false;
+      const sections = active
+        ? collect(projection?.occurrences.get(node.id))
+        : recordBatch.skipsRecords(node, sourcePageId!)
+          ? collect(NO_RECORDS)
+          : readDefinition(
+              node.id,
+              () => collect(undefined),
+              () => {
+                targets = undefined;
+                refused = true;
+                return collect(NO_RECORDS);
+              },
+            );
+      if (record.node.components.instance && instanceResolution) {
+        ctx.foreignSwaps?.(record.node, targets, records, refused);
+        targets = undefined;
+      }
       return {
         record,
         sections,
@@ -363,6 +532,15 @@ function encodeMeasuredRecords(
     }
     if (record.op === OPS.POSITION)
       return { record, bodyLen: POSITION_RECORD_SIZE };
+    if (record.op === OPS.FILLS) {
+      const sections = fillsSection(record.node);
+      return {
+        record,
+        sections,
+        bodyLen:
+          FILLS_BODY_HEADER_SIZE + measureNodeSections(sections, ctx.registry),
+      };
+    }
     if (record.op === OPS.REMOVE) return { record, bodyLen: REMOVE_SIZE };
     return {
       record,
@@ -370,7 +548,11 @@ function encodeMeasuredRecords(
         REORDER_BODY_HEADER_SIZE +
         REORDER_CHILD_ID_SIZE * record.childIds.length,
     };
-  });
+  };
+  // Measuring an instance can append hidden definitions with swaps of their
+  // own. Visit them in this same batch, without another occurrence walk.
+  const plans: RecordPlan[] = [];
+  for (const record of records) plans.push(measure(record));
 
   const total = plans.reduce(
     (n, p) => n + RECORD_TAG_V2_SIZE + p.bodyLen,
@@ -380,7 +562,10 @@ function encodeMeasuredRecords(
     instanceTextProjection !== undefined &&
     instanceTextProjection.deferredInstanceIds.size > 0
   ) {
-    ctx.onDeferredInstanceText?.(instanceTextProjection.deferredInstanceIds);
+    ctx.onDeferredInstanceText?.(
+      instanceTextProjection.deferredInstanceIds,
+      instanceTextProjection.chargedKeys,
+    );
   }
   const buf = new ArrayBuffer(total);
   const view = new DataView(buf);
@@ -394,16 +579,23 @@ function encodeMeasuredRecords(
     const bodyOff = off + RECORD_TAG_V2_SIZE;
 
     if (plan.record.op === OPS.UPSERT && plan.sections !== undefined) {
-      writeCore(
+      const variant = writeCore(
         view,
         bodyOff,
         plan.record.node,
         plan.record.parentId,
-        plan.sections.mask,
+        plan.sections,
         ctx,
         plan.record.sourcePageId,
       );
       const sections = plan.sections;
+      ctx.recordVariantUsers?.(plan.record.node.id, variant, sections);
+      ctx.registry.recordRepeatedPaint(
+        plan.record.node.id,
+        sections.instanceOverrides?.records.some(
+          (record) => (record.sections.mask & REPEATED_PAINT) !== 0,
+        ) ?? false,
+      );
       const end = ctx.registry.recordNodeResources(plan.record.node.id, () =>
         encodeNodeSections(
           view,
@@ -441,6 +633,17 @@ function encodeMeasuredRecords(
         true,
       );
       // Retain prior nodeAssetSources: no section changed, no references cleared.
+    } else if (plan.record.op === OPS.FILLS && plan.sections !== undefined) {
+      const id = ctx.registry.internedId(plan.record.node.id);
+      if (id === undefined)
+        throw new Error('FILLS requires previously interned identity');
+      view.setUint32(bodyOff, id, true);
+      encodeNodeSections(
+        view,
+        bodyOff + FILLS_BODY_HEADER_SIZE,
+        plan.sections,
+        ctx.registry,
+      );
     } else if (plan.record.op === OPS.REMOVE) {
       view.setUint32(bodyOff, plan.record.removeId, true);
     } else if (plan.record.op === OPS.REORDER) {
@@ -468,4 +671,26 @@ function encodeMeasuredRecords(
     );
   }
   return buf;
+}
+
+/** Definitions are retired only after the new instance records establish
+ * which variants the receiver still draws. Append their REMOVE records last. */
+export function appendDefinitionRemovals(
+  delta: ArrayBuffer,
+  removals: readonly number[],
+): ArrayBuffer {
+  const stride = RECORD_TAG_V2_SIZE + REMOVE_SIZE;
+  const buffer = new ArrayBuffer(delta.byteLength + stride * removals.length);
+  new Uint8Array(buffer).set(new Uint8Array(delta));
+  const view = new DataView(buffer);
+  const count = view.getUint32(HEADER_OFFSETS.count, true);
+  view.setUint32(HEADER_OFFSETS.count, count + removals.length, true);
+  let offset = delta.byteLength;
+  for (const id of removals) {
+    view.setUint8(offset, OPS.REMOVE);
+    view.setUint32(offset + 4, REMOVE_SIZE, true);
+    view.setUint32(offset + RECORD_TAG_V2_SIZE, id, true);
+    offset += stride;
+  }
+  return buffer;
 }

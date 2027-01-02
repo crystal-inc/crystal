@@ -1,5 +1,8 @@
-import type { BaseNode } from '@repo/engine/nodes';
-import { hasComponent } from '@repo/engine/nodes';
+import {
+  hasComponent,
+  type BaseNode,
+  type NodeComponents,
+} from '@repo/engine/nodes';
 import {
   VariantLayerIndex,
   componentNodeAddressKey,
@@ -21,7 +24,8 @@ import type {
 
 interface PendingComponentChange {
   allNodes: boolean;
-  readonly nodeIds: Set<string>;
+  /** Each changed node's touched components, `null` when it changed whole. */
+  readonly nodes: Map<string, Set<keyof NodeComponents> | null>;
   readonly componentSetIds: Set<string>;
   readonly dependentInstances: Map<string, ComponentNodeAddress>;
   hasDependentSnapshot: boolean;
@@ -390,6 +394,27 @@ export class ComponentRegistry
     return result;
   }
 
+  getEnclosingComponentSets(
+    instances: readonly ComponentNodeAddress[],
+  ): readonly ComponentNodeAddress[] {
+    const result: ComponentNodeAddress[] = [];
+    // Instances share most of their ancestors: each is read once.
+    const walked = new Map<string, Set<string>>();
+    for (const { pageId, nodeId } of instances) {
+      const page = this.pages.get(pageId);
+      if (page === undefined || page.componentSetIds.size === 0) continue;
+      let seen = walked.get(pageId);
+      if (seen === undefined) walked.set(pageId, (seen = new Set()));
+      let id: string | null = nodeId;
+      while (id !== null && !seen.has(id)) {
+        seen.add(id);
+        if (page.componentSetIds.has(id)) result.push({ pageId, nodeId: id });
+        id = page.graph.getNode(id)?.parentId ?? null;
+      }
+    }
+    return result;
+  }
+
   /** Nodes whose own data names `componentSetId` as a swap (a set's swap default,
    * an instance's property value or slot override). The value resolves on the
    * page of the slot's component, so every page is matched: a superset. */
@@ -504,7 +529,7 @@ export class ComponentRegistry
           ? new Set<string>()
           : componentSetAncestors(graph, node);
         if (!placementOnly && previous?.componentSet) sourceSets.add(nodeId);
-        this.notify(pageId, nodeId, sourceSets);
+        this.notify(pageId, nodeId, sourceSets, { touched: componentKey });
         if (
           node !== undefined &&
           (componentKey === 'themeOverrides' ||
@@ -616,7 +641,7 @@ export class ComponentRegistry
       pageId,
       undefined,
       componentSetIds,
-      dependentInstances.length > 0 ? dependentInstances : undefined,
+      dependentInstances.length > 0 ? { dependentInstances } : undefined,
     );
   }
 
@@ -624,12 +649,22 @@ export class ComponentRegistry
     pageId: string,
     nodeId: string | undefined,
     componentSetIds: ReadonlySet<string>,
-    dependentInstances?: readonly ComponentNodeAddress[],
+    {
+      touched,
+      dependentInstances,
+    }: {
+      /** The one component of `nodeId` that changed. */
+      readonly touched?: keyof NodeComponents;
+      readonly dependentInstances?: readonly ComponentNodeAddress[];
+    } = {},
   ): void {
     if (this.batchDepth === 0) {
       this.publish({
         pageId,
         ...(nodeId === undefined ? {} : { nodeIds: new Set([nodeId]) }),
+        ...(nodeId === undefined || touched === undefined
+          ? {}
+          : { touched: new Map([[nodeId, new Set([touched])]]) }),
         componentSetIds,
         ...(dependentInstances ? { dependentInstances } : {}),
       });
@@ -639,7 +674,7 @@ export class ComponentRegistry
     if (pending === undefined) {
       pending = {
         allNodes: false,
-        nodeIds: new Set(),
+        nodes: new Map(),
         componentSetIds: new Set(),
         dependentInstances: new Map(),
         hasDependentSnapshot: false,
@@ -647,7 +682,12 @@ export class ComponentRegistry
       this.pendingChanges.set(pageId, pending);
     }
     if (nodeId === undefined) pending.allNodes = true;
-    else pending.nodeIds.add(nodeId);
+    else if (touched === undefined) pending.nodes.set(nodeId, null);
+    else {
+      const known = pending.nodes.get(nodeId);
+      if (known === undefined) pending.nodes.set(nodeId, new Set([touched]));
+      else known?.add(touched);
+    }
     for (const id of componentSetIds) pending.componentSetIds.add(id);
     if (dependentInstances !== undefined) {
       pending.hasDependentSnapshot = true;
@@ -685,9 +725,13 @@ export class ComponentRegistry
               address,
             );
       }
+      const touched = new Map<string, ReadonlySet<keyof NodeComponents>>();
+      for (const [nodeId, components] of pending.nodes)
+        if (components !== null) touched.set(nodeId, components);
       this.publish({
         pageId,
-        ...(pending.allNodes ? {} : { nodeIds: pending.nodeIds }),
+        ...(pending.allNodes ? {} : { nodeIds: new Set(pending.nodes.keys()) }),
+        ...(pending.allNodes || touched.size === 0 ? {} : { touched }),
         componentSetIds: pending.componentSetIds,
         ...(pending.hasDependentSnapshot
           ? { dependentInstances: [...pending.dependentInstances.values()] }

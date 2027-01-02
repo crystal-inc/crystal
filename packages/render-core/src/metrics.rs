@@ -79,8 +79,7 @@ pub struct FrameMetrics {
     /// the per-tile DFS). THE number that validates the tiling hypothesis: it
     /// must stay ~flat as scene size grows.
     pub paint_walk_nodes: u32,
-    /// `1` if the timesliced settle-reindex cursor was active this frame, else
-    /// `0`.
+    /// Always 0, kept for the byte layout.
     pub reindex_active: u8,
     /// Image-asset decodes performed in the decode pre-pass this frame.
     pub image_decodes: u32,
@@ -105,7 +104,7 @@ pub struct FrameMetrics {
     /// this is the DIRECT blur proxy: 1000 = baked at the live scale (perfectly
     /// sharp), > 1000 = upscaled (blurry, e.g. 1400 = 1.4× soft), < 1000 = downscaled
     /// (sharp/supersampled). Stuck > 1000 across a settled view = a re-tile that
-    /// should have fired but didn't (cross-check with `reindex_active`).
+    /// should have fired but didn't.
     pub blit_stretch_milli: u32,
     // ── GHOST / STALE-TILE DETECTION (bake_scale-mismatch bug) ───────────────
     /// Total cached tiles composed to the screen in `blit_visible` this frame
@@ -113,16 +112,16 @@ pub struct FrameMetrics {
     pub tiles_blitted: u32,
     /// Of `tiles_blitted`, how many were drawn with a STALE bake factor
     /// (`|bake_factor − bake_scale·dpr| > 1e-3`): tiles baked at a DIFFERENT scale
-    /// than the current band, stretch-blitted at their own projection. Non-zero
+    /// than the current one, stretch-blitted at their own projection. Non-zero
     /// DURING a zoom is expected (the stale-scale blit fills while the re-bake
     /// catches up); non-zero on the LAST frame before the loop sleeps = the screen
     /// is STUCK showing ghosts (the "larger element reappears" bug): the
     /// ghost-prune runs AFTER this blit and render-on-demand never re-composes.
     pub stale_tiles_blitted: u32,
-    /// Tiles the post-paint ghost-prune dropped this frame (stale bake factor,
-    /// `reindex_cursor` idle). Steady churn at rest = ghosts that keep coming back.
+    /// Tiles the post-paint ghost-prune dropped this frame (stale bake factor).
+    /// Steady churn at rest = ghosts that keep coming back.
     pub ghosts_pruned: u32,
-    /// `bake_scale × 1000`: the scale the grid is indexed at + tiles are baked at.
+    /// `bake_scale × 1000`: the scale tiles are baked at.
     pub bake_scale_milli: u32,
     /// `viewport.scale × 1000`: the live (on-screen) scale. `blit_stretch_milli`
     /// ≈ `live_scale_milli / bake_scale_milli × 1000`; these give the absolutes.
@@ -182,8 +181,7 @@ pub struct FrameMetrics {
     // `render()` and ≈ the sum of the passes (within a small slop for the
     // unattributed glue between them). `delta_apply_us` (above) is the matching
     // pre-frame timing for the delta apply that happens BETWEEN frames.
-    /// µs in the timesliced settle-reindex slice (`run_settle_reindex_slice`).
-    /// ~0 on a frame with no reindex in flight.
+    /// Always 0, kept for the byte layout.
     pub reindex_us: u32,
     /// µs decoding referenced image assets in the pre-pass
     /// (`decode_referenced_assets`). ~0 when nothing references an undecoded asset.
@@ -207,7 +205,8 @@ pub struct FrameMetrics {
     /// µs composing cached tiles onto the screen (`blit_visible`, incl. the
     /// canvas-background pass). Nonzero every frame (the screen is always recomposed).
     pub blit_visible_us: u32,
-    /// µs in the screen-space chrome pass (`blit_chrome`). ~0 with empty chrome.
+    /// µs painting the overlay onto the screen, or handing it to a target that
+    /// paints it (`render/overlay`).
     pub blit_chrome_us: u32,
     /// µs in the GPU `flush_and_submit` (command-buffer submit). The cost of the
     /// frame's drawing actually reaching the GPU.

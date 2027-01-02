@@ -354,7 +354,7 @@ Free and Pro are account capabilities in the same installed application. Pro ret
 
 Local libraries live under the operating system's application-data directory, outside webview caches. Each opaque library directory holds its identity marker, locked SQLite WAL journal and verified recovery copies. Account/library ids and admission are checked by the native command boundary; renderer paths cannot choose arbitrary files. The in-app location action reveals the actual library in Finder. Uninstalling caches, signing out or changing edition does not delete these files. No software can protect against deleting the entire application-data directory or losing the disk; separately exported copies remain useful for that case.
 
-The native writer owns all synchronous disk work off the UI thread. Atomic journal commits use full durability; ordered receipts, integrity checks and verified checkpoints govern replay. Backups retain verified generations rather than replacing the last good copy with unverified data. Actual disk errors retain their owners and provide Retry or an emergency export.
+The native writer owns all synchronous disk work off the UI thread. Atomic journal commits use full durability; ordered receipts, integrity checks and verified checkpoints govern replay. Backups retain verified generations rather than replacing the last good copy with unverified data. A check reads stored documents in pieces (`stored_bytes.rs`), never a whole one into memory, and a start checks copies from the newest on, only until one is good. Actual disk errors retain their owners and provide Retry or an emergency export.
 
 ### Closing a local library
 

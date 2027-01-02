@@ -158,6 +158,18 @@ async function pickFiles(
   }
 }
 
+/**
+ * The type a save dialog offers. The dialog itself completes a name typed
+ * without an ending, before it asks about replacing a file; an ending added to
+ * its answer would name a file nobody agreed to replace and the app may not write.
+ */
+function savedFileType(
+  filename: string,
+): { name: string; extensions: string[] }[] {
+  const extension = /\.([^.]+)$/.exec(filename)?.[1];
+  return extension ? [{ name: extension, extensions: [extension] }] : [];
+}
+
 export function createNativeFileHost(
   mixedPicker: AttachmentPicker = 'files',
 ): Pick<ClientHost['files'], 'pickFiles' | 'save'> {
@@ -165,7 +177,10 @@ export function createNativeFileHost(
     pickFiles: (request) => pickFiles(request, mixedPicker),
     async save(data, filename) {
       try {
-        const path = await save({ defaultPath: filename });
+        const path = await save({
+          defaultPath: filename,
+          filters: savedFileType(filename),
+        });
         if (!path) return 'cancelled';
         await writeFile(path, await toBytes(data));
         return 'saved';

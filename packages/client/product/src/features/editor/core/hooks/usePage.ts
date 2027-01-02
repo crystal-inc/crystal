@@ -12,12 +12,14 @@
  * unrelated node change is cheap and strictly safe.
  */
 
-import { useCallback, useSyncExternalStore } from 'react';
+import { use, useCallback, useSyncExternalStore } from 'react';
 import type { WorkspacePage } from '@repo/workspace';
 import { useWorkspaceDoc } from '../workspace/WorkspaceDocContext';
+import { WorkspaceSurfaceContext } from '../workspace/workspaceSurfaceContext';
 import { runWorkspaceAction } from '../workspace/workspaceActions';
 import { nextPageName } from '../operations/pages/nextPageName';
 import { neighborPageId } from '../operations/pages/neighborPageId';
+import { showPage as showPageOperation } from '../operations/pages/showPage';
 import { useCanvasPageStore, useCanvasPorts } from './useCanvasState';
 import { useEditorNavigationIntent } from './useEditorNavigationIntent';
 import { useOptionalEditorTabsOwner } from './useEditorTabs';
@@ -45,6 +47,7 @@ export function usePageActions() {
   const captureNavigation = useEditorNavigationIntent();
   const tabs = useOptionalEditorTabsOwner()?.controller;
   const doc = useWorkspaceDoc();
+  const surface = use(WorkspaceSurfaceContext);
   const setActivePageId = useCanvasPageStore((s) => s.setActivePageId);
 
   const addPage = useCallback(
@@ -140,9 +143,15 @@ export function usePageActions() {
     [doc, setActivePageId, captureNavigation],
   );
 
-  const setActivePage = useCallback(
-    (id: string) => setActivePageId(id),
-    [setActivePageId],
+  /** `onShown` runs once the page is the active one, and never when a newer choice replaces it. */
+  const showPage = useCallback(
+    (id: string, onShown?: () => void) =>
+      showPageOperation(ports, id, {
+        // The file can close before the page is bound, and the next one uses the same ports.
+        exists: () => !surface?.signal.aborted && doc.getPage(id) !== undefined,
+        onShown,
+      }),
+    [doc, ports, surface],
   );
 
   const getPages = useCallback(
@@ -162,7 +171,7 @@ export function usePageActions() {
     renamePage,
     reorderPages,
     duplicatePage,
-    setActivePage,
+    showPage,
     getPages,
     getActivePageId,
   };

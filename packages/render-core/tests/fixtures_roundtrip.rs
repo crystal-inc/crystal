@@ -251,6 +251,12 @@ fn v2_autolayout_transformed() {
 }
 
 #[test]
+fn v2_nested_instances() {
+    // Scoped records of three nested instances, one of them on another page.
+    assert_fixture_v2(&["v2-nested-instances.bin"], "v2-nested-instances");
+}
+
+#[test]
 fn v2_text() {
     // The cross-language dump parity (Rust reader vs TS-authored expected.json).
     assert_fixture_v2(&["v2-text.bin"], "v2-text");
@@ -748,6 +754,14 @@ fn v2_position_retains_untouched_sections() {
             "v2-position-retained.delta.bin",
         ],
         "v2-position-retained",
+    );
+}
+
+#[test]
+fn v2_fills_retain_everything_else() {
+    assert_fixture_v2(
+        &["v2-fills-retained.bulk.bin", "v2-fills-retained.delta.bin"],
+        "v2-fills-retained",
     );
 }
 

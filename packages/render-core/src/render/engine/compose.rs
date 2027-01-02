@@ -3,14 +3,15 @@ use super::snapshot_variants::{InstancePropsHashes, ResolvedSnapshots};
 use super::tile_layers::{source_of, TileLayers};
 use super::tile_space::{device_pan, screen_world_rect, tile_device_rect};
 use super::{alloc_render_target, BleedScratches, RenderState};
-use crate::render::background::{paint_background, paint_pixel_grid_overlay};
+use crate::render::animations::paint::Atlases;
+use crate::render::background::paint_background;
 use crate::render::bleed::{
     bake_region_with_bleed, bake_tile_with_bleed, bleed_bucket_for, copy_region_with_bleed,
     prepare_region_with_bleed,
 };
-use crate::render::chrome::paint_chrome_with_strokes;
 use crate::render::images::ImageProvider;
 use crate::render::instances::InstanceProvider;
+use crate::render::overlay::{Overlay, OverlayImages, OverlayView, PlayingAnimations};
 use crate::render::paint::{
     paint_region, paint_region_root_slice, relevant_from_ids, RegionPaintPlan, SceneRevealPlan,
 };
@@ -27,6 +28,7 @@ use skia_safe::{
     canvas::SrcRectConstraint, gpu, sampling_options::FilterMode, Canvas, Color, Image, Paint,
     PictureRecorder, Rect, SamplingOptions, Surface,
 };
+use std::sync::Arc;
 
 #[cfg(test)]
 thread_local! {
@@ -88,6 +90,19 @@ impl InflightMetatile {
 
     pub(super) fn is_current(&self, key: MetatilePaintKey) -> bool {
         self.key == key
+    }
+
+    /// Whether an edit alone outdated it. A block of another scale or detail is a
+    /// different one.
+    pub(super) fn stopped_by_edit(&self, key: MetatilePaintKey) -> bool {
+        !self.is_current(key)
+            && self.key
+                == MetatilePaintKey {
+                    content_epoch: self.key.content_epoch,
+                    grid_revision: self.key.grid_revision,
+                    modifiers_revision: self.key.modifiers_revision,
+                    ..key
+                }
     }
 
     pub(super) fn bake_factor(&self) -> f32 {
@@ -843,16 +858,6 @@ fn margin_claimed_by(pool: &ShapesPool, shape: &Shape) -> f32 {
     }
 }
 
-/// 7a.3: draw the editor CHROME (selection + handles, snap lines, marquee, hover,
-/// container labels, remote cursors) as a SCREEN-SPACE pass over the already-blit
-/// content. Uses the SAME `state.viewport` the blit used, so the chrome is
-/// sync-by-construction. No clip, no transform on the canvas: `paint_chrome`
-/// projects each world box to device px itself. Empty `ChromeState` draws nothing.
-/// Run + TIME the four compose passes the paint path ends with:
-/// `blit_visible` (incl. the canvas-background pass), `blit_chrome`, and the
-/// GPU `flush_and_submit`. Each pass is bracketed with the
-/// REAL monotonic clock (`metrics::now`) and its µs stamped onto the per-frame
-/// metrics.
 /// DEV-TOOLS: outline each cached tile on the screen canvas using the SAME
 /// world→device projection as `blit_visible`, so an outline lands exactly where
 /// the tile's pixels were composited. GREEN = a current-factor (crisp) tile;
@@ -902,6 +907,8 @@ pub(super) enum VisibleRaster {
     Ready,
 }
 
+/// Run and time the passes every painted frame ends with: the design with the
+/// background of the canvas, the overlay and the submission to the GPU.
 pub(super) fn time_compose_passes(
     state: &mut RenderState,
     instance_images: &ResolvedSnapshots,
@@ -997,23 +1004,15 @@ pub(super) fn time_compose_passes(
         draw_tile_debug_overlay(state);
     }
 
-    // PIXEL-GRID OVERLAY: the fine 1px grid drawn OVER the composited content
-    // and UNDER chrome; a precision aid that reads on TOP of
-    // elements at high zoom. A no-op below the pixel-grid fade-in band (a single
-    // comparison), so it costs nothing at normal working zoom: untimed for that
-    // reason (no metrics-struct field for a pass that's usually a no-op).
-    blit_pixel_grid_overlay(state);
-
+    // Everything that keeps its own size on the screen, over the design.
     let t = crate::metrics::now();
-    blit_chrome(state);
-    state.animation_player.paint(
-        state.screen.canvas(),
-        &state.viewport,
-        &super::providers::DecodedAssets(&state.assets),
-        &state.animation_clips,
-        state.animation_frame_ms,
-        state.lod_flags.show_labels,
-    );
+    if state.target_paints_overlay {
+        hand_out_overlay(state);
+    } else {
+        state.overlay_left_out = None;
+        state.overlay_images.clear();
+        blit_overlay(state);
+    }
     crate::metrics::with_metrics(|m| m.blit_chrome_us = crate::metrics::elapsed_us(t));
 
     let t = crate::metrics::now();
@@ -1033,36 +1032,139 @@ pub(super) fn time_compose_passes(
     crate::metrics::with_metrics(|m| m.flush_submit_us = crate::metrics::elapsed_us(t));
 }
 
-/// The fine pixel-grid PRECISION OVERLAY (see `paint_pixel_grid_overlay`), drawn
-/// OVER the composited content and UNDER chrome so at high zoom the grid
-/// reads on TOP of elements. A no-op below the pixel-grid fade-in band.
-fn blit_pixel_grid_overlay(state: &mut RenderState) {
-    let background = state
-        .background
-        .get()
-        .expect("render host must supply background before composition");
-    paint_pixel_grid_overlay(state.screen.canvas(), background, &state.viewport);
-}
-
-fn blit_chrome(state: &mut RenderState) {
+/// Paint the overlay onto the screen, over the composited design.
+fn blit_overlay(state: &mut RenderState) {
     #[cfg(debug_assertions)]
     let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
         crate::diagnostics::functions::Function::ComposeChrome,
     );
 
     let size = (state.screen.width(), state.screen.height());
-    paint_chrome_with_strokes(
+    let view = OverlayView {
+        background: state
+            .background
+            .get()
+            .expect("render host must supply background before composition"),
+        chrome: &state.chrome,
+        player: Some(&state.animation_player),
+        clips: &state.animation_clips,
+        animation_ms: state.animation_frame_ms,
+        show_labels: state.lod_flags.show_labels,
+    };
+    state.animation_player.frame_demand = view.paint(
         state.screen.canvas(),
-        &state.chrome,
         &state.viewport,
         &state.fonts,
-        state.lod_flags.show_labels,
+        Atlases::Exact(&DecodedAssets(&state.assets)),
         |canvas, batches| {
             state
                 .coverage
                 .draw(&mut state.ctx, canvas, size, state.budget, batches)
         },
     );
+}
+
+/// Leave the overlay to the target, which paints it over the scene for every
+/// camera it shows the scene at.
+fn hand_out_overlay(state: &mut RenderState) {
+    let background = *state
+        .background
+        .get()
+        .expect("render host must supply background before composition");
+    let animations = state.animation_player.is_playing().then(|| {
+        let images = overlay_images(state);
+        let playing = PlayingAnimations {
+            player: state.animation_player.clone(),
+            clips: Arc::clone(&state.animation_clips),
+            images,
+            now_ms: state.animation_frame_ms,
+        };
+        // Only a walk over the instances tells whether one in view goes on.
+        state.animation_player.frame_demand = playing.player.draw(
+            &skia_safe::utils::new_null_canvas(),
+            &state.viewport,
+            Atlases::Exact(&playing.images),
+            &playing.clips,
+            playing.now_ms,
+            state.lod_flags.show_labels,
+        );
+        Arc::new(playing)
+    });
+    if animations.is_none() {
+        state.animation_player.frame_demand = false;
+        state.overlay_images.clear();
+    }
+    let usage = state.ctx.resource_cache_usage().resource_bytes;
+    let in_use = usage.saturating_sub(state.ctx.resource_cache_purgeable_bytes());
+    state.overlay_left_out = Some(Overlay {
+        background,
+        chrome: state.chrome.share(),
+        animations,
+        show_labels: state.lod_flags.show_labels,
+        viewport: state.viewport,
+        budget: state.budget.beside(in_use),
+    });
+}
+
+/// The pictures of the animations in view, as far as they are ready to be shown.
+fn overlay_images(state: &mut RenderState) -> OverlayImages {
+    let needs = &state.resource_needs.animation_images;
+    state.overlay_images.retain(|id, _| needs.contains_key(id));
+    for id in needs.keys() {
+        let Some(entry) = state.assets.get(id).filter(|e| e.gpu_texture.is_some()) else {
+            state.overlay_images.remove(id);
+            continue;
+        };
+        let serial = entry.registration.serial();
+        let kept = state.overlay_images.get(id);
+        if kept.is_some_and(|(of, _)| *of == serial) {
+            continue;
+        }
+        let pixels = entry.cpu_source.clone();
+        match pixels.or_else(|| super::raster_prep::decode(&entry.registration)) {
+            Some(image) => state.overlay_images.insert(*id, (serial, image)),
+            None => state.overlay_images.remove(id),
+        };
+    }
+    let images = state.overlay_images.iter();
+    OverlayImages(
+        images
+            .map(|(id, (_, image))| (*id, image.clone()))
+            .collect(),
+    )
+}
+
+#[cfg(all(feature = "native-driver", not(target_os = "emscripten")))]
+impl RenderState {
+    pub(crate) fn discard_overlay(&mut self) {
+        // Hidden canvases still answer screen reads. Submit the last overlay before dropping its images.
+        if self.overlay_left_out.is_some() {
+            add_overlay_left_out(self);
+            let _ = self.ctx.flush_and_submit_surface(&mut self.screen, None);
+        }
+        self.overlay_images.clear();
+    }
+}
+
+/// Put the overlay a frame left out onto the screen after all, for a reader that
+/// wants what the display shows.
+pub(super) fn add_overlay_left_out(state: &mut RenderState) {
+    let Some(overlay) = state.overlay_left_out.take() else {
+        return;
+    };
+    let size = (state.screen.width(), state.screen.height());
+    overlay.paint(
+        state.screen.canvas(),
+        &overlay.viewport,
+        &state.fonts,
+        |canvas, batches| {
+            state
+                .coverage
+                .draw(&mut state.ctx, canvas, size, overlay.budget, batches)
+        },
+    );
+    // The target keeps a mask of its own.
+    state.coverage.clear();
 }
 
 /// Allocation refusal falls back to the canonical tile painter on bounded CPU
@@ -1403,7 +1505,7 @@ pub(super) fn current_tiles_cover_view(state: &RenderState) -> bool {
 /// baked at one scale is drawn STRETCHED to the current continuous scale
 /// (blurry-but-instant) and a freshly re-baked current-scale tile is drawn crisp.
 /// The screen is filled from whatever is cached EVERY frame → never blank during a
-/// zoom, and the re-bake of the new band's tiles spreads incrementally over the
+/// zoom, and the re-bake of the new scale's tiles spreads incrementally over the
 /// timeslice instead of a single synchronous spike.
 ///
 /// PROJECTION MATH. A tile `(col, row)` baked at device factor `bf = bake_scale ×
@@ -1440,10 +1542,6 @@ pub(super) fn blit_visible(
         crate::diagnostics::functions::Function::ComposeVisible,
     );
 
-    // An incomplete view can draw from multiple bake factors. Visibility is
-    // checked in screen space because each factor projects different tile keys.
-    let vp = state.viewport;
-    let current_factor = vp.factor();
     if state.direct_modifier_paint {
         let _ = paint_direct_scene(
             state,
@@ -1455,8 +1553,36 @@ pub(super) fn blit_visible(
         );
         return;
     }
+    // The same surface through another handle, so that its canvas is no part of `state`.
+    let mut screen = state.screen.clone();
+    let vp = state.viewport;
+    let blitted = blit_tiles(state, screen.canvas(), &vp, false);
+    crate::metrics::with_metrics(|m| {
+        m.tiles_blitted = blitted.all;
+        m.stale_tiles_blitted = blitted.stale;
+    });
+}
+
+pub(super) struct Blitted {
+    all: u32,
+    stale: u32,
+}
+
+/// Put the painted tiles on `canvas` as `vp` sees them: the view itself, or with
+/// `around` more than the view, whose spare pictures the frame did not look at.
+/// Out there an edit may not have reached every tile, and nobody would see it
+/// happen: such a tile stays empty.
+pub(super) fn blit_tiles(
+    state: &mut RenderState,
+    canvas: &Canvas,
+    vp: &Viewport,
+    #[cfg_attr(not(desktop_zoom_preview), allow(unused_variables))] around: bool,
+) -> Blitted {
+    // An incomplete view can draw from multiple bake factors. Visibility is
+    // checked in screen space because each factor projects different tile keys.
+    let current_factor = vp.factor();
     // GHOST DETECTION: count tiles composed + those drawn with a stale bake factor
-    // (≠ current band); the latter are the ghosts visible on screen this frame.
+    // (≠ the current one); the latter are the ghosts visible on screen this frame.
     let mut blitted_count = 0u32;
     let mut stale_blitted_count = 0u32;
     // Pan offset in DEVICE pixels: world pan × current factor.
@@ -1474,10 +1600,12 @@ pub(super) fn blit_visible(
     // than blocky during the (brief) window before the crisp re-bake lands.
     let stretched = SamplingOptions::from(FilterMode::Linear);
     #[cfg(desktop_zoom_preview)]
-    super::zoom_preview::draw(state, &vp, stretched);
+    if around || state.zoom_preview.fills_view() {
+        super::zoom_preview::draw(state, canvas, vp, stretched);
+    }
     // A tile at its own scale is copied: no filter, one texel per pixel. A camera in
     // motion or a gesture that carries the tiles by a fraction of a pixel filters them.
-    let (pan_dx, pan_dy) = device_pan(current_factor, &vp);
+    let (pan_dx, pan_dy) = device_pan(current_factor, vp);
     let on_pixels = (pan_dx + gesture_dx).fract() == 0.0 && (pan_dy + gesture_dy).fract() == 0.0;
     let sampling_at = |factor: f32| {
         if factor == current_factor && on_pixels {
@@ -1491,17 +1619,15 @@ pub(super) fn blit_visible(
     // recorded age; the closest one is the sharpest.
     let bake_factor = state.bake_viewport().factor();
     let RenderState {
-        screen,
         textures,
         retained_prev,
         bake_factors,
         reveal_hold,
         ..
     } = &mut *state;
-    let canvas = screen.canvas();
     let on_screen = |tile: Tile, factor: f32| {
         // A garbage factor never happens with a real dpr and scale.
-        let dest = (factor > 0.0).then(|| translated(tile_device_rect(tile, factor, &vp)))?;
+        let dest = (factor > 0.0).then(|| translated(tile_device_rect(tile, factor, vp)))?;
         (dest.right > 0.0 && dest.bottom > 0.0 && dest.left < screen_w && dest.top < screen_h)
             .then_some(dest)
     };
@@ -1527,57 +1653,68 @@ pub(super) fn blit_visible(
         .collect();
     let age = |factor: f32| (factor / bake_factor).ln().abs();
     live.sort_by(|a, b| age(a.1).total_cmp(&age(b.1)).then(a.1.total_cmp(&b.1)));
-    for generation in live.chunk_by(|a, b| a.1 == b.1) {
-        for &(tile, factor, dest) in generation {
-            let parts = layers.take(dest);
-            // A tile held for a reveal keeps its pre-reveal pixels until release.
-            let image = match reveal_hold.image(tile, factor) {
-                Some(Some(image)) => image.clone(),
-                Some(None) => continue,
-                None if parts.is_empty() => continue,
-                None => {
-                    let Some(surface) = textures.get_mut(tile) else {
-                        continue; // known empty
-                    };
-                    // ANTI-COW: a live snapshot is taken + drawn + dropped here,
-                    // never held across a frame (the tile is repainted on a LATER
-                    // frame, by which point this Image is long gone). Only a
-                    // reveal's held snapshot outlives it.
-                    surface.image_snapshot()
+    for standing_in in [false, true] {
+        for generation in live.chunk_by(|a, b| a.1 == b.1).filter(|generation| {
+            retained_prev.stands_in(generation[0].1, current_factor) == standing_in
+        }) {
+            for &(tile, factor, dest) in generation {
+                let parts = layers.take(dest);
+                // A tile held for a reveal keeps its pre-reveal pixels until release.
+                let image = match reveal_hold.image(tile, factor) {
+                    Some(Some(image)) => image.clone(),
+                    Some(None) => continue,
+                    None if parts.is_empty() => continue,
+                    None => {
+                        let Some(surface) = textures.get_mut(tile) else {
+                            continue; // known empty
+                        };
+                        // ANTI-COW: a live snapshot is taken + drawn + dropped here,
+                        // never held across a frame (the tile is repainted on a LATER
+                        // frame, by which point this Image is long gone). Only a
+                        // reveal's held snapshot outlives it.
+                        surface.image_snapshot()
+                    }
+                };
+                draw_tile_parts(canvas, &image, dest, &parts, sampling_at(factor));
+                blitted_count += 1;
+                if factor != current_factor {
+                    stale_blitted_count += 1;
                 }
-            };
-            draw_tile_parts(canvas, &image, dest, &parts, sampling_at(factor));
-            blitted_count += 1;
-            if factor != current_factor {
-                stale_blitted_count += 1;
             }
+            layers.next_layer();
         }
-        layers.next_layer();
+
+        // RETAIN UNDER-LAYER (coverage-aware retain): the PREVIOUS generations' tile
+        // snapshots, taken at each settle bump and stretched to the current viewport by
+        // the SAME projection. They only fill what the re-bake has not reached yet, so
+        // the periphery is never blank during a settle. EMPTY at rest, so a static
+        // (golden) frame skips this entirely. The per-frame coverage-drain (frame.rs)
+        // drops each once something newer covers its region.
+        for generation in retained_prev
+            .generations()
+            .iter()
+            .rev()
+            .filter(|generation| {
+                retained_prev.stands_in(generation.factor, current_factor) == standing_in
+            })
+        {
+            for (&tile, image) in &generation.tiles {
+                let Some(dest) = on_screen(tile, generation.factor) else {
+                    continue;
+                };
+                let parts = layers.take(dest);
+                if let Some(image) = image {
+                    draw_tile_parts(canvas, image, dest, &parts, sampling_at(generation.factor));
+                }
+            }
+            layers.next_layer();
+        }
     }
 
-    // RETAIN UNDER-LAYER (coverage-aware retain): the PREVIOUS generations' tile
-    // snapshots, taken at each settle bump and stretched to the current viewport by
-    // the SAME projection. They only fill what the re-bake has not reached yet, so
-    // the periphery is never blank during a settle. EMPTY at rest, so a static
-    // (golden) frame skips this entirely. The per-frame coverage-drain (frame.rs)
-    // drops each once something newer covers its region.
-    for generation in retained_prev.generations().iter().rev() {
-        for (&tile, image) in &generation.tiles {
-            let Some(dest) = on_screen(tile, generation.factor) else {
-                continue;
-            };
-            let parts = layers.take(dest);
-            if let Some(image) = image {
-                draw_tile_parts(canvas, image, dest, &parts, sampling_at(generation.factor));
-            }
-        }
-        layers.next_layer();
+    Blitted {
+        all: blitted_count,
+        stale: stale_blitted_count,
     }
-
-    crate::metrics::with_metrics(|m| {
-        m.tiles_blitted = blitted_count;
-        m.stale_tiles_blitted = stale_blitted_count;
-    });
 }
 
 /// Draw `parts` of a tile whose whole image is stretched over `dest`.

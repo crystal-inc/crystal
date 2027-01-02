@@ -1,7 +1,7 @@
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { useMemo } from 'react';
 import type { ExportSetting } from '@repo/engine/nodes';
-import { runExport } from '@/features/editor/core/operations/runExport';
+import { exportNodes } from '@/features/editor/core/operations/exportNodes';
 import type { ResolvedSceneTarget } from '@repo/engine/scene';
 import { createSetPropertyIntent } from '@repo/engine/operations';
 import { useEditSelection } from './useEditSelection';
@@ -15,10 +15,9 @@ export function makeDefaultExportSetting(): ExportSetting {
 /**
  * Reactive export-settings bindings for a selection.
  *
- * The list + every mutator operate on the PRIMARY selected node (`ids[0]`) and
- * replace its whole export-settings array; update / remove each merge onto
- * the current array, then write the whole thing. `runExport(setting)` resolves the format to the
- * SVG serializer (X1) or the render-core raster channel (X2) and downloads.
+ * The list shown is the PRIMARY selected node's (`targets[0]`); update / remove each
+ * merge onto that array, then write the whole thing to every selected node.
+ * `exportSelection` exports every selected node with the settings shown, a file each.
  */
 export function useExportSettings(targets: readonly ResolvedSceneTarget[]) {
   const edit = useEditSelection(targets);
@@ -48,13 +47,13 @@ export function useExportSettings(targets: readonly ResolvedSceneTarget[]) {
     },
     removeExport: (index: number) =>
       write(settings.filter((_, i) => i !== index)),
-    runExport: (setting: ExportSetting) => {
-      if (primary?.target.kind === 'node') {
-        void runExport(
-          { nodeId: primary.target.nodeId, setting },
-          canvas ?? undefined,
-        );
-      }
+    exportSelection: () => {
+      const exports = targets.flatMap(({ target }) =>
+        target.kind === 'node'
+          ? shown().map((setting) => ({ nodeId: target.nodeId, setting }))
+          : [],
+      );
+      void exportNodes(exports, canvas ?? undefined);
     },
   };
 }

@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -223,6 +223,27 @@ describe('native files without desktop automation', () => {
     release();
     expect(await saving).toBe('saved');
     expect(new Uint8Array(await readFile(destination))).toEqual(bytes);
+  });
+
+  it('gives a name typed without an ending the ending of the suggested name', async () => {
+    // As the system dialog does: it completes a typed name only to a type it was told.
+    ports.save.mockImplementation(
+      async (options: { filters?: { extensions: string[] }[] }) => {
+        const [type] = options.filters ?? [];
+        const ending = type ? `.${type.extensions[0]}` : '';
+        return join(directory, `Homepage v1${ending}`);
+      },
+    );
+    const files = createNativeFileHost();
+
+    for (const name of ['Untitled.crystal', 'tokens.crystal.json', 'notes'])
+      expect(await files.save(name, name)).toBe('saved');
+
+    expect((await readdir(directory)).sort()).toEqual([
+      'Homepage v1',
+      'Homepage v1.crystal',
+      'Homepage v1.json',
+    ]);
   });
 
   it('reports cancellation and write failure without reporting a file saved', async () => {

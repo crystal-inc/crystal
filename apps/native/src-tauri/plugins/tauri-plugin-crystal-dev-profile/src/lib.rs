@@ -17,6 +17,8 @@ use tauri::{
     AppHandle, Manager, Runtime, State,
 };
 
+// Written by `scripts/generate-profiler-trace.ts`, not by hand or rustfmt.
+#[rustfmt::skip]
 #[path = "../../../../../../packages/render-core/src/trace/generated_schema_v2.rs"]
 mod generated_trace_v2;
 

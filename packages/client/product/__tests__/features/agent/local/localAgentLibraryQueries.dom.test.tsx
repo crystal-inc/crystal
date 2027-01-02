@@ -14,7 +14,11 @@ import { useAgentDocumentKey } from '@/features/agent/hooks/useAgentDocumentKey'
 import { WorkspaceDocumentBindingProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { localAgentDocuments } from '@/features/agent/local/localAgentDocuments';
 import { bindLocalAgentTestDocument } from './_localAgentDocument';
-import { fakeLocalAgentHost, DEVICE_MODEL } from './_fakeLocalAgentHost';
+import {
+  answerFromHelper,
+  fakeLocalAgentHost,
+  DEVICE_MODEL,
+} from './_fakeLocalAgentHost';
 
 beforeEach(() => {
   vi.stubGlobal(
@@ -75,10 +79,10 @@ it('same-ID library replacement never displays cached sessions, opened model or 
   let completeRestored!: () => void;
   fake.host.fetch.mockImplementation(async (request) => {
     if (request.headers.get('x-crystal-local-library') === 'original')
-      return Response.json({ json: { sessions: [summary] } });
+      return answerFromHelper(request, { sessions: [summary] });
     return new Promise<Response>((resolve) => {
       completeRestored = () =>
-        resolve(Response.json({ json: { sessions: [] } }));
+        resolve(answerFromHelper(request, { sessions: [] }));
     });
   });
   const client = new QueryClient({

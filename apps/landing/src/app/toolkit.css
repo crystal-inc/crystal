@@ -66,6 +66,14 @@
   min-height: 0;
 }
 
+/* The one edge of every window a tile shows: the stage a scene fills, and
+   MCP's terminal on its own. A border, as a scene is opaque and covers an
+   inset shadow. */
+.toolkit-stage,
+.mcp-window {
+  border: 1px solid rgb(10 10 13 / 7%);
+}
+
 /* The stage sits inside the frame, its corners following the card's. */
 .toolkit-stage {
   position: relative;
@@ -73,7 +81,6 @@
   margin: var(--card-inset) var(--card-inset) 0;
   border-radius: calc(var(--card-radius) - var(--card-inset));
   background: var(--editor-subtle);
-  box-shadow: inset 0 0 0 1px var(--editor-separator);
   aspect-ratio: 764 / 480;
 }
 
@@ -86,8 +93,8 @@
 /* MCP's terminal stands on the card's own face, as the providers' keys do
    under it: no stage drawn around it. */
 .toolkit-stage[data-visual='transcript'] {
+  border: 0;
   background: none;
-  box-shadow: none;
   aspect-ratio: auto;
 }
 
@@ -106,7 +113,6 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid rgb(10 10 13 / 7%);
   border-bottom: 0;
   border-radius: 12px 12px 0 0;
   background: var(--editor-subtle);

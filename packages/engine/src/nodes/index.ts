@@ -19,6 +19,8 @@ export {
   resolveTargetEditDecision,
   resolvePropertyAvailability,
   preparePropertyAvailability,
+  sameTextBodyKey,
+  textBodyKey,
 } from './propertySchema/accessors';
 export {
   NODE_FIELD_SCHEMA,
@@ -191,6 +193,7 @@ export {
 } from './imageKeys';
 
 export {
+  hasTextFillOverrides,
   identifyTextFills,
   resolveTextRunFills,
   resolveTextFillMark,

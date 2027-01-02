@@ -27,7 +27,12 @@
       "steps": 20,
       "expectSelectionCount": 10005
     },
-    { "kind": "settle", "phase": "cold-settle", "maxFrames": 600, "expectSelectionCount": 10005 },
+    {
+      "kind": "settle",
+      "phase": "cold-settle",
+      "maxFrames": 600,
+      "expectSelectionCount": 10005
+    },
     {
       "kind": "pointer",
       "phase": "warm",
@@ -37,7 +42,12 @@
       "steps": 20,
       "expectSelectionCount": 10005
     },
-    { "kind": "settle", "phase": "warm-settle", "maxFrames": 600, "expectSelectionCount": 10005 },
+    {
+      "kind": "settle",
+      "phase": "warm-settle",
+      "maxFrames": 600,
+      "expectSelectionCount": 10005
+    },
     { "kind": "idle", "phase": "idle", "frames": 30 }
   ]
 }

@@ -114,6 +114,14 @@ and requires no active renderer. Product-owned geometry can enrich those patches
 with its available metrics before publication; missing text metrics preserve the
 previous box.
 
+A Token colours many layers alike. Layers of equal `paintContent` (type,
+components, paints and sources, each paint named by its position) that resolve
+in the same Theme context get equal paints, so one of them is planned and the
+others take its paints under their own item ids. A commit settles its bindings
+the same way (`settleAlikePaints`), except for the stops of a gradient. An
+instance, a range of a text, a composite Token and a binding that has a
+diagnostic are always resolved for themselves.
+
 ## Settling bindings
 
 Propagation (`propagateConsumerValueSources` and everything built on it: Token
@@ -217,7 +225,7 @@ ydoc
 └── comments           Y.Map<threadId, Y.Map>  # comment threads (CommentStore), outside history
 ```
 
-This view's text-editing target is NOT in the Y.Doc. `doc.setLocalEditingNodeId(...)` inside `doc.atomic('Enter editing' / 'Exit editing', …)` records it as a local history effect (`Undo.recordLocalEffect`) on that action's undo entry, minting the entry when the action writes nothing else, so undo/redo restore it while the document stays untouched. Older documents may still carry a legacy `editingSessions` root; it stays in `KNOWN_ROOTS` (hydration and raw-update protection accept it) and is otherwise ignored.
+This view's text-editing target is NOT in the Y.Doc. `doc.setLocalEditingNodeId(...)` inside `doc.atomic('Enter editing' / 'Exit editing', …)` records it as a local history effect (`Undo.recordLocalEffect`) on that action's undo entry, minting the entry when the action writes nothing else, so undo/redo restore it while the document stays untouched. Leaving a text that stays is `doc.leaveLocalEditing(nodeId)`, which ends the last step instead of adding one (see _Editing sessions_). Older documents may still carry a legacy `editingSessions` root; it stays in `KNOWN_ROOTS` (hydration and raw-update protection accept it) and is otherwise ignored.
 
 Each page gets its own `SceneGraph` instance scoped to `page.nodes`. The Token store reads the five canonical top-level Y.Maps (`tokenSets` / `themes` / `themeGroups` / `activeThemes` / `tokenSetStatuses`). Older root names are unsupported schema, not compatibility aliases.
 
@@ -318,7 +326,8 @@ by history, or, while an atomic is open, another writer's) reaches it through
 Undo inverts an entry's steps newest first, each only while the store still holds what
 that step left ("theirs wins"); an entry a write outside history (a peer, the agent) replaced
 is consumed as its own step, changing nothing, rather than reaching past it;
-any other entry that changes nothing is dropped and the next one undone. A deleted
+any other entry that changes nothing is dropped and the next one undone, one of effects
+only included once each effect answers that replaying it would change nothing. A deleted
 entity comes back as the SAME incarnation (a Yjs redo of its original items today, a cleared tombstone in the compact store), so text edits recorded before the
 delete still apply. The writes undo makes are recorded like any others and become the
 redo entry.
@@ -326,6 +335,12 @@ redo entry.
 `Undo.nextMove(action)` reads where the next undo or redo puts elements without writing,
 when moving them is all that step does (null otherwise). It decides each value by the same
 rule as the write, so an element a peer has moved since stays out of it.
+
+An action that only tidies up after undone steps calls `doc.undo.keepRedo()` before it
+writes, and redo keeps those steps (removing a text whose words were just undone). The next
+redo takes the action back first, so one redo brings the words back in their text; undoing
+the action leaves redo as it was. A later edit drops redo as ever and makes the action an
+ordinary step.
 
 **Retention.** Each tracked or history batch carries what the store kept alive for it
 (removed content, deleted text). It follows the action (an undone entry hands it to its
@@ -734,7 +749,7 @@ compact store with `CRYSTAL_WORKSPACE_BACKEND=compact` (read by
 
 ## Editing sessions
 
-`doc.setLocalEditingNodeId(nodeId | null)` sets this view's editing target with history (see above); `doc.setLocalEditingNodeIdSilently(nodeId | null)` sets it without any history entry, used by system-driven exits: page switch, selection pruning on external node removal. History replay applies only while the target is still the value the entry set, so a later change wins. `doc.getLocalEditingNodeId()` reads it; `doc.subscribeEditingSessions(cb)` notifies on every change, including undo/redo (the product editing-store bridge).
+`doc.setLocalEditingNodeId(nodeId | null)` sets this view's editing target with history (see above); `doc.setLocalEditingNodeIdSilently(nodeId | null)` sets it without any history entry, used by system-driven exits: page switch, selection pruning on external node removal. `doc.leaveLocalEditing(nodeId)` is the user leaving a text without changing anything else: it is no undo step, it becomes the end of the newest step if that was made in the text (undoing that step opens the text again, redoing it closes it), it keeps the redo branch, and a text entered and left unchanged leaves nothing to undo. Its second argument is asked in turn, after the actions queued before it, whether leaving is all there is to do: an undo still waiting may empty the text, and the product then removes it in an action that keeps redo. History replay applies only while the target is still the value the entry set, so a later change wins. `doc.getLocalEditingNodeId()` reads it; `doc.subscribeEditingSessions(cb)` notifies on every change, including undo/redo (the product editing-store bridge).
 
 ## House rules
 

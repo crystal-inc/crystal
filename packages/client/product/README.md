@@ -331,10 +331,13 @@ redo branch and stay outside canvas history throughout live delivery and replay,
 including when a large edit arrives in parts. The same rule applies on device and
 on the server. Canonical commits retain their author for activity and animation.
 Every canvas undo and redo runs through `runCanvasHistory`: pending edits and
-gestures settle, input freezes, history writes. Undoing or redoing a move of
-`HISTORY_PREVIEW_MIN_MOVED` or more elements shows them in place first
-(`pendingMovePreview` in `@repo/renderer`), because writing that many blocks the
-canvas for longer than a frame.
+gestures settle, input freezes, history writes. Leaving a text is no step of its
+own: the next Cmd+Z takes back what was typed last and opens the text again, and
+only a text left empty is removed, as one step. A text without a character has
+nothing to hold its style, so `emptyTextStyle` keeps the one it was typed in.
+Undoing or redoing a move of `HISTORY_PREVIEW_MIN_MOVED` or more elements shows
+them in place first (`pendingMovePreview` in `@repo/renderer`), because writing
+that many blocks the canvas for longer than a frame.
 
 The agent writes the document live through canonical server commands. Each tool
 call has a card in the chat and each write appears on the canvas through realtime.
@@ -388,8 +391,8 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
   The copy starts once the canvas has painted the file (`afterOpening`), so the
   picture never waits for it, with the AI panel showing too. What the panel or a
   connected agent reads by itself (the list of chats, a chat's events, the
-  tools' description) waits for that moment (`whenReady`'s `mayWait`); a message
-  or a tool call starts the copy at once. It is sent as the verified journal
+  tools' description) leaves the copy to that moment (`whenReady`'s `mayWait`); a
+  message or a tool call starts it at once. It is sent as the verified journal
   records the document was opened from with every update since
   (`WorkspaceDoc.takeOpeningRecords`), so the thread the editor needs never
   encodes a whole document for it.
@@ -397,8 +400,17 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
   edits are merged (`Y.mergeUpdates`) into one push at a time. Agent writes
   carry their own origin so the bridge can skip echoing them. A two-way
   catch-up (`syncDocument`) closes gaps and
-  never replaces the helper's replica. Requests that read or write the
-  document wait until its mirror is in sync.
+  never replaces the helper's replica. A tool call, a new chat and a message
+  wait until the mirror is in sync.
+- **Chats before the first copy.** What a chat already said is in the helper's
+  journal, so a local file's chats, their events and attachments are read while
+  the first copy is still on its way. `localAgentDocumentRequests` owns what each
+  request waits for. Such a read carries `AGENT_HISTORY_HEADER`, and a helper that
+  answers it confirms with the same header. An answer without it never reaches
+  the panel: the read is sent again once the copy is there. A conversation is
+  handed over when the copy has left this thread (`whenCopySent`), so drawing it
+  delays neither the picture nor the copy. Every other request (Stop, Undo, a
+  message) waits for the first copy, and a hosted file's requests all do.
 - **Look and measured geometry.** The helper never imports the renderer; when
   the agent needs a `look` or the end-of-turn lint needs real text geometry, it
   sends the editor an `editor-request` on the document subscription and the
@@ -967,6 +979,13 @@ pages-panel row, a preview or an active page. Its components are listed in the
 components panel and insertable, but offer no Go to main component, and zooming
 to a node on it does not navigate.
 
+An instance in a `.fig` file stays an instance, and what the designer changed
+in it becomes its overrides (`figma-import/convertInstanceOverrides`). It is
+written out as plain layers only where the engine could not draw the same
+thing; `figma-import/keptInstances` is the one place that decides it and lists
+the reasons. Both take their values from `figma-import/figmaComponents`, which
+also applies the factor of Figma's Scale tool.
+
 `.fig` and `.penpot` write into the untouched pages only, adding their own
 pages beside any page the user already worked on. A `.penpot` archive is
 parsed in the background and converted on the editor's thread inside the job
@@ -991,9 +1010,10 @@ emit }) })`, listed in `backgroundTaskRegistry.ts`. Input and output are
   A large result can go ahead in parts (`emit`), each read by the editor in a
   task of its own.
 - `runBackgroundTask(task, input, { signal, transfer, onPart })` runs it in
-  ONE shared worker, started on first use and stopped 30 s after its last run,
-  at once when its last pending run is cancelled, or when it crashes (every
-  pending run then rejects with `BackgroundWorkerCrashed`). Without `Worker`
+  ONE shared worker, started on first use and stopped 30 s after its last run
+  (right after it once the worker was given a whole document to read), at once
+  when its last pending run is cancelled, or when it crashes (every pending run
+  then rejects with `BackgroundWorkerCrashed`). Without `Worker`
   (tests), or when the caller is itself on a worker (the macOS detached render
   worker), the task runs on the calling thread. The worker loads from a module URL
   on web and a Blob in the app. It sets its own id generator, so ids it mints

@@ -7,6 +7,7 @@ import {
   useEditorTabsOwner,
 } from '@/features/editor/core/hooks/useEditorTabs';
 import { usePageActions } from '@/features/editor/core/hooks/usePage';
+import { settlePageChoice } from '@/features/editor/core/operations/pages/showPage';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import * as workspaceActions from '@/features/editor/core/workspace/workspaceActions';
 import { renderWithDoc } from '../../../_test-utils';
@@ -48,11 +49,13 @@ describe('page creation navigation intent', () => {
           },
         },
       );
+      const later = doc.addPage('Later');
       const original = workspaceActions.runWorkspaceAction;
       for (const choice of [
         'tab',
         'page',
         'page-return',
+        'page-pending',
         'route',
         'uninterrupted',
         'unmounted',
@@ -95,12 +98,17 @@ describe('page creation navigation intent', () => {
             useActivePageStore.getState().setActivePageId('later-page');
             useActivePageStore.getState().setActivePageId(source);
           });
+        if (choice === 'page-pending')
+          act(() => harness.current!.actions.showPage(later));
         if (choice === 'unmounted') unmount();
         if (choice === 'route')
           act(() => {
             harness.current!.navigation.navigate({ screen: 'dashboard' });
           });
-        const before = useActivePageStore.getState().activePageId;
+        const before =
+          choice === 'page-pending'
+            ? later
+            : useActivePageStore.getState().activePageId;
         let created = '';
         await act(async () => {
           finish();
@@ -114,4 +122,23 @@ describe('page creation navigation intent', () => {
       }
     },
   );
+});
+
+it('drops a page choice whose file closes before the page is bound', async () => {
+  const harness = createRef<HarnessValue>();
+  const { doc, unmount } = await renderWithDoc(
+    <RouterProvider>
+      <EditorTabsProvider ownerId={crypto.randomUUID()}>
+        <Harness ref={harness} />
+      </EditorTabsProvider>
+    </RouterProvider>,
+  );
+  const { setActivePageId } = useActivePageStore.getState();
+  const shown = doc.getPages()[0]!.id;
+  setActivePageId(shown);
+  const chosen = doc.addPage('Chosen');
+  act(() => harness.current!.actions.showPage(chosen));
+  unmount();
+  settlePageChoice();
+  expect(useActivePageStore.getState().activePageId).toBe(shown);
 });

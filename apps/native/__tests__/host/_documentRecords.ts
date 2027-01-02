@@ -10,9 +10,7 @@ export function readDocumentRecords(body: Uint8Array) {
     records: number[];
   };
   let offset = 4 + length;
-  const records = sizes.map((size) =>
-    body.slice(offset, (offset += size)),
-  );
+  const records = sizes.map((size) => body.slice(offset, (offset += size)));
   if (offset !== body.byteLength) throw new Error('INVALID_DOCUMENT_RECORDS');
   return { ...head, records };
 }

@@ -45,7 +45,18 @@ import {
   graphGeometryRead,
   writeGeometryPlan,
 } from '../../../src/systems/sceneGeometry/readPlan';
+import {
+  HEADER_SIZE,
+  OPS,
+} from '../../../src/render-core/generated/deltaLayoutV2';
 import { dumpBuffersJsonV2 } from './_deltaDecodeV2';
+import {
+  field,
+  fill,
+  instanceOverride,
+  nestedInstanceScene,
+  shownRects,
+} from './_nestedInstanceScene';
 
 const FIXTURES_DIR = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -1481,6 +1492,50 @@ describe('cross-language v2 delta fixtures (generator + drift guard)', () => {
   }
 });
 
+/**
+ * `v2-nested-instances`, a leaf three instances deep that each instance around
+ * it changes: the layers it keeps, a size, a place and the variant it shows.
+ * `shown.json` holds where the instance tree puts every rectangle; render-core's
+ * `nested_instances_paint_where_the_instance_tree_shows_them` paints the delta
+ * and looks for them there.
+ */
+it('v2-nested-instances: fixture with the boxes the instance tree shows', () => {
+  const scene = nestedInstanceScene({ leaf: 'leaves' });
+  const fills = field('fills', 'fills');
+  const width = field('transform', 'width');
+  scene.keep('leaf', [
+    instanceOverride('dot', fills, [fill(0.2)]),
+    instanceOverride('bar', fills, [fill(0.9)]),
+    instanceOverride('dot', field('transform', 'height'), 14),
+  ]);
+  scene.keep('card', [
+    instanceOverride('leaf', field('instance', 'variantId'), 'leafWide'),
+    instanceOverride('leaf/bar', fills, [fill(0.4)]),
+    instanceOverride('leaf/dot', width, 30),
+  ]);
+  scene.keep('root', [
+    instanceOverride('', width, 220),
+    instanceOverride('card', width, 200),
+    instanceOverride('card/leaf/dot', width, 20),
+    instanceOverride('card/leaf/badge', field('transform', 'x'), 140),
+    instanceOverride('card/leaf/badge', width, 24),
+    instanceOverride('card/leaf/badge', fills, [fill(0.6)]),
+  ]);
+  const bulk = scene.serializer.serializeBulk();
+  reconcileFixture('v2-nested-instances', {
+    bins: [{ file: 'v2-nested-instances.bin', buf: bulk }],
+    expectedJson: dumpBuffersJsonV2([bulk]),
+  });
+  reconcileJson(
+    'v2-nested-instances.shown.json',
+    JSON.stringify({
+      root: scene.serializer.internedId('root'),
+      rects: shownRects(scene),
+    }),
+  );
+  scene.serializer.dispose();
+});
+
 // Explicit precise changes here attest a baseline in this standalone wire fixture.
 // Product admission is exercised independently through actual binding receipts.
 it('v2-position-retained: actual serializer fixture retains untouched sections', () => {
@@ -1501,6 +1556,40 @@ it('v2-position-retained: actual serializer fixture retains untouched sections',
       { file: 'v2-position-retained.delta.bin', buf: position },
     ],
     expectedJson: dumpBuffersJsonV2([bulk, position]),
+  });
+  serializer.dispose();
+});
+
+it('v2-fills-retained: a previewed repaint retains everything but the fills', () => {
+  const graph = createStandaloneSceneGraph();
+  graph.addNode(
+    createNode('text', {
+      text: {
+        ...createNode('text').components.text!,
+        doc: buildTextDocFragment(
+          ['Two', 'lines'].map((text) => ({ runs: [{ text, marks: [] }] })),
+        ),
+      },
+    }),
+  );
+  for (const type of ['path', 'frame', 'rect'] as const)
+    graph.addNode(createNode(type));
+  const local = new LocalScene(graph),
+    serializer = new DeltaSerializerV2(graph, local);
+  const bulk = serializer.serializeBulk();
+  const owner = local.forOwner(Symbol('preview'));
+  for (const id of graph.getRootIds())
+    owner.overrideNode(id, {
+      fills: { fills: [solidFill({ r: 0.2, g: 0.4, b: 0.6, a: 1 })] },
+    });
+  const fills = serializer.serializeIncremental();
+  expect(new DataView(fills).getUint8(HEADER_SIZE)).toBe(OPS.FILLS);
+  reconcileFixture('v2-fills-retained', {
+    bins: [
+      { file: 'v2-fills-retained.bulk.bin', buf: bulk },
+      { file: 'v2-fills-retained.delta.bin', buf: fills },
+    ],
+    expectedJson: dumpBuffersJsonV2([bulk, fills]),
   });
   serializer.dispose();
 });

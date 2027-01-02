@@ -3,6 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // Mock the I/O boundaries so the flow runs headless (node env, no DOM): the
 // host save seam and the toast. We assert the flow CALLED them with the right
 // payload/filename, the never-silent + correct-bytes contract, not the DOM.
+vi.mock('@/features/detached-render/renderDetached', () => ({
+  detachedRenderDeps: vi.fn(),
+  renderDetached: vi.fn(),
+}));
 vi.mock('@/platform/saveFile', () => ({ saveFile: vi.fn() }));
 vi.mock('@repo/ui-kit/feedback/notify', () => ({ notify: vi.fn() }));
 
@@ -27,7 +31,12 @@ import {
   type RasterExportChannel,
 } from '@/features/editor/core/engine/editorExportCapability';
 import { wrapVariantInComponentSet } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
-import { runExport } from '@/features/editor/core/operations/runExport';
+import { exportNodes } from '@/features/editor/core/operations/exportNodes';
+import { renderDetached } from '@/features/detached-render/renderDetached';
+import {
+  produceExport,
+  runExport,
+} from '@/features/editor/core/operations/runExport';
 import { DEFAULT_EXPORT_LIMITS } from '@/features/editor/core/operations/exportPolicy';
 import { saveFile } from '@/platform/saveFile';
 import { notify } from '@repo/ui-kit/feedback/notify';
@@ -122,7 +131,227 @@ afterEach(() => {
   for (const fn of cleanups.splice(0)) fn();
 });
 
+describe('exportNodes', () => {
+  const svg = { format: 'svg', scale: 1, suffix: '' } as const;
+
+  it('stops asking to save after the first cancelled dialog', async () => {
+    await setup();
+    vi.mocked(saveFile)
+      .mockResolvedValueOnce('saved')
+      .mockResolvedValueOnce('cancelled');
+    await exportNodes(
+      ['-one', '-two', '-three'].map((suffix) => ({
+        nodeId: 'rect',
+        setting: { ...svg, suffix },
+      })),
+    );
+    expect(vi.mocked(saveFile).mock.calls.map(([, name]) => name)).toEqual([
+      'Hero-one.svg',
+      'Hero-two.svg',
+    ]);
+  });
+
+  it('says once why several layers cannot be exported', async () => {
+    await setup();
+    publishChannel({
+      exportNode: vi.fn(() =>
+        exportError(
+          { kind: 'resource-limit', limit: 'sides' },
+          createExportReportBuilder().build(),
+        ),
+      ),
+    });
+    await exportNodes(
+      ['-one', '-two', '-three'].map((suffix) => ({
+        nodeId: 'rect',
+        setting: { format: 'jpg', scale: 1, suffix },
+      })),
+    );
+    expect(notify).toHaveBeenCalledExactlyOnceWith(
+      'JPG max size is 65,500 px',
+      {
+        severity: 'error',
+      },
+    );
+  });
+
+  it('keeps names from the click and skips a layer deleted during a save', async () => {
+    const { doc, graph } = await setup();
+    await doc.atomic('add', () =>
+      graph.addNode({ ...createNode('rect'), id: 'later', name: 'Later' }),
+    );
+    vi.mocked(saveFile).mockImplementationOnce(async () => {
+      await doc.atomic('edit', () => {
+        graph.updateNode('rect', { name: 'Renamed' });
+        graph.removeNode('later');
+      });
+      return 'saved';
+    });
+
+    await exportNodes([
+      { nodeId: 'rect', setting: svg },
+      { nodeId: 'later', setting: svg },
+      { nodeId: 'rect', setting: { ...svg, suffix: '-second' } },
+    ]);
+    expect(vi.mocked(saveFile).mock.calls.map(([, name]) => name)).toEqual([
+      'Hero.svg',
+      'Hero-second.svg',
+    ]);
+  });
+
+  it('exports later SVG and PNG files from the original page after a switch', async () => {
+    const { doc } = await setup();
+    const other = doc.getPage(doc.addPage('Other'))!.sceneGraph;
+    vi.mocked(saveFile).mockImplementationOnce(async () => {
+      cleanups.push(attachSceneGraph(other));
+      return 'saved';
+    });
+    vi.mocked(renderDetached).mockResolvedValueOnce({
+      op: 'export',
+      ok: true,
+      format: 'png',
+      bytes: new Uint8Array([9]),
+      report: createExportReportBuilder().build(),
+    });
+    await exportNodes([
+      { nodeId: 'rect', setting: svg },
+      { nodeId: 'rect', setting: { ...svg, suffix: '-second' } },
+      { nodeId: 'rect', setting: { ...svg, format: 'png' } },
+    ]);
+    expect(vi.mocked(saveFile).mock.calls.map(([, name]) => name)).toEqual([
+      'Hero.svg',
+      'Hero-second.svg',
+      'Hero.png',
+    ]);
+    expect(vi.mocked(renderDetached).mock.calls[0]?.[0]).toMatchObject({
+      documentId: doc.id,
+      rootId: 'rect',
+      format: 'png',
+    });
+  });
+
+  it('says so instead of saving what a page that is gone cannot show', async () => {
+    const { doc, graph } = await setup();
+    const box = { x: 0, y: 0, width: 24, height: 24, rotation: 0 };
+    await doc.atomic('add a slice', () =>
+      graph.addNode({
+        ...createNode('slice', { transform: box }),
+        id: 'slice',
+        name: 'Crop',
+      }),
+    );
+    const other = doc.getPage(doc.addPage('Other'))!.sceneGraph;
+    vi.mocked(saveFile).mockImplementationOnce(async () => {
+      cleanups.push(attachSceneGraph(other));
+      return 'saved';
+    });
+    await exportNodes([
+      { nodeId: 'rect', setting: svg },
+      // Both show the layers behind them, which a render of the layer alone lacks.
+      { nodeId: 'slice', setting: { ...svg, format: 'png' } },
+      {
+        nodeId: 'rect',
+        setting: { ...svg, format: 'png', contentsOnly: false },
+      },
+      { nodeId: 'slice', setting: svg },
+    ]);
+    expect(renderDetached).not.toHaveBeenCalled();
+    expect(vi.mocked(saveFile).mock.calls.map(([, name]) => name)).toEqual([
+      'Hero.svg',
+      'Crop.svg',
+    ]);
+    expect(notify).toHaveBeenCalledExactlyOnceWith('PNG export failed', {
+      severity: 'error',
+    });
+  });
+
+  it('never draws the layer of another page that has the same id', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'repeated-ids',
+      backend: 'yjs',
+    });
+    setCurrentDoc(doc);
+    const first = doc.getPages()[0]!.sceneGraph;
+    const source = doc.getPage(doc.addPage('Source'))!.sceneGraph;
+    const other = doc.getPage(doc.addPage('Other'))!.sceneGraph;
+    await doc.atomic('seed', () => {
+      for (const [graph, name] of [
+        [first, 'Wrong'],
+        [source, 'Right'],
+      ] as const)
+        graph.addNode({ ...createNode('rect'), id: 'pick', name });
+    });
+    cleanups.push(attachSceneGraph(source), () => {
+      setCurrentDoc(null);
+      void doc.destroy();
+    });
+    vi.mocked(saveFile).mockImplementationOnce(async () => {
+      cleanups.push(attachSceneGraph(other));
+      return 'saved';
+    });
+    vi.mocked(renderDetached).mockResolvedValueOnce({
+      op: 'export',
+      ok: false,
+      reason: 'empty-scope',
+      detail: 'no such layer',
+    });
+    await exportNodes([
+      { nodeId: 'pick', setting: svg },
+      { nodeId: 'pick', setting: { ...svg, format: 'png' } },
+    ]);
+    const job = vi.mocked(renderDetached).mock.calls[0]?.[0];
+    expect(job && 'crystal' in job && job.crystal).not.toContain('Wrong');
+  });
+});
+
 describe('runExport', () => {
+  it.each([
+    ['png', 262_145, 1, 'Export is too large, try a smaller scale'],
+    ['png', 32_768, 32_768, 'Export is too large, try a smaller scale'],
+    ['jpg', 65_501, 1, 'JPG max size is 65,500 px'],
+  ] as const)(
+    'reports an oversized detached %s of %i by %i before rendering',
+    async (format, width, height, message) => {
+      const { doc, graph } = await setup();
+      await doc.atomic('resize', () =>
+        graph.updateComponent('rect', 'transform', { width, height }),
+      );
+      vi.mocked(renderDetached).mockResolvedValue({
+        op: 'export',
+        ok: false,
+        reason: 'too-large',
+        detail: 'render failed',
+      });
+      const result = await produceExport(
+        { nodeId: 'rect', setting: { format, scale: 1, suffix: '' } },
+        undefined,
+        { page: { doc, graph } },
+      );
+      expect(result.error?.message).toBe(message);
+      expect(renderDetached).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not recommend scaling down when text exceeds working memory', async () => {
+    await setup();
+    publishChannel({
+      exportNode: vi.fn(() =>
+        exportError(
+          { kind: 'resource-limit', limit: 'bytes' },
+          createExportReportBuilder().build(),
+        ),
+      ),
+    });
+    const result = await runExport({
+      nodeId: 'rect',
+      setting: { format: 'png', scale: 1, suffix: '' },
+    });
+    expect(result.error?.message).toBe('PNG export exceeded its bytes limit');
+    expect(notify).toHaveBeenCalledWith('PNG export failed', {
+      severity: 'error',
+    });
+  });
+
   it('serializes SVG with the image MIME and ignores a legacy scale in the filename', async () => {
     await setup();
     const result = await runExport({
@@ -370,7 +599,7 @@ describe('runExport', () => {
     expect(result.error?.code).toBe('export-resource-limit');
     expect(saveFile).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledWith(
-      expect.stringMatching(/export failed/i),
+      'Export is too large, try a smaller scale',
       { severity: 'error' },
     );
   });
@@ -550,10 +779,12 @@ describe('runExport', () => {
     vi.mocked(saveFile).mockClear();
     vi.mocked(notify).mockClear();
 
-    // Grow the node past the default device-pixel ceiling: 5000×5000 @1× = 25M
-    // device px > DEFAULT_EXPORT_LIMITS.maxPixels (the render-core 4096² cap = 16.78M).
+    // Grow the node past the default device-pixel ceiling.
     await doc.atomic('resize', () =>
-      graph.updateComponent('rect', 'transform', { width: 5000, height: 5000 }),
+      graph.updateComponent('rect', 'transform', {
+        width: 32_768,
+        height: 32_768,
+      }),
     );
 
     const result = await runExport({
@@ -565,9 +796,66 @@ describe('runExport', () => {
     expect(result.error?.code).toBe('export-resource-limit');
     expect(saveFile).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledWith(
-      expect.stringMatching(/export failed/i),
+      'Export is too large, try a smaller scale',
       { severity: 'error' },
     );
+  });
+
+  it('gives a picture larger than one piece more time, and names what a JPG cannot hold', async () => {
+    const { graph, doc } = await setup();
+    const report = createExportReportBuilder().build();
+    const exportNode = vi
+      .fn(() => okResult(new Uint8Array([1])))
+      .mockReturnValueOnce(okResult(new Uint8Array([1])))
+      .mockReturnValueOnce(
+        exportError({ kind: 'resource-limit', limit: 'sides' }, report),
+      );
+    publishChannel({ exportNode });
+    await doc.atomic('resize', () =>
+      graph.updateComponent('rect', 'transform', { width: 1440, height: 9000 }),
+    );
+    const run = (format: 'png' | 'jpg') =>
+      runExport({
+        nodeId: 'rect',
+        setting: { format, scale: 2, suffix: '', contentsOnly: true },
+      });
+
+    await run('png');
+    // 51.8 million pixels: four times what is painted in one piece.
+    expect(exportNode).toHaveBeenLastCalledWith(
+      'rect',
+      expect.objectContaining({
+        limits: expect.objectContaining({ maxMs: 120_000 }),
+      }),
+    );
+
+    const refused = await run('jpg');
+    expect(refused.error?.message).toBe('JPG max size is 65,500 px');
+    expect(notify).toHaveBeenCalledWith(refused.error?.message, {
+      severity: 'error',
+    });
+  });
+
+  it('gives a PNG refused on one side the same advice as an oversized area', async () => {
+    await setup();
+    publishChannel({
+      exportNode: vi.fn(() =>
+        exportError(
+          { kind: 'resource-limit', limit: 'sides' },
+          createExportReportBuilder().build(),
+        ),
+      ),
+    });
+    const result = await runExport({
+      nodeId: 'rect',
+      setting: { format: 'png', scale: 1, suffix: '' },
+    });
+    expect(result.error?.message).toBe(
+      'Export is too large, try a smaller scale',
+    );
+    expect(notify).toHaveBeenCalledWith(result.error?.message, {
+      severity: 'error',
+    });
   });
 
   it('a per-setting limits override wins over the default policy', async () => {
@@ -659,7 +947,9 @@ describe('runExport effective geometry', () => {
     cleanups.unshift(() => setCurrentLocalScene(null, presence));
     scene
       .forOwner('geometry', { role: 'derived-background' })
-      .overrideNode('rect', { transform: { width: 5000, height: 5000 } });
+      .overrideNode('rect', {
+        transform: { width: 40_000, height: 40_000 },
+      });
     publishChannel(budgetEnforcingChannel(new Uint8Array([1])));
     const result = await runExport({
       nodeId: 'rect',

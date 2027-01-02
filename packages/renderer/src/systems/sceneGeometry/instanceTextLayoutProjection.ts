@@ -1,4 +1,9 @@
-import { hasComponent, type BaseNode } from '@repo/engine/nodes';
+import {
+  hasComponent,
+  type BaseNode,
+  type TextComponent,
+  type TransformComponent,
+} from '@repo/engine/nodes';
 import type { ResolveInstanceTreeInput } from '@repo/engine/scene';
 import { getActiveTextLayoutMetricsProvider } from '../../text-metrics';
 import {
@@ -17,6 +22,8 @@ export interface InstanceTextLayoutProjection {
   readonly admittedBytes: number;
   readonly admission: TextMeasurementAdmission;
   readonly projectedNodes: Map<string, BaseNode>;
+  /** The ledger keys of texts no source layer holds, by text and then box. */
+  readonly overriddenTextKeys: Map<TextComponent, Map<string, string>>;
   /**
    * Instances with occurrence text that fit the per-request limit but not
    * what was left of this batch's budget. Their occurrences went out with
@@ -25,6 +32,8 @@ export interface InstanceTextLayoutProjection {
   readonly deferredInstanceIds: Set<string>;
   readonly admittedInstanceIds: Set<string>;
   readonly refusedInstanceIds: Set<string>;
+  /** Ledger keys of the texts this batch's budget was spent on. */
+  readonly chargedKeys: ReadonlySet<string>;
   /** Ledger keys of the occurrences deferred (not refused) in this batch. */
   readonly deferredKeys: ReadonlySet<string>;
   /** Occurrences too large for the per-node canonical text contract. */
@@ -63,6 +72,7 @@ export function createInstanceTextLayoutProjection(
 
   let admittedBytes = 0;
   let exhausted = false;
+  const chargedKeys = new Set<string>();
   const deferredKeys = new Set<string>();
   const refusedKeys = new Set<string>();
   return {
@@ -72,9 +82,11 @@ export function createInstanceTextLayoutProjection(
       return admittedBytes;
     },
     projectedNodes: new Map(),
+    overriddenTextKeys: new Map(),
     deferredInstanceIds: new Set(),
     admittedInstanceIds: new Set(),
     refusedInstanceIds: new Set(),
+    chargedKeys,
     deferredKeys,
     refusedKeys,
     admission: {
@@ -97,6 +109,7 @@ export function createInstanceTextLayoutProjection(
           );
         }
         admittedBytes += encodedBytes;
+        chargedKeys.add(nodeId);
       },
       defer(nodeId) {
         deferredKeys.add(nodeId);
@@ -109,6 +122,33 @@ export function createInstanceTextLayoutProjection(
       },
     },
   };
+}
+
+/**
+ * The ledger key for a text its source layer does not hold. The resolver hands
+ * out one value for one source text and one override, so an instance inside a
+ * component shows the same value wherever the component is placed: placements
+ * that also agree on the box share the first one's measurement and charge.
+ */
+function overriddenTextKey(
+  projection: InstanceTextLayoutProjection,
+  text: TextComponent,
+  { width, height }: TransformComponent,
+  instanceId: string,
+  occurrenceKey: number,
+): string {
+  let byBox = projection.overriddenTextKeys.get(text);
+  if (byBox === undefined) {
+    byBox = new Map();
+    projection.overriddenTextKeys.set(text, byBox);
+  }
+  const box = `${width}:${height}`;
+  let key = byBox.get(box);
+  if (key === undefined) {
+    key = occurrenceMeasurementKey(instanceId, occurrenceKey);
+    byBox.set(box, key);
+  }
+  return key;
 }
 
 /** Project one effective virtual occurrence before engine-owned Flex runs. */
@@ -140,7 +180,13 @@ export function projectInstanceLayoutNode(
     transform.height === sourceNode.components.transform.height;
   const measurementKey = unchangedSource
     ? sourceNode.id
-    : occurrenceMeasurementKey(instanceId, occurrenceKey);
+    : overriddenTextKey(
+        projection,
+        node.components.text,
+        transform,
+        instanceId,
+        occurrenceKey,
+      );
   let metrics;
   try {
     metrics = measureTextIntrinsic(

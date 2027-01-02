@@ -26,16 +26,17 @@ export function useWorkspaceCatalogResourceCache() {
           workspaceCatalogQueryKeys.resource(key, nativeScope),
         ),
       /**
-       * Fetch every Recent list again now, including lists no screen shows.
-       * Invalidating only marks an unseen list stale, so the screen that
-       * shows it next would draw the old order first and then reorder it.
+       * Fetch the lists ordered by the last visit that no screen shows again
+       * now. The catalog announces a visit itself, which reads the lists on the
+       * screen again but only marks an unseen one stale: the screen that shows
+       * it next would draw the old order first and then reorder it.
        */
-      refreshRecent: () =>
+      refreshVisitOrder: () =>
         client.refetchQueries({
           queryKey: workspaceCatalogQueryKeys.collections(),
           predicate: ({ queryKey }) =>
-            workspaceCatalogQueryKeys.isRecentCollection(queryKey),
-          type: 'all',
+            workspaceCatalogQueryKeys.isOrderedByVisit(queryKey),
+          type: 'inactive',
         }),
       /** Show a file under `name` wherever it is listed, until the catalog is read again. */
       showName: (id: WorkspaceId, name: string) => {

@@ -161,6 +161,7 @@ import {
   textMetricsResourceVersion,
 } from './sceneGeometry/textIntrinsicSize';
 import { createInstanceTextLayoutProjection } from './sceneGeometry/instanceTextLayoutProjection';
+import { repaintsOnlyFills } from '../core/nodeTouches';
 import { componentSourceConsumers } from './sceneGeometry/componentSourceConsumers';
 import {
   StagedGeometryRun,
@@ -3787,7 +3788,7 @@ export class SceneGeometrySystem implements EngineSystem {
       return;
     this.unsubscribeSourceConsumers = components.subscribeComponentIndex(
       (change) => {
-        if (this.cacheScope.disposed) return;
+        if (this.cacheScope.disposed || repaintsOnlyFills(change)) return;
         const consumers = componentSourceConsumers(
           { pageId, graph, components },
           change,

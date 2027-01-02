@@ -92,6 +92,9 @@ function layer(
     occurrenceKey: nextOccurrenceKey++,
     occurrenceParentKey: options.parent?.occurrenceKey ?? 0,
     directOverrides: [],
+    keptOverrides: [],
+    overridesBelow: false,
+    enclosingComponent: { pageId: 'page', nodeId: 'set' },
     worldAffine: transformAffine(transform),
     clipAncestor:
       options.clipChain?.reduce<ResolvedClipLink | null>(

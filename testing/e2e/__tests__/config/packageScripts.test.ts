@@ -39,6 +39,7 @@ test('E2E package owns the public CLI and low-level target runners', () => {
   assert.deepEqual(readScripts('testing/e2e/package.json'), {
     check: 'pnpm check-types && pnpm test',
     'check-types': 'tsc --noEmit',
+    lint: 'eslint . --max-warnings 0',
     test: 'tsx --test "__tests__/**/*.test.ts"',
     'e2e:web': 'tsx cli/main.ts web',
     'e2e:web:suite': 'tsx cli/main.ts web --suite',

@@ -301,6 +301,7 @@ export * from './operations/tokens';
 
 export {
   planValueSourcePreviews,
+  type PaintContents,
   type ValueSourcePreviewOptions,
 } from './operations/values/planValueSourcePreviews';
 export {

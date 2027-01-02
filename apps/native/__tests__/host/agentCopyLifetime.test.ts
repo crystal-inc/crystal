@@ -9,10 +9,10 @@ import { markOpening } from '@/features/editor/core/opening/openingProgress';
 import { workspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 import { createWorkspaceDocumentService } from '@/features/workspace-runtime/workspaceDocumentService';
 import { localAgentDocuments } from '@/features/agent/local/localAgentDocuments';
-import { registerLocalCloseBarrier } from '../../../../../../../apps/native/src/host/localCloseBarrier';
-import '../../../_setup/clientHost';
-import { localLibraryFixture } from '../../workspace-runtime/_library';
-import { bindLocalAgentTestDocument } from './_localAgentDocument';
+import { registerLocalCloseBarrier } from '../../src/host/localCloseBarrier';
+import '../../../../packages/client/product/__tests__/_setup/clientHost';
+import { localLibraryFixture } from '../../../../packages/client/product/__tests__/features/workspace-runtime/_library';
+import { bindLocalAgentTestDocument } from '../../../../packages/client/product/__tests__/features/agent/local/_localAgentDocument';
 import { helperProcess } from './_helperProcess';
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

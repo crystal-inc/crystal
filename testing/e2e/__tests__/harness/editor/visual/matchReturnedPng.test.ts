@@ -5,7 +5,6 @@ import {
   mkdtemp,
   readFile,
   readdir,
-  realpath,
   rename,
   rm,
   writeFile,

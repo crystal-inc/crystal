@@ -2,7 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import {
-  Comment,
+  Chat,
   Component,
   Compose,
   FileBlank,
@@ -65,7 +65,7 @@ function ChatRow({ title, active, works }) {
       data-chat-row={active ? '' : undefined}
       className={SIDEBAR_CHILD_ROW_CLASS_NAME}
     >
-      <Comment
+      <Chat
         aria-hidden='true'
         size={16}
         strokeWidth={1.5}
@@ -169,7 +169,7 @@ function Titlebar({ chat }) {
         <div className='chat-tabs'>
           <Tabs
             label='Open chats'
-            icon={Comment}
+            icon={Chat}
             add='New chat'
             names={[{ name: chat, chat: true }]}
           />

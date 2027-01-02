@@ -219,8 +219,9 @@ describe("an instance's slot content", () => {
     const solid = (r: number) => [
       { type: 'SOLID', color: { r, g: 0, b: 0, a: 1 }, opacity: 1 },
     ];
-    const icon = (name: string) =>
+    const icon = (name: string, id: number) =>
       treeNode('VECTOR', name, {
+        guid: g(id),
         fillPaints: solid(0),
         fillGeometry: [{ commandsBlob: 0 }],
       });
@@ -244,10 +245,10 @@ describe("an instance's slot content", () => {
       ],
       [
         treeNode('SYMBOL', 'Card', { guid: g(1) }, [
-          icon('Card icon'),
+          icon('Card icon', 2),
           slot(100),
         ]),
-        slotContent(200, [icon('Added icon')]),
+        slotContent(200, [icon('Added icon', 3)]),
       ],
       [{ bytes: new Uint8Array(triangle.buffer) }],
     );

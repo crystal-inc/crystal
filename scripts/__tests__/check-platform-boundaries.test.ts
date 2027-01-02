@@ -421,3 +421,52 @@ for (const directory of ['apps/web/src', 'packages/shared/src'] as const) {
     );
   });
 }
+
+function nativeFileFixture(path: string, source: string) {
+  const root = mkdtempSync(join(tmpdir(), 'platform-boundaries-'));
+  mkdirSync(dirname(join(root, path)), { recursive: true });
+  writeFileSync(join(root, path), source);
+  return root;
+}
+
+const INVOKE_MODULE = 'apps/native/src/host/invokeCommand.ts';
+
+test('accepts the bridge call of the actual native invoke module, and only there', () => {
+  const source = readFileSync(
+    join(testDirectory, '../..', INVOKE_MODULE),
+    'utf8',
+  );
+  assert.match(source, /__TAURI_INTERNALS__/);
+  assert.equal(runChecker(nativeFileFixture(INVOKE_MODULE, source)).status, 0);
+  for (const path of [
+    'apps/native/src/host/other.ts',
+    'apps/web/src/invokeCommand.ts',
+  ]) {
+    const result = runChecker(nativeFileFixture(path, source));
+    assert.equal(result.status, 1, path);
+    assert.match(result.output, /Runtime platform detector/);
+  }
+});
+
+for (const [name, source] of [
+  ['presence condition', 'if (window.__TAURI_INTERNALS__) run();'],
+  ['optional bridge', "window.__TAURI_INTERNALS__?.invoke('call');"],
+  ['optional window', "window?.__TAURI_INTERNALS__.invoke('call');"],
+  ['bridge alias', 'const { __TAURI_INTERNALS__: bridge } = window;'],
+  ['comparison', 'const known = window.__TAURI_INTERNALS__ !== undefined;'],
+] as const) {
+  test(`rejects native invoke module ${name}`, () => {
+    const result = runChecker(nativeFileFixture(INVOKE_MODULE, source));
+    assert.equal(result.status, 1);
+    assert.match(result.output, /Runtime platform detector/);
+  });
+}
+
+test('lets native tests stand in for the shell, but not ask for the platform', () => {
+  const path = 'apps/native/__tests__/host/bridge.test.ts';
+  const stub = "vi.stubGlobal('window', { __TAURI_INTERNALS__: { invoke } });";
+  assert.equal(runChecker(nativeFileFixture(path, stub)).status, 0);
+  const probe = runChecker(nativeFileFixture(path, 'if (isTauri()) run();'));
+  assert.equal(probe.status, 1);
+  assert.match(probe.output, /Runtime platform detector "isTauri"/);
+});

@@ -27,17 +27,68 @@ fn inline_component_key_matches_actual_paint() {
     assert_required_paint_keys(&state);
 }
 
+/// Places instance 12 in the fixture's variant. Its own variant 30 holds text
+/// 31, bound to the same property as the fixture's text.
+fn nest_instance(state: &mut RenderState, component_props: Option<Vec<(u32, PropValue)>>) {
+    state.pool.upsert(Shape {
+        id: 12,
+        parent: 10,
+        kind: Kind::Instance,
+        instance_variant: Some(30),
+        component_props,
+        w: 120.,
+        h: 40.,
+        ..Shape::default()
+    });
+    state.pool.upsert(Shape {
+        id: 30,
+        parent: ROOT_PARENT,
+        kind: Kind::Frame,
+        x: 10000.,
+        y: 200.,
+        w: 120.,
+        h: 40.,
+        ..Shape::default()
+    });
+    let mut text = state.pool.get(11).unwrap().clone();
+    text.id = 31;
+    text.parent = 30;
+    state.pool.upsert(text);
+}
+
+fn requires_nested_text_from(
+    state: &RenderState,
+    expected: crate::render::text::OccurrenceComponentValuesSource,
+) -> bool {
+    state
+        .resource_needs
+        .text
+        .required
+        .values()
+        .flatten()
+        .any(|(node, key)| {
+            *node == 31
+                && matches!(
+                    key.source,
+                    OccurrenceTextSource::Component { values, .. } if values == expected
+                )
+        })
+}
+
 #[test]
 fn normalized_whole_values_source_matches_paint() {
     let mut state = fixture_state(1, true);
+    nest_instance(
+        &mut state,
+        Some(vec![(7, PropValue::Text("Nested".into()))]),
+    );
     let mut instance = state.pool.get(20).unwrap().clone();
     instance.instance_overrides = Some(InstanceOverrides {
         hash: 100,
         records: vec![InstanceNodeOverride {
-            source_id: 11,
+            source_id: 12,
             section_mask: SECTION_BIT_COMPONENT_PROPS,
-            component_prop_refs: Some([None, Some(8), None]),
-            component_props: Some(vec![(8, PropValue::Text("Record".into()))]),
+            component_props: Some(vec![(7, PropValue::Text("Record".into()))]),
             ..InstanceNodeOverride::default()
         }],
     });
@@ -45,6 +96,13 @@ fn normalized_whole_values_source_matches_paint() {
     tiles::reindex_grid(&mut state);
     settle(&mut state);
     assert_required_paint_keys(&state);
+    assert!(requires_nested_text_from(
+        &state,
+        crate::render::text::OccurrenceComponentValuesSource::Record {
+            owner: 20,
+            record: 0
+        }
+    ));
 }
 
 #[test]
@@ -82,50 +140,19 @@ fn normalized_text_key_matches_actual_paint() {
 }
 
 #[test]
-fn nested_forwarding_matches_actual_paint() {
+fn nested_values_source_matches_actual_paint() {
     let mut state = fixture_state(1, true);
-    state.pool.upsert(Shape {
-        id: 12,
-        parent: 10,
-        kind: Kind::Instance,
-        instance_variant: Some(30),
-        w: 120.,
-        h: 40.,
-        ..Shape::default()
-    });
-    state.pool.upsert(Shape {
-        id: 30,
-        parent: ROOT_PARENT,
-        kind: Kind::Frame,
-        x: 10000.,
-        y: 200.,
-        w: 120.,
-        h: 40.,
-        ..Shape::default()
-    });
-    let mut text = state.pool.get(11).unwrap().clone();
-    text.id = 31;
-    text.parent = 30;
-    state.pool.upsert(text);
+    nest_instance(
+        &mut state,
+        Some(vec![(7, PropValue::Text("Nested".into()))]),
+    );
     tiles::reindex_grid(&mut state);
     settle(&mut state);
     assert_required_paint_keys(&state);
-    assert!(state
-        .resource_needs
-        .text
-        .required
-        .values()
-        .flatten()
-        .any(|(node, key)| *node == 31
-            && matches!(
-                key.source,
-                OccurrenceTextSource::Component {
-                    values: crate::render::text::OccurrenceComponentValuesSource::Shape {
-                        owner: 20
-                    },
-                    ..
-                }
-            )));
+    assert!(requires_nested_text_from(
+        &state,
+        crate::render::text::OccurrenceComponentValuesSource::Shape { owner: 12 }
+    ));
 }
 
 #[test]

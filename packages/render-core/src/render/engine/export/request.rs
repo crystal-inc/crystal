@@ -3,13 +3,13 @@ use crate::scene::versioned::ScenePin;
 
 pub type ExportRequestId = u32;
 
-/// Text-layout working memory one raster export admits unless its caller asks
-/// for another budget: every constructed paragraph is charged a conservative
-/// allowance (see `text_layout_working_bytes`), so this admits ~500
-/// paragraphs; sized for the editor's interactive exports.
-pub const DEFAULT_EXPORT_TEXT_WORKING_BYTES: usize = 32 * 1024 * 1024;
-/// The most text-layout working memory any caller may ask one export to admit.
+/// The most text-layout working memory one raster export admits: every constructed
+/// paragraph is charged a conservative allowance (see `text_layout_working_bytes`),
+/// so this admits about 8,000 paragraphs.
 pub const MAX_EXPORT_TEXT_WORKING_BYTES: usize = 512 * 1024 * 1024;
+/// What an export admits unless its caller asks for less. A page a person may
+/// export has more than a thousand texts, and one text over the budget refuses it all.
+pub const DEFAULT_EXPORT_TEXT_WORKING_BYTES: usize = MAX_EXPORT_TEXT_WORKING_BYTES;
 
 /// The text budget an export runs with: `0` asks for the default; anything
 /// else is clamped to `1 MiB ..= MAX_EXPORT_TEXT_WORKING_BYTES`.

@@ -43,28 +43,28 @@
  * which a guarded file may legitimately do.
  */
 const TRIGONOMETRY = [
-  "sin",
-  "cos",
-  "tan",
-  "asin",
-  "acos",
-  "atan",
-  "atan2",
-  "sinh",
-  "cosh",
-  "tanh",
-  "PI",
+  'sin',
+  'cos',
+  'tan',
+  'asin',
+  'acos',
+  'atan',
+  'atan2',
+  'sinh',
+  'cosh',
+  'tanh',
+  'PI',
 ];
 
 const CANONICAL_CONVERTER_MESSAGE =
-  "This builds a transform from an angle itself instead of calling " +
-  "`transformAffine`. A second converter agrees with the canonical one on every " +
-  "rectangle and silently disagrees on a sheared node: no error, no exception, " +
-  "just wrong geometry.";
+  'This builds a transform from an angle itself instead of calling ' +
+  '`transformAffine`. A second converter agrees with the canonical one on every ' +
+  'rectangle and silently disagrees on a sheared node: no error, no exception, ' +
+  'just wrong geometry.';
 
 const MATH_ALIAS_MESSAGE =
-  "Aliasing `Math` in a file guarded against hand-rolled transforms puts the " +
-  "trigonometry back under another name. Call `transformAffine`.";
+  'Aliasing `Math` in a file guarded against hand-rolled transforms puts the ' +
+  'trigonometry back under another name. Call `transformAffine`.';
 
 /**
  * SVG's and CSS's two named shear operations, which take an angle and need no
@@ -81,17 +81,17 @@ const MATH_ALIAS_MESSAGE =
  * expression exists to match.
  */
 const NAMED_SHEAR_MESSAGE =
-  "This encodes a shear in SVG/CSS named operations. Bare `skewX(k)` builds a " +
-  "NON-UNIT Y axis (a shear of the wrong size, drawn with no error) and the " +
-  "faithful named form needs a compensating `scale(1, cos k)`, which the " +
+  'This encodes a shear in SVG/CSS named operations. Bare `skewX(k)` builds a ' +
+  'NON-UNIT Y axis (a shear of the wrong size, drawn with no error) and the ' +
+  'faithful named form needs a compensating `scale(1, cos k)`, which the ' +
   "trigonometry rule then rejects. Emit `transformAffine`'s matrix instead: " +
-  "CSS Transforms Level 1 serializes a resolved transform as exactly one " +
-  "`matrix()`, so it is both the simpler and the normative form.";
+  'CSS Transforms Level 1 serializes a resolved transform as exactly one ' +
+  '`matrix()`, so it is both the simpler and the normative form.';
 
 const NAMED_SHEAR_SELECTORS = [
-  "CallExpression[callee.name=/^skew[XY]$/]",
-  "Literal[value=/skew[XY]\\s*\\(/]",
-  "TemplateElement[value.raw=/skew[XY]\\s*\\(/]",
+  'CallExpression[callee.name=/^skew[XY]$/]',
+  'Literal[value=/skew[XY]\\s*\\(/]',
+  'TemplateElement[value.raw=/skew[XY]\\s*\\(/]',
 ];
 
 /**
@@ -109,16 +109,16 @@ export function canonicalTransformGuard(files) {
   return {
     files,
     rules: {
-      "no-restricted-properties": [
-        "error",
+      'no-restricted-properties': [
+        'error',
         ...TRIGONOMETRY.map((property) => ({
-          object: "Math",
+          object: 'Math',
           property,
           message: CANONICAL_CONVERTER_MESSAGE,
         })),
       ],
-      "no-restricted-syntax": [
-        "error",
+      'no-restricted-syntax': [
+        'error',
         {
           selector: "VariableDeclarator[init.name='Math']",
           message: MATH_ALIAS_MESSAGE,

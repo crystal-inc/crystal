@@ -38,6 +38,7 @@ export {
 
 export {
   planValueSourcePreviews,
+  type PaintContents,
   type ValueSourcePreviewOptions,
 } from './planValueSourcePreviews';
 

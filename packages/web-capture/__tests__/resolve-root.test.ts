@@ -26,5 +26,4 @@ describe('resolveCaptureRoot', () => {
     expect(resolveCaptureRoot({ selector: '[[', key: 'root' })).toBe(false);
     expect(parked()).toBeUndefined();
   });
-
 });

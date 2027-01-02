@@ -396,6 +396,8 @@ export interface DirtyFlags {
    *   - `nodeTouches.get(id)` present + non-empty → EXACTLY these components
    *     changed (incremental edit): consumers can skip work for untouched
    *     phases (e.g. a `{'transform'}`-only move skips geometry re-tessellation).
+   *   - An overlay change that only overrides components says so the same way
+   *     (`LocalSceneChange.touched`), for the effective node.
    *   - ABSENT for a dirty id → FULL update (the node was structurally added /
    *     recreated, or the change is a synthetic dirty that bypasses the graph,
    *     e.g. a viewport-scale-dependent or editing-driven id).

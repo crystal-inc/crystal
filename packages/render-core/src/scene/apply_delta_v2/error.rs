@@ -47,7 +47,7 @@ pub enum DeltaError {
     /// Version field did not match `DELTA_V2_VERSION`: a stale or foreign
     /// buffer fails fast instead of being misparsed.
     Version(u16),
-    /// Record tag carried an op byte outside {UPSERT, REMOVE, REORDER, POSITION}.
+    /// Record tag carried an op byte outside {UPSERT, REMOVE, REORDER, POSITION, FILLS}.
     UnknownOp(u8),
     /// A body carried an enum byte outside the known set (node kind, paint
     /// type, effect type, blend mode, stroke position, arrowhead, vertex
@@ -71,7 +71,8 @@ pub enum DeltaError {
     /// A RADIAL record or its kind/section combination was invalid. `-9` is
     /// reserved by the wasm export, so this append-only variant uses `-10`.
     InvalidGeometry,
-    /// A POSITION references no live receiver node. Recovery must reseed in bulk.
+    /// A POSITION or FILLS references no live receiver node. Recovery must
+    /// reseed in bulk.
     MissingPositionNode,
 }
 

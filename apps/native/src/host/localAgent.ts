@@ -893,7 +893,10 @@ export function createNativeLocalAgentHost(
         });
       else {
         const records = [snapshot, ...(options?.updates ?? [])];
-        const bytes = records.reduce((sum, { byteLength }) => sum + byteLength, 0);
+        const bytes = records.reduce(
+          (sum, { byteLength }) => sum + byteLength,
+          0,
+        );
         if (bytes > LOCAL_AGENT_LIMITS.documentBytes)
           throw agentError('TOO_LARGE');
         reply = answered(

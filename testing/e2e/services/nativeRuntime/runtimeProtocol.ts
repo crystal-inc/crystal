@@ -20,7 +20,7 @@ export interface NativeRuntimeIdentity extends NativeRuntimeSuccess<'runtime_ide
   readonly bootId: string;
 }
 
-export interface NativeRuntimeAck extends NativeRuntimeSuccess<NativeRuntimeAckCommand> {}
+export type NativeRuntimeAck = NativeRuntimeSuccess<NativeRuntimeAckCommand>;
 
 export interface NativeSessionStorageValue extends NativeRuntimeSuccess<'get_session_storage_item'> {
   readonly key: string;

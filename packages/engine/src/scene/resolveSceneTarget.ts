@@ -13,14 +13,23 @@ import type { SceneGraphLike } from './SceneGraphLike';
 import type { SceneTarget } from './targets';
 import { instanceTextRangeReference } from './instanceOverrideStorage';
 
+/** What the layer shows before the overrides of the instance it is edited
+ * through: the component's layer, as the instances inside it left it. */
+export function inheritedNodeOf(resolved: ResolvedSceneTarget): BaseNode {
+  return resolved.inheritedNode ?? resolved.sourceNode;
+}
+
 /** Stable text-content baseline for range anchors, including instance content overrides. */
-export function textRangeReferenceForTarget(resolved: ResolvedSceneTarget) {
+export function textRangeReferenceForTarget(
+  resolved: ResolvedSceneTarget,
+  overrides = resolved.rootInstance?.components.instanceOverrides?.properties,
+) {
   return resolved.rootInstance === undefined
     ? resolved.sourceNode.components.text?.doc
     : instanceTextRangeReference(
-        resolved.sourceNode,
+        inheritedNodeOf(resolved),
         resolved.layerPath,
-        resolved.rootInstance.components.instanceOverrides?.properties ?? [],
+        overrides ?? [],
       );
 }
 
@@ -41,7 +50,15 @@ export interface ResolvedSceneTarget {
   readonly node: BaseNode;
   /** Actual source variant of this instance occurrence, including nested swaps. */
   readonly activeVariant?: BaseNode;
+  /** The physical layer of the component. */
   readonly sourceNode: BaseNode;
+  /**
+   * That layer with the component property values and the overrides the
+   * instances inside the component keep on it, before {@link rootInstance}'s
+   * own. Absent where nothing inside the component changes the source; its
+   * geometry is not laid out.
+   */
+  readonly inheritedNode?: BaseNode | undefined;
   readonly rootInstance: BaseNode | undefined;
   readonly layerPath: ComponentLayerPath;
   readonly parentTarget: SceneTarget | null;

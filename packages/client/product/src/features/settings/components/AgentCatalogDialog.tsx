@@ -64,7 +64,9 @@ export function AgentCatalogDialog({
   // The instructions replace the dialog temporarily. Keep the query and scroll position
   // here so Back can restore the same results without leaving two focus traps mounted.
   const scrollTop = useRef(0);
+  const results = useRef<HTMLDivElement>(null);
   const attachResults = useCallback((viewport: HTMLDivElement | null) => {
+    results.current = viewport;
     if (!viewport) return;
     viewport.scrollTop = scrollTop.current;
     return observeResults(viewport);
@@ -96,7 +98,12 @@ export function AgentCatalogDialog({
           placeholder='Search agents'
           className={cn(FORM_FIELD_CLASS, 'pl-9')}
           value={search}
-          onChange={(event) => setSearch(event.currentTarget.value)}
+          onChange={(event) => {
+            setSearch(event.currentTarget.value);
+            // Another search is another list: it starts at its top.
+            scrollTop.current = 0;
+            if (results.current) results.current.scrollTop = 0;
+          }}
         />
       </div>
       {notice}

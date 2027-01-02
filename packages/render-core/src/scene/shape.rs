@@ -336,6 +336,19 @@ impl std::ops::BitOrAssign for NodeChange {
 }
 
 impl Shape {
+    /// This shape painted with `fills`. A text draws its spans, so the sender
+    /// repaints one only while every span takes the fills of its layer.
+    pub(crate) fn with_fills(&self, fills: Vec<Fill>) -> Shape {
+        let mut shape = self.clone();
+        for paragraph in shape.text.iter_mut().flat_map(|text| &mut text.paragraphs) {
+            for span in &mut paragraph.spans {
+                span.fills.clone_from(&fills);
+            }
+        }
+        shape.fills = fills;
+        shape
+    }
+
     /// Classify `self` as the replacement of `old`. Both are destructured without
     /// `..`, so a new field cannot compile until it is given a class here.
     pub fn change_from(&self, old: &Shape) -> NodeChange {

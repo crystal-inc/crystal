@@ -8,6 +8,7 @@ mod recovery;
 mod schema;
 mod schema_migrations;
 mod store;
+mod stored_bytes;
 mod types;
 mod writer;
 pub use error::LocalLibraryError;

@@ -1,33 +1,58 @@
 import { visitSceneHierarchy, type LocalScene } from '@repo/engine/scene';
-import type { BaseNode } from '@repo/engine/nodes';
+import { textBodyRevision, type BaseNode } from '@repo/engine/nodes';
 import { OPS } from '../generated/deltaLayoutV2';
 import {
   encodeRecords,
   type EncodeContext,
   type RecordV2,
 } from './encodeDeltaBuffer';
-import {
-  arraysEqual,
-  preserveReceiverRootOrder,
-  type DeltaWireRegistry,
-} from './deltaWireRegistry';
+import { arraysEqual, preserveReceiverRootOrder } from './deltaWireRegistry';
 import { DeltaArrivals } from './DeltaArrivals';
 import { orderedEffectiveChildEntries } from '../preview/mergeLocalScene';
 
 /**
  * What the overlay diff last emitted for one overlay-affected id: its effective
- * parent, non-position content key and XY. Matching all three across frames
- * means the entry is unchanged and is skipped. `key === HIDDEN_KEY`
- * marks an id whose effective node is undefined (hidden).
+ * parent, non-position content and XY. Matching all three across frames means
+ * the entry is unchanged and is skipped.
  */
 export interface OverlayEmitState {
   readonly parent: string | null;
-  readonly key: string;
+  /** `null` for a hidden id, whose effective node is undefined. */
+  readonly content: OverlayContent | null;
   readonly position?: { readonly x: number; readonly y: number };
 }
 
-/** Content-key sentinel for a hidden id (effective node is undefined). */
-const HIDDEN_KEY = '\u0000hidden';
+/**
+ * One effective node as the diff compares it. A node is an immutable read, so
+ * its key waits until something is compared with it. Only a text body can be
+ * edited under the node that holds it: one edited since equals nothing.
+ */
+class OverlayContent {
+  private readonly node: BaseNode;
+  private readonly bodyRevision: number | undefined;
+  private key: string | undefined;
+
+  constructor(node: BaseNode) {
+    this.node = node;
+    this.bodyRevision = bodyRevisionOf(node);
+  }
+
+  equals(other: OverlayContent): boolean {
+    return this.keyOf() === other.keyOf();
+  }
+
+  private keyOf(): string {
+    return (this.key ??=
+      bodyRevisionOf(this.node) === this.bodyRevision
+        ? overlayContentKey(this.node)
+        : uniqueKey(this.node));
+  }
+}
+
+function bodyRevisionOf(node: BaseNode): number | undefined {
+  const text = node.components.text;
+  return text && textBodyRevision(text.doc);
+}
 
 /**
  * A cheap content key for an effective node: the change detector for the
@@ -58,8 +83,13 @@ function overlayContentKey(node: BaseNode): string {
     }
     return JSON.stringify({ type: node.type, components });
   } catch {
-    return `\u0000nonjson:${node.id}:${overlayKeyCounter++}`;
+    return uniqueKey(node);
   }
+}
+
+/** A key equal to no other. */
+function uniqueKey(node: BaseNode): string {
+  return `\u0000nonjson:${node.id}:${overlayKeyCounter++}`;
 }
 
 /** Monotonic counter backing the always-changed content-key fallback. */
@@ -73,8 +103,7 @@ export function overlayActive(localScene: LocalScene): boolean {
 /**
  * Build the current overlay-affected emit snapshot: every ghost + every
  * reparented / overridden / hidden / reordered real id → its effective parent
- * and a content key of the serialized node (`null` key for a hidden id, whose
- * effective node is undefined). O(overlay).
+ * and its content. O(overlay).
  */
 export function snapshotOverlayEmit(
   localScene: LocalScene,
@@ -190,27 +219,35 @@ function addEmitState(
   out.set(
     id,
     node === undefined
-      ? { parent: null, key: HIDDEN_KEY }
+      ? { parent: null, content: null }
       : emitStateOf(node, localScene.getEffectiveParentId(id) ?? null),
   );
 }
 
 function emitStateOf(node: BaseNode, parent: string | null): OverlayEmitState {
   const { x, y } = node.components.transform;
-  return { parent, key: overlayContentKey(node), position: { x, y } };
+  return { parent, content: new OverlayContent(node), position: { x, y } };
+}
+
+function sameContent(a: OverlayEmitState, b: OverlayEmitState): boolean {
+  return a.content === null || b.content === null
+    ? a.content === b.content
+    : a.content.equals(b.content);
 }
 
 function sameEmitState(a: OverlayEmitState, b: OverlayEmitState): boolean {
   return (
     a.parent === b.parent &&
-    a.key === b.key &&
     a.position?.x === b.position?.x &&
-    a.position?.y === b.position?.y
+    a.position?.y === b.position?.y &&
+    sameContent(a, b)
   );
 }
 
 /** Inputs the overlay diff threads through its record/reconcile helpers. */
 export interface OverlayContext {
+  /** Definitions of other pages refreshed this frame, ahead of their users. */
+  dependencyRecords: RecordV2[];
   encodeContext: EncodeContext;
   localScene: LocalScene;
   /** The prior frame's overlay-affected emit snapshot (diffed against). */
@@ -224,6 +261,11 @@ export interface OverlayContext {
    * place in the order at each step, and most of them stay as they are.
    */
   previewOnly?: ReadonlySet<string>;
+  /**
+   * Nodes that were only repainted, as they read now: the mirror holds the
+   * rest of each, so their fills say all. Not among `committedChanged`.
+   */
+  repainted?: ReadonlyMap<string, BaseNode>;
   /** Whether the mirror holds the committed graph as it reads now. */
   holdsCommitted?: boolean;
   /**
@@ -232,8 +274,21 @@ export interface OverlayContext {
    * forward (no snapshot yet, a rebind), which re-keys the whole overlay.
    */
   overlayChanged?: ReadonlySet<string>;
-  /** Foreign definitions contribute live receiver roots outside this scene. */
-  hasForeignRoots: boolean;
+  /**
+   * Put the component an instance draws on the wire when another page owns it
+   * and the mirror does not hold it yet. Called ahead of every UPSERT.
+   */
+  installForeignSource: (node: BaseNode, records: RecordV2[]) => void;
+  /**
+   * Whether foreign definitions contribute live receiver roots outside this
+   * scene. Asked where it matters: this diff may install the first one.
+   */
+  hasForeignRoots: () => boolean;
+  /**
+   * Tells whether the mirror holds a layer as part of a component of another
+   * page: one that left this scene for it was sent with it already.
+   */
+  heldByDefinitions: () => (id: string) => boolean;
   /** Acknowledged prior publication, unchanged source revision and no structural previews. */
   allowRootPositions?: boolean;
   /** Staged nodes to send now, parents first (see `core/arrivalStaging`). */
@@ -282,7 +337,7 @@ export function serializeOverlayIncremental(
   const { encodeContext, localScene, overlayPrev, committedChanged } = ctx;
   const { registry } = encodeContext;
 
-  const records: RecordV2[] = [];
+  const records = ctx.dependencyRecords;
   const affectedParents = new Set<string | null>();
   /** Ids newly arrived under each parent, in UPSERT emission order. */
   const arrivals = new DeltaArrivals(registry);
@@ -329,6 +384,7 @@ export function serializeOverlayIncremental(
     if (node === undefined || registry.isEmitted(id)) continue;
     const parent = localScene.getEffectiveParentId(id) ?? null;
     if (parent !== null && !registry.isEmitted(parent)) continue;
+    ctx.installForeignSource(node, records);
     records.push({ op: OPS.UPSERT, node, parentId: parent });
     arrivals.record(id, parent);
     affectedParents.add(parent);
@@ -337,6 +393,7 @@ export function serializeOverlayIncremental(
 
   // ── 1. Overlay-affected ids: new / changed / unchanged. ────────────────
   for (const [id, state] of plan.candidates) {
+    if (ctx.repainted?.has(id)) continue;
     if (ctx.isWithheld?.(id)) continue;
     const prev = overlayPrev.get(id);
     if (
@@ -353,14 +410,14 @@ export function serializeOverlayIncremental(
     }
     if (
       ctx.allowRootPositions &&
-      !ctx.hasForeignRoots &&
       prev?.position &&
       state.position &&
       prev.parent === null &&
       state.parent === null &&
-      prev.key === state.key &&
       registry.isEmitted(id) &&
-      registry.parentOf.get(id) === null
+      registry.parentOf.get(id) === null &&
+      !ctx.hasForeignRoots() &&
+      sameContent(prev, state)
     ) {
       const node = localScene.getEffectiveNode(id);
       if (
@@ -372,20 +429,13 @@ export function serializeOverlayIncremental(
         continue;
       }
     }
-    emitEffectiveUpsert(
-      localScene,
-      registry,
-      id,
-      records,
-      arrivals,
-      affectedParents,
-      departed,
-    );
+    emitEffectiveUpsert(ctx, id, records, arrivals, affectedParents, departed);
   }
 
   // ── 2. Ids that LEFT the overlay-affected set this frame. ──────────────
   const left = new Set(plan.left);
   for (const id of left) {
+    if (ctx.repainted?.has(id)) continue;
     if (ctx.isWithheld?.(id)) continue;
     considered.add(id);
     const node = ctx.previewOnly?.has(id)
@@ -395,15 +445,7 @@ export function serializeOverlayIncremental(
       affectedParents.add(node.parentId);
       continue;
     }
-    emitEffectiveUpsert(
-      localScene,
-      registry,
-      id,
-      records,
-      arrivals,
-      affectedParents,
-      departed,
-    );
+    emitEffectiveUpsert(ctx, id, records, arrivals, affectedParents, departed);
   }
 
   // ── 3. Committed-graph dirty-pull (a committed edit landing mid-overlay).
@@ -412,8 +454,7 @@ export function serializeOverlayIncremental(
     if (plan.has(nodeId) || left.has(nodeId)) continue;
     if (ctx.isWithheld?.(nodeId)) continue;
     emitEffectiveUpsert(
-      localScene,
-      registry,
+      ctx,
       nodeId,
       records,
       arrivals,
@@ -424,33 +465,42 @@ export function serializeOverlayIncremental(
 
   // Last, as in the committed diff: a layer that moved out of a departed
   // parent has left it on the reader by now, and keeps its id and children.
+  const isInDefinition =
+    departed.length > 0 ? ctx.heldByDefinitions() : undefined;
   for (const id of departed) {
     const removeId = registry.internedId(id);
     if (removeId === undefined || !registry.isEmitted(id)) continue;
+    if (isInDefinition?.(id)) continue;
     affectedParents.add(registry.parentOf.get(id) ?? null);
     records.push({ op: OPS.REMOVE, removeId });
     registry.retireSubtree(id);
   }
+  // A repainted layer inside one of them left with it.
+  for (const node of ctx.repainted?.values() ?? [])
+    if (registry.isEmitted(node.id)) records.push({ op: OPS.FILLS, node });
 
   for (const parent of affectedParents) {
     reconcileEffectiveChildOrder(
-      localScene,
-      registry,
+      ctx,
       parent,
       arrivals.childrenOf(parent),
       records,
-      ctx.hasForeignRoots,
     );
   }
 
   // Commit this frame's overlay snapshot + active-state for the next diff.
   const overlayWasActive = overlayActive(localScene);
   const buffer = encodeRecords(records, 0, encodeContext);
+  const emitted = plan.commit();
+  for (const [id, node] of ctx.repainted ?? [])
+    if (isOverlayAffected(localScene, id))
+      emitted.set(id, emitStateOf(node, registry.parentOf.get(id) ?? null));
+    else emitted.delete(id);
   return {
     buffer,
     records,
     affectedIds: considered,
-    overlayPrev: plan.commit(),
+    overlayPrev: emitted,
     overlayWasActive,
   };
 }
@@ -463,8 +513,7 @@ export function serializeOverlayIncremental(
  * re-emitted (an unhide / reparent-back surfaces only the root).
  */
 function emitEffectiveUpsert(
-  localScene: LocalScene,
-  registry: DeltaWireRegistry,
+  ctx: OverlayContext,
   id: string,
   records: RecordV2[],
   arrivals: DeltaArrivals,
@@ -472,6 +521,8 @@ function emitEffectiveUpsert(
   departed: string[],
 ): void {
   if (arrivals.includes(id)) return;
+  const { localScene } = ctx;
+  const { registry } = ctx.encodeContext;
   const node = localScene.getEffectiveNode(id);
   if (node === undefined) {
     // Hidden (or otherwise gone from the merged view).
@@ -482,6 +533,7 @@ function emitEffectiveUpsert(
   const wasEmitted = registry.isEmitted(id);
   const oldParent = registry.parentOf.get(id) ?? null;
 
+  ctx.installForeignSource(node, records);
   records.push({ op: OPS.UPSERT, node, parentId: parent });
 
   if (!wasEmitted || oldParent !== parent) {
@@ -490,8 +542,7 @@ function emitEffectiveUpsert(
     arrivals.record(id, parent);
     if (!wasEmitted)
       emitUninternedEffectiveDescendants(
-        localScene,
-        registry,
+        ctx,
         id,
         records,
         arrivals,
@@ -512,18 +563,20 @@ function emitEffectiveUpsert(
  * children are honored). The overlay mirror of `emitUninternedDescendants`.
  */
 function emitUninternedEffectiveDescendants(
-  localScene: LocalScene,
-  registry: DeltaWireRegistry,
+  ctx: OverlayContext,
   parentId: string,
   records: RecordV2[],
   arrivals: DeltaArrivals,
   affectedParents: Set<string | null>,
 ): void {
+  const { localScene } = ctx;
+  const { registry } = ctx.encodeContext;
   visitSceneHierarchy(
     orderedEffectiveChildEntries(localScene, parentId),
     (entry, parent) => {
       const effectiveParent = parent?.id ?? parentId;
       if (!registry.isEmitted(entry.id)) {
+        ctx.installForeignSource(entry.node, records);
         records.push({
           op: OPS.UPSERT,
           node: entry.node,
@@ -544,13 +597,13 @@ function emitUninternedEffectiveDescendants(
  * reorder / hide) instead of the committed `getChildIds`.
  */
 function reconcileEffectiveChildOrder(
-  localScene: LocalScene,
-  registry: DeltaWireRegistry,
+  ctx: OverlayContext,
   parent: string | null,
   arrived: readonly string[] | undefined,
   records: RecordV2[],
-  hasForeignRoots: boolean,
 ): void {
+  const { localScene } = ctx;
+  const { registry } = ctx.encodeContext;
   if (parent !== null && !registry.isEmitted(parent)) {
     registry.childOrder.delete(parent);
     return;
@@ -575,7 +628,7 @@ function reconcileEffectiveChildOrder(
   }
 
   const receiverOrder =
-    parent === null && hasForeignRoots
+    parent === null && ctx.hasForeignRoots()
       ? preserveReceiverRootOrder(actual, predicted)
       : actual;
   if (!arraysEqual(receiverOrder, predicted)) {

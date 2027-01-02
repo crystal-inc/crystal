@@ -89,7 +89,7 @@ export const ExportResultSchema = z.strictObject({
 export type ExportResult = z.infer<typeof ExportResultSchema>;
 
 export const EXPORT_DESCRIPTION =
-  'Export elements of the open document as PNG, JPG, SVG or PDF with Crystal’s own export. Pass nodeIds from any page, or pageId for every top-level element of a page. Exporting never changes what the user sees. Every format comes back the same way, as a file (its path and a resource link); PNG/JPG also as an image you can see. destination "save" hands the files to the user’s save flow instead. One call returns up to 11 MiB of files, a PNG/JPG at most 4 MiB and 4096×4096 device pixels; lower scale or use JPG when an export is refused.';
+  'Export elements of the open document as PNG, JPG, SVG or PDF with Crystal’s own export. Pass nodeIds from any page, or pageId for every top-level element of a page. Exporting never changes what the user sees. Every format comes back the same way, as a file (its path and a resource link); PNG/JPG also as an image you can see. destination "save" hands the files to the user’s save flow instead. One call returns up to 11 MiB of files, a PNG/JPG at most 4 MiB; lower scale or use JPG when an export is refused.';
 export const EXPORT_TOOL = mcpToolDescriptor(
   'export',
   EXPORT_DESCRIPTION,

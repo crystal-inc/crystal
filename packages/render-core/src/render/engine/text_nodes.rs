@@ -408,10 +408,14 @@ fn text_candidates(state: &mut RenderState) -> super::resource_needs::TextCandid
         if shape.text.is_some() {
             paragraphs.insert(id, priority(id));
         }
-        if let Some(variant) = shape.instance_variant {
+        // Its own component, and what its swaps put in place of one.
+        let drawn = shape.drawn_variants();
+        if !drawn.is_empty() {
             let rank = priority(id);
-            let best = variants.entry(variant).or_insert(rank);
-            *best = (*best).min(rank);
+            for variant in drawn {
+                let best = variants.entry(variant).or_insert(rank);
+                *best = (*best).min(rank);
+            }
             #[cfg(debug_assertions)]
             diagnostics::record(|d| d.instances_visited = d.instances_visited.saturating_add(1));
         }

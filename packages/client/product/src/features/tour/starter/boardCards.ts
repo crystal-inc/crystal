@@ -124,7 +124,10 @@ export function componentsBody(w: number) {
 
 /** The Auto layout row's smoke, as Pro wears it; Light is its negative, grey smoke on white. */
 function planLook(theme: 'light' | 'dark', images: WelcomeImageKeys) {
-  const [smoke] = JSON.parse(imageFill(images.artSmoke)) as Record<string, unknown>[];
+  const [smoke] = JSON.parse(imageFill(images.artSmoke)) as Record<
+    string,
+    unknown
+  >[];
   const white = {
     paint: { type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } },
     opacity: 1,
@@ -134,7 +137,8 @@ function planLook(theme: 'light' | 'dark', images: WelcomeImageKeys) {
   return theme === 'light'
     ? {
         fill: JSON.stringify([white, negative]),
-        stroke: ' stroke="{board.color.line}" strokeWidth={1} strokeAlign="inside"',
+        stroke:
+          ' stroke="{board.color.line}" strokeWidth={1} strokeAlign="inside"',
         text: '{board.color.ink}',
         muted: '{board.color.muted}',
       }
@@ -756,7 +760,7 @@ export function agentBody() {
           <Frame id="agt-composer" name="Prompt box" x={0} y={0} w={${AGENT_CHAT_W - 24}} h={74} sizeW="fill" wSizing="fixed" ${RAISED} radius="{board.radius.tile}" layout="column" gap={10} padding={12} clip={false}>
             ${chatText('agt-placeholder', run('What do you want to create?'), '{board.color.faint}')}
             <Frame id="agt-actions" name="Actions" x={0} y={0} w={${AGENT_CHAT_W - 48}} h={24} sizeW="fill" wSizing="fixed" fill={[]} layout="row" justify="end" align="center" gap={10} padding={0} clip={false}>
-              ${label('agt-model', run('Claude Opus 5.5'), '{board.size.small}', '{board.color.muted}', REGULAR)}
+              ${label('agt-model', run('Claude Opus 5.6'), '{board.size.small}', '{board.color.muted}', REGULAR)}
               <Frame id="agt-send" name="Send" x={0} y={0} w={24} h={24} fill="{board.color.ink}" radius="{board.radius.chip}" layout="row" justify="center" align="center" gap={0} padding={0} wSizing="fixed" hSizing="fixed" clip={false}>
                 ${icon('agt-send-icon', 'Arrow up', [10, 11], ICON.up, false, { stroke: '{board.color.card}', strokeWidth: 1.4 })}
               </Frame>

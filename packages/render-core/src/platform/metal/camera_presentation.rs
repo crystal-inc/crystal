@@ -4,7 +4,7 @@
 
 use std::mem::size_of_val;
 use std::ptr::NonNull;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -21,16 +21,20 @@ use objc2_metal::{
 use objc2_quartz_core::CAMetalDrawable;
 
 use crate::native_api::{
-    CameraActivation, CameraAdmission, CameraDisplayObserver, CameraFrameAdmission, CameraOrder,
-    CameraPose, CameraPresentation, PresentedFrameCallback, CAMERA_EVENT_CLOCK_MARGIN_MS,
+    CameraActivation, CameraAdmission, CameraOrder, CameraPose, CameraPresentation,
+    PresentedFrameCallback, CAMERA_EVENT_CLOCK_MARGIN_MS, STALE_DRAWABLE,
 };
-use crate::render::background::{camera_grid, pixel_grid_presence};
+use crate::render::background::camera_grid;
+use crate::render::overlay::Overlay;
 use crate::render::{BackgroundState, RenderState};
 
+use super::output_pace::{fastest_display_ms, OutputPace};
+use super::overlay_painter::{OverlayPainter, MASK_AT_REST, MASK_KEPT};
 use super::{encode_copy, present_observed, zoom_overview::ZoomOverview, SendLayer};
 
-// Leave the scene renderer the first refresh. Once a second refresh is at
-// risk, a camera update can use completed pixels while the scene catches up.
+// While the display's rhythm is unknown (nothing was shown for a while), leave
+// the scene renderer the first refresh. Once a second refresh is at risk, a
+// camera update can use completed pixels while the scene catches up.
 const FRESH_FRAME_HEAD_START: Duration = Duration::from_millis(24);
 const CAMERA_COMMIT_HEAD_START: Duration = Duration::from_millis(9);
 // Keep the latest scene available while one texture is rendered and another
@@ -48,18 +52,48 @@ unsafe impl Sync for Texture {}
 #[derive(Clone)]
 struct ReadyFrame {
     texture: Arc<Texture>,
-    overview: Option<Arc<ZoomOverview>>,
+    around: Surroundings,
+    /// What is missing from the texture. `None` while the presenter cannot paint
+    /// it yet and the scene holds it.
+    overlay: Option<Overlay>,
     snapshot: SceneSnapshot,
     background: Option<BackgroundState>,
-    fixed_chrome: bool,
     observer: Option<Arc<SceneObserver>>,
 }
 
-struct SceneObserver(Mutex<Option<PresentedFrameCallback>>);
+/// What a moved picture shows where its own pixels end: the rim first, and the
+/// coarse overview beyond it.
+#[derive(Clone, Default)]
+struct Surroundings {
+    rim: Option<Arc<ZoomOverview>>,
+    overview: Option<Arc<ZoomOverview>>,
+}
+
+/// One of them, painted once the view had come to rest.
+#[derive(Clone)]
+pub(super) enum IdlePicture {
+    Rim(Arc<ZoomOverview>),
+    Overview(Arc<ZoomOverview>),
+}
+
+struct SceneObserver {
+    submitted: Instant,
+    callback: Mutex<Option<PresentedFrameCallback>>,
+}
 
 impl SceneObserver {
+    fn new(callback: PresentedFrameCallback) -> Self {
+        Self {
+            submitted: Instant::now(),
+            callback: Mutex::new(Some(callback)),
+        }
+    }
+
     fn take(&self) -> Option<PresentedFrameCallback> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).take()
+        self.callback
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
     }
 }
 
@@ -78,13 +112,7 @@ impl ProjectionMode {
         if source == next {
             return Some([1., 0., 0.]);
         }
-        let source_scale = source.viewport().scale;
-        let next_scale = next.viewport().scale;
-        if source_scale != next_scale
-            && (self == Self::PanOnly
-                || pixel_grid_presence(source_scale) > 0.
-                || pixel_grid_presence(next_scale) > 0.)
-        {
+        if self == Self::PanOnly && source.viewport().scale != next.viewport().scale {
             return None;
         }
         next.projection_from(source)
@@ -95,7 +123,7 @@ impl ReadyFrame {
     fn projection_mode(&self, pipeline_ready: bool) -> ProjectionMode {
         if !pipeline_ready || self.background.is_none() {
             ProjectionMode::Unavailable
-        } else if self.fixed_chrome {
+        } else if self.overlay.is_none() {
             ProjectionMode::PanOnly
         } else {
             ProjectionMode::PanAndZoom
@@ -215,6 +243,7 @@ struct Submission {
     output: FrameOutput,
     ordinal: u64,
     retried: bool,
+    at: Instant,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -244,6 +273,32 @@ impl OutputHistory {
             .or(self.last_shown)
             .filter(|output| output.output.snapshot.scope == scope)
             .map(|submission| submission.output)
+    }
+
+    /// Pictures handed to the display and not seen there yet, newest first.
+    fn on_the_way(&self) -> impl Iterator<Item = &Submission> {
+        self.last_submission
+            .iter()
+            .filter(|(_, status)| *status == SubmissionStatus::Pending)
+            .map(|(submission, _)| submission)
+            .chain(self.earlier_pending.iter().rev())
+    }
+
+    /// Whether these are the own pixels of a picture that was handed over moved.
+    fn refines(&self, output: FrameOutput) -> bool {
+        self.last_submission.is_some_and(|(previous, _)| {
+            previous.output.kind != OutputKind::Exact
+                && previous.output.pose == output.pose
+                && previous.output.snapshot.scope == output.snapshot.scope
+        })
+    }
+
+    /// When a moved picture finds a drawable, with `depth` of them on their way at
+    /// once. A held one is taken as lost.
+    fn drawable_due(&self, depth: usize) -> Option<Instant> {
+        self.on_the_way()
+            .nth(depth - 1)
+            .map(|submission| submission.at + STALE_DRAWABLE)
     }
 
     fn permits(
@@ -321,9 +376,12 @@ impl OutputHistory {
                         if output.snapshot.precedes_native_position(previous.pose, native_frontier_ms))
                 })
             }),
+            // The choice takes the newest camera. What comes while the overlay is
+            // painted, a motion or a receipt of the editor, is left to the next
+            // picture. Only a tail that was taken back spoils this one.
             Projection { revision, .. } => latest.is_some_and(|latest| {
-                latest.revision == revision
-                    && latest.order == output.order
+                latest.revision >= revision
+                    && (latest.order == output.order || latest.order.intent > output.order.intent)
                     && (output.order >= output.snapshot.order
                         || latest.native_motion_after(output.snapshot))
                     && mode.transform(output.snapshot.pose, output.pose).is_some()
@@ -355,10 +413,12 @@ impl OutputHistory {
             previous.output == output && status == SubmissionStatus::Skipped
         });
         self.next_submission += 1;
+        let at = Instant::now();
         let submission = Submission {
             output,
             ordinal: self.next_submission,
             retried,
+            at,
         };
         if let Some((previous, status)) = self.last_submission {
             if previous.output.snapshot.scope != output.snapshot.scope {
@@ -369,7 +429,7 @@ impl OutputHistory {
         }
         self.last_submission = Some((submission, SubmissionStatus::Pending));
         if output.kind == OutputKind::Exact {
-            self.last_exact = Some((output.snapshot, Instant::now()));
+            self.last_exact = Some((output.snapshot, at));
         }
         submission
     }
@@ -458,14 +518,32 @@ struct Shared {
     stopped: AtomicBool,
     frames: Mutex<PublishedFrames>,
     snapshots: Mutex<SnapshotPool>,
-    observer: Mutex<Option<CameraDisplayObserver>>,
     admission: OnceLock<CameraAdmission>,
     pipeline: OnceLock<Option<ProjectionPipeline>>,
+    /// Only the presenter paints with it, and only the drop of the canvas's
+    /// derived resources reaches in from outside.
+    overlay: OnceLock<Mutex<OverlayPainter>>,
+    /// What it held after its last use.
+    overlay_bytes: AtomicUsize,
+    overlay_failed: AtomicBool,
+}
+
+impl Shared {
+    fn with_painter<T>(&self, work: impl FnOnce(&mut OverlayPainter) -> T) -> Option<T> {
+        let mut painter = self
+            .overlay
+            .get()?
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let done = work(&mut painter);
+        self.overlay_bytes.store(painter.bytes(), Ordering::Release);
+        Some(done)
+    }
 }
 
 enum ScenePublication {
     Frame(Arc<ReadyFrame>),
-    IdleOverview(SceneSnapshot, Arc<ZoomOverview>),
+    Idle(SceneSnapshot, IdlePicture),
 }
 
 #[derive(Default)]
@@ -473,8 +551,10 @@ struct PublishedFrames {
     ready: Option<Arc<ReadyFrame>>,
     // The marker and scene-copy callbacks can arrive in either order. While
     // waiting for the copy, the renderer alone decides whether to keep the image.
+    idle_rim: Option<(SceneSnapshot, Weak<ZoomOverview>)>,
     idle_overview: Option<(SceneSnapshot, Weak<ZoomOverview>)>,
     output: OutputHistory,
+    pace: OutputPace,
     retired_through: u64,
 }
 
@@ -491,36 +571,42 @@ impl PublishedFrames {
                 }
                 self.ready.replace(Arc::clone(frame))
             }
-            ScenePublication::IdleOverview(snapshot, overview) => {
-                if self
-                    .idle_overview
+            ScenePublication::Idle(snapshot, picture) => {
+                let (waiting, picture) = match picture {
+                    IdlePicture::Rim(rim) => (&mut self.idle_rim, rim),
+                    IdlePicture::Overview(overview) => (&mut self.idle_overview, overview),
+                };
+                if waiting
                     .as_ref()
                     .is_some_and(|(newer, _)| newer.ordinal > snapshot.ordinal)
                 {
                     return None;
                 }
-                self.idle_overview = Some((*snapshot, Arc::downgrade(overview)));
+                *waiting = Some((*snapshot, Arc::downgrade(picture)));
                 None
             }
         };
-        self.attach_idle_overview();
+        self.attach_idle_pictures();
         retired
     }
 
-    fn attach_idle_overview(&mut self) {
+    fn attach_idle_pictures(&mut self) {
         let Some(frame) = &mut self.ready else {
             return;
         };
-        let Some((snapshot, overview)) = self
-            .idle_overview
-            .take_if(|(snapshot, _)| snapshot.ordinal <= frame.snapshot.ordinal)
-        else {
-            return;
+        let scene = frame.snapshot;
+        let due = |waiting: &mut Option<(SceneSnapshot, Weak<ZoomOverview>)>| {
+            let (snapshot, picture) =
+                waiting.take_if(|(snapshot, _)| snapshot.ordinal <= scene.ordinal)?;
+            picture.upgrade().filter(|_| scene == snapshot)
         };
-        if let Some(overview) = overview.upgrade().filter(|_| frame.snapshot == snapshot) {
-            // In-flight drawables keep their original texture leases. The
-            // scene identity, display observer and output history stay intact.
-            Arc::make_mut(frame).overview = Some(overview);
+        // In-flight drawables keep their original texture leases. The
+        // scene identity, display observer and output history stay intact.
+        if let Some(rim) = due(&mut self.idle_rim) {
+            Arc::make_mut(frame).around.rim = Some(rim);
+        }
+        if let Some(overview) = due(&mut self.idle_overview) {
+            Arc::make_mut(frame).around.overview = Some(overview);
         }
     }
 }
@@ -529,7 +615,13 @@ struct OutputCandidate {
     source: Arc<ReadyFrame>,
     output: FrameOutput,
     projection: Option<[f32; 3]>,
+    /// The display has a picture for this camera or a close one: this one can
+    /// wait for something newer as long as the refresh allows.
+    patient: bool,
     last_exact_at: Option<Instant>,
+    drawable_due: Option<Instant>,
+    /// When the moved scene was submitted, unless its own pixels are still on their way.
+    moved: Option<Instant>,
 }
 
 impl Shared {
@@ -559,6 +651,81 @@ impl Shared {
         }
     }
 
+    /// Learn the refresh rate of the connected displays.
+    fn read_display(&self) {
+        let fastest = fastest_display_ms();
+        let mut frames = self.frames.lock().unwrap_or_else(|e| e.into_inner());
+        frames.pace.set_fastest_display(fastest);
+    }
+
+    /// How long the picture `offered` at that moment waits for its refresh, or
+    /// `None` when the display's rhythm is unknown.
+    fn paced_wait(&self, patient: bool, offered: Instant) -> Option<Duration> {
+        let frames = self.frames.lock().unwrap_or_else(|e| e.into_inner());
+        let due = frames.pace.due(on_display_clock(offered), patient)?;
+        let left = due - display_now_ms();
+        Some(Duration::from_secs_f64(left.max(0.) / 1000.))
+    }
+
+    /// Whether a scene may leave its overlay to the presenter.
+    fn paints_overlay(&self) -> bool {
+        !self.overlay_failed.load(Ordering::Acquire)
+            && self.overlay.get().is_some()
+            && matches!(self.pipeline.get(), Some(Some(_)))
+    }
+
+    /// A scene that holds its overlay cannot follow a zoom. One painted while the
+    /// presenter was still getting ready is painted again without it: nothing else
+    /// would replace it before the next edit.
+    fn ask_for_a_movable_scene(&self) {
+        let held = self.paints_overlay() && {
+            let frames = self.frames.lock().unwrap_or_else(|e| e.into_inner());
+            let ready = frames.ready.as_ref();
+            ready.is_some_and(|frame| frame.overlay.is_none())
+        };
+        if held {
+            self.camera.request_scene();
+        }
+    }
+
+    fn paint_overlay(
+        &self,
+        ordinal: u64,
+        paint: impl FnOnce(&mut OverlayPainter) -> Option<()>,
+    ) -> Result<(), PresentResult> {
+        let painted = self.with_painter(|painter| {
+            // Discard retires the picture before taking the painter lock to clear its mask.
+            let retired_through = self
+                .frames
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .retired_through;
+            if ordinal <= retired_through {
+                return Err(PresentResult::Superseded);
+            }
+            let painted = paint(painter);
+            if painted.is_none() {
+                painter.release_resources();
+                // Another drawable cannot fix this picture. Let the renderer paint future
+                // overlays. Set under the lock that a discard clears it under.
+                self.overlay_failed.store(true, Ordering::Release);
+            }
+            Ok(painted)
+        });
+        if painted.transpose()?.flatten().is_some() {
+            return Ok(());
+        }
+        let failed = self
+            .frames
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .ready
+            .take_if(|frame| frame.snapshot.ordinal == ordinal);
+        drop(failed);
+        self.camera.request_scene();
+        Err(PresentResult::Superseded)
+    }
+
     fn candidate(&self, allow_preview: bool) -> Option<OutputCandidate> {
         let scope = self.camera.ready_output_scope()?;
         let latest = ProjectionRequest::latest(&self.camera).filter(|latest| latest.scope == scope);
@@ -574,22 +741,46 @@ impl Shared {
                 source: Arc::clone(source),
                 output: exact,
                 projection: None,
+                patient: frames.output.refines(exact),
                 last_exact_at: None,
+                drawable_due: None,
+                moved: None,
             });
         }
         let latest = latest?;
         let transform = frames.output.projection(source.snapshot, latest, mode)?;
+        let own_pixels_coming = frames.output.on_the_way().any(|submission| {
+            submission.output.kind == OutputKind::Exact
+                && submission.output.snapshot == source.snapshot
+        });
         Some(OutputCandidate {
             source: Arc::clone(source),
             output: FrameOutput::projection(source.snapshot, latest),
             projection: Some(transform),
+            patient: true,
             last_exact_at: frames
                 .output
                 .last_exact
                 .filter(|(exact, _)| exact.scope == scope)
                 .map(|(_, at)| at),
+            drawable_due: frames.output.drawable_due(frames.pace.depth()),
+            moved: source
+                .observer
+                .as_ref()
+                .filter(|_| !own_pixels_coming)
+                .map(|observer| observer.submitted),
         })
     }
+}
+
+/// Now, on the clock of a drawable's `presentedTime`.
+fn display_now_ms() -> f64 {
+    objc2_quartz_core::CACurrentMediaTime() * 1000.
+}
+
+/// The moment `at`, on the same clock.
+fn on_display_clock(at: Instant) -> f64 {
+    display_now_ms() - at.elapsed().as_secs_f64() * 1000.
 }
 
 struct OutputReceipt {
@@ -607,6 +798,13 @@ impl Drop for OutputReceipt {
         };
         let current = {
             let mut frames = shared.frames.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(time) = self.shown_at {
+                frames.pace.shown(time * 1000.);
+                if self.submission.output.kind != OutputKind::Exact {
+                    let handed_over = on_display_clock(self.submission.at);
+                    frames.pace.answered(handed_over, time * 1000.);
+                }
+            }
             let current = !shared.stopped.load(Ordering::Acquire)
                 && self.submission.output.snapshot.ordinal > frames.retired_through
                 && shared.camera.ready_output_scope()
@@ -651,6 +849,7 @@ impl CameraPresenter {
         let shared = Arc::new(Shared::default());
         let worker_state = Arc::clone(&shared);
         let device = queue.device();
+        let overlay_queue = queue.clone();
         thread::Builder::new()
             .name("crystal-metal-camera".to_owned())
             .spawn(move || {
@@ -669,6 +868,13 @@ impl CameraPresenter {
                 if let Some(shared) = pipeline_owner.upgrade() {
                     let _ = shared.pipeline.set(pipeline);
                     shared.camera.wake();
+                    // The first call is slow. No gesture should wait for it.
+                    shared.read_display();
+                    if let Some(painter) = autoreleasepool(|_| OverlayPainter::new(&overlay_queue))
+                    {
+                        let _ = shared.overlay.set(Mutex::new(painter));
+                        shared.ask_for_a_movable_scene();
+                    }
                 }
             });
         Some(Self {
@@ -680,6 +886,14 @@ impl CameraPresenter {
 
     pub(super) fn camera(&self) -> Arc<CameraPresentation> {
         Arc::clone(&self.shared.camera)
+    }
+
+    pub(super) fn paints_overlay(&self) -> bool {
+        self.shared.paints_overlay()
+    }
+
+    pub(super) fn overlay_bytes(&self) -> usize {
+        self.shared.overlay_bytes.load(Ordering::Acquire)
     }
 
     pub(super) fn finish_private_raster(&mut self) {
@@ -696,14 +910,6 @@ impl CameraPresenter {
         true
     }
 
-    pub(super) fn set_observer(&self, observer: CameraDisplayObserver) {
-        *self
-            .shared
-            .observer
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(observer);
-    }
-
     pub(super) fn set_admission(&self, admission: CameraAdmission) {
         let _ = self.shared.admission.set(admission);
     }
@@ -713,6 +919,7 @@ impl CameraPresenter {
         let retired = {
             let mut frames = self.shared.frames.lock().unwrap_or_else(|e| e.into_inner());
             frames.retired_through = self.ordinal;
+            frames.idle_rim = None;
             frames.idle_overview = None;
             frames.ready.take()
         };
@@ -727,6 +934,11 @@ impl CameraPresenter {
         // Metal commands keep their own texture references until completion.
         drop(retired);
         drop(snapshots);
+        self.shared.with_painter(|painter| {
+            painter.release_resources();
+            // What it had no room for may fit now.
+            self.shared.overlay_failed.store(false, Ordering::Release);
+        });
         self.shared.camera.wake();
     }
 
@@ -786,23 +998,32 @@ impl CameraPresenter {
         &mut self,
         queue: &ProtocolObject<dyn MTLCommandQueue>,
         source: &ProtocolObject<dyn MTLTexture>,
-        state: &RenderState,
+        state: &mut RenderState,
     ) -> Option<PreparedScene> {
         let (scope, ordinal) = self.active_frame.take()?;
         if self.shared.camera.ready_output_scope() != Some(scope) {
             return None;
         }
         let texture = self.prepare_snapshot(source)?;
+        // Before the copy, whose completion tells that both are painted.
+        let rim = self
+            .paints_overlay()
+            .then(|| state.zoom_rim_of_scene(&queue.device()))
+            .flatten();
         let command = queue.commandBuffer()?;
         if !encode_copy(&command, source, &texture.0) {
             return None;
         }
-        let (view, background, fixed_chrome) = state.screen_capture_camera();
+        let (view, background) = state.screen_capture_camera();
         Some(PreparedScene {
             command,
             frame: ReadyFrame {
                 texture,
-                overview: state.zoom_overview(),
+                around: Surroundings {
+                    rim,
+                    overview: state.zoom_overview(),
+                },
+                overlay: state.overlay_left_out().cloned(),
                 snapshot: SceneSnapshot::capture(
                     scope,
                     ordinal,
@@ -810,7 +1031,6 @@ impl CameraPresenter {
                     state,
                 ),
                 background,
-                fixed_chrome,
                 observer: None,
             },
         })
@@ -822,19 +1042,18 @@ impl CameraPresenter {
         observer: Option<PresentedFrameCallback>,
     ) {
         let PreparedScene { command, mut frame } = copy;
-        frame.observer =
-            observer.map(|observer| Arc::new(SceneObserver(Mutex::new(Some(observer)))));
+        frame.observer = observer.map(|observer| Arc::new(SceneObserver::new(observer)));
         self.publish_on_completion(&command, ScenePublication::Frame(Arc::new(frame)));
     }
 
     /// Skia has submitted the idle write on the scene queue. Only a completed
     /// marker on that queue makes the texture safe for the presentation queue.
-    pub(super) fn publish_idle_overview(
+    pub(super) fn publish_idle_picture(
         &self,
         queue: &ProtocolObject<dyn MTLCommandQueue>,
         state: &RenderState,
         pose: CameraPose,
-        overview: Arc<ZoomOverview>,
+        picture: IdlePicture,
     ) {
         let Some(scope) = self.shared.camera.ready_output_scope() else {
             return;
@@ -843,7 +1062,7 @@ impl CameraPresenter {
         let Some(command) = queue.commandBuffer() else {
             return;
         };
-        self.publish_on_completion(&command, ScenePublication::IdleOverview(snapshot, overview));
+        self.publish_on_completion(&command, ScenePublication::Idle(snapshot, picture));
     }
 
     fn publish_on_completion(
@@ -853,7 +1072,7 @@ impl CameraPresenter {
     ) {
         let snapshot = match &publication {
             ScenePublication::Frame(frame) => frame.snapshot,
-            ScenePublication::IdleOverview(snapshot, _) => *snapshot,
+            ScenePublication::Idle(snapshot, _) => *snapshot,
         };
         let shared = Arc::clone(&self.shared);
         let on_complete = block2::RcBlock::new(
@@ -873,6 +1092,7 @@ impl CameraPresenter {
                 };
                 drop(retired);
                 shared.camera.wake();
+                shared.ask_for_a_movable_scene();
             },
         );
         // The block owns the target texture until Metal is done writing it.
@@ -937,24 +1157,30 @@ fn encode_projection(
         let channel = |shift: u32| ((rgb >> shift) & 255) as f32 / 255.;
         [channel(16), channel(8), channel(0), 1.]
     };
-    let grid = camera_grid(background, &pose.viewport());
-    let overview = frame.overview.as_ref().and_then(|wide| {
-        if pose.viewport().scale >= frame.snapshot.pose.viewport().scale {
-            return None;
-        }
-        Some((wide, wide.projection(pose)?))
-    });
+    // The page goes on as the scene has it, or its dots would jump at the edge.
+    let grid = camera_grid(background, &frame.snapshot.pose.viewport());
+    let [step, left, top, radius] = grid.dots;
+    let dots = [step, left - x, top - y, radius].map(|length| length / scale);
+    // What a picture is missing from is told by its last number.
+    let around = |picture: &Option<Arc<ZoomOverview>>| {
+        let (picture, [s, x, y]) = picture
+            .as_ref()
+            .and_then(|picture| Some((picture, picture.projection(pose)?)))?;
+        Some((picture.texture.clone(), [s, x, y, 1.]))
+    };
+    let none = || (frame.texture.0.clone(), [0.; 4]);
+    let (rim, rim_at) = around(&frame.around.rim).unwrap_or_else(none);
+    let (overview, overview_at) = around(&frame.around.overview).unwrap_or_else(none);
     let uniform = [
-        [scale, x, y, 0.],
+        [scale, x, y, grid.opacity],
         rgba(background.bg_color),
         rgba(background.dot_color),
-        grid.dots,
-        grid.pixels,
-        [grid.opacity[0], grid.opacity[1], 0., 0.],
-        overview.map_or([0.; 4], |(_, [s, x, y])| [s, x, y, 1.]),
+        dots,
+        rim_at,
+        overview_at,
     ];
     encoder.setRenderPipelineState(pipeline);
-    // SAFETY: the shader reads seven float4s; Metal copies the bytes now.
+    // SAFETY: the shader reads six float4s; Metal copies the bytes now.
     unsafe {
         encoder.setFragmentBytes_length_atIndex(
             NonNull::from(&uniform).cast(),
@@ -962,10 +1188,8 @@ fn encode_projection(
             0,
         );
         encoder.setFragmentTexture_atIndex(Some(&frame.texture.0), 0);
-        encoder.setFragmentTexture_atIndex(
-            Some(overview.map_or(&*frame.texture.0, |(wide, _)| &*wide.texture)),
-            1,
-        );
+        encoder.setFragmentTexture_atIndex(Some(&rim), 1);
+        encoder.setFragmentTexture_atIndex(Some(&overview), 2);
         encoder.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::Triangle, 0, 3);
     }
     encoder.endEncoding();
@@ -982,7 +1206,6 @@ impl Presentation {
     fn present(
         &self,
         shared: &Arc<Shared>,
-        preview_admitted: bool,
         pipeline: Option<&ProtocolObject<dyn MTLRenderPipelineState>>,
         camera_observer: Option<PresentedFrameCallback>,
     ) -> PresentResult {
@@ -997,7 +1220,7 @@ impl Presentation {
             return PresentResult::Superseded;
         };
         if shared.stopped.load(Ordering::Acquire)
-            || (candidate.projection.is_some() && !preview_admitted)
+            || (candidate.projection.is_some() && camera_observer.is_none())
         {
             return PresentResult::Superseded;
         }
@@ -1026,6 +1249,30 @@ impl Presentation {
         if !drew {
             return PresentResult::Unavailable;
         }
+        let retained_frame = Arc::clone(frame);
+        let retain_frame =
+            block2::RcBlock::new(move |_: NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
+                // The ring cannot recycle this sampled input before GPU completion.
+                let _retained = &retained_frame;
+            });
+        unsafe { command.addCompletedHandler(block2::RcBlock::as_ptr(&retain_frame)) };
+        let command = match &frame.overlay {
+            None => command,
+            Some(overlay) => {
+                // Skia commits its own commands: the picture before, the hand-over after.
+                command.commit();
+                let projection = candidate.projection.unwrap_or([1., 0., 0.]);
+                if let Err(result) = shared.paint_overlay(frame.snapshot.ordinal, |painter| {
+                    painter.paint(&target, overlay, projection)
+                }) {
+                    return result;
+                }
+                let Some(command) = self.queue.commandBuffer() else {
+                    return PresentResult::Unavailable;
+                };
+                command
+            }
+        };
         let submission = {
             let mut frames = shared.frames.lock().unwrap_or_else(|e| e.into_inner());
             if shared.stopped.load(Ordering::Acquire)
@@ -1039,19 +1286,13 @@ impl Presentation {
             {
                 return PresentResult::Superseded;
             }
+            frames.pace.handed_over(display_now_ms());
             frames.output.submit(candidate.output)
         };
         let (exact_observer, preview_observer) = match candidate.output.kind {
             OutputKind::Exact => (frame.observer.clone(), None),
             OutputKind::Projection { .. } => (None, camera_observer),
         };
-        let retained_frame = candidate.source;
-        let retain_frame =
-            block2::RcBlock::new(move |_: NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
-                // The ring cannot recycle this sampled input before GPU completion.
-                let _retained = &retained_frame;
-            });
-        unsafe { command.addCompletedHandler(block2::RcBlock::as_ptr(&retain_frame)) };
         let mut receipt = OutputReceipt {
             shared: Arc::downgrade(shared),
             submission,
@@ -1071,8 +1312,59 @@ impl Presentation {
     }
 }
 
+/// The wait of the next picture for its refresh. It chooses one when it is ready
+/// and the display has a place for it. Woken too late for that one, it goes at
+/// once: choosing anew could hold it back for as long as a busy computer wakes the
+/// presenter late.
+#[derive(Default)]
+struct Waiting {
+    /// When the first picture since the last hand-over was ready.
+    offered: Option<Instant>,
+    /// Since when the display has a place.
+    placed: Option<Instant>,
+}
+
+impl Waiting {
+    /// How long `candidate` still waits. `None` once per picture while the rhythm
+    /// of the display is unknown: read its rate and ask again.
+    fn left(&mut self, shared: &Shared, candidate: &OutputCandidate) -> Option<Duration> {
+        let now = Instant::now();
+        let first = self.offered.is_none();
+        let offered = *self.offered.get_or_insert(now);
+        let full = candidate
+            .drawable_due
+            .map(|due| due.saturating_duration_since(now))
+            .filter(|left| !left.is_zero());
+        if full.is_some() {
+            self.placed = None;
+            return full;
+        }
+        let placed = *self.placed.get_or_insert(now);
+        let paced = shared.paced_wait(candidate.patient, offered.max(placed));
+        if candidate.output.kind == OutputKind::Exact {
+            return Some(paced.unwrap_or_default());
+        }
+        if paced.is_none() && first {
+            return None;
+        }
+        Some(paced.unwrap_or_else(|| {
+            let mut deadline = offered + CAMERA_COMMIT_HEAD_START;
+            if let Some(last_exact_at) = candidate.last_exact_at {
+                deadline = deadline.max(last_exact_at + FRESH_FRAME_HEAD_START);
+            }
+            deadline.saturating_duration_since(now)
+        }))
+    }
+
+    fn restart(&mut self) {
+        self.offered = None;
+    }
+}
+
 fn run(shared: Arc<Shared>, presentation: &Presentation) {
-    let mut pending = None;
+    let mut waiting = Waiting::default();
+    // How long nothing may be shown until the painter puts away more of its masks.
+    let mut put_away = None;
     let device = presentation.queue.device();
     while !shared.stopped.load(Ordering::Acquire) {
         let retired = {
@@ -1085,50 +1377,46 @@ fn run(shared: Arc<Shared>, presentation: &Presentation) {
         autoreleasepool(|_| shared.prepare_snapshots(&device));
         let pipeline = shared.pipeline.get().and_then(Option::as_deref);
         let Some(candidate) = shared.candidate(pipeline.is_some()) else {
-            pending = None;
-            thread::park();
+            waiting.restart();
+            let Some(after) = put_away else {
+                thread::park();
+                continue;
+            };
+            let idle = Instant::now();
+            thread::park_timeout(after);
+            if idle.elapsed() >= after {
+                let (put, next) = if after == MASK_KEPT {
+                    (OverlayPainter::tidy as fn(&mut _), Some(MASK_AT_REST))
+                } else {
+                    (OverlayPainter::release_mask as fn(&mut _), None)
+                };
+                autoreleasepool(|_| shared.with_painter(put));
+                put_away = next;
+            }
             continue;
         };
+        let Some(wait) = waiting.left(&shared, &candidate) else {
+            shared.read_display();
+            continue;
+        };
+        if !wait.is_zero() {
+            drop(candidate);
+            thread::park_timeout(wait);
+            continue;
+        }
         let camera_observer = match candidate.output.kind {
             OutputKind::Exact => None,
             OutputKind::Projection { .. } => {
-                let offered = *pending.get_or_insert_with(Instant::now);
-                let mut deadline = offered + CAMERA_COMMIT_HEAD_START;
-                if let Some(last_exact_at) = candidate.last_exact_at {
-                    deadline = deadline.max(last_exact_at + FRESH_FRAME_HEAD_START);
-                }
-                if let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
-                    drop(candidate);
-                    thread::park_timeout(remaining);
-                    continue;
-                }
-                let observer: Option<PresentedFrameCallback> = shared
-                    .observer
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .clone()
-                    .map(|observe| Box::new(move |time| observe(time)) as PresentedFrameCallback);
-                match shared.admission.get() {
-                    Some(admit) => match admit(observer) {
-                        CameraFrameAdmission::Ready(observer) => Some(observer),
-                        CameraFrameAdmission::WaitUntil(deadline) => {
-                            drop(candidate);
-                            thread::park_timeout(
-                                deadline.saturating_duration_since(Instant::now()),
-                            );
-                            continue;
-                        }
-                    },
-                    None => observer,
-                }
+                let admission = shared.admission.get();
+                admission.map(|admit| admit(candidate.moved))
             }
         };
-        let preview_admitted = candidate.projection.is_some();
         drop(candidate);
-        match autoreleasepool(|_| {
-            presentation.present(&shared, preview_admitted, pipeline, camera_observer)
-        }) {
-            PresentResult::Submitted => pending = None,
+        match autoreleasepool(|_| presentation.present(&shared, pipeline, camera_observer)) {
+            PresentResult::Submitted => {
+                waiting.restart();
+                put_away = Some(MASK_KEPT);
+            }
             PresentResult::Superseded => continue,
             PresentResult::Unavailable => thread::park_timeout(FRESH_FRAME_HEAD_START),
         }
@@ -1137,10 +1425,17 @@ fn run(shared: Arc<Shared>, presentation: &Presentation) {
 
 #[cfg(test)]
 mod tests {
+
     use super::*;
+    use crate::render::test_fixtures::FakeClock;
     use ProjectionMode::{PanAndZoom, PanOnly, Unavailable};
 
     const SCOPE: OutputScope = (Some((1, 21)), 0);
+    const SMALL: TextureShape = TextureShape {
+        width: 16,
+        height: 16,
+        format: MTLPixelFormat::BGRA8Unorm,
+    };
 
     #[test]
     fn idle_overview_joins_only_its_completed_scene_without_resubmitting_it() {
@@ -1168,18 +1463,19 @@ mod tests {
             texture: TextureShape::of(&overview.texture)
                 .allocate(&metal.device)
                 .unwrap(),
-            overview: None,
+            around: Default::default(),
+            overlay: Some(super::super::overlay_painter::sample()),
             snapshot: scene,
             background: Some(BackgroundState {
                 bg_color: 0xffffff,
                 dot_color: 0,
                 pattern: crate::render::background::BackgroundPattern::Plain,
             }),
-            fixed_chrome: false,
             observer: None,
         });
         let copy = ScenePublication::Frame(Arc::clone(&frame));
-        let idle = |stamp| ScenePublication::IdleOverview(stamp, Arc::clone(&overview));
+        let idle =
+            |stamp| ScenePublication::Idle(stamp, IdlePicture::Overview(Arc::clone(&overview)));
         {
             let mut frames = shared.frames.lock().unwrap();
             frames.publish(&copy);
@@ -1203,11 +1499,11 @@ mod tests {
         assert!(projected.projection.is_some());
         assert_eq!(projected.source.snapshot, scene);
         assert!(Arc::ptr_eq(
-            projected.source.overview.as_ref().unwrap(),
+            projected.source.around.overview.as_ref().unwrap(),
             &overview
         ));
         assert!(
-            frame.overview.is_none(),
+            frame.around.overview.is_none(),
             "an existing GPU lease is unchanged"
         );
 
@@ -1216,7 +1512,7 @@ mod tests {
         frames.publish(&idle(scene));
         assert!(frames.ready.is_none());
         frames.publish(&copy);
-        assert!(frames.ready.unwrap().overview.is_some());
+        assert!(frames.ready.unwrap().around.overview.is_some());
         for stale in [
             snapshot(0, 1, 0.),
             snapshot(1, 2, 0.),
@@ -1229,7 +1525,7 @@ mod tests {
             let mut frames = PublishedFrames::default();
             frames.publish(&copy);
             frames.publish(&idle(stale));
-            assert!(frames.ready.unwrap().overview.is_none());
+            assert!(frames.ready.unwrap().around.overview.is_none());
         }
     }
 
@@ -1269,13 +1565,16 @@ mod tests {
                 ..snapshot(1, 1, 0.)
             },
             texture: Arc::new(Texture(narrow.texture.clone())),
-            overview: Some(overview),
+            around: Surroundings {
+                overview: Some(overview),
+                rim: None,
+            },
+            overlay: None,
             background: Some(BackgroundState {
                 bg_color: 0xff0000,
                 dot_color: 0,
                 pattern: BackgroundPattern::Plain,
             }),
-            fixed_chrome: false,
             observer: None,
         };
         let mut sample = |frame: &ReadyFrame| {
@@ -1311,11 +1610,655 @@ mod tests {
             sample(&frame),
             [[0, 0, 255, 255], [0, 255, 0, 255], [255, 0, 0, 255]]
         );
-        frame.overview = None;
+        frame.around.overview = None;
         assert_eq!(
             sample(&frame),
             [[0, 0, 255, 255], [255, 0, 0, 255], [255, 0, 0, 255]]
         );
+    }
+
+    /// The real renderer painting into a texture the presenter can move.
+    struct Stage {
+        state: RenderState,
+        shown: Arc<ZoomOverview>,
+        output: skia_safe::Surface,
+        target: Arc<ZoomOverview>,
+        device: Retained<ProtocolObject<dyn MTLDevice>>,
+        queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
+        pipeline: ProjectionPipeline,
+        painter: OverlayPainter,
+    }
+
+    impl Stage {
+        const W: usize = 1600;
+        const H: usize = 800;
+
+        fn view(tx: f32, scale: f32) -> crate::render::Viewport {
+            crate::render::Viewport {
+                tx,
+                ty: 0.,
+                scale,
+                dpr: 1.,
+                surface_w: Self::W as f32,
+                surface_h: Self::H as f32,
+            }
+        }
+
+        fn pose(tx: f32, scale: f32) -> CameraPose {
+            CameraPose::from_viewport(Self::view(tx, scale))
+        }
+
+        /// A dark page with rows of squares, each in its own colour.
+        fn new(pattern: u8, cols: u32, rows: u32) -> Option<Self> {
+            use crate::delta::generated_layout_v2::{KIND_RECT, SECTION_BIT_FILLS};
+            use crate::platform::metal::{make_context, zoom_overview::make_overview};
+            use crate::testing::delta::{bulk_header, core_bytes, solid_fills, write_upsert};
+            let mut metal = make_context()?;
+            let size = (Self::W as i32, Self::H as i32);
+            let mut picture =
+                || make_overview(&metal.device, &mut metal.skia, Self::pose(0., 1.), size).unwrap();
+            let (screen, _, shown) = picture();
+            let (output, _, target) = picture();
+            let pipeline = projection_pipeline(&metal.device).unwrap();
+            let mut state = RenderState::new(metal.skia, screen, Self::view(0., 1.));
+            state.set_background(0x1E1E1E, 0x808080, pattern);
+            let mut scene = bulk_header(cols * rows);
+            for cell in 0..cols * rows {
+                let (col, row) = (cell % cols, cell / cols);
+                let rgba = ((40 + col * 37 % 200) << 24)
+                    | ((60 + row * 53 % 190) << 16)
+                    | ((30 + (col * 71 + row * 29) % 220) << 8)
+                    | 255;
+                let (x, y) = (col as f32 * 290., row as f32 * 290.);
+                let core = core_bytes(cell + 1, 0, KIND_RECT, x, y, 250., 250., SECTION_BIT_FILLS);
+                write_upsert(&mut scene, &core, &solid_fills(rgba));
+            }
+            assert_eq!(state.apply_deltas(&scene), 0);
+            Some(Self {
+                state,
+                shown,
+                output,
+                target,
+                device: metal.device,
+                painter: OverlayPainter::new(&metal.queue).unwrap(),
+                queue: metal.queue,
+                pipeline,
+            })
+        }
+
+        /// What the display shows at rest.
+        fn paint(&mut self, tx: f32, scale: f32) -> Vec<u8> {
+            let clock = FakeClock::new(40.);
+            let (w, h) = (Self::W as f32, Self::H as f32);
+            self.state.set_viewport(tx, 0., scale, w, h, 1.);
+            for _ in 0..50 {
+                self.state.render(16., &clock);
+            }
+            self.state.read_screen_rgba_for_test()
+        }
+
+        fn frame(&self, tx: f32, scale: f32) -> ReadyFrame {
+            let (_, background) = self.state.screen_capture_camera();
+            ReadyFrame {
+                snapshot: SceneSnapshot {
+                    pose: Self::pose(tx, scale),
+                    ..snapshot(1, 1, 0.)
+                },
+                texture: Arc::new(Texture(self.shown.texture.clone())),
+                around: Surroundings {
+                    rim: self.state.zoom_rim(),
+                    overview: self.state.zoom_overview(),
+                },
+                overlay: self.state.overlay_left_out().cloned(),
+                background,
+                observer: None,
+            }
+        }
+
+        /// The last painted picture as the presenter moves it.
+        fn moved(&mut self, frame: &ReadyFrame, tx: f32, scale: f32) -> Vec<u8> {
+            let pose = Self::pose(tx, scale);
+            let transform = frame
+                .projection_mode(true)
+                .transform(frame.snapshot.pose, pose)
+                .expect("the picture may be moved");
+            let command = self.queue.commandBuffer().unwrap();
+            encode_projection(
+                &self.pipeline,
+                &command,
+                &self.target.texture,
+                frame,
+                pose,
+                transform,
+            )
+            .unwrap();
+            command.commit();
+            if let Some(overlay) = &frame.overlay {
+                let target = &self.target.texture;
+                self.painter.paint(target, overlay, transform).unwrap();
+            }
+            let mut bytes = vec![0u8; Self::W * Self::H * 4];
+            let info = skia_safe::ImageInfo::new(
+                (Self::W as i32, Self::H as i32),
+                skia_safe::ColorType::RGBA8888,
+                skia_safe::AlphaType::Premul,
+                None,
+            );
+            assert!(self
+                .output
+                .read_pixels(&info, &mut bytes, Self::W * 4, (0, 0)));
+            bytes
+        }
+    }
+
+    /// The strip a pan uncovers shows the right part of the design in its own
+    /// colours, on a dark page too, until the next painted picture follows.
+    #[test]
+    fn a_pan_fills_the_uncovered_strip_with_the_design() {
+        const STRIP: usize = 48;
+        const SCALE: f32 = 0.5;
+        let (w, h) = (Stage::W, Stage::H);
+        let Some(mut stage) = Stage::new(1, 24, 6) else {
+            return;
+        };
+        stage.paint(0., SCALE);
+        while stage.state.prepare_idle_zoom_overview(&stage.device) {}
+        let tx = -(STRIP as f32) / SCALE;
+        let mut frame = stage.frame(0., SCALE);
+        assert!(frame.around.overview.is_some());
+        let filled = stage.moved(&frame, tx, SCALE);
+        frame.around.overview = None;
+        let empty = stage.moved(&frame, tx, SCALE);
+        let painted = stage.paint(tx, SCALE);
+
+        for y in 0..h {
+            let row = y * w * 4..(y * w + w - STRIP) * 4;
+            assert!(filled[row.clone()] == painted[row], "line {y}");
+        }
+        // The overview is coarse, so compare what the eye takes in at a glance.
+        let block = |pixels: &[u8], top: usize| {
+            [0, 1, 2].map(|channel| {
+                let sum: u32 = (top..top + 40)
+                    .flat_map(|y| (w - STRIP..w).map(move |x| (y * w + x) * 4 + channel))
+                    .map(|index| u32::from(pixels[index]))
+                    .sum();
+                sum as f32 / (40 * STRIP) as f32
+            })
+        };
+        let distance = |pixels: &[u8]| {
+            let blocks = (0..h).step_by(40).map(|top| {
+                let (a, b) = (block(pixels, top), block(&painted, top));
+                (0..3).map(|c| (a[c] - b[c]).abs()).fold(0., f32::max)
+            });
+            blocks.fold(0., f32::max)
+        };
+        let (filled, empty) = (distance(&filled), distance(&empty));
+        // Its blurred edges weigh in where one crosses a block.
+        assert!(filled < 24. && empty > 200., "{filled} against {empty}");
+    }
+
+    /// What a moved picture uncovers is as sharp as the rest to the eye, and in
+    /// the same place, in a pan and in a zoom-out.
+    #[test]
+    fn a_moved_picture_is_sharp_beyond_its_edges() {
+        const SCALE: f32 = 0.5;
+        let (w, h) = (Stage::W, Stage::H);
+        let Some(mut stage) = Stage::new(1, 24, 6) else {
+            return;
+        };
+        stage.state.leave_overlay_out(true, 0);
+        stage.paint(0., SCALE);
+        while stage.state.prepare_idle_zoom_overview(&stage.device) {}
+        stage
+            .state
+            .idle_zoom_rim(&stage.device)
+            .expect("a rim at rest");
+        let mut frame = stage.frame(0., SCALE);
+        let views = [(-150., SCALE), (0., SCALE * 0.85)];
+        let sharp = views.map(|(tx, scale)| stage.moved(&frame, tx, scale));
+        frame.around.rim = None;
+        let coarse = views.map(|(tx, scale)| stage.moved(&frame, tx, scale));
+        for (i, (tx, scale)) in views.into_iter().enumerate() {
+            let painted = stage.paint(tx, scale);
+            // The last 70 columns are uncovered both times.
+            let error = |pixels: &[u8]| {
+                let sum: u64 = (0..h)
+                    .flat_map(|y| (y * w + w - 70) * 4..(y * w + w) * 4)
+                    .map(|i| u64::from(pixels[i].abs_diff(painted[i])))
+                    .sum();
+                sum as f64 / (h * 70 * 4) as f64
+            };
+            let (sharp, coarse) = (error(&sharp[i]), error(&coarse[i]));
+            assert!(sharp * 3. < coarse, "view {i}: {sharp} against {coarse}");
+        }
+    }
+
+    /// The dots of the page go on over the edge of a moved picture, also where
+    /// a painted picture of the newer camera would have half as many of them.
+    #[test]
+    fn the_dots_of_the_page_go_on_beyond_a_moved_picture() {
+        const EDGE: f32 = 0.8;
+        let Some(mut stage) = Stage::new(0, 1, 1) else {
+            return;
+        };
+        stage.state.leave_overlay_out(true, 0);
+        stage.paint(0., 1.51);
+        let frame = stage.frame(0., 1.51);
+        let moved = stage.moved(&frame, 0., 1.51 * EDGE);
+        let ink = |from: usize, to: usize| {
+            let rows = 200..(Stage::H as f32 * EDGE) as usize;
+            let pixels = rows.flat_map(|y| (from..to).map(move |x| (y * Stage::W + x) * 4));
+            let light = |at: usize| u64::from(moved[at]).saturating_sub(0x1E);
+            pixels.map(light).sum::<u64>() as f64
+        };
+        let edge = (Stage::W as f32 * EDGE) as usize;
+        let (inside, outside) = (ink(edge - 290, edge), ink(edge, edge + 290));
+        assert!(
+            inside > 0. && (outside / inside - 1.).abs() < 0.2,
+            "{outside} against {inside}"
+        );
+    }
+
+    /// One step of a zoom scales the dots of the page with the picture. They
+    /// must sit where the next painted picture has them, and hardly grow.
+    #[test]
+    fn a_zoomed_picture_keeps_the_dots_of_the_page_in_place() {
+        const SCALE: f32 = 0.8;
+        const STEP: f32 = 1.05;
+        let Some(mut stage) = Stage::new(0, 1, 1) else {
+            return;
+        };
+        stage.state.leave_overlay_out(true, 0);
+        stage.paint(0., SCALE);
+        let frame = stage.frame(0., SCALE);
+        let moved = stage.moved(&frame, 0., SCALE * STEP);
+        let painted = stage.paint(0., SCALE * STEP);
+
+        // How much of a dot each picture has around the dots of the painted one.
+        let light = |pixels: &[u8], x: usize, y: usize| {
+            u32::from(pixels[(y * Stage::W + x) * 4]).saturating_sub(0x1E)
+        };
+        let mut dots = 0;
+        for y in (300..Stage::H - 4).step_by(1) {
+            for x in 300..Stage::W - 4 {
+                let here = light(&painted, x, y);
+                let brightest = (0..9)
+                    .filter(|&i| i != 4)
+                    .all(|i| light(&painted, x + i % 3 - 1, y + i / 3 - 1) <= here);
+                if here < 0x30 || !brightest {
+                    continue;
+                }
+                dots += 1;
+                let sum = |pixels: &[u8]| -> (f32, f32, f32) {
+                    let mut total = (0., 0., 0.);
+                    for (dx, dy) in (0..49).map(|i| (i % 7, i / 7)) {
+                        let l = light(pixels, x + dx - 3, y + dy - 3) as f32;
+                        total.0 += l;
+                        total.1 += l * dx as f32;
+                        total.2 += l * dy as f32;
+                    }
+                    (total.0, total.1 / total.0, total.2 / total.0)
+                };
+                let (a, b) = (sum(&painted), sum(&moved));
+                assert!(
+                    (a.1 - b.1).abs() < 0.35 && (a.2 - b.2).abs() < 0.35,
+                    "dot at {x},{y}: {a:?} against {b:?}"
+                );
+                assert!((0.8..1.35).contains(&(b.0 / a.0)), "{a:?} against {b:?}");
+            }
+        }
+        assert!(dots > 400, "{dots}");
+    }
+
+    /// Names over a grid of squares, one of them selected and one hovered.
+    fn chrome() -> crate::scene::chrome_state::ChromeState {
+        use crate::scene::chrome_state::*;
+        use crate::testing::{hover_box_contour, top_edge_label};
+        let at = |cell: usize| ((cell % 6) as f32 * 290., (cell / 6) as f32 * 290.);
+        let name = |cell: usize| {
+            let ((x, y), text) = (at(cell), format!("Pricing page {cell}"));
+            ChromeLabel {
+                font_size: 13.,
+                fit_based_visibility: true,
+                ..top_edge_label(x, y, 0xFFFFFFFF, &text)
+            }
+        };
+        let bbox = ChromeBox {
+            x: at(8).0,
+            y: at(8).1,
+            w: 250.,
+            h: 250.,
+            ..ChromeBox::default()
+        };
+        ChromeState {
+            labels: (0..18).map(name).collect(),
+            selection: vec![ChromeSelection {
+                contour: Vec::new(),
+                bbox: bbox.clone(),
+                uses_component_accent: false,
+                is_primary: true,
+                show_handles: true,
+                is_drop_target: false,
+                handle_mask: 0xFF,
+            }],
+            corner_handles: vec![ChromeCornerHandles {
+                bbox,
+                radii: [0.; 4],
+            }],
+            hover: hover_box_contour(at(10).0, at(10).1, 250., 250., 0.),
+            selection_color: 0x0D99FFFF,
+            component_selection_color: 0x9747FFFF,
+            ..ChromeState::default()
+        }
+    }
+
+    /// The same with three more layers selected, each by its own outline.
+    fn several_selected() -> crate::scene::chrome_state::ChromeState {
+        use crate::scene::chrome_state::*;
+        let mut chrome = chrome();
+        for cell in [1, 9, 14] {
+            let (x, y) = ((cell % 6) as f32 * 290., (cell / 6) as f32 * 290.);
+            let corner = |dx, dy, first| ChromeContourVertex {
+                ax: x + dx,
+                ay: y + dy,
+                starts_sub_path: first,
+                ..ChromeContourVertex::default()
+            };
+            chrome.selection.push(ChromeSelection {
+                contour: vec![
+                    corner(0., 0., true),
+                    corner(250., 20., false),
+                    corner(230., 250., false),
+                    corner(0., 250., false),
+                ],
+                bbox: ChromeBox {
+                    x,
+                    y,
+                    w: 250.,
+                    h: 250.,
+                    ..ChromeBox::default()
+                },
+                uses_component_accent: cell == 9,
+                is_primary: false,
+                show_handles: false,
+                is_drop_target: false,
+                handle_mask: 0,
+            });
+        }
+        chrome
+    }
+
+    /// An agent at work: an outline and a tinted picture that follow the design,
+    /// and a dot of a fixed size beside it.
+    fn agent_at_work(
+        state: &mut RenderState,
+        looping: bool,
+    ) -> crate::scene::chrome_state::ChromeState {
+        use crate::render::animations::{
+            player::{AnimationInstance, Placement},
+            AnimationClip, ImageFrame, ImageVariant, Primitive, Sample,
+        };
+        const MASK: u32 = 77;
+        let mut mask = skia_safe::surfaces::raster_n32_premul((16, 16)).unwrap();
+        let mut white = skia_safe::Paint::default();
+        white
+            .set_color(skia_safe::Color::WHITE)
+            .set_anti_alias(true);
+        mask.canvas().draw_circle((8., 8.), 5.3, &white);
+        let png = mask
+            .image_snapshot()
+            .encode(None, skia_safe::EncodedImageFormat::PNG, None)
+            .unwrap();
+        state.register_asset(MASK, png.as_bytes().to_vec());
+
+        let pose = |time_ms, opacity| Sample {
+            time_ms,
+            transform: [1., 0., 0., 1., 0., 0.],
+            opacity,
+        };
+        let primitive = |kind| Primitive {
+            kind,
+            tint_slot: 0,
+            bounds: [0., 0., 100., 100.],
+            samples: if looping {
+                vec![pose(0., 1.), pose(500., 0.4)].into()
+            } else {
+                vec![pose(0., 0.8)].into()
+            },
+            variants: Vec::new(),
+            points: Vec::new(),
+            closed: true,
+            width_css_px: 1.5,
+            radius: 12.,
+        };
+        let outline = Primitive {
+            points: vec![[0., 0.], [100., 0.], [100., 100.], [0., 100.]],
+            ..primitive(2)
+        };
+        let picture = Primitive {
+            variants: vec![ImageVariant {
+                density: 1.,
+                asset_id: MASK,
+                width: 16,
+                height: 16,
+                padding: 0,
+                frames: vec![ImageFrame {
+                    time_ms: 0.,
+                    rect: [0., 0., 16., 16.],
+                }],
+            }],
+            ..primitive(1)
+        };
+        let clip = |primitives| AnimationClip {
+            duration_ms: 500.,
+            intro_duration_ms: 0.,
+            looping,
+            screen_space: false,
+            bounds: [0., 0., 100., 100.],
+            clip: None,
+            primitives,
+            reduced_primitives: Vec::new(),
+        };
+        let clips = Arc::make_mut(&mut state.animation_clips);
+        clips.insert(1, clip(vec![outline, picture]));
+        clips.insert(2, clip(vec![primitive(3)]));
+        let instance = |id, placement| AnimationInstance {
+            id,
+            generation: 1,
+            clip_id: id,
+            elapsed_ms: 0.,
+            placement,
+            placement_transition: None,
+            tints: vec![0xFF6A00CC],
+            tint_fade: None,
+            reduced_motion: false,
+            labels: false,
+            follow_node: None,
+        };
+        crate::scene::chrome_state::ChromeState {
+            animations: vec![
+                instance(
+                    1,
+                    Placement::World([330., 40., 480., 40., 480., 160., 330., 160.]),
+                ),
+                instance(
+                    2,
+                    Placement::Screen {
+                        anchor: [300., 60.],
+                        offset: [4., 7.],
+                        size: [22., 22.],
+                        rotation: 0.3,
+                    },
+                ),
+            ],
+            ..chrome()
+        }
+    }
+
+    /// The presenter owns names, outlines, handles, the pixel grid and an
+    /// agent's animations on every picture. They must be those of a frame that
+    /// holds them, to the last pixel.
+    #[test]
+    fn the_presenter_paints_the_overlay_like_a_frame_that_holds_it() {
+        let Some(mut stage) = Stage::new(0, 6, 3) else {
+            return;
+        };
+        let agent = agent_at_work(&mut stage.state, false);
+        // Its picture is decoded on another thread.
+        let middle = (100 * Stage::W + 405) * 4;
+        let bare = stage.paint(0., 1.)[middle..][..3].to_vec();
+        stage.state.set_chrome_for_test(agent.clone());
+        let decoded = (0..500).any(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            // On a clock that stands still, so that there is time to take it.
+            stage.state.render(16., &FakeClock::new(0.));
+            stage.state.read_screen_rgba_for_test()[middle..][..3] != bare
+        });
+        assert!(decoded, "the agent's picture shows");
+        let overlays = [
+            ("one", chrome()),
+            ("several", several_selected()),
+            ("agent", agent),
+        ];
+        for (name, chrome) in overlays {
+            for (tx, scale) in [
+                (0., 0.8),
+                (-137.3, 0.6137),
+                (-61.7, 1.37),
+                (-285., 4.4),
+                (-285., 7.3),
+            ] {
+                stage.state.leave_overlay_out(false, 0);
+                stage.state.set_chrome_for_test(Default::default());
+                let bare = stage.paint(tx, scale);
+                stage.state.set_chrome_for_test(chrome.clone());
+                let full = stage.paint(tx, scale);
+                assert!(
+                    name == "one" && scale > 4. || bare != full,
+                    "{name} at {scale}"
+                );
+
+                stage.state.leave_overlay_out(true, 0);
+                stage.paint(tx, scale);
+                let frame = stage.frame(tx, scale);
+                let added = stage.moved(&frame, tx, scale);
+                let off = added.iter().zip(&full).filter(|(a, b)| a != b).count();
+                assert_eq!(off, 0, "{name} at {tx}, {scale}");
+
+                let (w, h) = (Stage::W as i32, Stage::H as i32);
+                let read = stage.state.sample_pixels(0, 0, w, h);
+                assert!(
+                    read == full,
+                    "a reader of the screen sees {name} at {scale}"
+                );
+            }
+        }
+    }
+
+    /// The first picture of a zoom is moved from one at rest. Names, outlines,
+    /// handles and the pixel grid have the size and the place of the next painted
+    /// picture there too, however close the view is.
+    #[test]
+    fn a_zoomed_picture_has_its_overlay_painted_for_the_new_camera() {
+        for (from, to, least) in [(0.8, 0.88, 6000), (3.9, 4.3, 9000), (5., 5.5, 9000)] {
+            let Some(mut stage) = Stage::new(1, 6, 3) else {
+                return;
+            };
+            stage.state.set_chrome_for_test(several_selected());
+            stage.state.leave_overlay_out(true, 0);
+            stage.paint(0., from);
+            let resting = stage.frame(0., from);
+            let moved = stage.moved(&resting, 0., to);
+            stage.state.leave_overlay_out(false, 0);
+            let painted = stage.paint(0., to);
+
+            // Off the squares and their soft edges, all that is on the plain page is overlay.
+            let page = |x: usize, y: usize| {
+                let on = |v: usize| ((v as f32 / to + 4.) % 290.) < 258.;
+                y > 20 && !(on(x) && on(y))
+            };
+            let (mut ink, mut off) = (0, 0);
+            for y in 0..Stage::H {
+                for x in (0..Stage::W).filter(|&x| page(x, y)) {
+                    let at = (y * Stage::W + x) * 4;
+                    let (a, b) = (&painted[at..at + 3], &moved[at..at + 3]);
+                    ink += usize::from(a.iter().any(|&c| c.abs_diff(0x1E) > 3));
+                    off += usize::from(a != b);
+                }
+            }
+            assert!(
+                ink > least && off == 0,
+                "{from} to {to}: {off} of {ink} differ"
+            );
+        }
+    }
+
+    /// The frames of an animation are asked for by the renderer, also when
+    /// another thread paints them, and only while one is in view.
+    #[test]
+    fn a_handed_out_animation_keeps_asking_for_frames_while_it_is_in_view() {
+        let Some(mut stage) = Stage::new(1, 6, 3) else {
+            return;
+        };
+        let playing = agent_at_work(&mut stage.state, true);
+        for handed_out in [false, true] {
+            stage.state.leave_overlay_out(handed_out, 0);
+            stage.state.set_chrome_for_test(playing.clone());
+            stage.paint(0., 0.8);
+            assert!(stage.state.has_time_driven_pixels(0.), "{handed_out}");
+            stage.paint(-1500., 0.8);
+            assert!(!stage.state.has_time_driven_pixels(0.), "{handed_out}");
+        }
+    }
+
+    /// The mask of several outlines is as large as they are. It goes with them.
+    #[test]
+    fn the_presenter_keeps_a_mask_only_while_several_layers_are_outlined() {
+        let Some(mut stage) = Stage::new(1, 6, 3) else {
+            return;
+        };
+        stage.state.leave_overlay_out(true, 0);
+        // Also after a view that showed none of the outlined layers.
+        for (chrome, x, kept) in [
+            (several_selected(), 0., true),
+            (several_selected(), -9000., true),
+            (chrome(), 0., false),
+        ] {
+            stage.state.set_chrome_for_test(chrome);
+            stage.paint(x, 0.8);
+            let frame = stage.frame(x, 0.8);
+            stage.moved(&frame, x, 0.8);
+            assert_eq!(stage.painter.keeps_masks(), kept);
+        }
+
+        // One given back at rest is painted again for the next picture.
+        stage.state.set_chrome_for_test(several_selected());
+        stage.paint(0., 0.8);
+        let frame = stage.frame(0., 0.8);
+        let before = stage.moved(&frame, 0., 0.8);
+        stage.painter.release_mask();
+        assert!(!stage.painter.keeps_masks());
+        assert!(before == stage.moved(&frame, 0., 0.8));
+        assert!(stage.painter.keeps_masks());
+    }
+
+    /// Scene and overlay belong to two contexts, but to one budget.
+    #[test]
+    fn the_scene_and_the_outlines_share_the_budget() {
+        let Some(mut stage) = Stage::new(1, 24, 6) else {
+            return;
+        };
+        stage.state.leave_overlay_out(true, 0);
+        stage.paint(0., 0.8);
+        stage.state.idle_zoom_rim(&stage.device).unwrap();
+        let whole = crate::budget::VramBudget::desktop().cap_bytes();
+        let left = stage.state.overlay_left_out().unwrap().budget.cap_bytes();
+        assert!(left < whole - (8 << 20), "{left} of {whole}");
+
+        // Outlines that take nearly all of it cost the scene its spare pictures.
+        stage.state.leave_overlay_out(true, whole - (4 << 20));
+        stage.paint(0., 0.8);
+        assert!(stage.state.zoom_rim().is_none());
     }
 
     fn pose(x: f32) -> CameraPose {
@@ -1394,7 +2337,7 @@ mod tests {
     }
 
     #[test]
-    fn zoom_with_fixed_chrome_keeps_presenting_completed_frames() {
+    fn a_zoom_that_may_not_scale_keeps_presenting_completed_frames() {
         let zoom = |scale| CameraPose::new([0., 0., scale, 16., 16., 1.]).unwrap();
         let first = snapshot(1, 1, 0.);
         let intermediate = SceneSnapshot {
@@ -1683,6 +2626,75 @@ mod tests {
     }
 
     #[test]
+    fn what_continues_a_gesture_leaves_a_picture_being_painted_valid() {
+        use crate::native_api::CameraMotion;
+
+        let activation = SCOPE.0.unwrap();
+        let at = |x: f32| [x, 0., 1., 16., 16., 1.];
+        let drag = |camera: &CameraPresentation, ms, x| {
+            let motion = CameraMotion { delta: [x, 0.] };
+            assert!(camera.offer_gesture_motion(activation, 0, ms, motion));
+        };
+        // A scene on the screen, and the hand 20 points further.
+        let painting = || {
+            let camera = CameraPresentation::default();
+            camera.activate(Some(activation));
+            let scene = snapshot(1, 1, 0.);
+            let mut history = OutputHistory::default();
+            let shown = history.submit(FrameOutput::exact(scene, None));
+            history.complete(shown, true);
+            assert!(camera.acknowledge_gesture(activation, 0, 2, 10., at(0.)));
+            drag(&camera, 11., 20.);
+            let latest = ProjectionRequest::latest(&camera).unwrap();
+            assert!(history.projection(scene, latest, PanAndZoom).is_some());
+            (camera, history, FrameOutput::projection(scene, latest))
+        };
+        let permits = |camera: &CameraPresentation, history: &OutputHistory, output| {
+            history.permits(output, ProjectionRequest::latest(camera), PanAndZoom)
+        };
+
+        let (camera, mut history, output) = painting();
+        for ms in 12..40 {
+            drag(&camera, f64::from(ms), 1.);
+            assert!(permits(&camera, &history, output), "motion at {ms} ms");
+        }
+        // So does a wheel, each step of which is a receipt of the editor.
+        for intent in 3..8 {
+            let at = 10. + intent as f64;
+            let values = [-20. - intent as f32, 0., 1., 16., 16., 1.];
+            assert!(camera.acknowledge_gesture((1, 21), 0, intent, at, values));
+            assert!(permits(&camera, &history, output), "receipt {intent}");
+        }
+        // The next picture shows where the hand is now.
+        let latest = ProjectionRequest::latest(&camera).unwrap();
+        history.submit(output);
+        let shown = FrameOutput::projection(output.snapshot, latest);
+        assert!(history.permits(shown, Some(latest), PanAndZoom));
+        assert!(shown.order > output.order);
+
+        type Event = fn(&CameraPresentation);
+        let spoiling: [(&str, Event); 4] = [
+            ("cancelled", |camera| camera.cancel_gesture((1, 21), 0)),
+            ("back at the editor's camera", |camera| {
+                let motion = CameraMotion { delta: [-20., 0.] };
+                assert!(camera.offer_gesture_motion((1, 21), 0, 12., motion));
+            }),
+            ("another scene", CameraPresentation::begin_scene_replacement),
+            ("another canvas", |camera| camera.activate(Some((2, 21)))),
+        ];
+        for (event, happens) in spoiling {
+            let (camera, history, output) = painting();
+            happens(&camera);
+            assert!(!permits(&camera, &history, output), "{event}");
+        }
+
+        let (camera, mut history, output) = painting();
+        history.submit(FrameOutput::exact(snapshot(2, 2, 0.), None));
+        drag(&camera, 12., 1.);
+        assert!(!permits(&camera, &history, output), "a newer scene");
+    }
+
+    #[test]
     fn cancelled_receipt_restores_an_older_snapshot_at_the_same_anchor_pose() {
         let exact = snapshot(1, 4, 0.);
         let settled = request(5, 0.);
@@ -1791,13 +2803,7 @@ mod tests {
     #[test]
     fn exact_fallback_advances_when_resize_or_shader_prevents_projection() {
         let device = objc2_metal::MTLCreateSystemDefaultDevice().expect("offscreen Metal");
-        let texture = TextureShape {
-            width: 16,
-            height: 16,
-            format: MTLPixelFormat::BGRA8Unorm,
-        }
-        .allocate(&device)
-        .unwrap();
+        let texture = SMALL.allocate(&device).unwrap();
         for (resizing, pipeline) in [(true, true), (false, false), (false, true)] {
             let shared = Shared::default();
             shared.camera.activate(SCOPE.0);
@@ -1816,13 +2822,13 @@ mod tests {
                         ..snapshot(intent, intent, 0.)
                     },
                     texture: Arc::clone(&texture),
-                    overview: None,
+                    around: Default::default(),
+                    overlay: None,
                     background: Some(BackgroundState {
                         bg_color: 0xffffff,
                         dot_color: 0,
                         pattern: crate::render::background::BackgroundPattern::Plain,
                     }),
-                    fixed_chrome: false,
                     observer: None,
                 };
                 shared.frames.lock().unwrap().ready = Some(Arc::new(frame));
@@ -1850,6 +2856,345 @@ mod tests {
         }
     }
 
+    /// A picture with nothing but its scene.
+    fn bare_frame(ordinal: u64, texture: Arc<Texture>) -> ReadyFrame {
+        ReadyFrame {
+            around: Default::default(),
+            overlay: None,
+            snapshot: snapshot(ordinal, 1, 0.),
+            texture,
+            background: None,
+            observer: None,
+        }
+    }
+
+    /// A finished scene that waits for the display, painted before the camera moves.
+    fn finished_scene() -> Option<(Shared, Arc<SceneObserver>)> {
+        let device = objc2_metal::MTLCreateSystemDefaultDevice()?;
+        let shared = Shared::default();
+        shared.camera.activate(SCOPE.0);
+        let scene = Arc::new(SceneObserver::new(Box::new(|_| {})));
+        shared.frames.lock().unwrap().ready = Some(Arc::new(ReadyFrame {
+            texture: SMALL.allocate(&device).unwrap(),
+            around: Default::default(),
+            overlay: None,
+            snapshot: snapshot(1, 1, 0.),
+            background: Some(BackgroundState {
+                bg_color: 0xffffff,
+                dot_color: 0,
+                pattern: crate::render::background::BackgroundPattern::Plain,
+            }),
+            observer: Some(Arc::clone(&scene)),
+        }));
+        Some((shared, scene))
+    }
+
+    fn scene_with_overlay() -> Option<CameraPresenter> {
+        let (shared, _) = finished_scene()?;
+        let device = objc2_metal::MTLCreateSystemDefaultDevice()?;
+        let queue = device.newCommandQueue().unwrap();
+        let _ = shared.pipeline.set(projection_pipeline(&device));
+        let _ = shared
+            .overlay
+            .set(Mutex::new(OverlayPainter::new(&queue).unwrap()));
+        let mut frames = shared.frames.lock().unwrap();
+        Arc::make_mut(frames.ready.as_mut().unwrap()).overlay =
+            Some(super::super::overlay_painter::sample());
+        drop(frames);
+        Some(CameraPresenter {
+            shared: Arc::new(shared),
+            ordinal: 1,
+            active_frame: None,
+        })
+    }
+
+    #[test]
+    fn discard_prevents_a_selected_picture_from_rebuilding_the_mask() {
+        let Some(mut presenter) = scene_with_overlay() else {
+            return;
+        };
+        let candidate = presenter.shared.candidate(false).unwrap();
+        presenter.discard_derived_resources();
+        let result = presenter
+            .shared
+            .paint_overlay(candidate.source.snapshot.ordinal, |_| {
+                panic!("discarded picture reached the painter")
+            });
+        assert!(matches!(result, Err(PresentResult::Superseded)));
+    }
+
+    #[test]
+    fn a_failed_overlay_does_not_request_another_drawable_for_the_same_picture() {
+        let Some(mut presenter) = scene_with_overlay() else {
+            return;
+        };
+        assert!(presenter.paints_overlay());
+        let shared = &presenter.shared;
+        let candidate = shared.candidate(false).unwrap();
+        let result = shared.paint_overlay(candidate.source.snapshot.ordinal, |_| None);
+        assert!(shared.candidate(false).is_none());
+        assert!(!presenter.paints_overlay());
+        assert!(matches!(result, Err(PresentResult::Superseded)));
+        presenter.discard_derived_resources();
+        assert!(presenter.paints_overlay(), "there is room again");
+    }
+
+    /// Such a scene cannot follow a zoom. It would stay the only one until an edit.
+    #[test]
+    fn a_scene_painted_before_the_painter_was_ready_is_painted_again() {
+        for painter_first in [false, true] {
+            let Some(presenter) = scene_with_overlay() else {
+                return;
+            };
+            let shared = &presenter.shared;
+            let asked = Arc::new(AtomicUsize::new(0));
+            let count = Arc::clone(&asked);
+            shared.camera.on_scene_request(move || {
+                count.fetch_add(1, Ordering::Relaxed);
+            });
+            shared.ask_for_a_movable_scene();
+            assert_eq!(asked.load(Ordering::Relaxed), 0, "its overlay is apart");
+
+            let mut inline =
+                ReadyFrame::clone(shared.frames.lock().unwrap().ready.as_ref().unwrap());
+            inline.overlay = None;
+            inline.snapshot.ordinal += 1;
+            shared
+                .overlay_failed
+                .store(!painter_first, Ordering::Release);
+            let publish = ScenePublication::Frame(Arc::new(inline));
+            shared.frames.lock().unwrap().publish(&publish);
+            shared.ask_for_a_movable_scene();
+            assert_eq!(asked.load(Ordering::Relaxed), usize::from(painter_first));
+        }
+    }
+
+    #[test]
+    fn overlay_failure_preserves_a_newer_picture() {
+        let Some(presenter) = scene_with_overlay() else {
+            return;
+        };
+        let shared = &presenter.shared;
+        let candidate = shared.candidate(false).unwrap();
+        let _ = shared.paint_overlay(candidate.source.snapshot.ordinal, |_| {
+            let mut frames = shared.frames.lock().unwrap();
+            Arc::make_mut(frames.ready.as_mut().unwrap())
+                .snapshot
+                .ordinal += 1;
+            None
+        });
+        assert_eq!(shared.candidate(false).unwrap().source.snapshot.ordinal, 2);
+    }
+
+    fn move_camera(shared: &Shared, step: u64) {
+        let pose = [step as f32, 0., 1., 16., 16., 1.];
+        shared.camera.offer(SCOPE.0.unwrap(), step + 1, 0, pose);
+    }
+
+    #[test]
+    fn a_late_scene_leaves_every_refresh_of_the_gesture_a_moved_picture() {
+        // Nobody ever shows this finished scene as it was painted.
+        let Some((shared, scene)) = finished_scene() else {
+            return;
+        };
+
+        // A picture is seen two refreshes after it was handed over.
+        let mut on_the_way = std::collections::VecDeque::new();
+        for refresh in 1..=30 {
+            move_camera(&shared, refresh);
+            if on_the_way.len() == 2 {
+                let seen = on_the_way.pop_front().unwrap();
+                shared.frames.lock().unwrap().output.complete(seen, true);
+            }
+            let candidate = shared.candidate(true).expect("the camera moved");
+            assert!(candidate.projection.is_some());
+            assert_eq!(
+                candidate.drawable_due, None,
+                "refresh {refresh} stays empty"
+            );
+            assert_eq!(candidate.moved, Some(scene.submitted));
+            on_the_way.push_back(
+                shared
+                    .frames
+                    .lock()
+                    .unwrap()
+                    .output
+                    .submit(candidate.output),
+            );
+        }
+
+        // A third one waits for the display, or until the oldest is taken as lost.
+        move_camera(&shared, 31);
+        let due = on_the_way[0].at + STALE_DRAWABLE;
+        assert_eq!(shared.candidate(true).unwrap().drawable_due, Some(due));
+
+        // Seen three refreshes later, two would leave every third refresh empty.
+        {
+            let mut frames = shared.frames.lock().unwrap();
+            for at in (0..40).map(|refresh| f64::from(refresh) * 10.) {
+                frames.pace.shown(at);
+                frames.pace.answered(at - 25., at);
+            }
+        }
+        let third = shared.candidate(true).unwrap();
+        assert_eq!(third.drawable_due, None);
+        let _third = shared.frames.lock().unwrap().output.submit(third.output);
+        move_camera(&shared, 32);
+        assert_eq!(shared.candidate(true).unwrap().drawable_due, Some(due));
+    }
+
+    /// A hand that never rests, and a display that takes one picture with every
+    /// refresh it does not miss and shows it on the last of `needs` refreshes after
+    /// the hand-over. Gives the pictures allowed on their way at the end, the
+    /// refreshes left empty in the calm second half, and after how many refreshes
+    /// the last picture was seen.
+    fn steady_motion(
+        [interval, fastest]: [f64; 2],
+        needs: u32,
+        misses: impl Fn(u32) -> bool,
+    ) -> (usize, u32, f64) {
+        const STEPS: u32 = 50;
+        const REFRESHES: u32 = 400;
+        let mut history = OutputHistory::default();
+        let mut pace = OutputPace::default();
+        pace.set_fastest_display(Some(fastest));
+        (0..9).for_each(|refresh| pace.shown((f64::from(refresh) - 8.) * interval));
+        let mut waiting = std::collections::VecDeque::new();
+        let mut coming = std::collections::VecDeque::new();
+        let (mut placed, mut handed_over) = (None, 0);
+        let (mut empty, mut seen_after) = (0, 0.);
+        for step in STEPS..REFRESHES * STEPS {
+            let (refresh, now) = (step / STEPS, f64::from(step) * interval / f64::from(STEPS));
+            if step % STEPS == 0 {
+                match coming.pop_front_if(|(at, ..): &mut (u32, _, _)| *at <= refresh) {
+                    Some((_, submission, from)) => {
+                        history.complete(submission, true);
+                        pace.shown(now);
+                        pace.answered(from, now);
+                        seen_after = ((now - from) / interval).ceil();
+                    }
+                    None => empty += u32::from(refresh > REFRESHES / 2),
+                }
+                if !misses(refresh) {
+                    if let Some((submission, from)) = waiting.pop_front() {
+                        coming.push_back((refresh + needs - 1, submission, from));
+                    }
+                }
+            }
+            if history.drawable_due(pace.depth()).is_some() {
+                placed = None;
+            } else if pace.due(*placed.get_or_insert(now), true).unwrap() <= now {
+                handed_over += 1;
+                let camera = request(handed_over, handed_over as f32);
+                let output = FrameOutput::projection(snapshot(1, 1, 0.), camera);
+                waiting.push_back((history.submit(output), now));
+                pace.handed_over(now);
+                placed = None;
+            }
+        }
+        (pace.depth(), empty, seen_after)
+    }
+
+    /// Behind two others every picture is seen a refresh later, so a third one let on
+    /// its way in a busy moment would look needed for the rest of the motion.
+    #[test]
+    fn a_busy_moment_leaves_no_third_picture_on_its_way() {
+        let (hz60, hz120) = (1000. / 60., 1000. / 120.);
+        // Three times the display misses three refreshes, in mid-motion or at once.
+        let mid_motion = |refresh| (40..52).contains(&refresh) && refresh % 4 != 3;
+        let at_once = |refresh| refresh < 12 && refresh % 4 != 3;
+        for display in [[hz60, hz60], [hz120, hz120], [hz60, hz120]] {
+            assert_eq!(steady_motion(display, 2, mid_motion), (2, 0, 2.));
+            assert_eq!(steady_motion(display, 2, at_once), (2, 0, 2.));
+            // A display that needs three keeps them, or it would miss refreshes.
+            assert_eq!(steady_motion(display, 3, mid_motion), (3, 0, 3.));
+        }
+    }
+
+    #[test]
+    fn moved_pictures_measure_the_way_to_the_display() {
+        let shared = Arc::new(Shared::default());
+        shared.camera.activate(SCOPE.0);
+        let start = display_now_ms() - 1000.;
+        let mut picture = 0;
+        let mut depth_after = |moved: bool, way: f64| {
+            picture += 1;
+            let seen = start + picture as f64 * 1000. / 60.;
+            let scene = snapshot(picture, picture, 0.);
+            let output = if moved {
+                FrameOutput::projection(scene, request(picture, 5.))
+            } else {
+                FrameOutput::exact(scene, None)
+            };
+            let mut submission = shared.frames.lock().unwrap().output.submit(output);
+            let ago = Duration::from_secs_f64((display_now_ms() - seen + way) / 1000.);
+            submission.at = Instant::now().checked_sub(ago).unwrap();
+            drop(OutputReceipt {
+                shared: Arc::downgrade(&shared),
+                submission,
+                exact_observer: None,
+                preview_observer: None,
+                shown_at: Some(seen / 1000.),
+            });
+            shared.frames.lock().unwrap().pace.depth()
+        };
+        // A scene goes as soon as the refresh is free, so it is on its way for longer.
+        assert!((0..20).all(|_| depth_after(false, 48.) == 2));
+        assert_eq!((0..20).map(|_| depth_after(true, 40.)).last(), Some(3));
+        assert_eq!(depth_after(true, 24.), 2);
+    }
+
+    #[test]
+    fn a_scene_keeps_its_place_while_its_own_pixels_are_on_their_way() {
+        let Some((shared, scene)) = finished_scene() else {
+            return;
+        };
+        let output = shared.candidate(true).unwrap().output;
+        let exact = shared.frames.lock().unwrap().output.submit(output);
+        move_camera(&shared, 1);
+        assert_eq!(shared.candidate(true).unwrap().moved, None);
+        shared.frames.lock().unwrap().output.complete(exact, true);
+        assert_eq!(shared.candidate(true).unwrap().moved, Some(scene.submitted));
+    }
+
+    /// A busy computer wakes the presenter late, and again late. Each time the
+    /// refresh is missed, so a picture that chose a new one would never leave.
+    #[test]
+    fn a_picture_woken_too_late_for_its_refresh_goes_at_once() {
+        let Some((shared, _scene)) = finished_scene() else {
+            return;
+        };
+        move_camera(&shared, 1);
+        let mut candidate = shared.candidate(true).unwrap();
+        let mut waiting = Waiting::default();
+        assert_eq!(waiting.left(&shared, &candidate), None, "no rhythm known");
+        assert!(waiting.left(&shared, &candidate).is_some());
+
+        // The next refresh is 1.7 ms away, too close for either picture.
+        {
+            let mut frames = shared.frames.lock().unwrap();
+            frames.pace.set_fastest_display(Some(1000. / 60.));
+            frames.pace.shown(display_now_ms() - 15.);
+        }
+        let late = Instant::now().checked_sub(Duration::from_millis(10));
+        let mut waiting = Waiting {
+            offered: late,
+            placed: late,
+        };
+        let old = waiting.left(&shared, &candidate).unwrap();
+        assert_eq!(old, Duration::ZERO);
+        let new = Waiting::default().left(&shared, &candidate).unwrap();
+        assert!(new > Duration::from_millis(5), "{new:?}");
+
+        // Without a place on the display there was no refresh to miss.
+        candidate.drawable_due = Some(Instant::now() + Duration::from_millis(50));
+        let full = waiting.left(&shared, &candidate).unwrap();
+        assert!(full > Duration::from_millis(40), "{full:?}");
+        candidate.drawable_due = None;
+        let placed = waiting.left(&shared, &candidate).unwrap();
+        assert!(placed > Duration::from_millis(5), "{placed:?}");
+    }
+
     #[test]
     fn ready_scene_survives_an_unavailable_drawable_and_reports_the_displayed_retry_once() {
         autoreleasepool(|_| {
@@ -1857,13 +3202,8 @@ mod tests {
                 return;
             };
             let queue = device.newCommandQueue().unwrap();
-            let shape = TextureShape {
-                width: 16,
-                height: 16,
-                format: MTLPixelFormat::BGRA8Unorm,
-            };
-            let input = shape.allocate(&device).unwrap();
-            let texture = shape.allocate(&device).unwrap();
+            let input = SMALL.allocate(&device).unwrap();
+            let texture = SMALL.allocate(&device).unwrap();
             let command = queue.commandBuffer().unwrap();
             assert!(encode_copy(&command, &input.0, &texture.0));
 
@@ -1879,14 +3219,7 @@ mod tests {
             presenter.submit_scene(
                 PreparedScene {
                     command: command.clone(),
-                    frame: ReadyFrame {
-                        overview: None,
-                        snapshot: snapshot(1, 1, 0.),
-                        texture,
-                        background: None,
-                        fixed_chrome: false,
-                        observer: None,
-                    },
+                    frame: bare_frame(1, texture),
                 },
                 Some(observer),
             );
@@ -1927,14 +3260,9 @@ mod tests {
                 return;
             };
             let queue = device.newCommandQueue().unwrap();
-            let shape = TextureShape {
-                width: 16,
-                height: 16,
-                format: MTLPixelFormat::BGRA8Unorm,
-            };
-            let input = shape.allocate(&device).unwrap();
-            let ready_texture = shape.allocate(&device).unwrap();
-            let late_texture = shape.allocate(&device).unwrap();
+            let input = SMALL.allocate(&device).unwrap();
+            let ready_texture = SMALL.allocate(&device).unwrap();
+            let late_texture = SMALL.allocate(&device).unwrap();
             let ready_ref = Arc::downgrade(&ready_texture);
             let shared = Arc::new(Shared::default());
             shared.camera.activate(SCOPE.0);
@@ -1944,10 +3272,10 @@ mod tests {
                 active_frame: Some((SCOPE, 2)),
             };
             *shared.snapshots.lock().unwrap() = SnapshotPool {
-                wanted: Some(shape),
+                wanted: Some(SMALL),
                 slots: vec![
-                    (shape, Arc::clone(&ready_texture)),
-                    (shape, Arc::clone(&late_texture)),
+                    (SMALL, Arc::clone(&ready_texture)),
+                    (SMALL, Arc::clone(&late_texture)),
                 ],
                 ..SnapshotPool::default()
             };
@@ -1956,24 +3284,10 @@ mod tests {
                 assert!(encode_copy(&command, &input.0, &texture.0));
                 PreparedScene {
                     command,
-                    frame: ReadyFrame {
-                        overview: None,
-                        snapshot: snapshot(ordinal, 1, 0.),
-                        texture,
-                        background: None,
-                        fixed_chrome: false,
-                        observer: None,
-                    },
+                    frame: bare_frame(ordinal, texture),
                 }
             };
-            shared.frames.lock().unwrap().ready = Some(Arc::new(ReadyFrame {
-                overview: None,
-                snapshot: snapshot(1, 1, 0.),
-                texture: ready_texture,
-                background: None,
-                fixed_chrome: false,
-                observer: None,
-            }));
+            shared.frames.lock().unwrap().ready = Some(Arc::new(bare_frame(1, ready_texture)));
             let gpu_lease = shared.candidate(false).unwrap().source;
             let late = scene(2, late_texture);
 
@@ -1993,7 +3307,7 @@ mod tests {
             assert!(shared.candidate(false).is_none());
 
             assert!(presenter.begin_frame());
-            let fresh = scene(presenter.ordinal, shape.allocate(&device).unwrap());
+            let fresh = scene(presenter.ordinal, SMALL.allocate(&device).unwrap());
             let command = fresh.command.clone();
             presenter.submit_scene(fresh, None);
             command.waitUntilCompleted();
@@ -2009,13 +3323,8 @@ mod tests {
                 return;
             };
             let queue = device.newCommandQueue().unwrap();
-            let shape = TextureShape {
-                width: 16,
-                height: 16,
-                format: MTLPixelFormat::BGRA8Unorm,
-            };
-            let input = shape.allocate(&device).unwrap();
-            let texture = shape.allocate(&device).unwrap();
+            let input = SMALL.allocate(&device).unwrap();
+            let texture = SMALL.allocate(&device).unwrap();
             let snapshot_texture = Arc::downgrade(&texture);
             let shared = Arc::new(Shared::default());
             shared.camera.activate(SCOPE.0);
@@ -2025,24 +3334,17 @@ mod tests {
                 active_frame: None,
             };
             *shared.snapshots.lock().unwrap() = SnapshotPool {
-                wanted: Some(shape),
-                slots: vec![(shape, Arc::clone(&texture))],
+                wanted: Some(SMALL),
+                slots: vec![(SMALL, Arc::clone(&texture))],
                 ..SnapshotPool::default()
             };
-            shared.frames.lock().unwrap().ready = Some(Arc::new(ReadyFrame {
-                overview: None,
-                snapshot: snapshot(1, 1, 0.),
-                texture,
-                background: None,
-                fixed_chrome: false,
-                observer: None,
-            }));
+            shared.frames.lock().unwrap().ready = Some(Arc::new(bare_frame(1, texture)));
 
             // The producer normally preserves the completed frame until the
             // worker allocates another texture.
             assert!(presenter.prepare_snapshot(&input.0).is_none());
             let lease = shared.candidate(false).unwrap().source;
-            let fail_allocation = || shared.snapshots.lock().unwrap().unavailable = Some(shape);
+            let fail_allocation = || shared.snapshots.lock().unwrap().unavailable = Some(SMALL);
             fail_allocation();
             assert!(presenter.prepare_snapshot(&input.0).is_none());
             assert!(shared.snapshots.lock().unwrap().unavailable.is_none());
@@ -2070,14 +3372,7 @@ mod tests {
             presenter.submit_scene(
                 PreparedScene {
                     command: command.clone(),
-                    frame: ReadyFrame {
-                        overview: None,
-                        snapshot: snapshot(2, 1, 0.),
-                        texture: reused,
-                        background: None,
-                        fixed_chrome: false,
-                        observer: None,
-                    },
+                    frame: bare_frame(2, reused),
                 },
                 None,
             );
@@ -2103,15 +3398,15 @@ mod tests {
     }
 
     #[test]
-    fn only_pan_reuses_pixels_with_fixed_chrome_or_precision_grid() {
+    fn a_scene_that_holds_the_overlay_is_moved_but_never_scaled() {
         let pose = |x, scale| CameraPose::new([x, 0., scale, 600., 800., 2.]).unwrap();
-        assert!(PanOnly.transform(pose(0., 1.), pose(40., 1.)).is_some());
-        assert!(PanOnly.transform(pose(0., 1.), pose(40., 2.)).is_none());
-        assert!(PanAndZoom.transform(pose(0., 1.), pose(40., 2.)).is_some());
-        assert!(PanAndZoom.transform(pose(0., 1.), pose(40., 64.)).is_none());
-        assert!(PanAndZoom.transform(pose(0., 64.), pose(40., 1.)).is_none());
-        assert!(PanAndZoom
-            .transform(pose(0., 64.), pose(40., 64.))
-            .is_some());
+        for scale in [1., 4.5, 64.] {
+            let from = pose(0., scale);
+            assert!(PanOnly.transform(from, pose(40., scale)).is_some());
+            assert!(PanOnly.transform(from, pose(40., scale * 1.1)).is_none());
+            assert!(PanAndZoom.transform(from, pose(40., scale)).is_some());
+            assert!(PanAndZoom.transform(from, pose(40., scale * 1.1)).is_some());
+            assert!(PanAndZoom.transform(from, pose(40., 1. / scale)).is_some());
+        }
     }
 }

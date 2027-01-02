@@ -796,10 +796,10 @@ describe('resolved instance tree', () => {
         layerPath: [sizingId, caretId],
       },
     });
-    const instanceOrigin = mapAffinePoint(
-      nodeWorldAffine(graph, root.id),
-      { x: 0, y: 0 },
-    );
+    const instanceOrigin = mapAffinePoint(nodeWorldAffine(graph, root.id), {
+      x: 0,
+      y: 0,
+    });
     const caretOrigin = mapAffinePoint(resolved!.worldAffine, { x: 0, y: 0 });
     expect(caretOrigin.x - instanceOrigin.x).toBeCloseTo(54, 6);
     expect(caretOrigin.y - instanceOrigin.y).toBeCloseTo(5, 6);

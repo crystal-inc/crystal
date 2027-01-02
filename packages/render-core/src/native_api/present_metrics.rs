@@ -226,13 +226,13 @@ impl PresentRecorder {
         })
     }
 
-    pub(crate) fn camera_display_observer(&self) -> super::CameraDisplayObserver {
+    pub(crate) fn camera_display_observer(&self) -> impl Fn(f64) + Clone + Send + Sync + 'static {
         let display = Arc::clone(&self.display);
-        Arc::new(move |time| {
+        move |time| {
             let mut stats = display.lock().unwrap_or_else(|err| err.into_inner());
             stats.observed = stats.observed.saturating_add(1);
             stats.note_display(time, false);
-        })
+        }
     }
 
     pub(crate) fn render_band_bytes(&self) -> [u8; 132] {

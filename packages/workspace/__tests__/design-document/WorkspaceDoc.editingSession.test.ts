@@ -147,6 +147,175 @@ describe('WorkspaceDoc editing session (local, history-carried)', () => {
     await doc.destroy();
   });
 
+  it('leaving ends the last step made while editing, in both directions', async () => {
+    const doc = await openDoc();
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const node = createTestNode('rect');
+    await doc.atomic('Enter editing', () => doc.setLocalEditingNodeId('n1'));
+    await doc.atomic('Add', () => graph.addNode(node));
+
+    await doc.leaveLocalEditing('n1');
+
+    expect(doc.getLocalEditingNodeId()).toBeNull();
+    expect(doc.undo.undoStackLength).toBe(2);
+    expect(doc.undo.peekUndoLabel()).toBe('Add');
+
+    await doc.undo.undoAsync();
+    expect(graph.getNode(node.id)).toBeUndefined();
+    expect(doc.getLocalEditingNodeId()).toBe('n1');
+
+    await doc.undo.redoAsync();
+    expect(graph.getNode(node.id)).toBeDefined();
+    expect(doc.getLocalEditingNodeId()).toBeNull();
+    await doc.destroy();
+  });
+
+  it('leaving a text an undo opened does not end a step made before it', async () => {
+    const doc = await openDoc();
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const [before, inside] = [createTestNode('rect'), createTestNode('rect')];
+    await doc.atomic('Before', () => graph.addNode(before));
+    await doc.atomic('Enter editing', () => doc.setLocalEditingNodeId('n1'));
+    await doc.atomic('Inside', () => graph.addNode(inside));
+    await doc.leaveLocalEditing('n1');
+    // Left in between, the entry is passed over and gone: redone, `Inside`
+    // follows `Before` directly.
+    await doc.undo.undoAsync();
+    await doc.leaveLocalEditing('n1');
+    await doc.undo.undoAsync();
+    await doc.undo.redoAsync();
+    await doc.undo.redoAsync();
+
+    await doc.undo.undoAsync();
+    expect(doc.getLocalEditingNodeId()).toBe('n1');
+    await doc.leaveLocalEditing('n1');
+    await doc.undo.undoAsync();
+
+    expect(graph.getNode(before.id)).toBeUndefined();
+    expect(doc.getLocalEditingNodeId()).toBeNull();
+    await doc.destroy();
+  });
+
+  it('entering and leaving without a change leaves nothing to undo', async () => {
+    const doc = await openDoc();
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const node = createTestNode('rect');
+    await doc.atomic('Enter editing', () => doc.setLocalEditingNodeId('n1'));
+    await doc.leaveLocalEditing('n1');
+    expect(doc.undo.canUndo()).toBe(false);
+
+    await doc.atomic('Add', () => graph.addNode(node));
+    await doc.atomic('Enter editing', () => doc.setLocalEditingNodeId('n1'));
+    await doc.leaveLocalEditing('n1');
+    expect(doc.undo.peekUndoLabel()).toBe('Add');
+
+    await doc.undo.undoAsync();
+    expect(graph.getNode(node.id)).toBeUndefined();
+    expect(doc.getLocalEditingNodeId()).toBeNull();
+    await doc.destroy();
+  });
+
+  it('leaving waits for the actions before it, keeps redo and spares a newer session', async () => {
+    const doc = await openDoc();
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const node = createTestNode('rect');
+    void doc.atomic('Enter editing', async () => {
+      await Promise.resolve();
+      doc.setLocalEditingNodeId('n1');
+    });
+    await doc.leaveLocalEditing('n1');
+    expect(doc.getLocalEditingNodeId()).toBeNull();
+
+    await doc.atomic('Add', () => graph.addNode(node));
+    await doc.undo.undoAsync();
+    await doc.leaveLocalEditing('n1');
+    expect(doc.undo.peekRedoLabel()).toBe('Add');
+
+    await doc.atomic('Enter editing', () => doc.setLocalEditingNodeId('n1'));
+    await doc.leaveLocalEditing('n1', () => false);
+    await doc.leaveLocalEditing('n2');
+    expect(doc.getLocalEditingNodeId()).toBe('n1');
+    await doc.destroy();
+  });
+
+  it('asks whether leaving applies after the actions before it, whatever is edited', async () => {
+    const doc = await openDoc();
+    const seen: Array<string | null> = [];
+    void doc.atomic('Slow', async () => {
+      await Promise.resolve();
+      doc.setLocalEditingNodeId('n2');
+    });
+
+    await doc.leaveLocalEditing('n1', () => {
+      seen.push(doc.getLocalEditingNodeId());
+      return true;
+    });
+
+    expect(seen).toEqual(['n2']);
+    expect(doc.getLocalEditingNodeId()).toBe('n2');
+    await doc.destroy();
+  });
+
+  it.each(
+    (['yjs', 'compact'] as const).flatMap((backend) => [
+      { backend, history: 'with steps under it' },
+      { backend, history: 'as the oldest step' },
+    ]),
+  )(
+    'redo brings the words back over the removal of an emptied text, $history ($backend)',
+    async ({ backend, history }) => {
+      const doc = await WorkspaceTesting.open({
+        workspaceId: `editing-session-${crypto.randomUUID()}`,
+        backend,
+      });
+      const graph = doc.getPages()[0]!.sceneGraph;
+      const text = createTestNode('text');
+      const words = () =>
+        graph.getNode(text.id) && graph.textBodyFragment(text.id)?.toString();
+      await doc.atomic('Create', () => graph.addNode(text));
+      const empty = words();
+      if (history === 'as the oldest step') doc.undo.clear();
+      await doc.atomic('Type', () =>
+        graph.editTextBody(text.id, (body) => body.setPlainText('words')),
+      );
+      const typed = words();
+      expect(typed).toContain('words');
+      await doc.undo.undoAsync();
+      expect(words()).toBe(empty);
+
+      const redoWhileRemoving: boolean[] = [];
+      const off = doc.undo.on('stack-item-added', () =>
+        redoWhileRemoving.push(doc.undo.canRedo()),
+      );
+      const remove = () =>
+        doc.atomic('Exit editing', () => {
+          doc.undo.keepRedo();
+          graph.removeNode(text.id);
+        });
+      await remove();
+      off();
+      expect(words()).toBeUndefined();
+      expect(redoWhileRemoving).toEqual([true]);
+
+      // Taken back itself, it leaves redo as it was.
+      await doc.undo.undoAsync();
+      expect(words()).toBe(empty);
+      expect(doc.undo.peekRedoLabel()).toBe('Type');
+      await remove();
+
+      await doc.undo.redoAsync();
+      expect(words()).toBe(typed);
+      expect(doc.undo.peekUndoLabel()).toBe('Type');
+      expect(doc.undo.canRedo()).toBe(false);
+
+      await doc.undo.undoAsync();
+      expect(words()).toBe(empty);
+      await doc.undo.redoAsync();
+      expect(words()).toBe(typed);
+      await doc.destroy();
+    },
+  );
+
   it('a rolled-back action restores the editing target with its document writes', async () => {
     const doc = await openDoc();
     await expect(

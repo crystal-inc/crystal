@@ -60,7 +60,9 @@ fn fixture() -> RenderState {
 fn settle(state: &mut RenderState, phase: &str) {
     let mut quiet = 0;
     for _ in 0..128 {
-        let outcome = state.render(1000.0, &InstantClock::new());
+        // Time stands still: on a busy computer a snapshot could miss its share of
+        // the frame, and an instance drawn without one differs in its edges.
+        let outcome = state.render(1000.0, &FakeClock::new(0.0));
         let m = crate::metrics::frame_metrics();
         assert!(
             !state.resource_needs.failed,

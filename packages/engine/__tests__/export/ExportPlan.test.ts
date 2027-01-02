@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   withinByteBudget,
+  withinFormatSides,
   withinPixelBudget,
   type ExportPlan,
 } from '@repo/engine/export';
@@ -26,6 +27,20 @@ describe('export budgets', () => {
 
     const unscaled = plan({ scale: 1, limits: { maxPixels: 1_000_000 } });
     expect(withinPixelBudget(unscaled, 2000, 2000)).toBe(false);
+  });
+
+  it('knows the longest side a JPG can have, after device scaling', () => {
+    const jpg = plan({ format: 'jpg', scale: 2 });
+    expect(withinFormatSides(jpg, 1440, 32_750)).toBe(true);
+    expect(withinFormatSides(jpg, 1440, 32_750.5)).toBe(false);
+    expect(withinFormatSides(plan({ scale: 2 }), 1440, 32_768)).toBe(true);
+  });
+
+  it('bounds PNG rows and columns after scaling', () => {
+    const png = plan({ scale: 2 });
+    expect(withinFormatSides(png, 131_072, 1)).toBe(true);
+    expect(withinFormatSides(png, 131_072.5, 1)).toBe(false);
+    expect(withinFormatSides(png, 1, 131_072.5)).toBe(false);
   });
 
   it('accepts bytes without a limit or at the ceiling and rejects above it', () => {

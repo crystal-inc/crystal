@@ -28,6 +28,12 @@ export interface BackgroundTaskContext<Part = never> {
 export interface BackgroundTask<Input, Output, Part = never> {
   /** Unique across the registry; what the worker is asked to run. */
   readonly name: string;
+  /**
+   * The task reads a whole document: its run leaves the worker a heap of many
+   * times the file, which the caller needs for writing the result. The worker
+   * then stops as soon as no run is pending instead of staying warm.
+   */
+  readonly readsWholeDocument?: true;
   run(
     input: Input,
     context: BackgroundTaskContext<Part>,
