@@ -7,6 +7,7 @@ import {
   nodeNameProblem,
   normalizeTransformForWrite,
   type BaseNode,
+  type ComponentPropertiesComponent,
   type NodeComponents,
   type OptionalComponentKey,
   type TransformComponent,
@@ -810,6 +811,15 @@ class Writer {
           NodeComponents['text']
         >;
         graph.updateComponent(op.id, 'text', container);
+      } else if (
+        key === 'componentProperties' &&
+        (next !== undefined || built.components.instance)
+      ) {
+        this.replacePropertyValues(
+          graph,
+          node,
+          built.components.componentProperties?.values ?? {},
+        );
       } else if (next === undefined) {
         graph.removeComponent(op.id, key as OptionalComponentKey);
       } else {
@@ -869,6 +879,25 @@ class Writer {
       graph.removeComponent(node.id, key);
       graph.updateComponent(node.id, key, next as never);
     }
+  }
+
+  /**
+   * Writes an instance's property values whole. The graph merges them one by
+   * one, so a value left out goes one by one too: one a peer sets meanwhile
+   * stays.
+   */
+  private replacePropertyValues(
+    graph: SceneGraphLike,
+    node: BaseNode,
+    values: ComponentPropertiesComponent['values'],
+  ): void {
+    if (Object.keys(values).length > 0)
+      graph.updateComponent(node.id, 'componentProperties', { values });
+    for (const id of Object.keys(
+      node.components.componentProperties?.values ?? {},
+    ))
+      if (!Object.hasOwn(values, id))
+        graph.removeComponentPropertyValue(node.id, id);
   }
 
   /**
