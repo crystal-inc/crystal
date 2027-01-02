@@ -4,7 +4,8 @@
  * Lifetime contract of the shared runner: ONE worker, started on the first
  * run, shared by every run (a task's synchronous work is serialized in it),
  * and terminated
- * - `IDLE_MS` after the last pending run settled;
+ * - `IDLE_MS` after the last pending run settled, or at once when it was given
+ *   a task that reads a whole document, also one cancelled since;
  * - at once when the last pending run is cancelled, so abandoned work stops;
  * - when it crashes (fails to start, an uncaught error, a reply that cannot
  *   be read): every pending run rejects with `BackgroundWorkerCrashed`, and
@@ -66,6 +67,8 @@ export function createBackgroundTaskRunner(options: {
   const idleMs = options.idleMs ?? IDLE_MS;
   let worker: BackgroundWorkerLike | null = null;
   let ready = false;
+  /** This worker was given a run that reads a whole document. */
+  let holdsDocument = false;
   let queued: [BackgroundRequest, Transferable[]][] = [];
   const pending = new Map<number, PendingRun>();
   let nextId = 1;
@@ -81,6 +84,7 @@ export function createBackgroundTaskRunner(options: {
     const stopping = worker;
     worker = null;
     ready = false;
+    holdsDocument = false;
     queued = [];
     if (stopping) {
       stopping.onmessage = null;
@@ -100,7 +104,8 @@ export function createBackgroundTaskRunner(options: {
   const settled = () => {
     if (pending.size > 0 || worker === null) return;
     clearIdle();
-    idleTimer = setTimeout(teardown, idleMs);
+    if (holdsDocument) teardown();
+    else idleTimer = setTimeout(teardown, idleMs);
   };
 
   /** A request the worker cannot take (an uncloneable input, a bad transfer
@@ -210,6 +215,7 @@ export function createBackgroundTaskRunner(options: {
           );
           return;
         }
+        holdsDocument ||= task.readsWholeDocument === true;
         send({ type: 'run', id, task: task.name, input }, [
           ...(runOptions.transfer ?? []),
         ]);

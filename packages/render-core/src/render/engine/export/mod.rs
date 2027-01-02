@@ -4,7 +4,8 @@
 //! paints, because the bake reuses the SAME `paint_subtree` walk (via
 //! `paint_export_subtree`) that the tile raster + variant snapshots use. This
 //! file computes bounds/size, allocates the surface, and wires request-local
-//! retained providers before encoding.
+//! retained providers before encoding. A picture larger than one surface is painted
+//! in parts (`parts`) and packed row by row (`rows`).
 //!
 //! The Export button / context-menu / plugin `exportNode` façade call this
 //! through the wasm `export_node` FFI (`wasm_api::export`). SVG export is a separate,
@@ -117,14 +118,9 @@ fn region_export_geometry(request: RegionExportRequest) -> Option<RegionExportGe
         offset_x,
         offset_y,
         factor,
-        device: export_device_size(width, height, dpr)?,
+        device: export_device_size(width, height, dpr).filter(|&size| fits_one_surface(size))?,
     })
 }
-
-/// The offscreen export texture cap: the same 4096² device limit the snapshot
-/// bake honors. A `bounds × scale` device size exceeding it in either axis is
-/// rejected, NEVER silently downscaled to a wrong-resolution image.
-pub(super) const MAX_EXPORT_PX: i32 = 4096;
 
 /// Map the FFI format code to a Skia encoder. `None` for an unknown code: the
 /// caller returns `Rejected` rather than silently defaulting to some format. PDF
@@ -228,16 +224,12 @@ pub(super) fn export_bounds(
     union.map(|(l, t, r, b)| (l, t, r - l, b - t))
 }
 
-/// The offscreen device size `(dw, dh) = ceil(bounds × scale)`. `None` when the
-/// result is non-positive OR exceeds the texture cap in either axis (over-cap →
-/// empty export, never a truncated/wrong-scale image).
+/// The offscreen device size `(dw, dh) = ceil(bounds × scale)`; `None` when it is
+/// not positive. How large a picture may be is for its request (`parts`).
 pub(super) fn export_device_size(w: f32, h: f32, scale: f32) -> Option<(i32, i32)> {
     let dw = (w * scale).ceil() as i32;
     let dh = (h * scale).ceil() as i32;
-    if dw <= 0 || dh <= 0 || dw > MAX_EXPORT_PX || dh > MAX_EXPORT_PX {
-        return None;
-    }
-    Some((dw, dh))
+    (dw > 0 && dh > 0).then_some((dw, dh))
 }
 
 /// Outward-align world bounds to the exact integer device rectangle used by
@@ -277,10 +269,7 @@ fn outward_device_geometry(
     let top = top as i32;
     let width = (right as i32).checked_sub(left)?;
     let height = (bottom as i32).checked_sub(top)?;
-    if width <= 0 || height <= 0 || width > MAX_EXPORT_PX || height > MAX_EXPORT_PX {
-        return None;
-    }
-    Some((left, top, width, height))
+    (width > 0 && height > 0).then_some((left, top, width, height))
 }
 
 /// Bound selection admission before any subtree preparation or root copying.
@@ -323,17 +312,19 @@ pub(super) fn selection_export_bounds(
     union.map(|(l, t, r, b)| (l, t, r - l, b - t))
 }
 
-/// Keep the original device grid whenever the whole selection fits. Only fitted
-/// previews may discard off-picture pixels. Never clip each root independently:
-/// an unclipped child can paint in the gap between two selected roots.
+/// A file holds the whole selection. A fitted preview is one surface: it keeps the
+/// original device grid whenever all of it fits, and only otherwise discards
+/// off-picture pixels. Never clip each root independently: an unclipped child can
+/// paint in the gap between two selected roots.
 fn selection_device_geometry(
     bounds: (f32, f32, f32, f32),
     scale: f32,
     preview_window: Option<[i32; 4]>,
 ) -> Option<(i32, i32, i32, i32)> {
     let (x, y, w, h) = bounds;
-    if let Some(full) = outward_device_geometry(x, y, w, h, scale) {
-        return Some(full);
+    let full = outward_device_geometry(x, y, w, h, scale);
+    if preview_window.is_none() || full.is_some_and(|(.., w, h)| fits_one_surface((w, h))) {
+        return full;
     }
     if ![x, y, w, h].into_iter().all(f32::is_finite) || w <= 0.0 || h <= 0.0 {
         return None;
@@ -341,7 +332,7 @@ fn selection_device_geometry(
     let [left, top, width, height] = preview_window?;
     left.checked_add(width)?;
     top.checked_add(height)?;
-    (width > 0 && height > 0 && width <= MAX_EXPORT_PX && height <= MAX_EXPORT_PX)
+    (width > 0 && height > 0 && fits_one_surface((width, height)))
         .then_some((left, top, width, height))
 }
 
@@ -427,13 +418,16 @@ pub(crate) fn slice_region_base(
 mod encoded;
 mod image_plan;
 mod job;
+mod parts;
 mod pdf;
 mod pdf_images;
 pub(crate) use pdf::PdfExportQueue;
 pub(super) mod queue;
 mod request;
+mod rows;
 
 pub(super) use job::ExportJob;
+use parts::fits_one_surface;
 pub use queue::{ExportOutcome, ExportStatus, RasterExportArtifact, RasterExportStatus};
 pub(super) use request::ExportRequest;
 pub use request::{ExportRequestId, NodeExportRequest, SelectionExportRequest};
@@ -443,6 +437,8 @@ mod tests;
 
 #[cfg(all(test, feature = "metal", target_os = "macos"))]
 mod image_footprint_tests_metal;
+#[cfg(all(test, feature = "metal", target_os = "macos"))]
+mod large_tests_metal;
 #[cfg(all(test, feature = "metal", target_os = "macos"))]
 mod pdf_image_tests_metal;
 #[cfg(all(test, feature = "metal", target_os = "macos"))]

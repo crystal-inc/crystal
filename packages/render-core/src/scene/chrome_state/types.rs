@@ -336,6 +336,37 @@ pub struct ChromeState {
     pub theme: u8,
 }
 
+/// The current chrome, handed out without a copy. A change leaves what was
+/// handed out before as it was.
+#[derive(Default)]
+pub(crate) struct SharedChrome(std::sync::Arc<ChromeState>);
+
+impl SharedChrome {
+    pub(crate) fn share(&self) -> std::sync::Arc<ChromeState> {
+        std::sync::Arc::clone(&self.0)
+    }
+}
+
+impl std::ops::Deref for SharedChrome {
+    type Target = ChromeState;
+
+    fn deref(&self) -> &ChromeState {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for SharedChrome {
+    fn deref_mut(&mut self) -> &mut ChromeState {
+        std::sync::Arc::make_mut(&mut self.0)
+    }
+}
+
+impl From<ChromeState> for SharedChrome {
+    fn from(chrome: ChromeState) -> Self {
+        Self(std::sync::Arc::new(chrome))
+    }
+}
+
 /// Screen-only local height and opacity for one subtree; canonical geometry is unchanged.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChromeSceneReveal {

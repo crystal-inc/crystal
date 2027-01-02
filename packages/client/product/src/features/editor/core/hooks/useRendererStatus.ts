@@ -28,3 +28,13 @@ export function useCanvasLoadingPlaceholderLifted(): boolean {
       (s.status.kind === 'ready' && s.firstFramePainted),
   );
 }
+
+/**
+ * The page the main canvas is changing to, until it has painted it. `null` while the file itself
+ * still opens: its own placeholder covers the canvas then.
+ */
+export function useOpeningPageId(): string | null {
+  return useRendererStatusStore((s) =>
+    s.status.kind === 'ready' && s.firstFramePainted ? s.openingPageId : null,
+  );
+}

@@ -4,7 +4,8 @@
  * fixtures. Without a provider, the geometry stage skips the node.
  */
 import {
-  textBodyRevision,
+  sameTextBodyKey,
+  textBodyKey,
   type TextComponent,
   type TransformComponent,
 } from '@repo/engine/nodes';
@@ -79,8 +80,7 @@ function layoutConstraintHeight(
 
 /** The request inputs besides the box: what decides the encoded document. */
 interface DocumentKey {
-  /** `textBodyRevision` of the body: never reused across nodes, bodies or graphs. */
-  readonly bodyRevision: number;
+  readonly body: ReturnType<typeof textBodyKey>;
   readonly autoResize: TextComponent['autoResize'];
   readonly verticalAlign: TextComponent['verticalAlign'];
   readonly textTruncation: TextComponent['textTruncation'];
@@ -173,11 +173,10 @@ function remember(
 
 function documentKey(
   text: TextComponent,
-  bodyRevision: number,
   emptyParagraphStyle: FlatTextEmptyParagraphStyle | undefined,
 ): DocumentKey {
   return {
-    bodyRevision,
+    body: textBodyKey(text.doc),
     autoResize: text.autoResize,
     verticalAlign: text.verticalAlign,
     textTruncation: text.textTruncation,
@@ -188,7 +187,7 @@ function documentKey(
 
 function sameDocument(left: DocumentKey, right: DocumentKey): boolean {
   return (
-    left.bodyRevision === right.bodyRevision &&
+    sameTextBodyKey(left.body, right.body) &&
     left.autoResize === right.autoResize &&
     left.verticalAlign === right.verticalAlign &&
     left.textTruncation === right.textTruncation &&
@@ -388,11 +387,7 @@ export function measureTextIntrinsic(
   if (admission && !passCachesByAdmission.has(admission)) {
     passCachesByAdmission.set(admission, passCache!);
   }
-  const key = documentKey(
-    text,
-    textBodyRevision(text.doc),
-    emptyParagraphStyle,
-  );
+  const key = documentKey(text, emptyParagraphStyle);
   const samePass = passCache?.get(nodeId);
   if (
     samePass &&
@@ -433,14 +428,16 @@ export function measureTextIntrinsic(
       'measurement-limit-exceeded',
     );
   }
-  if (
-    unchangedDocument &&
-    previous.kind === 'measured' &&
+  // The last answer, where only the document can still make it a wrong one.
+  const answered =
+    previous?.kind === 'measured' &&
     previous.constraintWidth === constraintWidth &&
     previous.constraintHeight === constraintHeight
-  ) {
-    remember(cache, nodeId, previous);
-    return rememberForPass(previous.metrics);
+      ? previous
+      : undefined;
+  if (answered && unchangedDocument) {
+    remember(cache, nodeId, answered);
+    return rememberForPass(answered.metrics);
   }
 
   // An exhausted pass admits nothing more. Record the node as deferred before
@@ -499,13 +496,9 @@ export function measureTextIntrinsic(
     throw error;
   }
 
-  if (
-    previous?.kind === 'measured' &&
-    previous.constraintWidth === constraintWidth &&
-    previous.constraintHeight === constraintHeight &&
-    sameBytes(previous.document, probe.document)
-  ) {
-    return rememberForPass(previous.metrics);
+  if (answered && sameBytes(answered.document, probe.document)) {
+    remember(cache, nodeId, { ...answered, ...key });
+    return rememberForPass(answered.metrics);
   }
 
   const revision = previous ? (previous.revision + 1) >>> 0 : 0;

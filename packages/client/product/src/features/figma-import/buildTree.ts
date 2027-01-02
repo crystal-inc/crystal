@@ -1,12 +1,16 @@
 import { FigImportError } from './FigImportError';
+import type { InstanceChanges } from './instanceChanges';
 import type { FigmaNodeChange as NodeChange } from './parseFigFile';
 
 export interface FigmaTreeNode {
   node: NodeChange;
   type: string;
   children: FigmaTreeNode[];
-  /** By guid: the component this layer is a slot of, and the content an instance fills it with. */
-  slot?: { readonly component: string; readonly content: string };
+  /** What the designer changed in an instance, once read (`authoredChangesOf`);
+   *  all that a copy changes. */
+  changes?: InstanceChanges;
+  /** The component layer such a copy was made from. */
+  copyOf?: FigmaTreeNode;
 }
 
 function guidKey(guid: { sessionID: number; localID: number }): string {

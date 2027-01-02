@@ -1,16 +1,15 @@
 import type {
   FigmaBlob,
   FigmaNodeChange,
-  FigmaVector,
   FigmaVectorData,
 } from './parseFigFile';
 import type { PathComponent, PathVertex, SubPath } from '@repo/engine/nodes';
-import { computeSubPathsBounds } from '@repo/engine/paths';
-import { decodeVectorCommands } from './decodeVectorCommands';
 import { arcSubPaths, isArc } from './arcSubPaths';
+import { decodeVectorCommands } from './decodeVectorCommands';
+import { decodeVectorNetwork } from './decodeVectorNetwork';
+import { strokedLine } from './strokedLine';
 import {
   arrowheads,
-  decodeVectorNetwork,
   thereAndBack,
   vectorNetworkSubPaths,
 } from './vectorNetwork';
@@ -31,15 +30,22 @@ export function convertPath(vd: FigmaVectorData | undefined): PathComponent {
 type GeometryEntry = { commandsBlob?: number; windingRule?: string };
 
 /**
- * Which paint should fill the decoded geometry. `fillGeometry` is filled with
- * the node's `fillPaints`; a stroke-only vector (outline icon) has only
- * `strokeGeometry`, an already-outlined region, which we fill with the
- * `strokePaints` instead. `'lines'` are open lines, stroked and never filled,
- * and `'fill-and-lines'` has some beside what it fills. `'none'` means no
- * geometry was found.
+ * How the geometry is painted. `'fill'` takes the node's fills and strokes. A
+ * stroke-only vector (outline icon) has nothing to fill: it is a `'line'` with
+ * the node's strokes, or `'outline'`, the area of its stroke, which we fill with
+ * the `strokePaints` instead. `'fill-and-line'` has open lines beside what it
+ * fills. `'none'` means no geometry was found.
  */
 export type VectorGeometrySource =
-  'fill' | 'stroke' | 'lines' | 'fill-and-lines' | 'none';
+  'fill' | 'line' | 'outline' | 'fill-and-line' | 'none';
+
+export interface VectorPath {
+  readonly path: PathComponent;
+  readonly geometrySource: VectorGeometrySource;
+  /** Drawn for the layer's own size, whichever size its component has, as a
+   *  `'line'` always is. */
+  readonly fitsLayer?: true;
+}
 
 /**
  * Resolve a node's vector geometry. Modern `.fig` files don't store the vector
@@ -47,8 +53,9 @@ export type VectorGeometrySource =
  * indexes into the parsed `blobs` array. Resolution order:
  *   1. inline `vectorData` (legacy / synthetic nodes),
  *   2. `fillGeometry` (filled shapes, incl. pre-flattened boolean-op results),
- *   3. `strokeGeometry` (stroke-only outline icons),
- *   4. the shape as it was drawn: a vector network or an arc. Figma's clipboard
+ *   3. the designer's own points, for a stroke-only vector (`strokedLine`),
+ *   4. `strokeGeometry`, the area of its stroke, where the line would differ,
+ *   5. the shape as it was drawn: a vector network or an arc. Figma's clipboard
  *      leaves the flattened paths out, for the reader to work out itself.
  * Each geometry array may hold several entries (a compound path); their
  * subpaths are concatenated. The returned `geometrySource` tells the caller
@@ -57,7 +64,7 @@ export type VectorGeometrySource =
 export function convertVectorPath(
   nc: FigmaNodeChange,
   blobs: FigmaBlob[],
-): { path: PathComponent; geometrySource: VectorGeometrySource } {
+): VectorPath {
   const inline = convertPath(nc.vectorData);
   if (inline.subPaths.length > 0)
     return { path: inline, geometrySource: 'fill' };
@@ -67,8 +74,12 @@ export function convertVectorPath(
     return { path: fromFill, geometrySource: 'fill' };
 
   const fromStroke = decodeGeometry(nc.strokeGeometry, blobs);
-  if (fromStroke.subPaths.length > 0)
-    return { path: fromStroke, geometrySource: 'stroke' };
+  if (fromStroke.subPaths.length > 0) {
+    const line = convertPath(strokedLine(nc, blobs) ?? undefined);
+    return line.subPaths.length > 0
+      ? { path: line, geometrySource: 'line' }
+      : { path: fromStroke, geometrySource: 'outline' };
+  }
 
   const drawn = drawnNetwork(nc, blobs);
   if (drawn) return drawn;
@@ -76,6 +87,7 @@ export function convertVectorPath(
     return {
       path: { subPaths: arcSubPaths(nc.size, nc.arcData), fillRule: 'evenodd' },
       geometrySource: 'fill',
+      fitsLayer: true,
     };
 
   return {
@@ -87,7 +99,7 @@ export function convertVectorPath(
 function drawnNetwork(
   { vectorData, size, strokeCap, strokeWeight }: FigmaNodeChange,
   blobs: FigmaBlob[],
-): ReturnType<typeof convertVectorPath> | null {
+): VectorPath | null {
   const bytes = blobs[vectorData?.vectorNetworkBlob ?? -1]?.bytes;
   const network = bytes && decodeVectorNetwork(bytes);
   if (!network) return null;
@@ -106,7 +118,7 @@ function drawnNetwork(
     ...vectorNetworkSubPaths(network, scale),
     ...arrowheads(
       network,
-      (style) => ARROWS.has(caps.get(style) ?? strokeCap),
+      (styleID) => ARROWS.has(caps.get(styleID) ?? strokeCap),
       strokeWeight ?? 1,
       scale,
     ),
@@ -116,7 +128,7 @@ function drawnNetwork(
   if (regions.length === 0)
     return {
       path: { subPaths, fillRule: 'nonzero' },
-      geometrySource: 'lines',
+      geometrySource: 'line',
     };
   return {
     path: {
@@ -125,7 +137,8 @@ function drawnNetwork(
     },
     geometrySource: subPaths.every(({ closed }) => closed)
       ? 'fill'
-      : 'fill-and-lines',
+      : 'fill-and-line',
+    fitsLayer: true,
   };
 }
 const ARROWS = new Set<string | undefined>([
@@ -133,17 +146,6 @@ const ARROWS = new Set<string | undefined>([
   'ARROW_EQUILATERAL',
   'TRIANGLE_FILLED',
 ]);
-
-/** How large a drawn outline is, or null for none. */
-export function outlineSize(
-  geometry: GeometryEntry[] | undefined,
-  blobs: FigmaBlob[],
-): FigmaVector | null {
-  const { subPaths } = decodeGeometry(geometry, blobs);
-  if (subPaths.length === 0) return null;
-  const { minX, minY, maxX, maxY } = computeSubPathsBounds(subPaths);
-  return { x: maxX - minX, y: maxY - minY };
-}
 
 function decodeGeometry(
   geometry: GeometryEntry[] | undefined,

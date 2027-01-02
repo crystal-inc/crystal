@@ -1328,7 +1328,8 @@ function validateComponentPayload(
     case 'instanceOverrides':
       assertArray(value.properties, `${label}.properties`);
       if (
-        value.properties.length > NATIVE_SCENE_SNAPSHOT_LIMITS.maxComponentItems
+        value.properties.length >
+        NATIVE_SCENE_SNAPSHOT_LIMITS.maxInstanceOverrides
       )
         throw new Error(`${label}.properties has too many items`);
       value.properties.forEach((override, index) =>

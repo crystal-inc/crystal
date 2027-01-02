@@ -45,11 +45,7 @@ pub(super) fn restore_edges(state: &mut RenderState, visible: TileRange, bake_fa
     }
 }
 
-/// Rebuild the tile grid from the current pool + viewport scale/dpr: drop ids
-/// the pool no longer knows about (dirtying their vacated tiles), then re-derive
-/// every root subtree. Used for BULK resets; a zoom-settle is a `bake_scale` bump
-/// (`start_settle_retile`), not a rebuild, and the incremental delta path touches
-/// only the affected subtrees.
+/// Rebuild the canonical grid from the current scene on bulk replacement.
 pub(super) fn reindex_grid(state: &mut RenderState) {
     let live: std::collections::HashSet<u32> = state.pool.ids().collect();
 
@@ -117,12 +113,8 @@ fn invalidate_projected_textures(state: &mut RenderState, regions: &[Bounds]) {
         .collect();
     for (tile, bf) in overlapping {
         if tile_on_screen(tile, bf, &vp) {
-            // Visible → keep the texture (drawn stale) + re-bake in place. The grid
-            // entry was dirtied by `update_subtree_tiles` already; marking it
-            // explicitly is belt-and-suspenders so a tile whose only shape left the
-            // pool (no `update_subtree_tiles` re-dirty) still re-bakes here. `tile`
-            // is BAKE-space (keyed off `bake_factors`): convert to canonical space
-            // before dirtying (see `mark_bake_tile_dirty`).
+            // Keep visible pixels until their replacements are ready, even
+            // when the edit removed the last shape in this tile.
             mark_bake_tile_dirty(&mut state.rebake_tiles, tile, bf);
         } else {
             drop_tile(state, tile);
@@ -144,31 +136,23 @@ impl RenderState {
     }
 }
 
-/// On zoom-settle, advance the bake anchor to the new live scale. The tile→shape
-/// index is SCALE-INVARIANT (canonical, `ids_in_world`), so a zoom needs NO grid
-/// rebuild: the index is already correct at the new scale. This bumps `bake_scale`
-/// so the visible BAKE tiles get fresh coords → uncached → the schedule re-bakes
-/// them at the new scale (O(visible)). The OLD `bake_factors` textures are KEPT:
-/// the stale-scale blit stretches them over the screen until the new-band tiles
-/// bake in (Chrome-cc model), so the screen never goes blank during the settle.
-/// (This replaced the old O(scene) timesliced grid reindex, the 300–566 ms zoom
-/// stall, with a scalar bump + a fresh schedule.)
-pub(super) fn start_settle_retile(state: &mut RenderState) {
+/// Paint new tiles at the settled or predicted scale. The scene index stays
+/// in world coordinates, so only tiles near the view need fresh pixels.
+pub(super) fn start_retile(state: &mut RenderState, scale: f32) {
     #[cfg(debug_assertions)]
     let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
         crate::diagnostics::functions::Function::TileRetile,
     );
 
-    // RETAIN the OUTGOING band as the newest previous generation so the settle
-    // re-bake never blanks (coverage-aware retain: Chromium `cc`'s model). Snapshot
-    // each on-screen cached tile BEFORE the bump: Skia copy-on-write keeps the
+    // Snapshot each visible tile before changing scale. Skia copy-on-write keeps the
     // pre-overwrite pixels without an explicit copy. A zoom preview may take
     // ownership of the original surface after that snapshot. Older generations
     // stay: a settle can follow the previous one before it finished re-baking, and
     // those generations are still what covers the rest of the screen.
     // `blit_visible` draws them UNDER the fresh tiles; the per-frame coverage-drain
-    // drops each tile once something newer covers it.
-    let vp = state.content_viewport(); // already the NEW live scale (the settle just fired)
+    // drops each tile once something newer covers it. Until an edit, a coarser
+    // tile painted ahead of a zoom-out only fills gaps in sharper coverage.
+    let vp = state.content_viewport(); // the live scale, even when painting ahead
     let outgoing_factor = state.bake_scale * state.viewport.dpr;
     let outgoing: Vec<Tile> = state
         .bake_factors
@@ -194,35 +178,16 @@ pub(super) fn start_settle_retile(state: &mut RenderState) {
 
     // B3: clamp to the giant-tile floor so an extreme zoom-out bakes bounded-coverage
     // tiles (the blit stretches them down) instead of scene-spanning monsters.
-    state.bake_scale = clamped_bake_scale(state.viewport.scale, state.viewport.dpr);
-    state.baked_step = state.zoom_step;
+    state.bake_scale = clamped_bake_scale(scale, state.viewport.dpr);
+    state.painted_ahead = scale < state.viewport.scale;
     #[cfg(desktop_zoom_preview)]
     super::zoom_preview::restore(state);
-    // Held reveal pixels belong to the outgoing band; the settle shows the
-    // new one as it bakes.
+    // Held reveal pixels belong to the outgoing scale.
     state.reveal_hold.release();
-    state.pending = None; // the carried schedule was built in the OLD bake space
 }
 
-/// Re-derive tile ranges for `root` and every descendant, at the stable BAKE
-/// scale (`bake_scale`) and live dpr. World bounds follow the D10 hierarchical
-/// matrix composition
-/// (center-pivot rotation + flip through the ancestor chain), with the
-/// gesture overlays (translation / box / corner) folded in per id via
-/// `Modifiers::effective_local` (a dragged/resized container carries its
-/// children: mirrors the paint walk's matrix). Each AABB is inflated by the
-/// shape's PAINTED reach (`painted_outset_per_side`: stroke outset + filter write-extent
-/// effect padding SUMMED, max'd with arrowhead reach, C.1 step 1b), the SAME
-/// function the
-/// paint cull uses, so a shadow/stroke/arrowhead overhang schedules its
-/// tiles dirty exactly where the paint walk will draw it.
-///
-/// O(subtree), zero per-node allocations: the ancestor chain above `root` is
-/// composed ONCE (`parent_world_affine`), then the DFS threads the precomposed
-/// parent `Affine` through its stack; each visited node composes exactly one
-/// `local_affine` and derives its AABB from the composed matrix locally,
-/// instead of re-walking node→root per descendant. The grid's `update` dirties
-/// the union of each shape's old + new tiles.
+/// Update the canonical cells touched by this subtree's painted bounds.
+/// The grid marks both the old and new cells dirty.
 pub(super) fn update_subtree_tiles(state: &mut RenderState, root: u32) {
     update_subtrees_tiles(state, &[root]);
 }
@@ -245,12 +210,7 @@ fn project_subtrees_tiles(
     let _scope = crate::diagnostics::functions::Scope::enter(
         crate::diagnostics::functions::Function::SubtreeIndex,
     );
-    // Index at the FIXED CANONICAL factor (scale 1 × dpr 1), SCALE-INVARIANT, NOT
-    // the bake scale. The index is keyed once in world-cell space and never re-keyed
-    // on zoom, so a zoom no longer triggers an O(scene) reindex; the schedule queries
-    // it by each bake tile's WORLD footprint (`grid.ids_in_world`). A side effect:
-    // at the canonical factor each node spans few cells, so even the BULK/settle
-    // re-derivation is cheap (it was O(scene × tiles-per-node), exploding at zoom).
+    // Each bake tile queries the same grid by its world footprint at any zoom.
     let scale = crate::tiles::grid::CANONICAL_INDEX_FACTOR;
     let dpr = 1.0;
 

@@ -415,6 +415,23 @@
   }
 }
 
+/* A loading state that waits before it shows, so a short wait never flashes one. The wait is
+   part of the keyframes, not a delay: a running animation keeps its time on the compositor
+   while the page holds the main thread, a delayed one would not even start. */
+@keyframes canvas-quiet-start {
+  0%,
+  50% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+.canvas-quiet-start {
+  animation: canvas-quiet-start 300ms linear both;
+}
+
 .macos-titlebar-drag-region {
   position: absolute;
   top: 0;

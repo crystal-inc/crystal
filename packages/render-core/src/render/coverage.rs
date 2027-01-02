@@ -13,6 +13,12 @@ use skia_safe::{
 const SUPERSAMPLE: i32 = 2;
 const SAMPLES: usize = 4;
 const ALLOCATION_STEP: i32 = 128;
+/// How many times larger than its region a mask may stay.
+const MASK_SLACK: usize = 4;
+
+fn pixels((w, h): (i32, i32)) -> usize {
+    usize::try_from(w).unwrap_or(0) * usize::try_from(h).unwrap_or(0)
+}
 
 pub(crate) struct StrokeBatch {
     path: Path,
@@ -58,6 +64,8 @@ pub(crate) fn draw_strokes(canvas: &Canvas, batches: &[StrokeBatch]) {
 struct CoverageRegion {
     device: Rect,
     allocation: (i32, i32),
+    /// The allocation of a region that fills the view.
+    largest: (i32, i32),
 }
 
 impl CoverageRegion {
@@ -99,27 +107,39 @@ impl CoverageRegion {
         if device.is_empty() {
             return None;
         }
-        let align = |size: f32, limit: i32| -> Option<i32> {
-            let px = size as i32;
-            px.checked_add(ALLOCATION_STEP - 1)?
-                .checked_div(ALLOCATION_STEP)?
-                .checked_mul(ALLOCATION_STEP)?
-                .min(limit)
-                .checked_mul(SUPERSAMPLE)
+        // Always beyond the region on both axes: a mask that ends with it on one
+        // of them is read by another shader, and compiling one takes a while.
+        let align = |size: f32| -> Option<i32> {
+            (size as i32 / ALLOCATION_STEP + 1).checked_mul(ALLOCATION_STEP * SUPERSAMPLE)
         };
         Some(Self {
             device,
-            allocation: (
-                align(device.width(), viewport.0)?,
-                align(device.height(), viewport.1)?,
-            ),
+            allocation: (align(device.width())?, align(device.height())?),
+            largest: (align(viewport.0 as f32)?, align(viewport.1 as f32)?),
         })
     }
 
-    fn pixels(&self) -> Option<usize> {
-        usize::try_from(self.allocation.0)
-            .ok()?
-            .checked_mul(usize::try_from(self.allocation.1).ok()?)
+    /// The mask to draw this region in, given the one at hand: that one while it
+    /// fits and is not far too large. A zoom changes the region with every picture,
+    /// so one that has to grow gets room to go on growing.
+    fn mask_size(&self, held: Option<(i32, i32)>) -> (i32, i32) {
+        let (w, h) = self.allocation;
+        let Some(held) = held else {
+            return self.allocation;
+        };
+        if pixels(held) > MASK_SLACK * pixels(self.allocation) {
+            self.allocation
+        } else if held.0 >= w && held.1 >= h {
+            held
+        } else {
+            let room = |now: i32, needed: i32, most: i32| {
+                now.max(needed).max((needed + needed / 2).min(most))
+            };
+            (
+                room(held.0, w, self.largest.0),
+                room(held.1, h, self.largest.1),
+            )
+        }
     }
 }
 
@@ -157,22 +177,21 @@ impl CoverageRasterizer {
             draw_strokes(canvas, batches);
             return;
         };
+        let held = self.surface.as_ref().map(|s| (s.width(), s.height()));
+        let size = region.mask_size(held);
         // This route is measured on Metal. Web keeps its existing renderer until
         // coverage format/sample quality has been validated on that backend.
         if ctx.backend() != gpu::ganesh::BackendApi::Metal
             || ctx.abandoned()
             || ctx.max_surface_sample_count_for_color_type(ColorType::Alpha8) < SAMPLES
-            || region.allocation.0 > ctx.max_render_target_size()
-            || region.allocation.1 > ctx.max_render_target_size()
+            || size.0 > ctx.max_render_target_size()
+            || size.1 > ctx.max_render_target_size()
         {
             self.clear();
             draw_strokes(canvas, batches);
             return;
         }
-        let reuse = self
-            .surface
-            .as_ref()
-            .is_some_and(|s| (s.width(), s.height()) == region.allocation);
+        let reuse = held == Some(size);
         if !reuse {
             self.clear();
         }
@@ -186,7 +205,7 @@ impl CoverageRasterizer {
         } else {
             SAMPLES * 2 + copies
         };
-        let bytes = region.pixels().and_then(|px| px.checked_mul(planes));
+        let bytes = pixels(size).checked_mul(planes);
         let usage = ctx.resource_cache_usage().resource_bytes;
         if !bytes.is_some_and(|bytes| {
             budget.admits_gpu_allocation(usage, ctx.resource_cache_purgeable_bytes(), bytes)
@@ -199,12 +218,7 @@ impl CoverageRasterizer {
             self.surface = gpu::surfaces::render_target(
                 ctx,
                 Budgeted::Yes,
-                &ImageInfo::new(
-                    region.allocation,
-                    ColorType::Alpha8,
-                    AlphaType::Premul,
-                    None,
-                ),
+                &ImageInfo::new(size, ColorType::Alpha8, AlphaType::Premul, None),
                 Some(SAMPLES),
                 SurfaceOrigin::TopLeft,
                 None,

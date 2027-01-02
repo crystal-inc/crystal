@@ -153,6 +153,16 @@ await check('llms.txt', async () => {
   );
   assert(text.includes('## FAQ'));
 });
+await check('docs/llms.txt', async () => {
+  const r = await fetch(base + '/docs/llms.txt', { redirect: 'manual' });
+  assert.equal(r.status, 200);
+  assert(r.headers.get('content-type').startsWith('text/markdown'));
+  assert.equal(
+    await r.text(),
+    await (await fetch(base + '/llms.txt')).text(),
+    'docs/llms.txt must be llms.txt',
+  );
+});
 await check('Markdown of every page', async () => {
   const sitemap = await (await fetch(base + '/sitemap.xml')).text();
   const paths = [...sitemap.matchAll(/<loc>([^<]*)/g)]

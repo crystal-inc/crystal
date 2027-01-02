@@ -13,9 +13,11 @@ use super::job::{
     ResourceOccurrenceStep, EXPORT_PAINT_ROOTS_PER_SLICE, EXPORT_TEXT_LAYOUTS_PER_STEP,
     EXPORT_WALK_POPS_PER_CHUNK,
 };
+use super::parts::{exportable, fits_one_surface, ExportPart, ExportParts};
 use super::request::{
     export_text_working_bytes, AcceptedExport, DEFAULT_EXPORT_TEXT_WORKING_BYTES,
 };
+use super::rows::{RowEncoder, RowError};
 use super::{
     compute_node_export_geometry, export_encoded_format, parent_world_matrix,
     raster_export_format_supported, region_export_geometry, selection_device_geometry,
@@ -43,6 +45,8 @@ use crate::scene::shapes_pool::{SceneWalkError, SCENE_WALK_VISIT_LIMIT};
 
 const RESOURCE_ID_SLOT_BYTES: usize = 128;
 const RASTER_RESOURCE_SNAPSHOT_BYTES: usize = 128 * 1024 * 1024;
+/// The same for a picture painted in parts: a photo behind all of it is held whole.
+const PARTED_RESOURCE_SNAPSHOT_BYTES: usize = 256 * 1024 * 1024;
 const ROOT_ID_ADMISSION_BYTES: usize = 16;
 
 #[derive(Clone, Copy)]
@@ -145,6 +149,32 @@ fn read_raw_rgba(surface: &mut skia_safe::Surface) -> Option<Vec<u8>> {
         .then_some(pixels)
 }
 
+/// Copy what `part` gives of the picture into its place in the encoder's band.
+/// `None` when there is no room for the band or the read-back fails.
+fn read_part(
+    surface: &mut skia_safe::Surface,
+    part: ExportPart,
+    encoder: &mut RowEncoder,
+    row_bytes: usize,
+) -> Option<()> {
+    let ExportPart { inner, surface: at } = part;
+    let band = encoder.band(inner.height())?;
+    let info = skia_safe::ImageInfo::new(
+        (inner.width(), inner.height()),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Premul,
+        None,
+    );
+    surface
+        .read_pixels(
+            &info,
+            &mut band[inner.left as usize * 4..],
+            row_bytes,
+            (inner.left - at.left, inner.top - at.top),
+        )
+        .then_some(())
+}
+
 /// Everything a validated export request has settled by the time it becomes a
 /// job. Explicit crops carry fixed framing; ordinary nodes carry a deferred
 /// framing plan whose geometry is resolved from export-owned text layouts.
@@ -160,6 +190,8 @@ struct ExportStart {
     quality: u32,
     /// The program time every program of the job draws at (seconds).
     program_time_s: f32,
+    /// The smallest picture the request can become: text ink may still widen it.
+    at_least: (i32, i32),
 }
 
 impl RenderState {
@@ -196,10 +228,10 @@ impl RenderState {
     ///
     /// The request receives `Rejected`, never a truncated/placeholder image, on a
     /// non-finite/non-positive `scale`, unknown `format` code/id, or certainly
-    /// invalid, degenerate, or over-cap box-only geometry. Authoritative node
-    /// bounds are finalized after export-owned layout; ink that expands an
-    /// otherwise valid lower bound beyond the cap, or a GPU surface-allocation
-    /// failure, then receives `Failed`.
+    /// invalid, degenerate, or too large box-only geometry (`parts::exportable`).
+    /// Authoritative node bounds are finalized after export-owned layout; ink that
+    /// expands an otherwise valid lower bound beyond what the format holds, or a GPU
+    /// surface-allocation failure, then receives `Failed`.
     ///
     /// JPEG (no alpha) flattens onto a WHITE background (the mainstream tools'
     /// JPG convention); PNG clears to transparent.
@@ -208,9 +240,9 @@ impl RenderState {
     }
 
     /// [`RenderState::begin_node_export`] with its own text-layout working
-    /// budget (`export_text_working_bytes`; `0` = the default). A caller drawing
-    /// a whole page off any frame, the server's page previews, sizes it to the
-    /// page instead of to an interactive export.
+    /// budget (`export_text_working_bytes`; `0` = the default, which is also the
+    /// most). A caller drawing pages off any frame, the server's previews, sizes
+    /// it to the page.
     pub fn begin_node_export_with_text_budget(
         &mut self,
         request: NodeExportRequest,
@@ -345,6 +377,7 @@ impl RenderState {
                     let outcome = match failure {
                         ExportJobFailure::ResourceLimit => ExportOutcome::ResourceLimit,
                         ExportJobFailure::ResourceBytes => ExportOutcome::ResourceBytes,
+                        ExportJobFailure::FileTooLarge => ExportOutcome::FileTooLarge,
                         ExportJobFailure::SceneCycle => ExportOutcome::SceneCycle,
                     };
                     self.export_queue.terminalize(id, outcome);
@@ -383,6 +416,9 @@ impl RenderState {
             let committed = Modifiers::new();
             let eff = committed.effective_local(shape);
             let raster_geometry = slice_raster_geometry(eff.w, eff.h, scale)?;
+            if !exportable(format, raster_geometry.device) {
+                return None;
+            }
             let base = slice_region_base(pool, &committed, id, scale)?;
             let clear = if format == EXPORT_FORMAT_JPEG {
                 Color::WHITE
@@ -410,14 +446,15 @@ impl RenderState {
                 format,
                 quality,
                 program_time_s: time_s,
+                at_least: raster_geometry.device,
             });
         }
         // CHEAP CERTAIN-FAILURE GATE. Text ink can only expand this box-only
-        // geometry, never repair an invalid/degenerate box or shrink an already
-        // over-cap device. Reject those requests before resource discovery and
+        // geometry, never repair an invalid/degenerate box or shrink a picture its
+        // format cannot hold. Reject those requests before resource discovery and
         // layout; valid lower bounds still defer their authoritative framing to
         // the export-owned layouts populated by `Prepare`.
-        compute_node_export_geometry(
+        let (_, _, width, height) = compute_node_export_geometry(
             pool,
             modifiers,
             &EmptyTextLayoutProvider,
@@ -425,6 +462,9 @@ impl RenderState {
             scale,
             contents_only,
         )?;
+        if !exportable(format, (width, height)) {
+            return None;
+        }
         let clear = if format == EXPORT_FORMAT_JPEG {
             Color::WHITE
         } else {
@@ -444,6 +484,7 @@ impl RenderState {
             format,
             quality,
             program_time_s: time_s,
+            at_least: (width, height),
         })
     }
 
@@ -469,7 +510,11 @@ impl RenderState {
         if request.contents_only && request.preview_window.is_some() {
             return None;
         }
-        selection_device_geometry(bounds, request.scale, request.preview_window)?;
+        let (_, _, width, height) =
+            selection_device_geometry(bounds, request.scale, request.preview_window)?;
+        if !exportable(request.format, (width, height)) {
+            return None;
+        }
         Some(ExportStart {
             roots: ExportRootSelection::Selection,
             modifiers: modifiers.clone(),
@@ -487,6 +532,7 @@ impl RenderState {
             format: request.format,
             quality: request.quality,
             program_time_s: 0.0,
+            at_least: (width, height),
         })
     }
 
@@ -529,15 +575,16 @@ impl RenderState {
             format,
             quality: PREVIEW_JPEG_QUALITY,
             program_time_s: 0.0,
+            at_least: geometry.device,
         })
     }
 
     /// Turn a validated request into the in-flight job. Fixed crop surfaces are
     /// allocated up front; ordinary node surfaces stay absent until `Prepare`
-    /// owns every text layout that can affect their bounds.
+    /// owns every text layout that can affect their bounds, and those of a picture
+    /// painted in parts until it knows how far its filters reach.
     ///
-    /// A queue holds at most one offscreen target: fixed crops allocate when their
-    /// turn starts, ordinary nodes at the end of their active job's `Prepare`.
+    /// A queue holds at most one offscreen target, that of the active job.
     /// Waiting callers allocate nothing, at the 4096² cap, 67 MB in total rather
     /// than 67 MB times the queue's length, all charged to the tile pool (see
     /// `ExportJob::surface`). Shapes and modifiers were planned through the pin;
@@ -556,7 +603,9 @@ impl RenderState {
             format,
             quality,
             program_time_s,
+            at_least,
         } = start;
+        let images_by_band = !fits_one_surface(at_least);
         let text_working_remaining_bytes = accepted.text_working_bytes;
         let roots_selection = roots;
         let (roots, resource_snapshot_remaining_bytes) = {
@@ -573,7 +622,12 @@ impl RenderState {
                     _ => unreachable!("selection roots belong to a selection request"),
                 },
             };
-            materialize_export_roots(borrowed, RASTER_RESOURCE_SNAPSHOT_BYTES)
+            let resource_bytes = if images_by_band {
+                PARTED_RESOURCE_SNAPSHOT_BYTES
+            } else {
+                RASTER_RESOURCE_SNAPSHOT_BYTES
+            };
+            materialize_export_roots(borrowed, resource_bytes)
                 .map_err(ExportJobBuildError::Export)?
         };
         // Effective discovery owns admission. Starting with empty export-local
@@ -594,11 +648,15 @@ impl RenderState {
             pin: accepted.pin,
             programs: accepted.programs,
             effects_omitted: Vec::new(),
+            omission_parts: Default::default(),
             assets,
             fonts,
             framing,
+            parts: ExportParts::new((0, 0), 0.0),
+            encoder: None,
             surface: None,
             base: Matrix::new_identity(),
+            to_picture: Matrix::new_identity(),
             paint_scale,
             clear,
             modifiers,
@@ -634,6 +692,8 @@ impl RenderState {
             resources_snapshotted: false,
             resources_finalized: false,
             snapshotted_assets: 0,
+            images_by_band,
+            held_images: std::collections::HashMap::new(),
             font_snapshot_cursor: FontExportSnapshotCursor::new(),
             resource_snapshot_remaining_bytes,
             asset_ids: Vec::new(),
@@ -654,11 +714,12 @@ impl RenderState {
         Ok(job)
     }
 
-    /// Resolve exactly one job-owned framing plan and allocate its target.
-    /// Ordinary node geometry uses the same retained scene/modifiers and the
-    /// same export-owned base/override layouts that paint will consume.
+    /// Resolve exactly one job-owned framing plan and allocate its target, unless
+    /// the picture needs several. Ordinary node geometry uses the same retained
+    /// scene/modifiers and the same export-owned base/override layouts that paint
+    /// will consume.
     fn finalize_export_framing(&mut self, job: &mut ExportJob) -> bool {
-        let (base, device, paint_clip) = match &job.framing {
+        let (base, to_picture, device, paint_clip) = match &job.framing {
             ExportFramingPlan::Fixed {
                 base,
                 device,
@@ -666,7 +727,7 @@ impl RenderState {
                 node_geometry,
             } => {
                 job.node_geometry = *node_geometry;
-                (*base, *device, *paint_clip)
+                (*base, *base, *device, *paint_clip)
             }
             ExportFramingPlan::Selection {
                 scale,
@@ -691,7 +752,7 @@ impl RenderState {
                 job.node_geometry = Some([left, top, width, height]);
                 let base = Matrix::scale((*scale, *scale))
                     * Matrix::translate((-(left as f32 / *scale), -(top as f32 / *scale)));
-                (base, (width, height), None)
+                (base, base, (width, height), None)
             }
             ExportFramingPlan::Node {
                 id,
@@ -713,18 +774,107 @@ impl RenderState {
                 let origin_x = device_left as f32 / *scale;
                 let origin_y = device_top as f32 / *scale;
                 let parent_world = parent_world_matrix(&shapes, &job.modifiers, *id);
-                let base = Matrix::scale((*scale, *scale))
-                    * Matrix::translate((-origin_x, -origin_y))
-                    * parent_world;
-                (base, (dw, dh), None)
+                let to_picture =
+                    Matrix::scale((*scale, *scale)) * Matrix::translate((-origin_x, -origin_y));
+                (to_picture * parent_world, to_picture, (dw, dh), None)
             }
         };
-        let Some(surface) = alloc_render_target(&mut self.ctx, device.0, device.1) else {
+        if !exportable(job.format, device) {
             return false;
-        };
+        }
         job.base = base;
+        job.to_picture = to_picture;
         job.paint_clip = paint_clip;
-        job.surface = Some(surface);
+        job.parts = ExportParts::new(device, 0.0);
+        !job.parts.is_whole() || self.begin_export_part(job)
+    }
+
+    /// Cut the picture into its parts and make the first one ready to paint.
+    fn begin_export_parts(&mut self, job: &mut ExportJob) -> bool {
+        if job.surface.is_some() {
+            return true;
+        }
+        let picture = job.parts.picture();
+        job.parts = ExportParts::new(picture, job.image_plan.sampled());
+        job.encoder = RowEncoder::new(job.format, job.quality, picture);
+        job.encoder.is_some() && self.begin_export_part(job)
+    }
+
+    /// Allocate the current part's surface. A new band lets go of the images whose
+    /// last rows are above it, and takes its own as it is painted.
+    fn begin_export_part(&mut self, job: &mut ExportJob) -> bool {
+        let at = job.parts.current().surface;
+        if job.images_by_band && job.parts.starts_band() {
+            let ExportJob {
+                held_images,
+                image_plan,
+                to_picture,
+                assets,
+                resource_snapshot_remaining_bytes: remaining,
+                ..
+            } = &mut *job;
+            held_images.retain(|&id, charged| {
+                let held = image_plan
+                    .rows(id, to_picture)
+                    .is_none_or(|(_, bottom)| bottom > at.top as f32);
+                if !held && assets.remove(id).is_some() {
+                    *remaining += *charged;
+                }
+                held
+            });
+            job.snapshotted_assets = 0;
+        }
+        job.painted_roots = 0;
+        job.cleared = false;
+        job.surface = alloc_render_target(&mut self.ctx, at.width(), at.height());
+        job.surface.is_some()
+    }
+
+    /// Materialize the images that `wanted` names, from where the job's cursor
+    /// stands. `false` when the deadline came first or the job has failed.
+    fn materialize_export_images(
+        &self,
+        job: &mut ExportJob,
+        wanted: impl Fn(&ExportJob, u32) -> bool,
+        deadline_ms: f64,
+        clock: &impl Clock,
+    ) -> bool {
+        while let Some(&id) = job.asset_ids.get(job.snapshotted_assets) {
+            job.snapshotted_assets += 1;
+            if job.held_images.contains_key(&id) || !wanted(job, id) {
+                continue;
+            }
+            let snapshot = self.assets.export_raster_snapshot_into(
+                &job.pin,
+                id,
+                job.image_plan.footprint(id),
+                &mut job.assets,
+                &mut job.resource_snapshot_remaining_bytes,
+            );
+            let charged = match snapshot {
+                RasterAssetSnapshot::Added { retained } => retained,
+                // Painted as the placeholder, as an unregistered asset is.
+                RasterAssetSnapshot::Missing => 0,
+                // Painted as the placeholder and reported, rather than
+                // failing every other pixel of the export.
+                RasterAssetSnapshot::Omitted => {
+                    if let Some(node) = job.image_plan.node(id) {
+                        if job.images_omitted.try_reserve(1).is_err() {
+                            job.failure = Some(ExportJobFailure::ResourceBytes);
+                            job.surface = None;
+                            job.phase = ExportPhase::Done;
+                            return false;
+                        }
+                        job.images_omitted.push(node);
+                    }
+                    0
+                }
+            };
+            job.held_images.insert(id, charged);
+            if clock.now_ms() >= deadline_ms && job.snapshotted_assets < job.asset_ids.len() {
+                return false;
+            }
+        }
         true
     }
 
@@ -751,7 +901,17 @@ impl RenderState {
             if raster_pending {
                 return FrameType::Partial;
             }
-            return self.advance_pdf_export();
+            let start_ms = clock.now_ms();
+            let phase = self.pdf_export_phase();
+            loop {
+                let step = self.advance_pdf_export();
+                if step == FrameType::Full
+                    || self.pdf_export_phase() != phase
+                    || remaining_budget_ms(budget_ms, start_ms, clock.now_ms()) <= 0.0
+                {
+                    return step;
+                }
+            }
         }
         FrameType::Full
     }
@@ -783,6 +943,7 @@ impl RenderState {
                     None => match job.failure {
                         Some(ExportJobFailure::ResourceLimit) => ExportOutcome::ResourceLimit,
                         Some(ExportJobFailure::ResourceBytes) => ExportOutcome::ResourceBytes,
+                        Some(ExportJobFailure::FileTooLarge) => ExportOutcome::FileTooLarge,
                         Some(ExportJobFailure::SceneCycle) => ExportOutcome::SceneCycle,
                         None => ExportOutcome::Failed,
                     },
@@ -848,7 +1009,7 @@ impl RenderState {
             ExportPhase::Prepare => self.advance_prepare(&mut job, deadline_ms, clock),
             ExportPhase::Paint => self.advance_paint(&mut job, deadline_ms, clock),
             ExportPhase::EncodeBoundary => job.phase = ExportPhase::Encode,
-            ExportPhase::Encode => self.advance_encode(&mut job),
+            ExportPhase::Encode => self.advance_encode(&mut job, deadline_ms, clock),
             ExportPhase::Done => {}
         }
         self.export_queue.restore_active(id, job);
@@ -1140,36 +1301,13 @@ impl RenderState {
         }
 
         if !job.resources_snapshotted {
-            while job.snapshotted_assets < job.asset_ids.len() {
-                let id = job.asset_ids[job.snapshotted_assets];
-                let snapshot = self.assets.export_raster_snapshot_into(
-                    &job.pin,
-                    id,
-                    job.image_plan.footprint(id),
-                    &mut job.assets,
-                    &mut job.resource_snapshot_remaining_bytes,
-                );
-                match snapshot {
-                    // Painted as the placeholder, as an unregistered asset is.
-                    RasterAssetSnapshot::Missing | RasterAssetSnapshot::Added { .. } => {}
-                    // Painted as the placeholder and reported, rather than
-                    // failing every other pixel of the export.
-                    RasterAssetSnapshot::Omitted => {
-                        if let Some(node) = job.image_plan.node(id) {
-                            if job.images_omitted.try_reserve(1).is_err() {
-                                job.failure = Some(ExportJobFailure::ResourceBytes);
-                                job.surface = None;
-                                job.phase = ExportPhase::Done;
-                                return;
-                            }
-                            job.images_omitted.push(node);
-                        }
-                    }
-                }
-                job.snapshotted_assets += 1;
-                if clock.now_ms() >= deadline_ms && job.snapshotted_assets < job.asset_ids.len() {
-                    return;
-                }
+            // An image of a picture painted in parts waits for the band it is in,
+            // unless a text takes it into its layout.
+            let whole_time = |job: &ExportJob, id| {
+                !job.images_by_band || job.image_plan.rows(id, &job.to_picture).is_none()
+            };
+            if !self.materialize_export_images(job, whole_time, deadline_ms, clock) {
+                return;
             }
             loop {
                 match self.fonts.export_snapshot_selected_next(
@@ -1201,6 +1339,9 @@ impl RenderState {
             }
             job.resources_snapshotted = true;
         }
+        let shapes = self.pool.pinned(&job.pin);
+        let pool = &shapes;
+        let modifiers = &job.modifiers;
         let fonts = &job.fonts;
 
         // ── The text ─────────────────────────────────────────────────────────
@@ -1283,11 +1424,9 @@ impl RenderState {
             if job.effective_override_laid_out < job.effective_override_text.len() {
                 return;
             }
-            if matches!(
-                &job.framing,
-                ExportFramingPlan::Node { .. } | ExportFramingPlan::Selection { .. }
-            ) && !self.finalize_export_framing(job)
-            {
+            let framed = matches!(&job.framing, ExportFramingPlan::Fixed { .. })
+                || self.finalize_export_framing(job);
+            if !framed || !self.begin_export_parts(job) {
                 job.surface = None;
                 job.phase = ExportPhase::Done;
                 return;
@@ -1296,8 +1435,16 @@ impl RenderState {
         }
     }
 
-    /// PAINT: one clear, then the roots a slice at a time.
+    /// PAINT: the band's images, one clear, then the roots a slice at a time.
     fn advance_paint(&mut self, job: &mut ExportJob, deadline_ms: f64, clock: &impl Clock) {
+        let at = job.parts.current().surface;
+        let in_band = |job: &ExportJob, id| {
+            let rows = job.image_plan.rows(id, &job.to_picture);
+            rows.is_none_or(|(top, bottom)| top < at.bottom as f32 && bottom > at.top as f32)
+        };
+        if job.images_by_band && !self.materialize_export_images(job, in_band, deadline_ms, clock) {
+            return;
+        }
         // TAKEN for the paint and put back after: the canvas and the rest of the
         // job's fields need disjoint mutable borrows at the same time.
         let Some(mut surface) = job.surface.take() else {
@@ -1315,6 +1462,12 @@ impl RenderState {
                 _ => None,
             };
             let union_geometry = job.node_geometry;
+            // Everything below is placed in the picture; the part only moves it.
+            let to_surface = Matrix::translate((-at.left as f32, -at.top as f32));
+            let view = job.parts.view(job.image_plan.carried());
+            let inner = job.parts.current().inner;
+            let part = (inner.left, inner.top);
+            let whole = job.parts.is_whole();
             let shapes = self.pool.pinned(&job.pin);
             let ExportJob {
                 roots,
@@ -1331,6 +1484,7 @@ impl RenderState {
                 programs: pinned_programs,
                 program_time_s,
                 effects_omitted,
+                omission_parts,
                 ..
             } = &mut *job;
             // The job's OWN overlay snapshot, never the live map; see `ExportJob`.
@@ -1362,6 +1516,7 @@ impl RenderState {
             // resumed paint does not erase the roots it already painted.
             if !*cleared {
                 canvas.clear(*clear);
+                canvas.set_matrix(&to_surface.into());
                 if let Some((width, height)) = paint_clip {
                     canvas.clip_rect(
                         Rect::from_xywh(0.0, 0.0, *width, *height),
@@ -1405,7 +1560,7 @@ impl RenderState {
                     };
                     let [union_left, union_top, _, _] =
                         union_geometry.expect("selection framing is final");
-                    canvas.reset_matrix();
+                    canvas.set_matrix(&to_surface.into());
                     canvas.clip_rect(
                         Rect::from_xywh(
                             (left - union_left) as f32,
@@ -1428,6 +1583,7 @@ impl RenderState {
                     &roots[*painted_roots..end],
                     root_base,
                     *paint_scale,
+                    view,
                 );
                 canvas.restore();
                 if let Err(error) = paint_result {
@@ -1444,7 +1600,11 @@ impl RenderState {
                     break;
                 }
             }
-            effects_omitted.extend(programs.take_omitted_effects());
+            for (node, path) in programs.take_omitted_effects() {
+                if whole || *omission_parts.entry((node, path)).or_insert(part) == part {
+                    effects_omitted.push(node);
+                }
+            }
             drop(programs);
             // What the pinned definitions diagnosed is the live store's to show.
             for diagnostic in pinned_programs.take_diagnostics() {
@@ -1463,24 +1623,61 @@ impl RenderState {
         }
     }
 
-    /// ENCODE: atomic. A codec cannot be divided, which is exactly why the
-    /// default preview bake encodes JPEG (2–4 ms, versus 15–19 ms for PNG).
+    /// ENCODE. A picture on one surface is one atomic step: Skia's codecs cannot be
+    /// divided, which is exactly why the default preview bake encodes JPEG (2–4 ms,
+    /// versus 15–19 ms for PNG). A part of a larger one is read back, a complete
+    /// band is packed row by row, and the job goes on with the next part.
     ///
     /// The surface is TAKEN, so it is released here rather than at
     /// terminalization: it is budgeted GPU memory the tile pool is charged for
-    /// (see `ExportJob::surface`), and once the bytes exist nothing reads it. An
-    /// absent surface means `Encode` already ran; the job reports `Failed` rather
-    /// than re-encoding nothing.
-    fn advance_encode(&mut self, job: &mut ExportJob) {
-        if let Some(mut surface) = job.surface.take() {
-            job.bytes = if job.format == EXPORT_FORMAT_RGBA {
-                read_raw_rgba(&mut surface)
-            } else {
+    /// (see `ExportJob::surface`), and once the pixels are read nothing needs it.
+    /// With neither a surface nor a band the job reports `Failed`.
+    fn advance_encode(&mut self, job: &mut ExportJob, deadline_ms: f64, clock: &impl Clock) {
+        let surface = job.surface.take();
+        let Some(encoder) = &mut job.encoder else {
+            job.bytes = surface.and_then(|mut surface| {
+                if job.format == EXPORT_FORMAT_RGBA {
+                    return read_raw_rgba(&mut surface);
+                }
                 let image = surface.image_snapshot();
                 encode_export(&image, Some(&mut self.ctx), job.format, job.quality)
-            };
+            });
+            job.phase = ExportPhase::Done;
+            return;
+        };
+        if let Some(mut surface) = surface {
+            let row_bytes = job.parts.picture().0 as usize * 4;
+            if read_part(&mut surface, job.parts.current(), encoder, row_bytes).is_none() {
+                job.phase = ExportPhase::Done;
+                return;
+            }
         }
-        job.phase = ExportPhase::Done;
+        let packed = if job.parts.ends_band() {
+            encoder.pack(deadline_ms, clock)
+        } else {
+            Ok(true)
+        };
+        match packed {
+            Ok(false) => return,
+            Ok(true) if job.parts.advance() => {
+                job.phase = if self.begin_export_part(job) {
+                    ExportPhase::Paint
+                } else {
+                    ExportPhase::Done
+                };
+                return;
+            }
+            Ok(true) | Err(_) => job.phase = ExportPhase::Done,
+        }
+        let file = packed.and_then(|_| {
+            let encoder = job.encoder.take().ok_or(RowError::Encoder)?;
+            encoder.finish()
+        });
+        match file {
+            Ok(bytes) => job.bytes = Some(bytes),
+            Err(RowError::TooLarge) => job.failure = Some(ExportJobFailure::FileTooLarge),
+            Err(RowError::Encoder) => {}
+        }
     }
 }
 

@@ -341,6 +341,16 @@ export const hi: Copy = {
     previous: 'पिछला',
     next: 'अगला',
     callouts: { note: 'नोट', tip: 'टिप', warning: 'ध्यान दें' },
+    copyPage: {
+      copy: 'पेज कॉपी करें',
+      copied: 'कॉपी हो गया',
+      failed: 'कॉपी नहीं हो सका',
+      menuLabel: 'इस पेज को इस्तेमाल करने के और तरीके',
+      viewMarkdown: 'Markdown में देखें',
+      openInClaude: 'Claude में खोलें',
+      openInChatGpt: 'ChatGPT में खोलें',
+      prompt: '{url} पढ़ें, ताकि मैं इसके बारे में सवाल पूछ सकूँ।',
+    },
   },
   docPages: {
     editor: {

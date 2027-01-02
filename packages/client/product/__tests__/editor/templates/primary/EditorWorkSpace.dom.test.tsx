@@ -197,7 +197,7 @@ describe('editor work space', () => {
 
     act(() => {
       useRendererStatusStore.getState().setRendererStatus({ kind: 'ready' });
-      useRendererStatusStore.getState().markFirstFramePainted();
+      useRendererStatusStore.getState().markFirstFramePainted(null);
     });
     expect(mark()).toBeTruthy();
   });

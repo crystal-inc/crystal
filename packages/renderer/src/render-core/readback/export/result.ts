@@ -23,6 +23,7 @@ export function byteBudgetBlock(
       {
         kind: 'resource-limit',
         limit: 'bytes',
+        fileBytes: true,
         detail: `${byteLength} bytes exceeds maxBytes ${maxBytes}`,
       },
       EMPTY_REPORT,
@@ -41,6 +42,7 @@ export function regionByteBudgetBlock(
       {
         kind: 'resource-limit',
         limit: 'bytes',
+        fileBytes: true,
         detail: 'region exceeds maxBytes',
       },
       EMPTY_REPORT,

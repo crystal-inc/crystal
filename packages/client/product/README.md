@@ -968,6 +968,13 @@ pages-panel row, a preview or an active page. Its components are listed in the
 components panel and insertable, but offer no Go to main component, and zooming
 to a node on it does not navigate.
 
+An instance in a `.fig` file stays an instance, and what the designer changed
+in it becomes its overrides (`figma-import/convertInstanceOverrides`). It is
+written out as plain layers only where the engine could not draw the same
+thing; `figma-import/keptInstances` is the one place that decides it and lists
+the reasons. Both take their values from `figma-import/figmaComponents`, which
+also applies the factor of Figma's Scale tool.
+
 `.fig` and `.penpot` write into the untouched pages only, adding their own
 pages beside any page the user already worked on. A `.penpot` archive is
 parsed in the background and converted on the editor's thread inside the job
@@ -1082,9 +1089,10 @@ emit }) })`, listed in `backgroundTaskRegistry.ts`. Input and output are
   A large result can go ahead in parts (`emit`), each read by the editor in a
   task of its own.
 - `runBackgroundTask(task, input, { signal, transfer, onPart })` runs it in
-  ONE shared worker, started on first use and stopped 30 s after its last run,
-  at once when its last pending run is cancelled, or when it crashes (every
-  pending run then rejects with `BackgroundWorkerCrashed`). Without `Worker`
+  ONE shared worker, started on first use and stopped 30 s after its last run
+  (right after it once the worker was given a whole document to read), at once
+  when its last pending run is cancelled, or when it crashes (every pending run
+  then rejects with `BackgroundWorkerCrashed`). Without `Worker`
   (tests), or when the caller is itself on a worker (the macOS detached render
   worker), the task runs on the calling thread. The worker loads from a module URL
   on web and a Blob in the app. It sets its own id generator, so ids it mints

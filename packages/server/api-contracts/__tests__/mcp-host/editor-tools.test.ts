@@ -35,6 +35,7 @@ describe('editor-side MCP tool contracts', () => {
       );
     }
     expect(EXPORT_TOOL.readOnly).toBe(true);
+    expect(EXPORT_TOOL.description).not.toContain('4096×4096');
     expect(COMMENTS_TOOL.readOnly).toBe(false);
     expect(LIST_FILES_TOOL.readOnly).toBe(true);
     expect(CREATE_FILE_TOOL.readOnly).toBe(false);

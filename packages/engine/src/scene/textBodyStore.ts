@@ -1,5 +1,8 @@
 import * as Y from 'yjs';
-import { activeTransaction } from '../crdt/yjsTransactions';
+import {
+  activeTransaction,
+  keepRepeatedFormats,
+} from '../crdt/yjsTransactions';
 import {
   hydrateTextFragment,
   textFragmentToPmJson,
@@ -479,6 +482,7 @@ export class TextBodyStore {
     const doc = seeded
       ? seed.doc
       : new Y.Doc({ gc: false, guid: `text-body-${++bodyGuid}` });
+    keepRepeatedFormats(doc);
     // A body document writes as the peer that holds it: the workspace
     // document's client id is unique to this peer's session, and one peer
     // never holds two live documents of the same body (a replacement carrier

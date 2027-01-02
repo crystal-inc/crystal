@@ -8,11 +8,21 @@ use skia_safe::gpu;
 
 #[cfg(all(feature = "native-driver", not(target_os = "emscripten")))]
 impl RenderState {
-    // The device budget can grow into GiB. Keep the ordinary desktop cache
-    // warm even on those devices. Only schedule work for a larger burst.
-    pub(crate) fn may_have_excess_scratch(&self) -> bool {
-        self.ctx.resource_cache_usage().resource_bytes
-            > VramBudget::desktop().skia_cache_limit_bytes()
+    /// Whether a rest would find something to give back.
+    pub(crate) fn may_have_excess_scratch(&mut self) -> bool {
+        self.ctx.resource_cache_usage().resource_bytes > self.idle_cache_target()
+    }
+
+    /// What a canvas keeps while nothing happens: live tiles, previews and one
+    /// screenful of slack for each of the screen and three presentation buffers.
+    /// A large view must not disable the normal desktop scratch cleanup.
+    fn idle_cache_target(&mut self) -> usize {
+        let screen = (self.viewport.surface_w * self.viewport.surface_h * 4.) as usize;
+        self.textures
+            .byte_usage()
+            .saturating_add(self.preview_reservation())
+            .saturating_add(screen.saturating_mul(4))
+            .min(VramBudget::desktop().skia_cache_limit_bytes())
     }
 
     /// One LRU step on the context owner. A shadow mask can be cached behind
@@ -20,16 +30,7 @@ impl RenderState {
     /// budget enforcement can release those references, unlike a scratch purge.
     /// Return whether another step can make progress. Never wait for the GPU.
     pub(crate) fn trim_idle_cache_step(&mut self) -> bool {
-        // Keep live tiles, previews and one screenful of slack for each of
-        // the screen and three presentation buffers. A large view must not
-        // disable the normal desktop scratch cleanup.
-        let screen = (self.viewport.surface_w * self.viewport.surface_h * 4.) as usize;
-        let target = self
-            .textures
-            .byte_usage()
-            .saturating_add(self.preview_reservation())
-            .saturating_add(screen.saturating_mul(4))
-            .min(VramBudget::desktop().skia_cache_limit_bytes());
+        let target = self.idle_cache_target();
         self.trim_cache_step(target)
     }
 
@@ -111,7 +112,7 @@ impl RenderState {
             // Derived scratch may retain an allocation sized for the old quota.
             // A continuation's private pixels are discarded and its full-fidelity
             // tile group will be scheduled again; canonical scene is unchanged.
-            self.invalidate_zoom_preview();
+            self.release_zoom_preview();
             self.coverage.clear();
             cancel_inflight_metatile(self);
             self.bleed_scratches = Default::default();
@@ -171,6 +172,8 @@ impl RenderState {
         if generation != self.resource_owner_generation {
             return Err(ResourceBudgetError::StaleOwner);
         }
+        #[cfg(all(feature = "native-driver", not(target_os = "emscripten")))]
+        self.discard_overlay();
         self.clear_derived_resources();
         self.ctx
             .purge_unlocked_resources(gpu::PurgeResourceOptions::AllResources);
@@ -185,7 +188,7 @@ impl RenderState {
             drop_tile(self, tile);
         }
         self.retained_prev.clear();
-        self.invalidate_zoom_preview();
+        self.release_zoom_preview();
         self.coverage.clear();
         cancel_inflight_metatile(self);
         self.bleed_scratches = Default::default();

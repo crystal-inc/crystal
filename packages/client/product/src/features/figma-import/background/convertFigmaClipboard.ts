@@ -52,6 +52,7 @@ export const convertFigmaClipboardTask = defineBackgroundTask<
   SourceIRNodesPart
 >({
   name: 'figma-import/convert-figma-clipboard',
+  readsWholeDocument: true,
   run: ({ archive, pictures }, { emit }) =>
     convertParsedFig(
       async () => {

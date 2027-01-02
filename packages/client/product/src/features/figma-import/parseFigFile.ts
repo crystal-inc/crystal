@@ -1,6 +1,6 @@
 import type { ImportWarning } from './importWarnings';
 import { FigImportError } from './FigImportError';
-import { decodeBinarySchema, compileSchema } from 'kiwi-schema';
+import { decodeFigMessage } from './decodeFigMessage';
 import { Inflate } from 'pako';
 import { Decompress as ZstdDecompress } from 'fzstd';
 import JSZip from 'jszip';
@@ -184,12 +184,17 @@ export interface FigmaVectorData {
     tangentEnd?: { x: number; y: number };
   }>;
   regions?: Array<{ loops: number[][]; windingRule?: string }>;
-  /** The same as bytes (`decodeVectorNetwork`): an index into the parsed `blobs`. */
+  /** The network as Figma saves it, an index into the parsed blobs. */
   vectorNetworkBlob?: number;
-  /** The size the network was drawn at; the layer's own `size` stretches it. */
-  normalizedSize?: FigmaVector;
-  /** What single points change, by the style number they carry. */
-  styleOverrideTable?: Array<{ styleID?: number; strokeCap?: string }>;
+  /** The size the network's coordinates are in; the layer's `size` scales it. */
+  normalizedSize?: { x: number; y: number };
+  /** What single points and segments have for themselves. */
+  styleOverrideTable?: Array<
+    Partial<FigmaNodeChange> & {
+      styleID?: number;
+      styleIdForStrokeFill?: FigmaGUID;
+    }
+  >;
 }
 
 export interface FigmaNumberValue {
@@ -240,11 +245,10 @@ export interface FigmaLayoutGrid {
 // schema: NOT the plugin-API `componentPropertyDefinitions`). A def's identity
 // is a GUID; its display name may carry Figma's `#X:Y` collision suffix.
 
-/** BOOL / TEXT / COLOR / INSTANCE_SWAP. There is NO `VARIANT` type here (variant
- *  axes are represented separately by explicit set axes and variant coordinates).
- *  `COLOR` has no crystal equivalent. */
+/** `VARIANT` repeats an axis the variants' names already spell out; `COLOR` has
+ *  no crystal equivalent; a `SLOT`'s content is imported with its instance. */
 export type FigmaComponentPropType =
-  'BOOL' | 'TEXT' | 'COLOR' | 'INSTANCE_SWAP';
+  'BOOL' | 'TEXT' | 'COLOR' | 'INSTANCE_SWAP' | 'VARIANT' | 'SLOT';
 
 /** Which node field a child binds to its property. */
 export type FigmaComponentPropNodeField =
@@ -262,11 +266,23 @@ export interface FigmaComponentPropValue {
   guidValue?: FigmaGUID;
 }
 
+/** The same value as current files spell it, and the only spelling slots have. */
+export interface FigmaVariableValue {
+  dataType?: string;
+  value?: {
+    boolValue?: boolean;
+    textDataValue?: FigmaTextData;
+    symbolIdValue?: { guid?: FigmaGUID };
+    slotContentIdValue?: { guid?: FigmaGUID };
+  };
+}
+
 /** A typed property definition, on a component set (or standalone component). */
 export interface FigmaComponentPropDef {
   id?: FigmaGUID;
   name?: string;
   initialValue?: FigmaComponentPropValue;
+  varValue?: FigmaVariableValue;
   type?: FigmaComponentPropType;
   isDeleted?: boolean;
   preferredValues?: { stringValues?: string[] };
@@ -283,41 +299,30 @@ export interface FigmaComponentPropRef {
 export interface FigmaComponentPropAssignment {
   defID?: FigmaGUID;
   value?: FigmaComponentPropValue;
-  /** The same in newer files, some of which leave `value` empty (`assignedPropValue`). */
-  varValue?: {
-    dataType?: string;
-    value?: {
-      boolValue?: boolean;
-      textDataValue?: FigmaTextData;
-      symbolIdValue?: { guid?: FigmaGUID };
-      /** A frame kept elsewhere in the file whose layers fill the slot. */
-      slotContentIdValue?: { guid?: FigmaGUID };
-    };
-  };
+  /** Beside `value`, or instead of it: an inherited value, or a filled slot. */
+  varValue?: FigmaVariableValue;
 }
 
-export function assignedPropValue({
-  value,
-  varValue,
-}: FigmaComponentPropAssignment): FigmaComponentPropValue & {
-  slotContent?: FigmaGUID;
-} {
-  const newer = varValue?.value;
-  return {
-    boolValue: value?.boolValue ?? newer?.boolValue,
-    textValue: value?.textValue ?? newer?.textDataValue,
-    guidValue: value?.guidValue ?? newer?.symbolIdValue?.guid,
-    slotContent: newer?.slotContentIdValue?.guid,
-  };
+/** One step per instance entered, then the layer. */
+export interface FigmaInstanceOverride extends Partial<FigmaNodeChange> {
+  guidPath?: FigmaGUIDPath;
 }
 
-/** A change to one layer inside an instance: the fields it sets, and the way to the layer. */
-export interface FigmaInstanceChange extends FigmaNodeChange {
-  guidPath?: { guids?: FigmaGUID[] };
+export interface FigmaGUIDPath {
+  guids?: FigmaGUID[];
+}
+
+/** A contour: a command stream in one of the file's blobs. */
+export interface FigmaPathGeometry {
+  commandsBlob?: number;
+  windingRule?: string;
+  styleID?: number;
 }
 
 export interface FigmaNodeChange {
   guid?: FigmaGUID;
+  /** What an instance's override paths call this layer, instead of its guid. */
+  overrideKey?: FigmaGUID;
   componentID?: FigmaGUID;
   /** External asset key used by instance-swap preferred values. */
   componentKey?: string;
@@ -368,6 +373,15 @@ export interface FigmaNodeChange {
   dashPattern?: number[];
   /** Node-level stroke cap: 'NONE' | 'ROUND' | 'SQUARE' | arrow caps. */
   strokeCap?: string;
+  strokeJoin?: string;
+  miterLimit?: number;
+  /** The width of a stroke at points along it, where it is not the same. */
+  variableWidthPoints?: object[];
+  // Strokes drawn with a brush, or by hand ("dynamic").
+  strokeBrushGuid?: FigmaGUID;
+  dynamicStrokeSettings?: object;
+  scatterStrokeSettings?: object;
+  stretchStrokeSettings?: object;
   effects?: FigmaEffect[];
   cornerRadius?: number;
   rectangleTopLeftCornerRadius?: number;
@@ -469,34 +483,23 @@ export interface FigmaNodeChange {
   // (Sketch-era "symbol" naming), NOT a top-level `componentID`.
   symbolData?: {
     symbolID?: FigmaGUID;
-    /** How many times larger Figma's Scale tool made this instance. */
+    // What this instance changes in its component: each entry is a sparse
+    // NodeChange for the layer its path names (see `instanceChanges.ts`).
+    symbolOverrides?: FigmaInstanceOverride[];
+    /** Set by Figma's Scale tool (see `scaleLayer.ts`). */
     uniformScaleFactor?: number;
-    /** What this instance changes in its component's layers (`instanceContent`). */
-    symbolOverrides?: FigmaInstanceChange[];
   };
-  /** The component an instance shows in place of `symbolData.symbolID`. */
+  // The layout Figma resolved for the layers this instance shows, by the same
+  // paths: the box and the drawn contour wherever they differ from the component.
+  derivedSymbolData?: FigmaInstanceOverride[];
+  /** In an override: the component a nested instance is swapped to. */
   overriddenSymbolID?: FigmaGUID;
-  /** The id a component's layer is known by in its instances' changes; `guid` where absent. */
-  overrideKey?: FigmaGUID;
-  /**
-   * What Figma derived for the layers inside an instance: their size and place at its size, and
-   * their drawn outlines. A nested instance's entries may hold the outlines alone.
-   */
-  derivedSymbolData?: FigmaInstanceChange[];
   // Flattened render geometry: Figma stores the resolved fill path (incl.
   // boolean-op results) as a command stream in a blob. `commandsBlob` indexes
   // into the parsed `blobs` array.
-  fillGeometry?: Array<{
-    commandsBlob?: number;
-    windingRule?: string;
-    styleID?: number;
-  }>;
+  fillGeometry?: FigmaPathGeometry[];
   // Outlined stroke region: present on stroke-only vectors (outline icons).
-  strokeGeometry?: Array<{
-    commandsBlob?: number;
-    windingRule?: string;
-    styleID?: number;
-  }>;
+  strokeGeometry?: FigmaPathGeometry[];
   // Arc/donut parameters on ellipses. Full disc = { 0, 2π, 0 }; a ring has
   // innerRadius > 0 and/or a partial angular sweep (progress indicators).
   arcData?: { startingAngle: number; endingAngle: number; innerRadius: number };
@@ -696,14 +699,7 @@ export async function parseFigFile(
   const dataInflated = decompress(dataCompressed);
 
   try {
-    const schema = decodeBinarySchema(schemaInflated);
-    const compiledSchema = compileSchema(schema);
-    const message = compiledSchema.decodeMessage(dataInflated);
-    return {
-      nodeChanges: message.nodeChanges ?? [],
-      blobs: message.blobs ?? [],
-      zipImages,
-    };
+    return { ...decodeFigMessage(schemaInflated, dataInflated), zipImages };
   } catch (cause) {
     throw new FigImportError(
       'invalid-archive',

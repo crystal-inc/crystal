@@ -300,7 +300,7 @@ export function ComponentSection({
     };
   });
   const { select } = useSelectionActions();
-  const { setActivePage } = usePageActions();
+  const { showPage } = usePageActions();
 
   if (!data) return null;
 
@@ -317,8 +317,9 @@ export function ComponentSection({
                 aria-label='Go to Component'
                 className={SECTION_HEADER_ACTION_CLASS}
                 onClick={() => {
-                  setActivePage(goToComponent.pageId);
-                  select(nodeSceneTarget(goToComponent.nodeId));
+                  showPage(goToComponent.pageId, () =>
+                    select(nodeSceneTarget(goToComponent.nodeId)),
+                  );
                 }}
               >
                 <ArrowRight size={14} />

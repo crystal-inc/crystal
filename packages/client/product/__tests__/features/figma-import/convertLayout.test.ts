@@ -794,6 +794,36 @@ describe('normalizeFigmaAutoLayout: geometry-first legacy migration', () => {
     ]);
   });
 
+  it('hugs along its direction and is fixed across it where the file says nothing', () => {
+    expect(convertLayout(nc({}))?.sizing).toEqual({
+      horizontal: 'hug',
+      vertical: 'fixed',
+    });
+    expect(convertLayout(nc({ stackMode: 'VERTICAL' }))?.sizing).toEqual({
+      horizontal: 'fixed',
+      vertical: 'hug',
+    });
+  });
+
+  it('reads SPACE_EVENLY by where the layers stand', () => {
+    const modeWith = (starts: readonly number[]) =>
+      normalizeFigmaAutoLayout(
+        nc({
+          size: { x: 100, y: 20 },
+          stackPrimaryAlignItems: 'SPACE_EVENLY',
+          stackPrimarySizing: 'FIXED',
+          stackHorizontalPadding: 10,
+          stackPaddingRight: 10,
+        }),
+        starts.map((x) => child(`at ${x}`, x, 20)),
+      )?.flexLayout.distribution.mode;
+    // Free: 40 px. Between leaves all of it in the middle, evenly a third each.
+    expect(modeWith([10, 70])).toBe('between');
+    expect(modeWith([23.333, 56.667])).toBe('evenly');
+    // One layer alone stands in the middle in both.
+    expect(modeWith([40])).toBe('evenly');
+  });
+
   it('allows cross Fill under Hug while another flow child supplies intrinsic size', () => {
     const fill = child('fill', 0, 20);
     const fixed = child('fixed', 30, 20);
@@ -1343,9 +1373,9 @@ describe('normalizeFigmaAutoLayout: geometry-first legacy migration', () => {
       [first, second],
       (feature, reason) => warnings.push(`${feature}: ${reason}`),
     );
-    expect(result?.childLayoutPatches.get(first.id)?.sizing.horizontal).not.toBe(
-      'fixed',
-    );
+    expect(
+      result?.childLayoutPatches.get(first.id)?.sizing.horizontal,
+    ).not.toBe('fixed');
     expect(
       result?.childLayoutPatches.get(second.id)?.sizing.horizontal,
     ).not.toBe('fixed');

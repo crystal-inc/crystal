@@ -1344,12 +1344,12 @@ pub fn draw_text_fallback(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 
 /// A plain-text chrome label placed on an edge: `anchor` is the world point ON
 /// the edge, `tangent` is the direction the text reads along, and `normal`
-/// points away from whatever the label hangs off. Gap and font size are the
-/// ones every plain label in these fixtures carries.
+/// points away from whatever the label hangs off. Gap and font size are
+/// defaults a caller can override.
 ///
 /// One builder serves them all because they are one placement: a container's
 /// NAME hangs off its frame's edge and a measurement NUMBER hangs off its own
-/// segment by exactly this rule, differing only in accent and text.
+/// segment by exactly this rule.
 fn edge_label(
     anchor: (f32, f32),
     tangent: (f32, f32),
@@ -1378,7 +1378,7 @@ fn edge_label(
 /// `edge_label` on a HORIZONTAL top edge: the text reads left→right and what it
 /// hangs off is below, so the outward normal points up. The upright case: a
 /// container name above its frame, a measurement number above its own line.
-fn top_edge_label(
+pub(crate) fn top_edge_label(
     x: f32,
     y: f32,
     color: u32,
@@ -2968,10 +2968,11 @@ pub fn configure_test_background(state: &mut crate::render::RenderState) {
 /// finished, so the next `render` finds them ready. Preparation runs off the
 /// render thread on native; a test that asserts what a frame shows once its
 /// images are prepared calls this between frames instead of rendering until a
-/// worker happens to finish. Panics after five seconds.
+/// worker happens to finish. Panics after a minute: the limit only ends a wait for
+/// what never comes, and a busy computer may take many seconds.
 pub fn await_image_preparation(state: &mut crate::render::RenderState) {
     assert!(
-        state.wait_for_image_preparation(std::time::Duration::from_secs(5)),
+        state.wait_for_image_preparation(std::time::Duration::from_secs(60)),
         "image preparation did not finish"
     );
 }

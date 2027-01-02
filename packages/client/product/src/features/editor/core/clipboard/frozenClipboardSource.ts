@@ -435,14 +435,15 @@ function portableClipboardNode(
     components = {
       ...components,
       instanceOverrides: {
-        properties: overrides.map((entry, index) =>
-          mapInstanceTextRange(
-            context,
-            sourceId,
-            entry,
-            'portable',
-            source?.[index]?.layerPath,
-          ),
+        properties: overrides.flatMap(
+          (entry, index) =>
+            mapInstanceTextRange(
+              context,
+              sourceId,
+              entry,
+              'portable',
+              source?.[index]?.layerPath,
+            ) ?? [],
         ),
       },
     };

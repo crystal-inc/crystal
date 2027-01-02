@@ -60,6 +60,7 @@ export const prepareCrystalImportTask = defineBackgroundTask<
   CrystalPatchPart
 >({
   name: 'crystal-file/prepare-import',
+  readsWholeDocument: true,
   run(bytes, { emit }) {
     const unpacked = unpack(new Uint8Array(bytes), { forImport: true });
     if (!unpacked.ok)

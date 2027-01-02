@@ -175,8 +175,11 @@ export function omittedOutcome(
   return { kind: 'omitted', nodeId, reason };
 }
 
-/** The resource ceilings an export can hit, including renderer scene-work limits. */
-export type ResourceLimitKind = 'bytes' | 'pixels' | 'time' | 'scene';
+/**
+ * The resource ceilings an export can hit, including renderer scene-work limits and
+ * `sides`, the longest side the file format can store.
+ */
+export type ResourceLimitKind = 'bytes' | 'pixels' | 'sides' | 'time' | 'scene';
 
 /**
  * The closed set of ways an export can FAIL as a whole (distinct from a per-element
@@ -190,6 +193,8 @@ export type ExportError =
   | {
       readonly kind: 'resource-limit';
       readonly limit: ResourceLimitKind;
+      /** The encoded file alone exceeded the budget. */
+      readonly fileBytes?: true;
       readonly detail?: string;
     }
   | { readonly kind: 'failed'; readonly detail?: string };

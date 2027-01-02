@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { convertFigmaTree } from '@/features/figma-import/convertNode';
-import { decodeVectorNetwork } from '@/features/figma-import/vectorNetwork';
+import { decodeVectorNetwork } from '@/features/figma-import/decodeVectorNetwork';
 import { treeNode } from './_fixtures';
 
 // Figma's clipboard leaves the flattened outlines out, so these layers have none.

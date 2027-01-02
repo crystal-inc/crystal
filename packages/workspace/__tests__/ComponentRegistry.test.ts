@@ -237,6 +237,9 @@ describe('ComponentRegistry', () => {
     const nested = { pageId: 'source', nodeId: 'nested-B' };
     const visible = { pageId: 'consumer', nodeId: 'visible-A' };
     expect(registry.affectedInstances(change)).toEqual([nested, visible]);
+    expect(registry.getEnclosingComponentSets([nested, visible])).toEqual([
+      { pageId: 'source', nodeId: 'A' },
+    ]);
     expect(
       registry.affectedInstances(change, {
         maxInstances: 1,

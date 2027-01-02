@@ -7,7 +7,7 @@ import {
   buildComponentLibrary,
   convertFigmaTree,
 } from '@/features/figma-import/convertNode';
-import type { FigmaInstanceChange } from '@/features/figma-import/parseFigFile';
+import type { FigmaInstanceOverride } from '@/features/figma-import/parseFigFile';
 import { treeNode } from './_fixtures';
 
 const id = (localID: number) => ({ sessionID: 1, localID });
@@ -160,7 +160,7 @@ it('lets the outer instance have the last word', () => {
       },
     }),
   ]);
-  const placed = (symbolOverrides: FigmaInstanceChange[]) => {
+  const placed = (symbolOverrides: FigmaInstanceOverride[]) => {
     const { nodes } = convertFigmaTree(
       [
         treeNode('INSTANCE', 'Use', {
@@ -330,7 +330,10 @@ it('shows what was put in a slot in place of what the component has there', () =
     componentPropAssignments: [
       {
         defID: id(93),
-        varValue: { value: { slotContentIdValue: { guid: id(83) } } },
+        varValue: {
+          dataType: 'SLOT_CONTENT_ID',
+          value: { slotContentIdValue: { guid: id(83) } },
+        },
       },
     ],
   });
@@ -364,6 +367,7 @@ it('puts slot content in once, whatever slots of the same component it holds its
         componentPropAssignments: contents.slice(1).map((_, level) => ({
           defID: id(400 + level),
           varValue: {
+            dataType: 'SLOT_CONTENT_ID',
             value: { slotContentIdValue: { guid: id(201 + level) } },
           },
         })),

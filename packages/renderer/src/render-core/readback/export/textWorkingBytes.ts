@@ -1,7 +1,8 @@
 import type { SceneGraphLike } from '@repo/engine/scene';
 
-/** render-core's floor and ceiling for one export's text budget (`render/engine/export/request.rs`). */
-const DEFAULT_EXPORT_TEXT_WORKING_BYTES = 32 * 1024 * 1024;
+/** The least this asks for: about 500 paragraphs. */
+const MIN_EXPORT_TEXT_WORKING_BYTES = 32 * 1024 * 1024;
+/** render-core's ceiling for one export's text budget (`render/engine/export/request.rs`). */
 const MAX_EXPORT_TEXT_WORKING_BYTES = 512 * 1024 * 1024;
 
 /**
@@ -27,15 +28,14 @@ export function sceneTextLayoutBytes(graph: SceneGraphLike): number {
 }
 
 /**
- * The text budget a raster export drawing this whole scene asks render-core for. The export's
- * default (32 MiB) holds ~500 paragraphs; this is what the scene's text needs with a quarter of
- * headroom, never below that default and never above render-core's ceiling.
+ * The text budget a raster export drawing this whole scene asks render-core for: what the
+ * scene's text needs with a quarter of headroom, never above render-core's ceiling.
  */
 export function sceneTextWorkingBytes(graph: SceneGraphLike): number {
   const wanted = Math.ceil(sceneTextLayoutBytes(graph) * 1.25);
   return Math.min(
     MAX_EXPORT_TEXT_WORKING_BYTES,
-    Math.max(DEFAULT_EXPORT_TEXT_WORKING_BYTES, wanted),
+    Math.max(MIN_EXPORT_TEXT_WORKING_BYTES, wanted),
   );
 }
 

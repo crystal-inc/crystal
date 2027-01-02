@@ -1,12 +1,13 @@
-import type { SceneGraph, ResolveInstanceTreeResult } from '@repo/engine/scene';
+import type {
+  InstanceTreeGraph,
+  ResolveInstanceTreeResult,
+} from '@repo/engine/scene';
 import {
-  getGeometryConfig,
   type EndpointComponent,
   type BaseNode,
   type ImageComponent,
   type PathComponent,
   type PointsComponent,
-  type RadialShapeComponent,
 } from '@repo/engine/nodes';
 import type { Effect, Fill } from '@repo/paint';
 import { SECTION_BITS } from '../generated/deltaLayoutV2';
@@ -21,10 +22,10 @@ import type { DeltaWireRegistry } from './deltaWireRegistry';
 import {
   collectInstanceOverrideWire,
   type FlatInstanceOverrides,
-  type InstanceOverrideDigests,
   type InstanceOverrideResolutionContext,
 } from './instanceOverrideWire';
-import { borderContourFor } from './geometryWire';
+import type { InstanceRecordBatch } from './nestedRecordReach';
+import { borderContourFor, geometryWireSectionFor } from './geometryWire';
 import { instanceComponentPropsSection } from './componentPropsWire';
 import type { InstanceTextLayoutProjection } from '../../systems/sceneGeometry/instanceTextLayoutProjection';
 
@@ -59,12 +60,12 @@ export interface NodeSections {
  */
 export function sectionsOf(
   node: BaseNode,
-  graph: SceneGraph,
+  graph: InstanceTreeGraph,
   registry: DeltaWireRegistry,
   instanceResolution?: InstanceOverrideResolutionContext,
   textProjection?: InstanceTextLayoutProjection,
   resolvedOccurrence?: ResolveInstanceTreeResult,
-  overrideDigests?: InstanceOverrideDigests,
+  recordBatch?: InstanceRecordBatch,
 ): NodeSections {
   const sections: NodeSections = { mask: 0 };
   const isInstance = node.components.instance !== undefined;
@@ -118,7 +119,7 @@ export function sectionsOf(
       instanceResolution,
       textProjection,
       resolvedOccurrence,
-      overrideDigests,
+      recordBatch,
     );
     if (overrides !== undefined) {
       sections.instanceOverrides = overrides;
@@ -181,33 +182,4 @@ export function sectionsOf(
     sections.mask |= SECTION_BITS.componentProps;
   }
   return sections;
-}
-
-/**
- * The canonical node primitive owns its geometry section. This prevents stale
- * component data from crossing the renderer boundary as both PATH and RADIAL:
- * polygon/star own RADIAL, authored paths own PATH, and every other primitive
- * owns neither of these sections.
- */
-function geometryWireSectionFor(
-  node: BaseNode,
-):
-  | { kind: 'path'; path: PathComponent }
-  | { kind: 'radial'; radial: RadialWireData }
-  | undefined {
-  switch (getGeometryConfig(node).primitive) {
-    case 'path': {
-      const path = node.components.path;
-      return path !== undefined && path.subPaths.length > 0
-        ? { kind: 'path', path }
-        : undefined;
-    }
-    case 'radial': {
-      const radial: RadialShapeComponent | undefined =
-        node.components.radialShape;
-      return radial !== undefined ? { kind: 'radial', radial } : undefined;
-    }
-    default:
-      return undefined;
-  }
 }

@@ -11,6 +11,7 @@ export const RASTER_EXPORT_STATUS = {
   sceneLimit: 7,
   sceneCycle: 8,
   byteLimit: 9,
+  fileLimit: 10,
 } as const;
 
 export type RasterExportStatus =
@@ -53,12 +54,16 @@ export function decodeRasterExportStatus(status: number): RasterExportStatus {
           detail: 'render-core export scene contains a cycle',
         },
       };
+    case RASTER_EXPORT_STATUS.fileLimit:
     case RASTER_EXPORT_STATUS.byteLimit:
       return {
         kind: 'outcome',
         outcome: {
           kind: 'resource-limit',
           limit: 'bytes',
+          ...(status === RASTER_EXPORT_STATUS.fileLimit && {
+            fileBytes: true as const,
+          }),
           detail: 'render-core raster export exceeded its byte budget',
         },
       };

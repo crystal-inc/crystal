@@ -712,3 +712,77 @@ fn delayed_clip_and_later_retarget_keep_visible_continuity_and_independent_clock
         painted_bytes(&mut reference, &defs, 1000.)
     );
 }
+
+#[test]
+fn moved_overlay_uses_the_available_atlas_and_its_own_frame_rect() {
+    use crate::render::overlay::{Overlay, OverlayImages, PlayingAnimations};
+    use crate::render::{BackgroundPattern, BackgroundState, Viewport};
+    use skia_safe::{surfaces, Color, Paint, Rect};
+    use std::sync::Arc;
+
+    let variant = |asset_id: u32, x| ImageVariant {
+        density: asset_id as f32,
+        asset_id,
+        width: 32,
+        height: 16,
+        padding: 0,
+        frames: vec![ImageFrame {
+            time_ms: 0.,
+            rect: [x, 0., 16., 16.],
+        }],
+    };
+    let mut defs = clips(false);
+    let clip = defs.get_mut(&1).unwrap();
+    clip.primitives.push(Primitive {
+        kind: 1,
+        variants: vec![variant(1, 0.), variant(2, 16.)],
+        ..static_stroke()
+    });
+    let mut player = AnimationPlayer::default();
+    player.replace(&[instance(1, 0.)], 0.);
+    let fonts = crate::text::fonts::FontStore::new();
+    for (from, to, id, x) in [(1., 1.25, 1, 0.), (1.25, 1., 2, 16.)] {
+        let mut atlas = surfaces::raster_n32_premul((32, 16)).unwrap();
+        atlas
+            .canvas()
+            .draw_rect(Rect::from_xywh(x, 0., 16., 16.), &Paint::default());
+        let overlay = Overlay {
+            viewport: Viewport {
+                scale: from,
+                ..viewport()
+            },
+            background: BackgroundState {
+                bg_color: 0,
+                dot_color: 0,
+                pattern: BackgroundPattern::Plain,
+            },
+            chrome: Default::default(),
+            animations: Some(Arc::new(PlayingAnimations {
+                player: player.clone(),
+                clips: Arc::new(defs.clone()),
+                images: OverlayImages(HashMap::from([(id, atlas.image_snapshot())])),
+                now_ms: 0.,
+            })),
+            show_labels: true,
+            budget: crate::budget::VramBudget::desktop(),
+        };
+        let draw = |overlay: &Overlay, scale| {
+            let mut out = surfaces::raster_n32_premul((100, 100)).unwrap();
+            overlay.paint(
+                out.canvas(),
+                &Viewport {
+                    scale,
+                    ..viewport()
+                },
+                &fonts,
+                |_, _| {},
+            );
+            out.peek_pixels().unwrap().get_color((5, 5))
+        };
+        assert_eq!(draw(&overlay, from), Color::WHITE);
+        assert_eq!(draw(&overlay, to), Color::WHITE, "{from} to {to}");
+        let mut exact = overlay;
+        exact.viewport.scale = to;
+        assert_eq!(draw(&exact, to), Color::TRANSPARENT);
+    }
+}

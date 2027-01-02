@@ -1,93 +1,12 @@
+/** The drawn shape of a vector as lines, for a source without its flattened outline. */
 import type { PathVertex, SubPath } from '@repo/engine/nodes';
+import type { VectorNetwork } from './decodeVectorNetwork';
 
 interface Point {
   readonly x: number;
   readonly y: number;
 }
-interface Segment {
-  readonly start: number;
-  readonly end: number;
-  /** Bezier handles, relative to their own end. */
-  readonly startHandle: Point;
-  readonly endHandle: Point;
-}
-interface Region {
-  readonly evenodd: boolean;
-  /** Each a closed way round, as segment indices. */
-  readonly loops: readonly (readonly number[])[];
-}
-export interface VectorNetwork {
-  /** Each with the number of the style it has of its own (`styleOverrideTable`), or 0. */
-  readonly vertices: readonly (Point & { readonly style: number })[];
-  readonly segments: readonly Segment[];
-  /** What a fill paints; lines outside every region are only stroked. */
-  readonly regions: readonly Region[];
-}
-
-/**
- * Reads the shape a designer drew (`vectorData.vectorNetworkBlob`). A `.fig` file also holds its
- * flattened outline, which is preferred; what Figma copies to the clipboard holds only this.
- *
- * Little-endian: three u32 counts, then
- *   vertex   u32 style, f32 x, y
- *   segment  u32 style, u32 start, f32 handle x, y, u32 end, f32 handle x, y
- *   region   u32 style · 2 + nonzero, u32 loops, each: u32 length, u32 segments
- *
- * Null for anything that does not read as that.
- */
-export function decodeVectorNetwork(bytes: Uint8Array): VectorNetwork | null {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let at = 0;
-  const u32 = () => {
-    at += 4;
-    return view.getUint32(at - 4, true);
-  };
-  const point = (): Point => {
-    at += 8;
-    return {
-      x: view.getFloat32(at - 8, true),
-      y: view.getFloat32(at - 4, true),
-    };
-  };
-  /** Reads `count` items, never more than the bytes left could hold. */
-  const list = <T>(count: number, bytesEach: number, read: () => T): T[] => {
-    if (count * bytesEach > bytes.length - at) throw new RangeError('count');
-    return Array.from({ length: count }, read);
-  };
-  try {
-    const counts = [u32(), u32(), u32()] as const;
-    const vertices = list(counts[0], 12, () => ({ style: u32(), ...point() }));
-    const segments = list(counts[1], 28, () => {
-      u32();
-      const [start, startHandle] = [u32(), point()];
-      const [end, endHandle] = [u32(), point()];
-      return { start, end, startHandle, endHandle };
-    });
-    const regions = list(counts[2], 8, () => {
-      const evenodd = (u32() & 1) === 0;
-      return { evenodd, loops: list(u32(), 4, () => list(u32(), 4, u32)) };
-    });
-    const isSound =
-      vertices.every(isFinitePoint) &&
-      segments.every(
-        ({ start, end, startHandle, endHandle }) =>
-          start < vertices.length &&
-          end < vertices.length &&
-          isFinitePoint(startHandle) &&
-          isFinitePoint(endHandle),
-      ) &&
-      regions.every(({ loops }) =>
-        loops.every((loop) => loop.every((index) => index < segments.length)),
-      );
-    return isSound ? { vertices, segments, regions } : null;
-  } catch (error) {
-    if (error instanceof RangeError) return null;
-    throw error;
-  }
-}
-
-const isFinitePoint = ({ x, y }: Point) =>
-  Number.isFinite(x) && Number.isFinite(y);
+type Segment = VectorNetwork['segments'][number];
 
 /**
  * The network's lines, each once where that is possible: the regions' outlines, closed, then
@@ -102,13 +21,13 @@ export function vectorNetworkSubPaths(
     const points: PathVertex[] = [];
     let handleIn: Point | null = null;
     for (const { index, reversed } of steps) {
-      const { start, end, startHandle, endHandle } = segments[index]!;
+      const { start, end, tangentStart, tangentEnd } = segments[index]!;
       points.push(
         vertex(reversed ? end : start, handleIn, [
-          reversed ? endHandle : startHandle,
+          reversed ? tangentEnd : tangentStart,
         ]),
       );
-      handleIn = scaled(reversed ? startHandle : endHandle);
+      handleIn = scaled(reversed ? tangentStart : tangentEnd);
     }
     if (closed) points[0]!.handleIn = handleIn;
     else points.push(vertex(endOf(steps.at(-1)!), handleIn, []));
@@ -228,7 +147,7 @@ const ARROW_REACH = 3;
 /** The arms Figma draws where a line ends in an arrow. */
 export function arrowheads(
   { vertices, segments }: VectorNetwork,
-  isArrow: (style: number) => boolean,
+  isArrow: (styleID: number) => boolean,
   strokeWeight: number,
   scale: Point,
 ): SubPath[] {
@@ -239,12 +158,12 @@ export function arrowheads(
       lines.set(at, lines.has(at) ? null : segment);
   const place = ({ x, y }: Point) => ({ x: x * scale.x, y: y * scale.y });
   return vertices.flatMap((vertex, index) => {
-    const line = isArrow(vertex.style) && lines.get(index);
+    const line = isArrow(vertex.styleID) && lines.get(index);
     if (!line) return [];
     const [near, end, far] =
       line.start === index
-        ? [line.startHandle, vertices[line.end]!, line.endHandle]
-        : [line.endHandle, vertices[line.start]!, line.startHandle];
+        ? [line.tangentStart, vertices[line.end]!, line.tangentEnd]
+        : [line.tangentEnd, vertices[line.start]!, line.tangentStart];
     const tip = place(vertex);
     // The way the line leaves the tip: towards the first point that is not on it.
     const back = [

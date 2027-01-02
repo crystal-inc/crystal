@@ -175,8 +175,8 @@ function createFixture(
   return { host, serializer, clone, dependencies, takeLen, completeQueued };
 }
 
-/** render-core's own default (`render/engine/export/request.rs`). */
-const DEFAULT_EXPORT_TEXT_WORKING_BYTES = 32 * 1024 * 1024;
+/** The least a page asks for (`sceneTextWorkingBytes`). */
+const MIN_EXPORT_TEXT_WORKING_BYTES = 32 * 1024 * 1024;
 
 afterEach(() => {
   vi.useRealTimers();
@@ -598,7 +598,7 @@ describe('WebWorkspacePreviewRenderer', () => {
         WORKSPACE_PREVIEW_HEIGHT,
         1,
         cssToRgb24(BACKGROUND),
-        DEFAULT_EXPORT_TEXT_WORKING_BYTES,
+        MIN_EXPORT_TEXT_WORKING_BYTES,
       );
 
       await bake();
@@ -678,7 +678,6 @@ describe('WebWorkspacePreviewRenderer', () => {
   });
 
   it('asks the region export for the text budget a text-heavy page needs', async () => {
-    // Past the default budget's ~500 paragraphs, the export refuses the whole page.
     const doc = await WorkspaceDoc.createEphemeral({
       workspaceId: 'preview-text-heavy',
       backend: 'yjs',
@@ -701,7 +700,7 @@ describe('WebWorkspacePreviewRenderer', () => {
     }
     const textWorkingBytes =
       fixture.host.rasterExport._export_region.mock.calls[0]!.at(-1);
-    expect(textWorkingBytes).toBeGreaterThan(DEFAULT_EXPORT_TEXT_WORKING_BYTES);
+    expect(textWorkingBytes).toBeGreaterThan(MIN_EXPORT_TEXT_WORKING_BYTES);
   });
 
   it('opts into a transparent PNG without changing the default JPEG bake', async () => {
@@ -720,7 +719,7 @@ describe('WebWorkspacePreviewRenderer', () => {
         WORKSPACE_PREVIEW_WIDTH,
         WORKSPACE_PREVIEW_HEIGHT,
         1,
-        DEFAULT_EXPORT_TEXT_WORKING_BYTES,
+        MIN_EXPORT_TEXT_WORKING_BYTES,
       );
       expect(fixture.host.rasterExport._export_region).not.toHaveBeenCalled();
 

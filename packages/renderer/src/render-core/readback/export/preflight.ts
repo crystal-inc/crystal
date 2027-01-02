@@ -1,5 +1,6 @@
 import {
   exportError,
+  rasterSizeError,
   withinPixelBudget,
   type ExportPlan,
   type ExportResult,
@@ -52,23 +53,9 @@ export function precheck(
       ),
     };
   }
-  if (
-    opts.format !== 'pdf' &&
-    opts.bounds &&
-    !withinPixelBudget(planFrom(opts), opts.bounds.width, opts.bounds.height)
-  ) {
-    const devicePixels =
-      opts.bounds.width * opts.scale * (opts.bounds.height * opts.scale);
-    return {
-      block: exportError(
-        {
-          kind: 'resource-limit',
-          limit: 'pixels',
-          detail: `${devicePixels} device px exceeds maxPixels ${opts.limits?.maxPixels}`,
-        },
-        EMPTY_REPORT,
-      ),
-    };
+  if (opts.format !== 'pdf' && opts.bounds) {
+    const error = rasterSizeError(planFrom(opts), opts.bounds);
+    if (error) return { block: exportError(error, EMPTY_REPORT) };
   }
   return { source };
 }

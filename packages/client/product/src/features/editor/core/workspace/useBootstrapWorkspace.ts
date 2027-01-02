@@ -44,6 +44,7 @@ import { getDocumentPresence } from '../engine/presenceProvider';
 import { attachSceneGraph } from '../stores/scene';
 import { useActivePageStore } from '../stores/activePage';
 import { useSelectionStore } from '../stores/selection';
+import { settlePageChoice } from '../operations/pages/showPage';
 import { attachSelectionPruning } from './selectionPruning';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
 import type { WorkspaceSurface } from '@repo/workspace/surface';
@@ -648,11 +649,14 @@ function attachActivePageGuard(
   return doc.subscribePages(() => {
     if (!isCurrent()) return;
     const pages = doc.getUserPages();
-    const { activePageId, setActivePageId } = useActivePageStore.getState();
-    const isValid =
-      activePageId !== null && pages.some((p) => p.id === activePageId);
-    if (isValid) return;
+    const activePage = useActivePageStore.getState;
+    const isValid = () => pages.some((p) => p.id === activePage().activePageId);
+    if (isValid()) return;
+    // The page being left went away, and the reader has already chosen the next one.
+    settlePageChoice();
+    if (isValid()) return;
     const fallback = pages[0]?.id ?? null;
-    if (fallback !== activePageId) setActivePageId(fallback);
+    if (fallback !== activePage().activePageId)
+      activePage().setActivePageId(fallback);
   });
 }

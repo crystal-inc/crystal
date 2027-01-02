@@ -16,15 +16,20 @@ export function siteUrl(path: string, locale: Locale = DEFAULT_LOCALE): string {
 }
 
 /**
- * The address of a page's Markdown: the page's own with `.md` after it. The
- * home page, which has no name to put it after, is `/index.md`.
+ * Where a page's Markdown is on this site: the page's own path with `.md`
+ * after it. The home page, which has no name to put it after, is `/index.md`.
  */
-export function markdownUrl(
+export function markdownPath(
   path: string,
   locale: Locale = DEFAULT_LOCALE,
 ): string {
   const address = localizePath(locale, path);
-  return `${SITE_URL}${address === '/' ? '/index' : address}.md`;
+  return `${address === '/' ? '/index' : address}.md`;
+}
+
+/** The public address of a page's Markdown. */
+export function markdownUrl(path: string, locale?: Locale): string {
+  return `${SITE_URL}${markdownPath(path, locale)}`;
 }
 
 /**

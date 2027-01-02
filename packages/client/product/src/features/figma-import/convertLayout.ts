@@ -416,6 +416,7 @@ export function convertLayout(
       ? (nc.stackHorizontalGap ?? nc.stackVerticalGap)
       : (nc.stackVerticalGap ?? nc.stackHorizontalGap);
   const gap = nc.itemSpacing ?? nc.stackSpacing ?? rawAxisGap ?? 0;
+  // Figma leaves out its defaults: the main axis hugs, the other one is fixed.
   const mainSizing =
     mapStackSizing(
       nc.primaryAxisSizingMode ?? nc.stackPrimarySizing,

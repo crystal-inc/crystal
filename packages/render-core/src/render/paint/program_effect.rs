@@ -292,12 +292,12 @@ pub(super) fn paint_through_program_effects(
         // No effect of the stack can draw (unregistered, refused, wrong knob
         // count): the node is painted as if it carried none, and an export
         // says so.
-        pass.programs.effect_omitted(shape.id);
+        pass.programs.effect_omitted(shape.id, active.ids());
         return None;
     };
     if !pass.programs.all_effects_usable(&uses) {
         // Some of the stack draws; the rest is left out.
-        pass.programs.effect_omitted(shape.id);
+        pass.programs.effect_omitted(shape.id, active.ids());
     }
     let first_wire = uses.first().map_or(0, |p| p.wire_id);
 
@@ -340,7 +340,7 @@ pub(super) fn paint_through_program_effects(
                     shape.id
                 ),
             );
-            pass.programs.effect_omitted(shape.id);
+            pass.programs.effect_omitted(shape.id, active.ids());
             return None;
         }
     };

@@ -16,7 +16,7 @@ export function LayersPages() {
     renamePage,
     reorderPages,
     duplicatePage,
-    setActivePage,
+    showPage,
     getPages,
   } = usePageActions();
 
@@ -43,7 +43,7 @@ export function LayersPages() {
             isActive={page.id === activePageId}
             isEditing={editingPageId === page.id}
             isLastPage={pageList.length <= 1}
-            onActivate={() => setActivePage(page.id)}
+            onActivate={() => showPage(page.id)}
             onStartRename={() => setEditingPageId(page.id)}
             onRename={(name) => renamePage(page.id, name)}
             onEditComplete={() => setEditingPageId(null)}

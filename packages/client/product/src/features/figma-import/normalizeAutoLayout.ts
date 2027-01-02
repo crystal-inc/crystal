@@ -24,6 +24,8 @@ import type { FigmaNodeChange as NodeChange } from './parseFigFile';
 import { resolveFigmaStrokeWeight } from './convertPaint';
 
 const EPSILON = 1e-6;
+/** How exactly a saved place is compared with a computed one, in pixels. */
+const PLACE_TOLERANCE = 0.01;
 
 export interface NormalizedFigmaAutoLayout {
   readonly flexLayout: FlexLayout;
@@ -284,6 +286,23 @@ function mainReservation(
     : { start: reservation.y, size: reservation.height };
 }
 
+/** `SPACE_EVENLY` was the name of Figma's "space between" before it had both, and
+ *  files still say it. Where the layers stand tells the two apart: only
+ *  "between" puts the first one at the padding. */
+function startsAtPadding(
+  { direction, padding }: FlexLayout,
+  flow: readonly BaseNode[],
+): boolean {
+  const horizontal = direction === 'horizontal';
+  return (
+    flow.length > 1 &&
+    Math.abs(
+      mainReservation(flow[0]!, horizontal).start -
+        (horizontal ? padding.left : padding.top),
+    ) < PLACE_TOLERANCE
+  );
+}
+
 /** Source-specific Figma compatibility ends here, before current scene state. */
 export function normalizeFigmaAutoLayout(
   input: FigmaAutoLayoutNormalizationInput,
@@ -335,6 +354,11 @@ export function normalizeFigmaAutoLayout(
     source.stackPrimaryAlignItems === undefined &&
     source.primaryAxisAlignItems === undefined;
   const primaryDecode = decodeFigmaPrimaryFields(source).selected;
+  if (
+    layout.distribution.mode === 'evenly' &&
+    startsAtPadding(layout, flowChildren(children, patches))
+  )
+    layout.distribution = { ...layout.distribution, mode: 'between' };
   let retainedSnapshot =
     primaryDecode !== null && primaryDecode.diagnostics.length > 0;
   if (retainedSnapshot) retainSnapshotAsAbsolute(layout, children, patches);

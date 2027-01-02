@@ -124,13 +124,25 @@ export function isChildVisibleInInstance(
   instance: BaseNode,
   defs: readonly ComponentPropertyDef[],
 ): boolean {
-  const ownVisible = child.components.appearance.visible;
+  return (
+    resolveBoundVisibility(child, instance, defs) ??
+    child.components.appearance.visible
+  );
+}
+
+/** The visibility a boolean property decides for a child of a component, or
+ * `undefined` where the child's own decides (see {@link isChildVisibleInInstance}). */
+export function resolveBoundVisibility(
+  child: BaseNode,
+  instance: BaseNode,
+  defs: readonly ComponentPropertyDef[],
+): boolean | undefined {
   const ref = hasComponent(child, 'componentPropertyRefs')
     ? child.components.componentPropertyRefs.visible
     : undefined;
-  if (!ref) return ownVisible;
+  if (!ref) return undefined;
   const resolved = resolveComponentPropertyValue(instance, ref, defs);
-  return typeof resolved === 'boolean' ? resolved : ownVisible;
+  return typeof resolved === 'boolean' ? resolved : undefined;
 }
 
 /**

@@ -47,6 +47,7 @@ export const convertFigmaLinkTask = defineBackgroundTask<
   SourceIRNodesPart
 >({
   name: 'figma-import/convert-figma-link',
+  readsWholeDocument: true,
   run: ({ file, pictures, nodeId }, { emit }) =>
     convertParsedFig(async () => {
       const parsed = readJson(await file.text());
