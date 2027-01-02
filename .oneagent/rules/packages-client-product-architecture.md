@@ -1043,7 +1043,7 @@ connection, fails the import. Each frame is converted on its own
 (`paperFrameToHtml`) and stands where it stood (`joinDesigns`).
 
 **Figma by link** (`figma-import/importFigmaLink`). Where the server can connect Figma
-accounts, a **Figma** row stands in place of the **.fig file** one. Its window takes
+accounts, a **Figma** row joins **Paper** below the rows for files. Its window takes
 links, because Figma lists an account's files to no public app, or a `.fig` file, which
 needs no account. Without one, importing links opens Figma's sign-in and goes on by itself
 after it. A link is asked where it

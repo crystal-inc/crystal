@@ -12,6 +12,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import { clearAllToasts } from '@repo/ui-kit/feedback/notify';
 import { ImportFigButton } from '@/features/figma-import/ImportFigButton';
+import { ImportFigmaButton } from '@/features/figma-import/ImportFigmaButton';
+import { WorkspaceImportActions } from '@/features/workspace-dashboard/workspace-collection/WorkspaceImportActions';
 import {
   createFakeWorkspaceCatalog,
   fakeProjectId,
@@ -105,19 +107,21 @@ afterEach(() => {
 
 function renderButton() {
   const onImported = vi.fn();
+  const destination = {
+    onImported,
+    location: {
+      kind: 'project',
+      teamId: fakeTeamId,
+      projectId: fakeProjectId,
+    } as const,
+  };
   const client = new QueryClient();
   const view = render(
     <QueryClientProvider client={client}>
       <Toaster />
       <div data-testid='menu'>
-        <ImportFigButton
-          onImported={onImported}
-          location={{
-            kind: 'project',
-            teamId: fakeTeamId,
-            projectId: fakeProjectId,
-          }}
-        />
+        <ImportFigButton {...destination} />
+        <ImportFigmaButton {...destination} />
       </div>
     </QueryClientProvider>,
   );
@@ -146,6 +150,35 @@ it.each([
   expect(screen.queryByRole('button', { name: 'Figma' })).toBeNull();
 });
 
+it('lists files first and the design tools with an account after them', async () => {
+  mocks.api.status.mockResolvedValue({
+    figma: { available: true, connected: false },
+    paper: { available: true, connected: false },
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <WorkspaceImportActions
+        location={{
+          kind: 'project',
+          teamId: fakeTeamId,
+          projectId: fakeProjectId,
+        }}
+        crystalImport={{
+          pick: vi.fn(),
+          importFile: vi.fn(),
+          importAll: vi.fn(),
+        }}
+        onImported={vi.fn()}
+        web={false}
+      />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole('button', { name: 'Figma' });
+  expect(
+    screen.getAllByRole('button').map((button) => button.textContent),
+  ).toEqual(['.fig file', '.crystal file', '.html file', 'Paper', 'Figma']);
+});
+
 const letIn = async () => {
   figmaIs({ available: true, connected: true });
   return 'connected';
@@ -156,7 +189,7 @@ it('takes a .fig file without an account', async () => {
   figmaIs({ available: true, connected: false });
   const { user } = renderButton();
   await screen.findByRole('button', { name: 'Figma' });
-  expect(screen.queryByRole('button', { name: '.fig file' })).toBeNull();
+  screen.getByRole('button', { name: '.fig file' });
   await openWindow(user);
   const window = within(screen.getByRole('dialog'));
   await user.click(window.getByRole('button', { name: 'Import .fig' }));

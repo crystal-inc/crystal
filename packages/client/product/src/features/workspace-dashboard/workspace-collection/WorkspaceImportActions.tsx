@@ -2,7 +2,7 @@ import type { ResourceOrigin } from '@/features/workspace-catalog';
 import type { WorkspaceLocation } from '@repo/workspace';
 import { ImportCrystalButton } from '@/features/crystal-file';
 import type { NewFileImporter } from '@/features/import-jobs/ui/useNewFileImport';
-import { ImportFigButton } from '@/features/figma-import';
+import { ImportFigButton, ImportFigmaButton } from '@/features/figma-import';
 import { ImportHtmlButton, ImportPaperButton } from '@/features/html-import';
 import {
   ImportFromWebButton,
@@ -29,7 +29,10 @@ function WebImportRow(props: WebImportTriggerProps) {
   );
 }
 
-/** Every format a new workspace can be imported from, as rows of the import menu. */
+/**
+ * Every format a new workspace can be imported from, as rows of the import menu: files of this
+ * device first, then the design tools read through an account.
+ */
 export function WorkspaceImportActions({
   location,
   origin,
@@ -54,6 +57,12 @@ export function WorkspaceImportActions({
         disabled={disabled}
       />
       <ImportPaperButton
+        onImported={onImported}
+        location={location}
+        origin={origin}
+        disabled={disabled}
+      />
+      <ImportFigmaButton
         onImported={onImported}
         location={location}
         origin={origin}
