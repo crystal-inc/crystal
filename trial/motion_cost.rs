@@ -4,7 +4,7 @@
 use render_core::delta::generated_layout_v2::*;
 use render_core::native_api::{HostConfig, RenderDrivePolicy, RenderHost};
 use render_core::platform::metal::{LayerTarget, SendLayer};
-use render_core::render::{FrameType, InstantClock, RenderState, Viewport};
+use render_core::render::{FrameType, RenderState, Viewport};
 use render_core::testing::delta::{bulk_header, solid_fills, solid_text_section, write_upsert, CoreSpec};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
@@ -79,30 +79,75 @@ fn camera((x, y, s): (f32, f32, f32)) -> (f32, f32, f32) {
     (VIEW.0 / (2. * s) - x, VIEW.1 / (2. * s) - y, s)
 }
 
+/// Time passes only with the tiles painted, so every run paints the same ones
+/// in the same call, on any computer.
+struct WorkClock { now: std::cell::Cell<f64>, counted: std::cell::Cell<u32> }
+impl render_core::render::Clock for WorkClock {
+    fn now_ms(&self) -> f64 {
+        let painted = render_core::metrics::frame_metrics().tiles_painted;
+        let before = self.counted.replace(painted);
+        let new = painted.checked_sub(before).unwrap_or(painted);
+        self.now.set(self.now.get() + f64::from(new) * 1.5);
+        self.now.get()
+    }
+}
+
+const PASSES: usize = 9;
 fn stall() {
     let (ctx, screen) = render_core::platform::metal::offscreen_pair((VIEW.0 * DPR) as i32, (VIEW.1 * DPR) as i32).expect("metal");
     let mut st = RenderState::new(ctx, screen, Viewport::default());
     render_core::testing::configure_test_background(&mut st);
+    st.set_settle_quiet_ms(120.);
     assert_eq!(st.apply_deltas(&page()), 0);
+    let clock = WorkClock { now: Default::default(), counted: Default::default() };
+    let mut call = |p: (f32, f32, f32)| {
+        use render_core::render::Clock;
+        let (x, y, s) = camera(p);
+        st.set_viewport(x, y, s, VIEW.0 * DPR, VIEW.1 * DPR, DPR);
+        let begun = clock.now_ms();
+        let c = cpu_ms();
+        let w = Instant::now();
+        let out = st.render(8.33, &clock);
+        let took = (cpu_ms() - c, w.elapsed().as_secs_f64() * 1e3, render_core::metrics::frame_metrics().tiles_painted);
+        let ended = clock.now_ms();
+        clock.now.set(ended.max(begun + 1000. / 60.));
+        (took, out == FrameType::Full && st.settle_due_ms().is_none())
+    };
     for (name, path, frames) in [("pan", PAN, 90u32), ("zoom", ZOOM, 240)] {
-        for pass in 0..3 {
-            let (mut wall, mut cpu, mut sum) = (vec![], vec![], 0.);
-            for f in 0..=frames {
-                let (x, y, s) = camera(path(f as f32 / frames as f32));
-                let begun = Instant::now();
-                st.set_viewport(x, y, s, VIEW.0 * DPR, VIEW.1 * DPR, DPR);
-                let c = cpu_ms();
-                let w = Instant::now();
-                let _ = st.render(8.33, &InstantClock::new()) == FrameType::Full;
-                wall.push(w.elapsed().as_secs_f64() * 1e3);
-                cpu.push(cpu_ms() - c);
-                sum += cpu.last().unwrap();
-                if let Some(rest) = Duration::from_micros(16667).checked_sub(begun.elapsed()) { std::thread::sleep(rest); }
+        let mut runs: Vec<Vec<(f64, f64, u32)>> = vec![];
+        for _ in 0..=PASSES {
+            // Resting at another scale drops the tiles of the run before.
+            let (x, y, scale) = path(0.);
+            for view in [(x, y, scale * 0.3), (x, y, scale)] {
+                let mut still = 0;
+                for _ in 0..300 { let ((_, _, t), done) = call(view); still = if done && t == 0 { still + 1 } else { 0 }; if still > 3 { break; } }
             }
-            let max = |v: &[f64]| v.iter().cloned().fold(0., f64::max);
-            println!("{{\"k\":\"stall\",\"g\":\"{name}\",\"pass\":{pass},\"wall\":{:.2},\"cpu\":{:.2},\"sum\":{:.1}}}", max(&wall), max(&cpu), sum);
+            runs.push((0..=frames).map(|f| call(path(f as f32 / frames as f32)).0).collect());
+        }
+        let runs = &runs[1..];
+        let same = (0..=frames as usize).all(|f| runs.iter().all(|r| r[f].2 == runs[0][f].2));
+        let by = |pick: fn(&(f64, f64, u32)) -> f64, q: usize| (0..=frames as usize).map(|f| { let mut v: Vec<f64> = runs.iter().map(|r| pick(&r[f])).collect(); v.sort_by(f64::total_cmp); v[q] }).enumerate().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+        let (at, cpu) = by(|c| c.0, PASSES / 2);
+        let tiles: u32 = runs[0].iter().map(|c| c.2).sum();
+        println!("{{\"k\":\"stall\",\"g\":\"{name}\",\"cpu\":{:.2},\"cpumin\":{:.2},\"wall\":{:.2},\"at\":{at},\"tiles\":{tiles},\"same\":{same}}}", cpu, by(|c| c.0, 0).1, by(|c| c.1, PASSES / 2).1);
+    }
+}
+
+/// Outlines of several selected layers, which keep their size on the screen.
+fn chrome() -> Vec<u8> {
+    const N: u16 = 24;
+    let mut b = vec![0u8; CHROME_HEADER_SIZE];
+    let put = |b: &mut Vec<u8>, at: usize, v: &[u8]| b[at..at + v.len()].copy_from_slice(v);
+    put(&mut b, CHROME_HEADER_OFFSET_SELECTIONCOUNT, &N.to_le_bytes());
+    put(&mut b, CHROME_HEADER_OFFSET_SELECTIONCOLOR, &0x0D99FFFFu32.to_le_bytes());
+    for i in 0..N as u32 {
+        let at = b.len();
+        b.resize(at + CHROME_SELECTION_RECORD_SIZE, 0);
+        for (o, v) in [(CHROME_SELECTION_OFFSET_X, (i % 6 + 2) as f32 * PITCH.0), (CHROME_SELECTION_OFFSET_Y, (i / 6 + 1) as f32 * PITCH.1), (CHROME_SELECTION_OFFSET_W, CARD.0), (CHROME_SELECTION_OFFSET_H, CARD.1)] {
+            put(&mut b, at + o, &v.to_le_bytes());
         }
     }
+    b
 }
 
 fn footprint() -> u64 {
@@ -126,6 +171,7 @@ fn memory() {
     }).ok().expect("host");
     host.set_background(0xF6F7F8, 0xE0E0E0, 1).unwrap();
     assert_eq!(host.apply_deltas(page()).unwrap(), 0);
+    host.set_chrome(chrome()).unwrap();
     let go = |p: (f32, f32, f32)| { let (x, y, s) = camera(p); host.set_viewport(x, y, s, w as f32, h as f32, DPR).unwrap(); };
     go(PAN(0.));
     std::thread::sleep(Duration::from_secs(3));
