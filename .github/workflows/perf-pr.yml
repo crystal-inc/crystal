@@ -232,45 +232,35 @@ jobs:
           fi
           pnpm --filter @repo/perf exec tsx cli/compare.ts "${ARGS[@]}"
 
-      # `gh` needs its own credential; reporting never blocks (R-4), so a
-      # post/patch failure here must not fail the job, but it must SAY so,
-      # or an auth/rate-limit failure is a green job with no comment.
+      # A fork's token is read-only here: perf-report.yml renders and posts its
+      # comment from the uploaded results. Reporting never blocks (R-4), so a
+      # failure must not fail the job, but the script SAYS so.
       - name: Post or update PR comment
-        if: steps.scope.outputs.run == 'true'
+        if: steps.scope.outputs.run == 'true' && github.event.pull_request.head.repo.full_name == github.repository
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
-        run: |
-          set -o pipefail
-          warn() { echo "::warning title=perf comment not posted::$1"; exit 1; }
-          MARKER=$(head -n 1 testing/perf/comment.md) \
-            || warn "could not read the rendered comment at testing/perf/comment.md"
-          # `--jq '.[]'` streams one comment per line so `jq -s` can slurp across
-          # pages; `--jq '.'` emits one array PER PAGE and yields an id per page.
-          # Only this workflow's own comment: anyone can comment on a public pull
-          # request, and a copied marker must not redirect the update.
-          ID=$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq '.[]' \
-            | jq -s -r --arg marker "$MARKER" \
-              '[.[] | select(.user.login == "github-actions[bot]" and ((.body // "") | contains($marker)))][0].id // empty') \
-            || warn "could not list comments on #$PR (auth, rate limit, or API error)"
-          # -F, not -f: only `--field` expands `@path` to file contents. `-f` would
-          # post the literal string "@testing/perf/comment.md" as the whole comment.
-          if [ -n "$ID" ]; then
-            gh api --method PATCH "repos/$REPO/issues/comments/$ID" -F body=@testing/perf/comment.md \
-              || warn "could not update comment $ID on #$PR"
-          else
-            gh api --method POST "repos/$REPO/issues/$PR/comments" -F body=@testing/perf/comment.md \
-              || warn "could not post a new comment on #$PR"
-          fi
+        run: bash testing/perf/cli/postComment.sh testing/perf/comment.md
+
+      # The checkout is the merge with the base branch, so this is the base
+      # commit the run measured on top of. perf-report.yml cannot know it
+      # otherwise: GitHub's record of the run names only the head.
+      - name: Record the measured base
+        if: steps.scope.outputs.run == 'true'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: git merge-base "origin/$BASE_REF" HEAD > testing/perf/measured-base.txt
 
       - name: Upload results artifact
         if: steps.scope.outputs.run == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: perf-results
-          path: testing/perf/head.json
+          path: |
+            testing/perf/head.json
+            testing/perf/measured-base.txt
           retention-days: 7
 
   # Opt-in paired A/B timing: base sha vs head sha, same runner, same job;
@@ -357,87 +347,6 @@ jobs:
             --scene mixed-1506 --repeat "$PERF_TIMING_REPEAT" --json "$HEAD_JSON"
           pnpm --filter @repo/perf perf --script drag-all --repeat 1 --json "$HEAD_RELEASE_JSON"
 
-      # Hand-built, not `renderComment`: reusing it would inject the same
-      # COMMENT_MARKER as the counters job's comment and risk patching over
-      # its full delta table with this job's 3-script subset.
-      - name: Render timing section
-        run: |
-          set -o pipefail
-          {
-            echo "<!-- perf-timing-bot -->"
-            echo ""
-            echo "## Paired A/B timing (base vs head, this runner only)"
-            echo ""
-            echo "<details>"
-            echo "<summary>Timing (${PERF_TIMING_REPEAT} runs per script and revision)</summary>"
-            echo ""
-            echo "Each script ran **${PERF_TIMING_REPEAT} times on the base revision and ${PERF_TIMING_REPEAT} times on the head revision**. Values below are the arithmetic mean for one run. Timings are informational and do not gate the PR."
-            echo ""
-            echo "| Script · scene | Base mean ms/run | Head mean ms/run |"
-            echo "| --- | --- | --- |"
-            # Joined on (script, scene), never by index: the two sides are
-            # separate checkouts, so a catalogue change between base and head
-            # would otherwise pair the wrong rows or divide by a null.
-            jq -n --slurpfile b "$BASE_JSON" --slurpfile h "$HEAD_JSON" -r '
-              ($h[0].timing // []) | INDEX("\(.script)|\(.scene)") as $head
-              | ($b[0].timing // [])[]
-              | . as $row
-              | ($head["\(.script)|\(.scene)"] | if . then (((.meanMs * 1000) | round) / 1000 | tostring) else "not measured" end) as $after
-              | (((($row.meanMs * 1000) | round) / 1000) | tostring) as $before
-              | "| \($row.script) · \($row.scene) | \($before) | \($after) |"
-            '
-            echo ""
-            echo "</details>"
-            echo ""
-            echo "### 10k drag release (one release per phase and revision)"
-            echo ""
-            echo "From pointerup through Yjs commit and deferred editor frames settling. Excludes React panels, GPU, IPC, persistence and network transport. Informational; no time-budget gate. Older harnesses without release timing report not measured."
-            echo ""
-            echo "| Scene · phase | Selected | Base release ms | Head release ms |"
-            echo "| --- | ---: | ---: | ---: |"
-            jq -n --slurpfile b "$BASE_RELEASE_JSON" --slurpfile h "$HEAD_RELEASE_JSON" -r '
-              ($b[0].releaseTiming // []) | INDEX("\(.script)|\(.scene)|\(.phase)") as $base
-              | ($h[0].releaseTiming // [])[]
-              | . as $row
-              | ($base["\(.script)|\(.scene)|\(.phase)"]
-                  | if . == null then "not measured"
-                    elif .selectedCount != $row.selectedCount then "not comparable"
-                    else (((.elapsedMs * 1000) | round) / 1000 | tostring) end) as $before
-              | (((($row.elapsedMs * 1000) | round) / 1000) | tostring) as $after
-              | "| \($row.scene) · \($row.phase) | \($row.selectedCount) | \($before) | \($after) |"
-            '
-          } > "$TIMING_MD"
-
-      # `gh` needs its own credential; a post/patch failure here must not
-      # fail the job (same rule as the counters job's equivalent step), but
-      # it must say so rather than leaving a green job with no comment.
-      - name: Post or update timing comment
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          set -o pipefail
-          warn() { echo "::warning title=perf timing comment not posted::$1"; exit 1; }
-          MARKER=$(head -n 1 "$TIMING_MD") || warn "could not read the rendered timing comment at $TIMING_MD"
-          # `--jq '.[]'` streams one comment per line so `jq -s` can slurp across
-          # pages; `--jq '.'` emits one array PER PAGE and yields an id per page.
-          # Only this workflow's own comment: anyone can comment on a public pull
-          # request, and a copied marker must not redirect the update.
-          ID=$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq '.[]' \
-            | jq -s -r --arg marker "$MARKER" \
-              '[.[] | select(.user.login == "github-actions[bot]" and ((.body // "") | contains($marker)))][0].id // empty') \
-            || warn "could not list comments on #$PR (auth, rate limit, or API error)"
-          # -F, not -f: only `--field` expands `@path` to file contents.
-          if [ -n "$ID" ]; then
-            gh api --method PATCH "repos/$REPO/issues/comments/$ID" -F body=@"$TIMING_MD" \
-              || warn "could not update comment $ID on #$PR"
-          else
-            gh api --method POST "repos/$REPO/issues/$PR/comments" -F body=@"$TIMING_MD" \
-              || warn "could not post a new comment on #$PR"
-          fi
-
       - name: Upload timing artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -448,3 +357,35 @@ jobs:
             ${{ env.BASE_RELEASE_JSON }}
             ${{ env.HEAD_RELEASE_JSON }}
           retention-days: 7
+
+      # The head branch can be older than the scripts that report, so they come
+      # from the merge with the base branch. A fork's comment is posted by
+      # perf-report.yml from the uploaded files.
+      - name: Checkout the reporting scripts
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+
+      - name: Install (reporting scripts)
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Render timing section
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          pnpm --filter @repo/perf exec tsx cli/renderTiming.ts \
+            --base "$BASE_JSON" --head "$HEAD_JSON" \
+            --base-release "$BASE_RELEASE_JSON" --head-release "$HEAD_RELEASE_JSON" \
+            --out "$TIMING_MD"
+
+      # Like the counters job's: a failure must not fail the job.
+      - name: Post or update timing comment
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: bash testing/perf/cli/postComment.sh "$TIMING_MD"

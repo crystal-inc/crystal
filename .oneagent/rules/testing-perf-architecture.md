@@ -739,8 +739,8 @@ independently verified to hold its selected count flat.
 
 The other class of check: diff a pull request's run against a recorded
 ancestor and say so in one comment. Everything deciding WHAT changed is pure
-and lives in `src/ci/`; the three CLIs under `cli/` are argv, filesystem and
-`gh`; the two workflows are the schedule.
+and lives in `src/ci/`; the CLIs under `cli/` are argv, filesystem and
+`gh`; the workflows are the schedule.
 
 ```
 src/version.ts          # PERF_HARNESS_VERSION, and nothing else (see "A leaf, on purpose")
@@ -748,11 +748,17 @@ src/ci/baselineStore.ts # the BaselineRecord format + the nearest-ancestor looku
 src/ci/compare.ts       # the policy over diffResults: moved / unchanged / not-measured
 src/ci/comment.ts       # the rendered comment, its marker, and the embedded head run
 src/ci/rediff.ts        # note on every open pull request that `main` moved
-src/cli/*Args.ts        # one pure argv parser per CLI (compare, recordBaseline, rediff)
+src/ci/timingComment.ts # the comment of the paired timing run
+src/ci/untrustedResults.ts # reads what a fork's run uploaded: known names and numbers only
+src/ci/forkReport.ts    # a fork's finished run -> its pull request and comments
+src/cli/*Args.ts        # one pure argv parser per CLI
 
 cli/recordBaseline.ts   # run everything at one sha, write baselines/<sha>.json
 cli/compare.ts          # diff a head run against the nearest baseline, write comment.md
 cli/rediffOpenPrs.ts    # the gh-backed driver for src/ci/rediff.ts
+cli/renderTiming.ts     # render the paired timing comment, write markdown
+cli/reportForkRun.ts    # the gh/git-backed driver for src/ci/forkReport.ts
+cli/postComment.sh      # post or update one rendered comment
 ```
 
 ### Where a baseline lives
@@ -838,8 +844,9 @@ from a comment with no embed.
 
 ### Sticky by marker, in both directions
 
-Both workflows identify the comment the same way: search the pull request's
-comments for `COMMENT_MARKER` and PATCH that id, else POST a new one. Not
+Every workflow identifies the comment the same way: search the pull request's
+comments by `github-actions[bot]` for the marker and PATCH that id, else POST a
+new one (`cli/postComment.sh`). Not
 `gh pr comment --edit-last`, which means "the last comment by the current
 user" and under `GITHUB_TOKEN` that user is `github-actions[bot]`, shared
 with every other workflow that ever comments. Not a sticky-comment action
@@ -852,15 +859,48 @@ The opt-in A/B timing job writes a SEPARATE comment under
 the counters comment's own marker, and whichever job ran second would
 overwrite the other. Neither marker is a substring of the other.
 
-### The two workflows
+### Pull requests from forks
 
-| Workflow                              | Trigger                        | What it does                                                                                                                                                                                                                                                           |
-| ------------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.github/workflows/perf-pr.yml`       | `pull_request`                 | `bench`: probe the baseline branch, resolve the nearest ancestor baseline, measure HEAD, render, post/update the sticky comment. `timing`: opt-in behind the `perf-timing` label, a paired base-vs-head `--repeat 200` run on ONE runner, reported and never compared. |
-| `.github/workflows/perf-baseline.yml` | push to `main`                 | Record `baselines/<sha>.json`, publish it to the `perf-baselines` orphan branch, then note on every open pull request that `main` moved.                                                                                                                               |
-| `.github/workflows/test.yml`          | `pull_request`, push to `main` | This package's own `test` / `check-types` / `lint`.                                                                                                                                                                                                                    |
+GitHub gives a `pull_request` run from a fork a read-only token, so `perf-pr.yml`
+only measures there and uploads the results. When it has finished,
+`perf-report.yml` runs from the default branch, renders the same comments with
+`main`'s code and posts them. Four rules keep a stranger's code away from a token
+that can write:
 
-All three scope themselves with a step-level path check rather than
+- **It runs nothing of the pull request.** It never checks out, installs or
+  builds its code. The job that reads the results can only read; a second job,
+  which gets nothing but the rendered markdown, posts it.
+- **The results are data.** `readUntrustedResults` accepts only metrics, scripts,
+  phases and scenes this checkout knows, and whole numbers in a sane range. It
+  builds every record again from its own names and labels, so no text of the
+  file reaches the comment. The archive is never unpacked: each file is read out
+  by a fixed name and up to a size.
+- **The pull request comes from GitHub.** The run's fork, branch and commit must
+  match one open pull request whose head is still that commit; a stale run posts
+  nothing. The head is checked again right before posting.
+- **The measured base is checked.** A run measures the merge with the base
+  branch, and GitHub's record of the run does not name that base commit, so
+  `perf-pr.yml` writes it beside the results. It only counts when it is one of
+  the base branch's own recent commits.
+
+Results that break a rule get a fixed sentence instead of numbers, which replaces
+the older comment. A pull request from a fork that adds a metric, a script or a
+scene gets that sentence too, until `main` knows the new name. A comment that
+cannot be rendered or posted fails the `perf report` run.
+
+What the rules cannot promise is that the numbers are honest: the fork's code
+measured itself. Read a doubtful change, then measure it with `pnpm perf --compare main`.
+
+### The workflows
+
+| Workflow                              | Trigger                        | What it does                                                                                                                                                                                                                                                                            |
+| ------------------------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.github/workflows/perf-pr.yml`       | `pull_request`                 | `bench`: probe the baseline branch, resolve the nearest ancestor baseline, measure HEAD, render, post/update the sticky comment (not for a fork). `timing`: opt-in behind the `perf-timing` label, a paired base-vs-head `--repeat 200` run on ONE runner, reported and never compared. |
+| `.github/workflows/perf-report.yml`   | `workflow_run`, after `perf`   | For a pull request from a fork: validate the uploaded results, render with `main`'s code, post/update both comments.                                                                                                                                                                    |
+| `.github/workflows/perf-baseline.yml` | push to `main`                 | Record `baselines/<sha>.json`, publish it to the `perf-baselines` orphan branch, then note on every open pull request that `main` moved.                                                                                                                                                |
+| `.github/workflows/test.yml`          | `pull_request`, push to `main` | This package's own `test` / `check-types` / `lint`.                                                                                                                                                                                                                                     |
+
+`perf-pr.yml` and `test.yml` scope themselves with a step-level path check rather than
 `on: paths`, which would leave a required check permanently pending on an
 out-of-scope pull request. The check **fails open**: only a range that
 resolved AND diffed can narrow it to a skip, so a `git diff` that errors runs
@@ -1069,7 +1109,7 @@ pnpm perf --compare main
 
 ### The CI CLIs
 
-The three the workflows drive. Each has its own `--help`, and
+What the workflows drive. Each has its own `--help`, and
 `__tests__/cli/usageDrift.test.ts` holds every declared `parseArgs` option to
 appearing in its `USAGE` text, so a flag cannot exist undocumented. They are
 runnable by hand, which is how the shell around them was verified.
@@ -1088,6 +1128,10 @@ pnpm --filter @repo/perf exec tsx cli/compare.ts \
 # Note on every open pull request that main moved to <sha>.
 # Needs GH_TOKEN and GITHUB_REPOSITORY. Writes to live pull requests.
 pnpm --filter @repo/perf exec tsx cli/rediffOpenPrs.ts --sha "$SHA"
+
+# Render the comments for a fork's finished run. Only reads from GitHub.
+# Needs GITHUB_REPOSITORY and origin/perf-baselines.
+pnpm --filter @repo/perf exec tsx cli/reportForkRun.ts --run <id> --out <dir>
 ```
 
 `rediffOpenPrs` is the one with a failure policy worth knowing: a pull

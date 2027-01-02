@@ -1,0 +1,107 @@
+name: perf report
+
+# Posts the performance comment on a pull request from a fork. GitHub gives the
+# fork's own `perf` run a read-only token, so this runs after it, from the
+# default branch.
+#
+# Nothing here may check out, install or run anything from the pull request.
+# What its run uploaded is data from a stranger: see
+# testing/perf/src/ci/untrustedResults.ts.
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] runs main's code only and reads the artifact as data
+    workflows: [perf]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  render:
+    # A run that failed can still have measured one of the two comments.
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name != github.repository &&
+      (github.event.workflow_run.conclusion == 'success' ||
+       github.event.workflow_run.conclusion == 'failure')
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      pull_request: ${{ steps.report.outputs.pull_request }}
+      head_sha: ${{ steps.report.outputs.head_sha }}
+    steps:
+      # The default branch, with the history and the recorded baselines.
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Validate the results and render the comments
+        id: report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: pnpm --filter @repo/perf exec tsx cli/reportForkRun.ts --run "$RUN_ID" --out "$RUNNER_TEMP/perf-comments" >> "$GITHUB_OUTPUT"
+
+      - name: Hand the comments to the posting job
+        if: steps.report.outputs.pull_request != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf-comments
+          path: ${{ runner.temp }}/perf-comments
+          if-no-files-found: error
+          retention-days: 7
+
+  # Apart from `render`, so the job that may write never reads the fork's files.
+  post:
+    needs: render
+    if: needs.render.outputs.pull_request != ''
+    permissions:
+      contents: read
+      pull-requests: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Two runs that find no comment yet would both post one.
+    concurrency:
+      group: perf-report-${{ needs.render.outputs.pull_request }}
+      cancel-in-progress: false
+    steps:
+      - name: Checkout the posting script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+          sparse-checkout: testing/perf/cli
+
+      - name: Download the comments
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: perf-comments
+          path: ${{ runner.temp }}/perf-comments
+
+      - name: Post or update the comments
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ needs.render.outputs.pull_request }}
+          HEAD_SHA: ${{ needs.render.outputs.head_sha }}
+        run: |
+          for comment in "$RUNNER_TEMP"/perf-comments/*.md; do
+            bash testing/perf/cli/postComment.sh "$comment"
+          done
