@@ -32,6 +32,7 @@ import {
   useFloatingParentNodeId,
   autoUpdate,
   type FloatingContext,
+  type Placement,
   type UseFloatingReturn,
 } from '../floating';
 import { capHeightOnly, overlayMiddleware } from '../overlayMiddleware';
@@ -42,7 +43,7 @@ import {
   MENU_LAYER_CLASS_NAME,
   MENU_SEPARATOR_CLASS_NAME,
 } from '../menuStyles';
-import { Tooltip } from '../Tooltip';
+import { Tooltip, type TooltipProps } from '../Tooltip';
 import { cn } from '../../utils/cn';
 
 const MENU_MIN_WIDTH_CLASS_NAME = 'min-w-44';
@@ -141,9 +142,11 @@ function useParentLevel(): MenuLevelValue | null {
 function MenuLevel({
   children,
   root = false,
+  placement = root ? 'bottom-start' : 'right-start',
 }: {
   children: ReactNode;
   root?: boolean;
+  placement?: Placement;
 }): JSX.Element {
   const tree = useFloatingTree();
   const nodeId = useFloatingNodeId();
@@ -182,7 +185,7 @@ function MenuLevel({
     nodeId,
     open,
     onOpenChange: handleOpenChange,
-    placement: isRoot ? 'bottom-start' : 'right-start',
+    placement,
     middleware: overlayMiddleware({ applySize: capHeightOnly }),
     whileElementsMounted: autoUpdate,
   });
@@ -341,9 +344,23 @@ function useTreeCoordination(
 // Root: joins the enclosing overlay tree, or owns one when used standalone.
 // ---------------------------------------------------------------------------
 
-function Root({ children }: { children: ReactNode }): JSX.Element {
+function Root({
+  children,
+  placement,
+}: {
+  children: ReactNode;
+  /**
+   * The side it opens on while there is room. A menu that grows once it is open, at the foot of
+   * the window, opens over its button: the side is chosen for the height it opens with.
+   */
+  placement?: 'bottom-start' | 'top-start';
+}): JSX.Element {
   const tree = useFloatingTree();
-  const menu = <MenuLevel root>{children}</MenuLevel>;
+  const menu = (
+    <MenuLevel root placement={placement}>
+      {children}
+    </MenuLevel>
+  );
   return tree ? menu : <FloatingTree>{menu}</FloatingTree>;
 }
 
@@ -425,6 +442,7 @@ function ButtonTrigger({
   children,
   label,
   tooltip,
+  tooltipPlacement,
   className,
   disabled = false,
 }: {
@@ -432,6 +450,7 @@ function ButtonTrigger({
   label: string;
   /** Names the button under the pointer, until its menu is open. */
   tooltip?: string;
+  tooltipPlacement?: TooltipProps['placement'];
   className?: string;
   disabled?: boolean;
 }): JSX.Element {
@@ -489,7 +508,9 @@ function ButtonTrigger({
   return tooltip === undefined ? (
     button
   ) : (
-    <Tooltip text={level.open ? '' : tooltip}>{button}</Tooltip>
+    <Tooltip text={level.open ? '' : tooltip} placement={tooltipPlacement}>
+      {button}
+    </Tooltip>
   );
 }
 

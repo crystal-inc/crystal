@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
 import { FeedbackRow } from '@/features/feedback/ui/FeedbackRow';
+import { WhatsNewRow } from '@/features/whats-new/ui/WhatsNewRow';
 import { useWorkspaceNameAvailability } from '@/features/editor/core/hooks/useWorkspace';
 import { Sidebar } from '@/shared/app-shell/sidebar/Sidebar';
 import { SidebarHeading } from '@/shared/app-shell/sidebar/SidebarHeading';
@@ -48,7 +49,12 @@ export function ProjectsSidebar({
             <SidebarSearch query={query} onQueryChange={setQuery} />
           </>
         }
-        footRows={<FeedbackRow />}
+        footRows={
+          <>
+            <WhatsNewRow />
+            <FeedbackRow />
+          </>
+        }
         foot={<AccountMenu appearance='sidebar' compact={!sidebar.open} />}
       >
         {named ? (

@@ -29,6 +29,7 @@ import {
 } from '@/features/workspace-catalog';
 import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
 import { FeedbackRow } from '@/features/feedback/ui/FeedbackRow';
+import { WhatsNewRow } from '@/features/whats-new/ui/WhatsNewRow';
 import {
   CreateProjectAction,
   type ProjectCreationTeam,
@@ -140,7 +141,12 @@ export function DashboardSidebar({
           ) : null}
         </>
       }
-      footRows={<FeedbackRow />}
+      footRows={
+        <>
+          <WhatsNewRow />
+          <FeedbackRow />
+        </>
+      }
       foot={<AccountMenu appearance='sidebar' />}
     >
       {cloud ? (

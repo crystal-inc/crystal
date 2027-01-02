@@ -16,6 +16,9 @@ export const SIDEBAR_ROW_SHAPE_CLASS_NAME = `flex h-[var(--sidebar-row-height)] 
  */
 export const SIDEBAR_ROW_CLASS_NAME = `${SIDEBAR_ROW_SHAPE_CLASS_NAME} text-[var(--editor-list-text)] transition-colors hover:bg-[var(--editor-list-hover)] group-hover/row:bg-[var(--editor-list-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 disabled:pointer-events-none disabled:opacity-50 aria-[current=page]:bg-[var(--editor-list-control)] aria-[current=page]:text-[var(--editor-list-text)] aria-[current=page]:font-medium aria-pressed:bg-[var(--editor-list-control)] aria-pressed:text-[var(--editor-list-text)]`;
 
+/** A row that opens a menu: lit as long as its menu is open. */
+export const SIDEBAR_MENU_ROW_CLASS_NAME = `${SIDEBAR_ROW_CLASS_NAME} aria-expanded:bg-[var(--editor-list-hover)]`;
+
 /** A row of what belongs to the row above it: its icon stands under that one's text. */
 export const SIDEBAR_CHILD_ROW_CLASS_NAME = `${SIDEBAR_ROW_CLASS_NAME} pl-8`;
 

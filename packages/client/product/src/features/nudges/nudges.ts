@@ -1,22 +1,10 @@
-import { getClientHost } from '@/platform';
+import { GITHUB_REPOSITORY_URL } from '@/shared/githubLinks';
+import { openInBrowser } from '@/shared/openInBrowser';
 import { ButtonStar } from './ButtonStar';
 import type { NudgeDefinition } from './nudge.types';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
-
-export const GITHUB_REPOSITORY_URL = 'https://github.com/crystal-inc/crystal';
-
-function openExternal(url: string): void {
-  const browser = getClientHost().browser;
-  if (!browser) {
-    window.open(url, '_blank', 'noopener,noreferrer');
-    return;
-  }
-  browser.openExternal(url).catch((error: unknown) => {
-    console.warn('[nudges] could not open', url, error);
-  });
-}
 
 /**
  * Every nudge the app shows, in priority order: when it first appears, when it comes back
@@ -32,7 +20,7 @@ export const NUDGES: readonly NudgeDefinition[] = [
     action: {
       text: 'Star on GitHub',
       icon: ButtonStar,
-      run: () => openExternal(GITHUB_REPOSITORY_URL),
+      run: () => openInBrowser(GITHUB_REPOSITORY_URL),
     },
   },
 ];

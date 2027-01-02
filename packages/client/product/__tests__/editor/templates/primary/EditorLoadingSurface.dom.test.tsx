@@ -288,6 +288,7 @@ describe('EditorLoadingSurface', () => {
       ),
     ).toEqual([
       back,
+      screen.getByRole('button', { name: "What's new" }),
       screen.getByRole('button', { name: 'Feedback' }),
       screen.getByRole('button', { name: 'Collapse sidebar' }),
     ]);

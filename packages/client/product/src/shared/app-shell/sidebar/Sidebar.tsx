@@ -39,7 +39,10 @@ export function Sidebar({
   resizeLabel: string;
   sidebar: SidebarPanel;
   lead: ReactNode;
-  /** Rows that stay at the bottom, over the `foot`; folded, over the icon that unfolds it. */
+  /**
+   * Short rows that stay at the bottom, set apart from the `foot` under them. They share a line
+   * where it is wide enough for them, and stand one under another where it is not.
+   */
   footRows?: ReactNode;
   /** The row that stays at the bottom: the account. */
   foot?: ReactNode;
@@ -105,18 +108,25 @@ export function Sidebar({
             </PanelRevealBody>
           </div>
           {footRows || foot || setOpen ? (
-            <div
-              className={cn(
-                'shrink-0 pt-2 pb-2',
-                SIDEBAR_LIST_CLASS_NAME,
-                COLUMN_INSET,
-              )}
-            >
-              {footRows}
+            <div className='shrink-0'>
+              {footRows ? (
+                <div
+                  className={cn(
+                    'flex flex-wrap gap-px pt-2 pb-[7px] [&>button]:w-auto [&>button]:flex-auto [&>button]:pr-1',
+                    COLUMN_INSET,
+                  )}
+                >
+                  {footRows}
+                </div>
+              ) : null}
               <div
                 className={cn(
-                  'flex min-w-0 gap-px',
+                  'flex min-w-0 gap-px pb-2',
+                  footRows
+                    ? 'border-t border-[var(--app-hairline)] pt-[7px]'
+                    : 'pt-2',
                   open ? 'items-center' : 'flex-col-reverse',
+                  COLUMN_INSET,
                 )}
               >
                 <div className='min-w-0 flex-1'>{foot}</div>

@@ -16,8 +16,7 @@ import {
   Plus,
   User,
 } from '@repo/ui-kit/icons';
-import { cn } from '@repo/ui-kit/utils/cn';
-import { SIDEBAR_ROW_CLASS_NAME } from '@/shared/app-shell/sidebar/rowStyles';
+import { SIDEBAR_MENU_ROW_CLASS_NAME } from '@/shared/app-shell/sidebar/rowStyles';
 import { SidebarNotice } from '@/shared/app-shell/sidebar/SidebarNotice';
 import { useWorkspaceCatalog } from '@/features/workspace-catalog';
 import { CreateTeamDialog } from './CreateTeamDialog';
@@ -61,10 +60,7 @@ function WorkspaceSwitcher({ teamId }: { teamId?: TeamId | null }) {
         <ContextMenu.ButtonTrigger
           label={`Switch team: ${selection.isPending ? 'Loading teams…' : name}`}
           disabled={selection.isSelecting}
-          className={cn(
-            SIDEBAR_ROW_CLASS_NAME,
-            'aria-expanded:bg-[var(--editor-list-hover)]',
-          )}
+          className={SIDEBAR_MENU_ROW_CLASS_NAME}
         >
           <TeamIcon
             aria-hidden='true'

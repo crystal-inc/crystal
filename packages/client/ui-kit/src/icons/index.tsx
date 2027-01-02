@@ -14,6 +14,7 @@ import {
   ArrowSeparateVertical as IconoirArrowSeparateVertical,
   ArrowUp as IconoirArrowUp,
   Attachment as IconoirAttachment,
+  Bell as IconoirBell,
   BookStack as IconoirBookStack,
   ChatBubble as IconoirChatBubble,
   Check as IconoirCheck,
@@ -498,6 +499,7 @@ export const GraphUp = createIcon(IconoirGraphUp, 'GraphUp');
 export const Youtube = createIcon(IconoirYoutube, 'Youtube');
 export const Mail = createIcon(IconoirMail, 'Mail');
 export const Megaphone = createIcon(IconoirMegaphone, 'Megaphone');
+export const Bell = createIcon(IconoirBell, 'Bell');
 export const AppWindow = createIcon(IconoirAppWindow, 'AppWindow');
 export const SkipNext = createIcon(IconoirSkipNext, 'SkipNext');
 
