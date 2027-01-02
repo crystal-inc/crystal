@@ -25,12 +25,12 @@ bindings. Both versions use Skia, Metal and the full Crystal editor.
 by less than 0.6 ms. Letting AppKit preview a gesture while the editor
 processed it saved 2–3 ms with either renderer.
 
-| Renderer     | Gesture handling |   Median |      p95 |
-| ------------ | ---------------- | -------: | -------: |
-| Rust         | Standard         | 33.62 ms | 39.29 ms |
-| Blood + Rust | Standard         | 34.18 ms | 39.92 ms |
-| Rust         | AppKit preview   | 31.54 ms | 37.88 ms |
-| Blood + Rust | AppKit preview   | 31.28 ms | 37.90 ms |
+| Renderer | Gesture handling |   Median |      p95 |
+| -------- | ---------------- | -------: | -------: |
+| Rust     | Standard         | 33.62 ms | 39.29 ms |
+| Blood    | Standard         | 34.18 ms | 39.92 ms |
+| Rust     | AppKit preview   | 31.54 ms | 37.88 ms |
+| Blood    | AppKit preview   | 31.28 ms | 37.90 ms |
 
 Each row covers 2,160 pan inputs on a 10,000-object document on an Apple M1.
 We timed each input until Metal displayed a frame that reached or passed

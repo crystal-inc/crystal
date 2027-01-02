@@ -15,19 +15,19 @@ There is no runtime switch or silent fallback after a Blood trap.
 | Paint and resources     | Region clipping, draw order, occurrence precedence, program and animation policy, raster queue state, text and image scheduling | Some occurrence and cache preparation, Skia shaping, filters, rasterization, uploads and object lifetimes           |
 | Presentation and export | Render demand, event transitions, ticket admission, submission order and export scheduling                                      | Typed messages, threads, synchronization, Metal and Skia bindings, readback, image encoding and krilla PDF emission |
 
-The editor, Tauri shell and native graphics stack are shared. This is still a
-hybrid renderer. Blood owns persistent data as well as policy, and Rust has
-work beyond the native bindings. The feature compiles in the corresponding
+The editor, Tauri shell and native graphics stack are shared. In the Blood
+build, Blood owns persistent data and rendering decisions. Rust handles
+the remaining operations listed above. The feature compiles in the corresponding
 implementation for each ported path. There is no second renderer running in
 the background to supply the result.
 
-The earlier hybrid is available at `f6e5dab598`. Use the same release profile,
+The earlier Blood port is available at `f6e5dab598`. Use the same release profile,
 fixtures and hardware when comparing it with this branch. The Rust reference
 is available from either revision with the `metal` feature alone.
 
 ## Benchmark results
 
-We compared the Rust renderer with the hybrid port on an Apple M1 with
+We compared the Rust and Blood renderers on an Apple M1 with
 16 GB of RAM, using Rust 1.96.0 and Blood 0.0.30 in release mode. Both
 renderers include the same camera changes. The offscreen binaries came
 from `21982e13f8` and the full desktop builds from `b6641c0e95`.
@@ -40,25 +40,25 @@ better. The budget clock advanced by a fixed amount per read while a
 separate clock measured elapsed time. All 13 work counters matched for
 every frame, including tiles painted, nodes visited and outstanding work.
 
-| Scene                            |       Rust | Blood + Rust | Extra time with Blood | Rust wins |
-| -------------------------------- | ---------: | -----------: | --------------------: | --------: |
-| Generated document (`real-file`) | 1,012.6 ms |   1,198.4 ms |                 18.4% |      9/10 |
-| Mixed scene (`mixed-10k`)        |   712.5 ms |   1,007.8 ms |                 41.5% |     10/10 |
-| Flat scene (`flat-100k`)         |   841.5 ms |   1,556.4 ms |                 85.0% |     10/10 |
+| Scene                            |       Rust |      Blood | Extra time with Blood | Rust wins |
+| -------------------------------- | ---------: | ---------: | --------------------: | --------: |
+| Generated document (`real-file`) | 1,012.6 ms | 1,198.4 ms |                 18.4% |      9/10 |
+| Mixed scene (`mixed-10k`)        |   712.5 ms | 1,007.8 ms |                 41.5% |     10/10 |
+| Flat scene (`flat-100k`)         |   841.5 ms | 1,556.4 ms |                 85.0% |     10/10 |
 
 We alternated which renderer ran first and excluded one warm-up per
 renderer and scene. macOS reported elevated memory pressure during much
 of this series. We repeated it with normal memory pressure at every launch
 and reversed the starting order. Rust won all 18 pairs in that repeat.
 
-| Scene       |     Rust | Blood + Rust | Extra time with Blood | Rust wins |
-| ----------- | -------: | -----------: | --------------------: | --------: |
-| `real-file` | 983.5 ms |   1,165.7 ms |                 18.5% |       6/6 |
-| `mixed-10k` | 720.3 ms |     974.3 ms |                 35.3% |       6/6 |
-| `flat-100k` | 859.1 ms |   1,535.5 ms |                 78.7% |       6/6 |
+| Scene       |     Rust |      Blood | Extra time with Blood | Rust wins |
+| ----------- | -------: | ---------: | --------------------: | --------: |
+| `real-file` | 983.5 ms | 1,165.7 ms |                 18.5% |       6/6 |
+| `mixed-10k` | 720.3 ms |   974.3 ms |                 35.3% |       6/6 |
+| `flat-100k` | 859.1 ms | 1,535.5 ms |                 78.7% |       6/6 |
 
 The gap was largest during zoom. On `flat-100k`, the 60 zoom frames in
-the first series took 766 ms in Rust and 1,405 ms in the hybrid. This
+the first series took 766 ms in Rust and 1,405 ms in Blood. This
 comparison includes data layout, implementation choices and calls across
 the language boundary. It cannot isolate compiler performance.
 
@@ -83,7 +83,7 @@ reused an earlier image transformed to the current camera. That helps
 explain why the rendering gap barely showed up in pan latency.
 
 **Known issue with the optional preview.** We also replayed zoom in both
-directions. Two brief zoom reversals appeared in one hybrid preview run.
+directions. Two brief zoom reversals appeared in one Blood preview run.
 WebKit delivered combined wheel deltas of +28 and −32. The editor clamps
 each event to ±25, while AppKit had already applied the individual steps.
 The final camera matched in every run. Both renderers share this input

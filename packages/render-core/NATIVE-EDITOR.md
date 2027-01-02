@@ -9,11 +9,11 @@ This macOS experiment adds a small single-page editor to [the Blood renderer](BL
 It runs in an AppKit window with a CAMetalLayer. No WKWebView, Tauri, Node
 or JavaScript engine runs inside the executable.
 
-| Variant      | Editor                                             | Renderer                           |
-| ------------ | -------------------------------------------------- | ---------------------------------- |
-| A · Original | Crystal desktop with React, TypeScript and Tauri   | Rust with Skia and Metal           |
-| B · Hybrid   | Same Crystal desktop                               | Blood v2 with Rust, Skia and Metal |
-| C · Native   | Blood session and UI with AppKit and Rust adapters | Same renderer as B                 |
+| Variant      | Editor                                             | Renderer                  |
+| ------------ | -------------------------------------------------- | ------------------------- |
+| A · Original | Crystal desktop with React, TypeScript and Tauri   | Rust with Skia and Metal  |
+| B · Blood    | Same Crystal desktop                               | Blood with Skia and Metal |
+| C · Native   | Blood session and UI with AppKit and Rust adapters | Same renderer as B        |
 
 The app lives in `examples/native_editor`. The `native-editor` feature
 builds the six editor sources and the renderer into one Blood static library.
