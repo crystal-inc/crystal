@@ -203,17 +203,19 @@ class HtmlWriter {
     const css = this.css(props.style);
     // Paper writes an image layer as an <img> painted by its background.
     const tag = name === 'img' && !props.src ? 'div' : name;
-    const label =
-      title &&
-      props.id === undefined &&
-      props['aria-label'] === undefined &&
-      props['layer-name'] === undefined
-        ? ` aria-label="${escapeHtml(title)}"`
-        : '';
+    const given = [props['aria-label'], props['layer-name']].find(isName);
+    // An id is Paper's own, of a layer nobody named: no name to show.
+    const isLayer = [props.id, props.$id].some(isName);
+    const called =
+      given ??
+      title ??
+      [props.name].find(isName) ??
+      (isLayer ? this.kindOf(tag, children) : undefined);
     const outside = this.inherited;
-    const mark = this.marked(tag, props, title);
+    const label =
+      this.marked(called ?? tag, props) ?? (given ? undefined : called);
     // Of two labels a page keeps the first.
-    const open = `<${tag}${mark ? ` aria-label="${mark}"` : ''}${this.attributes(props)}${label}${css ? ` style="${escapeHtml(css)}"` : ''}>`;
+    const open = `<${tag}${label ? ` aria-label="${escapeHtml(label)}"` : ''}${this.attributes(props)}${css ? ` style="${escapeHtml(css)}"` : ''}>`;
     const html = VOID.has(tag)
       ? open
       : `${open}${this.node(children)}</${tag}>`;
@@ -221,14 +223,21 @@ class HtmlWriter {
     return html;
   }
 
+  /** What Paper calls a layer nobody named. */
+  private kindOf(tag: string, children: unknown): string {
+    if (tag !== 'div' && tag !== 'span') return tag;
+    if (this.speaks(children)) return 'Text';
+    const isEmpty = Array.isArray(children) ? !children.length : !children;
+    return isEmpty ? 'Rectangle' : 'Frame';
+  }
+
   /**
    * Notes the tokens an element's look comes from, under a name nothing else can have, and
    * leaves in `inherited` what it passes on.
    */
   private marked(
-    tag: string,
+    name: string,
     props: Readonly<Record<string, unknown>>,
-    title?: string,
   ): string | null {
     const { values } = this;
     if (!values?.size) return null;
@@ -260,18 +269,7 @@ class HtmlWriter {
     )
       return null;
     const mark = `tokens-${crypto.randomUUID()}`;
-    // The name the capture would give the element.
-    const name = [
-      props['aria-label'],
-      props['layer-name'],
-      props.id === undefined ? title : undefined,
-      props.name,
-      props.id,
-    ].find((value) => typeof value === 'string' && value !== '');
-    this.layers.set(mark, {
-      name: typeof name === 'string' ? name : tag,
-      style: { ...passed, ...own },
-    });
+    this.layers.set(mark, { name, style: { ...passed, ...own } });
     return mark;
   }
 
@@ -429,6 +427,9 @@ class HtmlWriter {
     this.warnings.push({ feature, reason });
   }
 }
+
+const isName = (value: unknown): value is string =>
+  typeof value === 'string' && value !== '';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

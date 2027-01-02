@@ -1,4 +1,5 @@
 import {
+  paperLayerName,
   parsePaperClipboard,
   readPaperClipboard,
 } from '../paper/paperClipboard';
@@ -41,11 +42,14 @@ export function recognizeDesign(pasted: {
 function paperDesign(html: string): RecognizedDesign {
   const design = { format: paperFormat, text: html };
   try {
-    const { topLevelNodeIds, nodes } = parsePaperClipboard(html);
-    const first = nodes[topLevelNodeIds[0]!];
+    const copied = parsePaperClipboard(html);
+    // A hidden layer does not come in.
+    const first = copied.topLevelNodeIds
+      .map((id) => copied.nodes[id])
+      .find((node) => node?.isVisible);
     return {
       ...design,
-      name: first?.label || 'Paper design',
+      name: (first && paperLayerName(copied, first)) || 'Paper design',
       size: {
         width: pixels(first?.styles.width) ?? PAGE.width,
         height: pixels(first?.styles.height) ?? PAGE.height,

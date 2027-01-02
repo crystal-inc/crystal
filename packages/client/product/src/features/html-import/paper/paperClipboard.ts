@@ -103,6 +103,12 @@ export function parsePaperClipboard(html: string): PaperClipboard {
   }
 }
 
+/** A layer's name in Paper; an instance nobody named goes by its component's. */
+export const paperLayerName = (
+  { components }: PaperClipboard,
+  { label, labelIsModified, ref }: PaperNode,
+): string => (!labelIsModified && ref && components[ref.id]?.name) || label;
+
 /**
  * The layers a paste from Paper carries, or null for any other paste. Ask while the paste event
  * is handled: WebKit drops the layers from it and leaves only their ids, and the Mac app then

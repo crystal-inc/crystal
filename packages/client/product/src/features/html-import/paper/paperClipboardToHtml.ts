@@ -13,6 +13,7 @@ import {
 } from './evaluationBudget';
 import { jsxToHtml, type DrawShader } from './jsxToHtml';
 import {
+  paperLayerName,
   parsePaperClipboard,
   type PaperClipboard,
   type PaperNode,
@@ -148,6 +149,11 @@ class LayerReader {
     ];
   }
 
+  private named(node: PaperNode): Props {
+    const name = paperLayerName(this.clipboard, node);
+    return name ? { 'aria-label': name } : {};
+  }
+
   private first(id: string): boolean {
     if (this.drawn.has(id)) return false;
     this.drawn.add(id);
@@ -172,12 +178,7 @@ class LayerReader {
       ...this.styles.style(node, isText),
     };
     keepSize(style, parent);
-    const props: Props = {
-      style,
-      ...(node.labelIsModified && node.label
-        ? { 'aria-label': node.label }
-        : {}),
-    };
+    const props: Props = { style, ...this.named(node) };
     if (isText)
       return element('div', 'div', { ...props, children: this.text(node.b) });
     if (node.component === 'SVG') return this.svg(id, node, props, depth);
@@ -307,7 +308,7 @@ class LayerReader {
       ...this.styles.style(node),
       ...(isProps(ref.props.style) ? ref.props.style : {}),
     };
-    if (node.labelIsModified && node.label) props['aria-label'] = node.label;
+    Object.assign(props, this.named(node));
     return element(
       component ? this.overridden(component, ref.overrides) : name,
       name,

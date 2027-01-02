@@ -45,8 +45,13 @@ it('draws a frame as Paper wrote it, components drawn out, names kept', () => {
   const known = [...(design.tokens?.layers.values() ?? [])].map(
     ({ name }) => name,
   );
-  expect([...names, ...known]).toEqual(
-    expect.arrayContaining(['Components', 'Cards']),
+  // Paper's ids (`a10.d`) name nothing: such a layer is called by its kind.
+  expect(
+    new Set(
+      [...names, ...known].filter((name) => !name!.startsWith('tokens-')),
+    ),
+  ).toEqual(
+    new Set(['Components', 'Cards', 'Frame', 'Text', 'Rectangle', 'svg']),
   );
   expect(design.warnings).toEqual([]);
 });

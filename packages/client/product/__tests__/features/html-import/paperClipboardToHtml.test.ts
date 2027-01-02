@@ -97,7 +97,7 @@ it('notes the tokens a text inherits, until a layer sets its own value', async (
     },
   });
   expect([...tokens!.layers.values()].map(({ name }) => name)).toEqual([
-    'div',
+    'Frame',
     'X',
   ]);
   expect([...new Set(tokens!.values.values())]).toEqual([
@@ -269,18 +269,24 @@ it('writes paragraphs in their order with the style of each run', async () => {
   expect(html).toContain('font-family:&quot;Inter&quot;, system-ui');
 });
 
-it('leaves hidden layers out and keeps the names given in Paper', async () => {
+it('leaves hidden layers out and keeps the names of the rest', async () => {
   const { html } = await read({
     topLevelNodeIds: ['f'],
     nodes: {
       f: frame(),
       a: frame({ label: 'Hero', labelIsModified: true }),
       b: frame({ label: 'Secret', labelIsModified: true, isVisible: false }),
+      c: frame({ label: 'Rectangle', component: 'Rectangle' }),
+      d: frame({ label: 'Instance', ref: { id: 'Ca1', props: {} } }),
     },
-    parentToChildrenIndex: { f: ['a', 'b'] },
+    parentToChildrenIndex: { f: ['a', 'b', 'c', 'd'] },
+    components: {
+      Ca1: { name: 'Card', source: 'export default () => <div />' },
+    },
   });
-  expect(html).toContain('aria-label="Hero"');
-  expect(html).not.toContain('Secret');
+  expect(
+    [...html.matchAll(/aria-label="([^"]*)"/g)].map(([, name]) => name),
+  ).toEqual(['Frame', 'Hero', 'Rectangle', 'Card']);
 });
 
 it('places several frames as they stood on the canvas', async () => {
@@ -561,6 +567,7 @@ it('gives a shader its colors with their opacity', async () => {
 it('shows the picture of a shader that cannot be drawn over it', async () => {
   const { html, programs, warnings } = await read(
     inFrame({
+      label: 'Heatmap',
       component: 'ShaderHeatmap',
       styles: { width: '80px', height: '40px' },
       props: { image: 'https://a.b/c.png' },

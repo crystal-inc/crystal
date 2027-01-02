@@ -15,10 +15,15 @@ afterEach(() => {
   host.current = undefined;
 });
 
-const layers = `<!--<paper-paste-start data-embed="${JSON.stringify({
-  topLevelNodeIds: ['a'],
-  nodes: { a: { label: 'Home', styles: { width: '390px', height: 'auto' } } },
-})}"></paper-paste-start>-->`;
+const copied = (nodes: Record<string, object>, more: object = {}) =>
+  `<!--<paper-paste-start data-embed="${JSON.stringify({
+    topLevelNodeIds: Object.keys(nodes),
+    nodes,
+    ...more,
+  })}"></paper-paste-start>-->`;
+const layers = copied({
+  a: { label: 'Home', styles: { width: '390px', height: 'auto' } },
+});
 const plain = (text: string) => recognizeDesign({ html: '', plain: text });
 
 it('knows layers copied in Paper, by name and size', async () => {
@@ -30,6 +35,19 @@ it('knows layers copied in Paper, by name and size', async () => {
       size: { width: 390, height: 900 },
     },
   );
+});
+
+it('names a paste from Paper after its first layer that comes in', async () => {
+  const button = { label: 'Instance', ref: { id: 'Ca1', props: {} } };
+  const components = { Ca1: { name: 'Button', source: '' } };
+  const nameOf = async (nodes: Record<string, object>) =>
+    (await recognizeDesign({ html: copied(nodes, { components }), plain: '' }))
+      ?.name;
+  expect(
+    await nameOf({ a: { label: 'Old', isVisible: false }, b: button }),
+  ).toBe('Button');
+  const renamed = { ...button, label: 'Buy', labelIsModified: true };
+  expect(await nameOf({ a: renamed })).toBe('Buy');
 });
 
 it('asks the Mac app for layers the browser dropped, at once', async () => {
