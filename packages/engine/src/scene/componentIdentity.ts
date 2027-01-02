@@ -38,18 +38,6 @@ export function variantValueText(value: unknown): string | undefined {
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
-/** A stored axis with its values as text, those that are no value left out. */
-export function axisInText(axis: VariantAxis): VariantAxis {
-  const { values, defaultValue } = axis;
-  return {
-    ...axis,
-    values: Array.isArray(values)
-      ? values.flatMap((value) => variantValueText(value) ?? [])
-      : values,
-    defaultValue: variantValueText(defaultValue) ?? defaultValue,
-  };
-}
-
 /** Whether a stored axis says what it is: a patch can write one of any shape. */
 export function isVariantAxis(value: VariantAxis): boolean {
   const text = (field: unknown) => typeof field === 'string' && field !== '';
@@ -58,6 +46,24 @@ export function isVariantAxis(value: VariantAxis): boolean {
     Array.isArray(value.values) &&
     value.values.every(text)
   );
+}
+
+/**
+ * A stored axis with its values as text, each once and those that are no value
+ * left out. One that says what it is already is returned as it is.
+ */
+export function axisInText(axis: VariantAxis): VariantAxis {
+  const { values, defaultValue } = axis;
+  if (isVariantAxis(axis) && new Set(values).size === values.length)
+    return axis;
+  const listed: readonly unknown[] = Array.isArray(values) ? values : [];
+  return {
+    ...axis,
+    values: [
+      ...new Set(listed.flatMap((value) => variantValueText(value) ?? [])),
+    ],
+    defaultValue: variantValueText(defaultValue) ?? defaultValue,
+  };
 }
 
 /**

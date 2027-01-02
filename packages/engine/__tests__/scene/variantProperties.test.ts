@@ -58,6 +58,46 @@ describe('readVariantProperties', () => {
     expect(read.axes[0]!.values).toEqual(['Default', 'Hover', 'Pressed']);
   });
 
+  it.each([
+    ['twice', ['true', 'true', 'false']],
+    ['as text and as a boolean', [true, 'true', false]],
+  ])('offers every value once when the property lists one %s', (_, listed) => {
+    const read = readVariantProperties(
+      [axis(STATE, listed as string[], 'false')],
+      [
+        variant('a', { state: 'false' }),
+        variant('b', { state: 'true' }),
+        variant('c', { state: 'Mixed' }),
+      ],
+      'a',
+    );
+
+    expect(read.axes[0]!.values).toEqual(['true', 'false', 'Mixed']);
+  });
+
+  it('keeps the order of a property that lists booleans', () => {
+    const read = readVariantProperties(
+      [axis(STATE, [false, true] as never, false as never)],
+      [variant('b', { state: 'true' }), variant('a', { state: 'false' })],
+      'a',
+    );
+
+    expect(read.axes[0]).toMatchObject({
+      values: ['false', 'true'],
+      defaultValue: 'false',
+    });
+  });
+
+  it('offers what the variants have when the property lists nothing', () => {
+    const read = readVariantProperties(
+      [axis(STATE, undefined as never, 'Default')],
+      [variant('a', {}), variant('b', { state: 'Hover' })],
+      'a',
+    );
+
+    expect(read.axes[0]!.values).toEqual(['Default', 'Hover']);
+  });
+
   it('leaves out a value no variant has', () => {
     const read = readVariantProperties(
       [axis(STATE, ['Default', 'Hover', 'Focus'])],
@@ -144,5 +184,22 @@ describe('the variant an instance shows once a value is picked', () => {
     expect(read.variantFor('focus', { axisId: STATE, value: 'Default' })).toBe(
       'without',
     );
+  });
+
+  it('reads a default that is a boolean as the value it stands for', () => {
+    const read = readVariantProperties(
+      [
+        axis(SIZE, ['S', 'L']),
+        axis(STATE, [true, false] as never, false as never),
+      ],
+      [
+        variant('one', { size: 'L', state: 'true' }),
+        variant('two', { size: 'L' }),
+        variant('base', { size: 'S', state: 'true' }),
+      ],
+      'base',
+    );
+
+    expect(read.variantFor('gone', { axisId: SIZE, value: 'L' })).toBe('two');
   });
 });

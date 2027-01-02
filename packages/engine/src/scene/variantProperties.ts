@@ -1,6 +1,11 @@
 import type { BaseNode } from '../nodes/types';
-import type { VariantAxis, VariantAxisId } from './componentIdentity';
+import {
+  axisInText,
+  type VariantAxis,
+  type VariantAxisId,
+} from './componentIdentity';
 import { resolveVariantId, variantValuesFor } from './componentProperties';
+import { jsonEqual } from '../utils/equality';
 
 /** One variant's value on every axis of its set. */
 export type VariantValues = Readonly<Record<VariantAxisId, string>>;
@@ -22,9 +27,7 @@ export function axesOfVariantValues(
     const listed = axis.values.filter((value) => held.has(value));
     const values = [...new Set([...listed, ...held])];
     const defaultValue = defaultVariant[axis.id]!;
-    return defaultValue === axis.defaultValue &&
-      values.length === axis.values.length &&
-      listed.length === axis.values.length
+    return defaultValue === axis.defaultValue && jsonEqual(values, axis.values)
       ? axis
       : { ...axis, values, defaultValue };
   });
@@ -57,12 +60,13 @@ export function readVariantProperties(
   variants: readonly BaseNode[],
   defaultVariantId: string,
 ): VariantProperties {
+  const axes = stored.map(axisInText);
   const values = new Map<string, VariantValues>(
-    variants.map((variant) => [variant.id, variantValuesFor(variant, stored)]),
+    variants.map((variant) => [variant.id, variantValuesFor(variant, axes)]),
   );
   return {
     axes: axesOfVariantValues(
-      stored,
+      axes,
       [...values.values()],
       values.get(defaultVariantId),
     ),
@@ -74,7 +78,7 @@ export function readVariantProperties(
       // Against the stored axes, as the values were read: a value a variant
       // lacks is the default the set stores.
       return resolveVariantId(
-        stored,
+        axes,
         { ...values.get(shownVariantId), [axisId]: value },
         having.length > 0 ? having : variants,
         defaultVariantId,
