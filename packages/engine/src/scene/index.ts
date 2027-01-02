@@ -264,6 +264,7 @@ export {
   establishVariantIdentityFromNames,
   generateComponentLayerId,
   generateVariantAxisId,
+  INITIAL_VARIANT_VALUE,
   variantAxisId,
   type InstanceOverridesComponent,
   type InstancePropertyOverride,

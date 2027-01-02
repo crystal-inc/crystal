@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { createNode } from '../../src/nodes/factory';
 import { cloneNode } from '../../src/nodes/clone';
 import { prepareDuplicateForest } from '../../src/operations/duplicateNodes';
-import { componentLayerId } from '../../src/scene/componentIdentity';
+import {
+  componentLayerId,
+  variantAxisId,
+  type VariantAxis,
+} from '../../src/scene/componentIdentity';
 import { deepCloneSubtree } from '../../src/scene/componentHelpers';
 import { createStandaloneSceneGraph } from '../../src/testing';
 
@@ -107,6 +111,34 @@ describe('component-aware clone modes', () => {
         ? sourceProperties[1]!.value.valueSource
         : undefined,
     );
+  });
+
+  it('copies a component whose property lists no values', () => {
+    const { set } = componentFamily();
+    const property = { id: 'state', name: 'State' } as unknown as VariantAxis;
+    set.components.componentSet!.variantAxes = [property];
+
+    expect(
+      cloneNode(set, 'independent').components.componentSet?.variantAxes,
+    ).toEqual([{ ...property, values: [], defaultValue: 'Default' }]);
+  });
+
+  it('copies the properties of a component, not the list they share', () => {
+    const { set } = componentFamily();
+    const property = {
+      id: variantAxisId('state'),
+      name: 'State',
+      values: ['Default', 'Hover'],
+      defaultValue: 'Default',
+    };
+    set.components.componentSet!.variantAxes = [property];
+
+    const [copy] = cloneNode(set, 'independent').components.componentSet!
+      .variantAxes;
+
+    expect(copy).toEqual(property);
+    expect(copy).not.toBe(property);
+    expect(copy!.values).not.toBe(property.values);
   });
 
   it('variant cloning preserves every logical layer identity', () => {

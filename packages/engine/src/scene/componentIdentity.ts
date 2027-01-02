@@ -28,6 +28,16 @@ export interface VariantAxis {
   readonly defaultValue: string;
 }
 
+/**
+ * A stored variant value as text. A patch can write any JSON: `true` or `24` is
+ * the value with that text, and what has none is no value.
+ */
+export function variantValueText(value: unknown): string | undefined {
+  if (typeof value === 'boolean' || typeof value === 'number')
+    return String(value);
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
 /** Whether a stored axis says what it is: a patch can write one of any shape. */
 export function isVariantAxis(value: VariantAxis): boolean {
   const text = (field: unknown) => typeof field === 'string' && field !== '';
@@ -36,6 +46,25 @@ export function isVariantAxis(value: VariantAxis): boolean {
     Array.isArray(value.values) &&
     value.values.every(text)
   );
+}
+
+/**
+ * A stored axis with its values as text, each once and those that are no value
+ * left out. One without a default has the one a new property gets. One that says
+ * what it is already is returned as it is.
+ */
+export function axisInText(axis: VariantAxis): VariantAxis {
+  const { values, defaultValue } = axis;
+  if (isVariantAxis(axis) && new Set(values).size === values.length)
+    return axis;
+  const listed: readonly unknown[] = Array.isArray(values) ? values : [];
+  return {
+    ...axis,
+    values: [
+      ...new Set(listed.flatMap((value) => variantValueText(value) ?? [])),
+    ],
+    defaultValue: variantValueText(defaultValue) ?? INITIAL_VARIANT_VALUE,
+  };
 }
 
 /**
@@ -73,6 +102,9 @@ export interface EstablishedVariantIdentity {
     Record<string, Readonly<Record<VariantAxisId, string>>>
   >;
 }
+
+/** What a variant has on a property nothing gives it a value for. */
+export const INITIAL_VARIANT_VALUE = 'Default';
 
 /** The values a variant's name spells, by property name. */
 function parseBoundaryVariantName(name: string): ReadonlyMap<string, string> {
@@ -130,6 +162,11 @@ export function isVariantNamedAfterValues(
  * Where only some names spell properties, a variant whose name spells none has
  * that name as its value on the first one. The default's value there would be
  * another variant's, and an instance's menus could not reach this one.
+ *
+ * A property a name leaves out has the default variant's value, or
+ * {@link INITIAL_VARIANT_VALUE} where the default variant leaves it out too.
+ * Two names can still say the same then: `Size=Large` beside
+ * `Size=Large, State=Hover`, where the default variant is a `State=Hover`.
  */
 export function establishVariantIdentityFromNames(
   variants: readonly NamedVariantBoundaryValue[],
@@ -155,14 +192,13 @@ export function establishVariantIdentityFromNames(
   );
   const defaultCoordinates = parsed[defaultIndex];
   const axes = names.map((name): VariantAxis => {
-    const values = [
-      ...new Set(parsed.flatMap((coordinates) => coordinates.get(name) ?? [])),
-    ];
+    const defaultValue = defaultCoordinates?.get(name) ?? INITIAL_VARIANT_VALUE;
+    const values = parsed.map((values) => values.get(name) ?? defaultValue);
     return {
       id: createAxisId(name),
       name,
-      values,
-      defaultValue: defaultCoordinates?.get(name) ?? values[0]!,
+      values: [...new Set(values)],
+      defaultValue,
     };
   });
   const coordinatesByVariantId = Object.fromEntries(

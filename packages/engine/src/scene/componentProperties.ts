@@ -1,5 +1,10 @@
 import type { BaseNode, ComponentPropertyDef } from '../nodes/types';
-import type { VariantAxis, VariantAxisId } from './componentIdentity';
+import {
+  INITIAL_VARIANT_VALUE,
+  variantValueText,
+  type VariantAxis,
+  type VariantAxisId,
+} from './componentIdentity';
 import { hasComponent } from '../nodes/guards';
 import type { SceneGraphLike } from './SceneGraphLike';
 
@@ -12,9 +17,14 @@ export function variantValuesFor(
   variant: BaseNode,
   axes: readonly VariantAxis[],
 ): Record<VariantAxisId, string> {
-  const coords = variant.components.componentVariant?.coordinates ?? {};
+  const coords: Readonly<Record<string, unknown>> =
+    variant.components.componentVariant?.coordinates ?? {};
   const out: Record<VariantAxisId, string> = {};
-  for (const axis of axes) out[axis.id] = coords[axis.id] ?? axis.defaultValue;
+  for (const axis of axes)
+    out[axis.id] =
+      variantValueText(coords[axis.id]) ??
+      variantValueText(axis.defaultValue) ??
+      INITIAL_VARIANT_VALUE;
   return out;
 }
 

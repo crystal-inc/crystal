@@ -9,6 +9,7 @@ import {
 import * as Y from 'yjs';
 import { copyTextDocFragmentInto } from './text/textDocFragment';
 import { cloneBehaviorParam } from './behavior';
+import { axisInText } from '../scene/componentIdentity';
 import {
   createCloneIdentityContext,
   type CloneIdentityContext,
@@ -255,7 +256,7 @@ function cloneNodeWithIdentity(
   if (c.componentSet) {
     components.componentSet = {
       ...c.componentSet,
-      variantAxes: c.componentSet.variantAxes.map((axis) => ({
+      variantAxes: c.componentSet.variantAxes.map(axisInText).map((axis) => ({
         ...axis,
         values: [...axis.values],
       })),

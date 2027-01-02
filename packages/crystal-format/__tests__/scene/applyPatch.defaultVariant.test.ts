@@ -126,10 +126,76 @@ describe.each(['yjs', 'compact'] as const)(
         AGENT,
       );
 
-      expect(button()?.defaultVariantId).toBe('pressed');
+      expect(button()).toMatchObject({
+        defaultVariantId: 'pressed',
+        variantAxes: [{ defaultValue: 'Pressed' }],
+      });
     });
 
-    it('writes the rest of the patch beside axes that say no values', async () => {
+    it('keeps what a variant says about a property the component does not have', async () => {
+      const { doc, apply, button } = await open(backend);
+      const variant = { State: 'Hover' };
+      await apply(
+        [{ op: 'set', id: 'hover', attrs: { variant }, unset: [] }],
+        AGENT,
+      );
+
+      await apply([{ op: 'remove', id: 'pressed' }], AGENT);
+
+      const graph = doc.getPages()[0]!.sceneGraph;
+      expect(
+        graph.getNode('hover')?.components.componentVariant?.coordinates,
+      ).toMatchObject(variant);
+      expect(button()?.variantAxes).toMatchObject([{ values: ['Default'] }]);
+    });
+
+    it('lists the values of the variants that stay as text', async () => {
+      const { doc, apply, button } = await open(backend);
+      const variant = { [STATE]: true } as never;
+      await apply(
+        [{ op: 'set', id: 'hover', attrs: { variant }, unset: [] }],
+        AGENT,
+      );
+
+      await apply([{ op: 'remove', id: 'pressed' }], AGENT);
+
+      expect(button()?.variantAxes).toMatchObject([
+        { values: ['Default', 'true'], defaultValue: 'Default' },
+      ]);
+      expect(
+        doc.getPages()[0]!.sceneGraph.getNode('hover')?.components
+          .componentVariant?.coordinates,
+      ).toEqual({ [STATE]: 'true' });
+    });
+
+    it('says as text what a component said in booleans', async () => {
+      const { apply, button } = await open(backend);
+      const axes = button()!.variantAxes.map((axis) => ({
+        ...axis,
+        values: [false, true],
+        defaultValue: false,
+      }));
+      await apply(
+        [
+          { op: 'set', id: 'button', attrs: { axes }, unset: [] },
+          ...['default', 'hover'].map((id, index) => ({
+            op: 'set' as const,
+            id,
+            attrs: { variant: { [STATE]: index === 1 } },
+            unset: [],
+          })),
+        ],
+        AGENT,
+      );
+
+      await apply([{ op: 'remove', id: 'pressed' }], AGENT);
+
+      expect(button()?.variantAxes).toMatchObject([
+        { values: ['false', 'true'], defaultValue: 'false' },
+      ]);
+    });
+
+    it('gives axes that say no values those of the variants that stay', async () => {
       const { doc, apply, button } = await open(backend);
       const axes = [{ id: 'state', name: 'State', options: ['Default'] }];
       const broken = await apply(
@@ -154,7 +220,9 @@ describe.each(['yjs', 'compact'] as const)(
       });
       expect(button()).toEqual({
         defaultVariantId: 'hover',
-        variantAxes: axes,
+        variantAxes: [
+          { ...axes[0], values: ['Hover', 'Pressed'], defaultValue: 'Hover' },
+        ],
       });
     });
 
