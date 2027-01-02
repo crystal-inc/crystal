@@ -9,13 +9,27 @@ type Text = Extract<WebImportLayerNode, { kind: 'text' }>;
  * constrained ones at least 20 px away. Half a pixel keeps both clear.
  */
 const CONTENT_WIDTH_SLACK = 0.5;
+/** A text that is there for its style alone: no characters, no size. */
+const isStyleOnly = (node: WebImportLayerNode): boolean =>
+  node.kind === 'text' &&
+  node.text.characters === '' &&
+  node.rect.width === 0 &&
+  node.rect.height === 0;
+
 /** Reflow a captured logical paragraph, preserving its column and inline styles. */
 export function coalesceCapturedText(
   frame: Frame,
 ): readonly WebImportLayerNode[] {
+  const reflowed = reflowParagraph(frame) ?? frame.children;
+  // Without a paragraph to style they would be empty layers.
+  return reflowed.some(isStyleOnly)
+    ? reflowed.filter((node) => !isStyleOnly(node))
+    : reflowed;
+}
+
+function reflowParagraph(frame: Frame): readonly WebImportLayerNode[] | null {
   const paragraph = frame.textFlow;
-  if (!paragraph || !frame.layout || !frame.children.length)
-    return frame.children;
+  if (!paragraph || !frame.layout || !frame.children.length) return null;
   const leaves: Text[] = [];
   const collect = (
     children: readonly WebImportLayerNode[],
@@ -42,12 +56,12 @@ export function coalesceCapturedText(
         collect(child.children, x + child.rect.x, y + child.rect.y)
       );
     });
-  if (!collect(frame.children) || !leaves.length) return frame.children;
+  if (!collect(frame.children) || !leaves.length) return null;
   // Style-only leaves carry whitespace/BR typography, never paragraph geometry.
   const painted = leaves.filter(
     (leaf) => leaf.rect.width > 0 && leaf.rect.height > 0,
   );
-  if (!painted.length) return frame.children;
+  if (!painted.length) return null;
   const first = painted[0]!;
   const bySource = new Map(
     leaves
@@ -62,7 +76,7 @@ export function coalesceCapturedText(
         : bySource.get(segment.sourceId);
     // Missing capture leaves mean the semantic paragraph was truncated or hidden.
     // Retain the measured subtree rather than inventing a replacement style.
-    if (!style) return frame.children;
+    if (!style) return null;
     const {
       runs: _runs,
       sourceId: _sourceId,
@@ -76,7 +90,7 @@ export function coalesceCapturedText(
     paragraph.segments &&
     runs.map((run) => run.characters).join('') !== paragraph.characters
   )
-    return frame.children;
+    return null;
   const [top, right, bottom, left] = frame.layout.padding;
   const lineHeight = (leaf: Text) =>
     leaf.text.lineHeight?.unit === 'px'

@@ -480,7 +480,10 @@ An import brings its shader definitions and tokens (`ir.programs`, `ir.tokens`) 
 content: the same undo step, taken back with it when the import is given up. Tokens go in
 the set named after their source (`writeSourceTokens`). One the document already has with
 the same value is used as it is; one whose name stands for another value there comes in
-beside it (`ink-2`), and nothing the document holds is overwritten.
+beside it (`ink-2`), and nothing the document holds is overwritten. A set the import adds
+is turned on in every Token Theme, since a theme turns off what it does not list. Two
+imports under way that share a definition land one after the other, so each is taken back
+with what it brought.
 
 ## Captured web pages
 

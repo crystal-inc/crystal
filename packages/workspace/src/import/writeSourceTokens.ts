@@ -16,8 +16,8 @@ type SourceToken = SourceImportTokens['tokens'][number];
 export interface WrittenSourceTokens {
   /** The document's path for each imported one. */
   readonly paths: ReadonlyMap<string, string>;
-  /** Takes back what was added, except the paths `isUsed` answers for. */
-  remove(isUsed: (path: string) => boolean): void;
+  /** Takes back what was added. */
+  remove(): void;
 }
 
 /**
@@ -56,12 +56,8 @@ export function writeSourceTokens(
   }
   if (missing.length === 0) return { paths, remove: () => {} };
 
-  const removeUnused = (
-    tokens: readonly (readonly [TokenId, Token])[],
-    isUsed: (path: string) => boolean,
-  ) => {
-    for (const [id, { name }] of tokens)
-      if (!isUsed(name)) store.removeToken(id);
+  const removeAll = (tokens: readonly (readonly [TokenId, Token])[]) => {
+    for (const [id] of tokens) store.removeToken(id);
   };
   const own = sets.find(
     ({ id, name }) => name === set && store.getTokenSetStatus(id) === 'enabled',
@@ -79,10 +75,7 @@ export function writeSourceTokens(
       ([id, token]) =>
         store.setToken(setId, id, { ...token, path: token.name }).ok,
     );
-    return {
-      paths,
-      remove: (isUsed) => removeUnused(written, isUsed),
-    };
+    return { paths, remove: () => removeAll(written) };
   }
   const taken = new Set(sets.map(({ name }) => name));
   let name = set;
@@ -94,15 +87,19 @@ export function writeSourceTokens(
   });
   if (!created.ok)
     throw new Error(`The imported tokens were refused: ${created.reason}`);
+  // A Token Theme turns on only the sets it lists; in one it does not, a token drives nothing.
+  for (const [id, { sets: listed }] of store.getTokenThemes())
+    store.updateTokenTheme(id, {
+      sets: [...listed, { setId, status: 'enabled' }],
+    });
   return {
     paths,
-    remove: (isUsed) => {
-      // It may hold what another import, or the user, put in it meanwhile.
+    remove: () => {
+      // It may hold what the user put in it meanwhile.
       const own = new Set(added.map(([id]) => id));
       const held = [...(store.getSets().get(setId)?.tokens.values() ?? [])];
-      if (held.every(({ id, path }) => own.has(id) && !isUsed(path)))
-        store.removeSet(setId);
-      else removeUnused(added, isUsed);
+      if (held.every(({ id }) => own.has(id))) store.removeSet(setId);
+      else removeAll(added);
     },
   };
 }

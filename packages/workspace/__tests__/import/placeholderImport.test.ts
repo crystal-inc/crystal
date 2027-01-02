@@ -789,55 +789,127 @@ describe('placeholder import', () => {
     await doc.destroy();
   });
 
-  it('leaves the shader and token another import uses when one is taken away', async () => {
-    const { doc, page, graph } = await open();
-    const first = await begin(doc, page.id);
-    await first.place(shared(), slices());
-    await first.write(slices(), { hidden: true });
+  /** The same design pasted again: nodes of its own, and one token more. */
+  const again = (): SourceImportIR => {
     const own = shared();
-    const second = await begin(doc, page.id);
-    const { nodes, rootIds } = own.pages[0]!;
     const renamed = (id: string) => `second-${id}`;
-    await second.place(
-      {
-        ...own,
-        pages: [
-          {
-            ...own.pages[0]!,
-            rootIds: rootIds.map(renamed),
-            nodes: nodes.map((node) => ({
-              ...node,
-              id: renamed(node.id),
-              parentId: node.parentId && renamed(node.parentId),
-            })),
-          },
-        ],
-        tokens: {
-          set: 'Paper',
-          tokens: [
-            ...own.tokens!.tokens,
-            { path: 'gap', type: 'sizing', source: '8px' },
-          ],
-          bindings: own.tokens!.bindings.map((binding) => ({
-            ...binding,
-            nodeId: renamed(binding.nodeId),
+    const [irPage] = own.pages;
+    return {
+      ...own,
+      pages: [
+        {
+          ...irPage!,
+          rootIds: irPage!.rootIds.map(renamed),
+          nodes: irPage!.nodes.map((node) => ({
+            ...node,
+            id: renamed(node.id),
+            parentId: node.parentId && renamed(node.parentId),
           })),
         },
+      ],
+      tokens: {
+        set: 'Paper',
+        tokens: [
+          ...own.tokens!.tokens,
+          { path: 'gap', type: 'sizing', source: '8px' },
+        ],
+        bindings: own.tokens!.bindings.map((binding) => ({
+          ...binding,
+          nodeId: renamed(binding.nodeId),
+        })),
       },
-      slices(),
-    );
-    await second.write(slices(), { hidden: true });
+    };
+  };
+
+  it.each([
+    ['landed and undone with it', 'reveal', ['card']],
+    ['taken away', 'cancel', []],
+  ] as const)(
+    'brings a shader and tokens after an import that shares them has %s',
+    async (_name, end, left) => {
+      const { doc, page, graph } = await open();
+      const first = await begin(doc, page.id);
+      await first.place(shared(), slices());
+      await first.write(slices(), { hidden: true });
+      const second = await begin(doc, page.id);
+      let isPlaced = false;
+      const placed = second.place(again(), slices()).then(() => {
+        isPlaced = true;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(isPlaced).toBe(false);
+      first[end]();
+      await placed;
+      await second.write(slices(), { hidden: true });
+      second.reveal();
+      const paths = () =>
+        [...doc.tokenStore.getSets().values()].flatMap(({ tokens }) =>
+          [...tokens.values()].map(({ path }) => path).sort(),
+        );
+      expect(paths()).toEqual(['card', 'gap']);
+      expect(doc.programs.has('shader-1')).toBe(true);
+      expect(
+        graph.getNode('second-rect-0-0')!.components.valueSources?.sources,
+      ).toEqual({ 'transform:width': { source: '{card}' } });
+      doc.undo.undo();
+      expect(paths()).toEqual(left);
+      expect(doc.programs.has('shader-1')).toBe(left.length > 0);
+      await doc.destroy();
+    },
+  );
+
+  it('gives up waiting for another import once it is taken away itself', async () => {
+    const { doc, page } = await open();
+    const first = await begin(doc, page.id);
+    await first.place(shared(), slices());
+    const second = await begin(doc, page.id);
+    const placed = expect(
+      second.place(again(), slices()),
+    ).rejects.toBeInstanceOf(PlaceholderImportAbandoned);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    second.cancel();
     first.cancel();
-    second.reveal();
-    const [set] = doc.tokenStore.getSets().values();
-    expect([...set!.tokens.values()].map(({ path }) => path).sort()).toEqual([
-      'card',
-      'gap',
-    ]);
-    expect(doc.programs.has('shader-1')).toBe(true);
-    expect(
-      graph.getNode('second-rect-0-0')!.components.valueSources?.sources,
-    ).toEqual({ 'transform:width': { source: '{card}' } });
+    await placed;
+    expect(doc.tokenStore.getSets().size).toBe(0);
+    await doc.destroy();
+  });
+
+  it('turns its tokens on in every Token Theme, so the next import uses them', async () => {
+    const { doc, page, graph } = await open();
+    for (const id of ['light', 'dark'])
+      doc.tokenStore.addTokenTheme({
+        id,
+        name: id,
+        groupId: 'mode',
+        sets: [],
+      });
+    doc.tokenStore.addTokenThemeGroup({
+      id: 'mode',
+      name: 'Mode',
+      themeIds: ['light', 'dark'],
+    });
+    doc.tokenStore.setActiveTokenTheme('mode', 'light');
+    const listed = () =>
+      [...doc.tokenStore.getTokenThemes().values()].map(({ sets }) =>
+        sets.map(({ status }) => status),
+      );
+    for (const [ir, id] of [
+      [shared(), 'rect-0-0'],
+      [again(), 'second-rect-0-0'],
+    ] as const) {
+      const job = await begin(doc, page.id);
+      await job.place(ir, slices());
+      await job.write(slices(), { hidden: true });
+      job.reveal();
+      expect(graph.getNode(id)!.components.valueSources?.sources).toEqual({
+        'transform:width': { source: '{card}' },
+      });
+    }
+    expect(doc.tokenStore.getSets().size).toBe(1);
+    expect(listed()).toEqual([['enabled'], ['enabled']]);
+    doc.undo.undo();
+    doc.undo.undo();
+    expect(listed()).toEqual([[], []]);
     await doc.destroy();
   });
 

@@ -49,9 +49,8 @@ import { createWorkspaceMutationContext } from '../mutations/WorkspaceMutationCo
 import { prepareSourceFonts } from '../resources/prepareSourceFonts';
 import { SourceImportValidationError } from './finalizeSourceImport';
 import {
-  claimDefinitions,
-  isProgramUsed,
-  isTokenUsed,
+  bringDefinitions,
+  sharedDefinitionsUnderWay,
 } from './importedDefinitions';
 import {
   bindSourceTokens,
@@ -240,6 +239,8 @@ export async function beginPlaceholderImport(
   let source: SourceImportIR | null = null;
   /** Takes back the shader definitions and tokens the content brought. */
   let removeShared: (() => void) | null = null;
+  /** Lets the next import that shares those definitions go on. */
+  let endShared = () => {};
   // The content is the held action's alone until it shows: what the user
   // does to it meanwhile (deleting a hidden root from the layers panel) never
   // enters their history, so undo cannot bring back a root never shown.
@@ -305,6 +306,7 @@ export async function beginPlaceholderImport(
       releaseContentHistory,
       frames.remove,
       releaseHold,
+      endShared,
     ]);
   };
   const cancel = () => {
@@ -414,6 +416,14 @@ export async function beginPlaceholderImport(
     }
     content = nodes.map((node) => landed.get(node.id) ?? node);
     source = ir;
+    // One import at a time brings a definition, so each lands, and is undone, with its own.
+    for (;;) {
+      const other = sharedDefinitionsUnderWay(doc, ir);
+      if (!other) break;
+      await other;
+    }
+    if (ended) throw new PlaceholderImportAbandoned();
+    endShared = bringDefinitions(doc, ir);
     // A canvas takes the frames in before anything lands behind them, so a
     // landing opened next never counts them as its own.
     await turnOf(slices)();
@@ -466,21 +476,14 @@ export async function beginPlaceholderImport(
       const added = (source?.programs ?? []).filter(
         ({ id }) => !doc.programs.has(id),
       );
-      let letGo = () => {};
       // Set first: a refusal below still takes back what was written before it.
       removeShared = () => {
-        letGo();
-        tokens?.remove((path) => isTokenUsed(doc, path));
-        for (const { id } of added)
-          if (!isProgramUsed(doc, id)) doc.programs.remove(id);
+        tokens?.remove();
+        for (const { id } of added) doc.programs.remove(id);
       };
       for (const program of added) doc.programs.upsert(program);
       if (source?.tokens)
         tokens = writeSourceTokens(doc.tokenStore, source.tokens);
-      letGo = claimDefinitions(doc, {
-        programs: (source?.programs ?? []).map(({ id }) => id),
-        tokens: [...(tokens?.paths.values() ?? [])],
-      });
     });
     return tokens;
   };
@@ -614,7 +617,13 @@ export async function beginPlaceholderImport(
       }
       throw error;
     }
-    runAll([action.commit, releaseContentHistory, frames.remove, releaseHold]);
+    runAll([
+      action.commit,
+      releaseContentHistory,
+      frames.remove,
+      releaseHold,
+      endShared,
+    ]);
     return shown;
   };
 
